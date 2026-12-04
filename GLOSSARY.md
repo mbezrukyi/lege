@@ -83,3 +83,13 @@ _Avoid_: Screen, sheet, slide
 A point in a book that the application can return to. The reading position, a mark and an entry of the jump list each hold one, and it stays the same when the pages change.
 
 _Avoid_: Location, offset, page number
+
+**Fit**:
+A zoom of a PDF that follows the window. Fit width makes the page as wide as the window, and fit page shows the whole page.
+
+_Avoid_: Auto zoom, zoom mode
+
+**Crop**:
+The cut of the white margins that most pages of a PDF share, so the text is larger at the same fit.
+
+_Avoid_: Trim, auto-crop
