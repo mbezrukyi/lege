@@ -33,3 +33,23 @@ _Avoid_: File browser, file dialog, tree
 The window with no book in it, which shows only key hints. It appears when there is no last book.
 
 _Avoid_: Start screen, welcome screen
+
+**Table of contents**:
+The list of a book's chapters, taken from the file, from which the user jumps to a chapter.
+
+_Avoid_: Index, outline, TOC
+
+**Jump list**:
+The places the user left by a jump, in order, through which the user goes back and forward.
+
+_Avoid_: History, back stack
+
+**Visual mode**:
+The mode in which a cursor sits in the text of the page and Vim motions select text to copy.
+
+_Avoid_: Selection mode, caret mode
+
+**Theme**:
+One set of colours for the page and the interface. The first version has a light theme and a dark theme.
+
+_Avoid_: Colour scheme, night mode, skin
