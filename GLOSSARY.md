@@ -78,3 +78,8 @@ _Avoid_: Status bar, status line
 The unit in which a book is read. In an EPUB it is one screen of text, laid out for the window and the font size. In a PDF it is a page of the file.
 
 _Avoid_: Screen, sheet, slide
+
+**Place**:
+A point in a book that the application can return to. The reading position, a mark and an entry of the jump list each hold one, and it stays the same when the pages change.
+
+_Avoid_: Location, offset, page number
