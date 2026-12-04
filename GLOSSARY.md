@@ -53,3 +53,23 @@ _Avoid_: Selection mode, caret mode
 One set of colours for the page and the interface. The first version has a light theme and a dark theme.
 
 _Avoid_: Colour scheme, night mode, skin
+
+**Mark**:
+A place in a book that the user saved under a letter, to jump back to it later. Marks are kept for each book.
+
+_Avoid_: Bookmark, quickmark
+
+**Link label**:
+The letters shown after a link while the user follows links from the keyboard. Typing them follows that link.
+
+_Avoid_: Hint, tag
+
+**Book strip**:
+The drawing of a whole book as one row of pieces, one piece for each chapter, as long as the chapter.
+
+_Avoid_: Progress bar, rail, timeline
+
+**Position box**:
+The box that shows where the user is in the book: the chapter, the book strip, the percent and the page.
+
+_Avoid_: Status bar, status line
