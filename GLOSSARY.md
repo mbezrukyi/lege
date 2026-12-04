@@ -73,3 +73,8 @@ _Avoid_: Progress bar, rail, timeline
 The box that shows where the user is in the book: the chapter, the book strip, the percent and the page.
 
 _Avoid_: Status bar, status line
+
+**Page**:
+The unit in which a book is read. In an EPUB it is one screen of text, laid out for the window and the font size. In a PDF it is a page of the file.
+
+_Avoid_: Screen, sheet, slide
