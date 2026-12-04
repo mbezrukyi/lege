@@ -93,3 +93,23 @@ _Avoid_: Auto zoom, zoom mode
 The cut of the white margins that most pages of a PDF share, so the text is larger at the same fit.
 
 _Avoid_: Trim, auto-crop
+
+**Box**:
+A framed list or panel that opens over the page and dims it, such as recent books or the table of contents.
+
+_Avoid_: Pop-up, dialog, overlay, modal
+
+**Command box**:
+The small box at the bottom centre where the user types a command or a search, and where the application shows a message or an error.
+
+_Avoid_: Bottom line, status line, command line, prompt
+
+**Pending key**:
+A key that waits for a second key, such as `m` before the letter of a mark.
+
+_Avoid_: Prefix, partial command, key sequence
+
+**Accent**:
+The one colour of a theme that marks what the user acts on: the current match, the cursor, the selection and link labels.
+
+_Avoid_: Highlight colour, primary colour
