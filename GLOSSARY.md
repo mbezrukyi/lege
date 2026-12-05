@@ -118,3 +118,8 @@ _Avoid_: Highlight colour, primary colour
 The application's rectangle on the screen, in which the book shows. In a PDF it shows the part of the pages that fits. In an EPUB it shows exactly one page.
 
 _Avoid_: Viewport, screen, view
+
+**Mode**:
+A state of the application in which the keys have their own meaning. There are five: normal mode for reading, visual mode, command mode while the command box takes text, box mode while a box is open, and link mode while link labels show.
+
+_Avoid_: State, context, layer
