@@ -1,4 +1,4 @@
-# Book reader
+# Lege
 
 A minimalistic, Vim-driven reader of EPUB and PDF books for Linux, built to be fast and light on memory.
 
