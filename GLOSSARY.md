@@ -113,3 +113,8 @@ _Avoid_: Prefix, partial command, key sequence
 The one colour of a theme that marks what the user acts on: the current match, the cursor, the selection and link labels.
 
 _Avoid_: Highlight colour, primary colour
+
+**Window**:
+The application's rectangle on the screen, in which the book shows. In a PDF it shows the part of the pages that fits. In an EPUB it shows exactly one page.
+
+_Avoid_: Viewport, screen, view
