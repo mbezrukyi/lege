@@ -133,3 +133,13 @@ _Avoid_: State, context, layer
 The box that lists the keys of the current mode and what each one does.
 
 _Avoid_: Help, cheat sheet
+
+**Config file**:
+The file that the user writes by hand to change settings. The application reads it and never writes it.
+
+_Avoid_: Configuration, rc file, preferences
+
+**Setting**:
+A value in the config file that changes how the application looks or lays out a book, such as the reading font or the column width. No key changes it.
+
+_Avoid_: Option, preference, parameter
