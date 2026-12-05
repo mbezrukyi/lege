@@ -123,3 +123,8 @@ _Avoid_: Viewport, screen, view
 A state of the application in which the keys have their own meaning. There are five: normal mode for reading, visual mode, command mode while the command box takes text, box mode while a box is open, and link mode while link labels show.
 
 _Avoid_: State, context, layer
+
+**Keys box**:
+The box that lists the keys of the current mode and what each one does.
+
+_Avoid_: Help, cheat sheet
