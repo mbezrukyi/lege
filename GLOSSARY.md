@@ -24,6 +24,11 @@ A book in recent books whose file is no longer at its saved path.
 
 _Avoid_: Missing book, broken book
 
+**Fingerprint**:
+A short value computed from a book's content, by which the application recognises the book after its file moves.
+
+_Avoid_: Hash, checksum, id
+
 **File picker**:
 The built-in list of folders and books, from which the user opens a book that is not in recent books.
 
