@@ -124,6 +124,11 @@ The application's rectangle on the screen, in which the book shows. In a PDF it 
 
 _Avoid_: Viewport, screen, view
 
+**Tile**:
+A piece of a PDF page, at most as wide as the window, that the application renders and keeps on its own.
+
+_Avoid_: Strip, chunk, slice
+
 **Mode**:
 A state of the application in which the keys have their own meaning. There are five: normal mode for reading, visual mode, command mode while the command box takes text, box mode while a box is open, and link mode while link labels show.
 
