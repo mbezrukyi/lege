@@ -1,11 +1,11 @@
 # Lege
 
-A minimalistic, Vim-driven reader of EPUB and PDF books for Linux, built to be fast and light on memory.
+A minimalistic, Vim-driven reader of EPUB books for Linux, built to be fast and light on memory.
 
 ## Language
 
 **Book**:
-A file the application opens to read, an EPUB or a PDF.
+An EPUB file the application opens to read.
 
 _Avoid_: Document, file
 
@@ -80,7 +80,7 @@ The box that shows where the user is in the book: the chapter, the book strip, t
 _Avoid_: Status bar, status line
 
 **Page**:
-The unit in which a book is read. In an EPUB it is one screen of text, laid out for the window and the font size. In a PDF it is a page of the file.
+The unit in which a book is read: one screen of text, laid out for the window and the font size.
 
 _Avoid_: Screen, sheet, slide
 
@@ -88,16 +88,6 @@ _Avoid_: Screen, sheet, slide
 A point in a book that the application can return to. The reading position, a mark and an entry of the jump list each hold one, and it stays the same when the pages change.
 
 _Avoid_: Location, offset, page number
-
-**Fit**:
-A zoom of a PDF that follows the window. Fit width makes the page as wide as the window, and fit page shows the whole page.
-
-_Avoid_: Auto zoom, zoom mode
-
-**Crop**:
-The cut of the white margins that most pages of a PDF share, so the text is larger at the same fit.
-
-_Avoid_: Trim, auto-crop
 
 **Box**:
 A framed list or panel that opens over the page and dims it, such as recent books or the table of contents.
@@ -120,14 +110,9 @@ The one colour of a theme that marks what the user acts on: the current match, t
 _Avoid_: Highlight colour, primary colour
 
 **Window**:
-The application's rectangle on the screen, in which the book shows. In a PDF it shows the part of the pages that fits. In an EPUB it shows exactly one page.
+The application's rectangle on the screen, in which the book shows. It shows exactly one page.
 
 _Avoid_: Viewport, screen, view
-
-**Tile**:
-A piece of a PDF page, at most as wide as the window, that the application renders and keeps on its own.
-
-_Avoid_: Strip, chunk, slice
 
 **Mode**:
 A state of the application in which the keys have their own meaning. There are five: normal mode for reading, visual mode, command mode while the command box takes text, box mode while a box is open, and link mode while link labels show.
