@@ -138,3 +138,13 @@ _Avoid_: Configuration, rc file, preferences
 A value in the config file that changes how the application looks or lays out a book, such as the reading font or the column width. No key changes it.
 
 _Avoid_: Option, preference, parameter
+
+**Test book**:
+A small book that we write ourselves to test one case, such as a broken chapter or a nested table of contents. It lives in the repo.
+
+_Avoid_: Fixture, sample, test file
+
+**Reference book**:
+A real public-domain book on which the performance targets are measured. There are two, a novel and a collected works, and they live outside the repo.
+
+_Avoid_: Benchmark book, sample book
