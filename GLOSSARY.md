@@ -4,6 +4,8 @@ A minimalistic, Vim-driven reader of EPUB books for Linux, built to be fast and 
 
 ## Language
 
+### Books
+
 **Book**:
 An EPUB file the application opens to read.
 
@@ -34,10 +36,44 @@ The built-in list of folders and books, from which the user opens a book that is
 
 _Avoid_: File browser, file dialog, tree
 
+### The page
+
+**Window**:
+The application's rectangle on the screen, in which the book shows. It shows exactly one page.
+
+_Avoid_: Viewport, screen, view
+
 **Empty window**:
 The window with no book in it, which shows only key hints. It appears when there is no last book.
 
 _Avoid_: Start screen, welcome screen
+
+**Page**:
+The unit in which a book is read: one screen of text, laid out for the window and the font size.
+
+_Avoid_: Screen, sheet, slide
+
+**Column**:
+The one centred block of text on a page. Its width is a setting, counted in characters, and the rest of the window beside it stays empty.
+
+_Avoid_: Text block, text area, line width
+
+**Place**:
+A point in a book that the application can return to. The reading position, a mark and an entry of the jump list each hold one, and it stays the same when the pages change.
+
+_Avoid_: Location, offset, page number
+
+**Theme**:
+One set of colours for the page and the interface. The first version has a light theme and a dark theme.
+
+_Avoid_: Colour scheme, night mode, skin
+
+**Accent**:
+The one colour of a theme that marks what the user acts on: the current match, the cursor, the selection and link labels.
+
+_Avoid_: Highlight colour, primary colour
+
+### Moving through a book
 
 **Table of contents**:
 The list of a book's chapters, taken from the file, from which the user jumps to a chapter.
@@ -48,16 +84,6 @@ _Avoid_: Index, outline, TOC
 The places the user left by a jump, in order, through which the user goes back and forward.
 
 _Avoid_: History, back stack
-
-**Visual mode**:
-The mode in which a cursor sits in the text of the page and Vim motions select text to copy.
-
-_Avoid_: Selection mode, caret mode
-
-**Theme**:
-One set of colours for the page and the interface. The first version has a light theme and a dark theme.
-
-_Avoid_: Colour scheme, night mode, skin
 
 **Mark**:
 A place in a book that the user saved under a letter, to jump back to it later. Marks are kept for each book.
@@ -79,20 +105,24 @@ The box that shows where the user is in the book: the chapter, the book strip, t
 
 _Avoid_: Status bar, status line
 
-**Page**:
-The unit in which a book is read: one screen of text, laid out for the window and the font size.
+### Keys and modes
 
-_Avoid_: Screen, sheet, slide
+**Mode**:
+A state of the application in which the keys have their own meaning. There are five: normal mode for reading, visual mode, command mode while the command box takes text, box mode while a box is open, and link mode while link labels show.
 
-**Column**:
-The one centred block of text on a page. Its width is a setting, counted in characters, and the rest of the window beside it stays empty.
+_Avoid_: State, context, layer
 
-_Avoid_: Text block, text area, line width
+**Visual mode**:
+The mode in which a cursor sits in the text of the page and Vim motions select text to copy.
 
-**Place**:
-A point in a book that the application can return to. The reading position, a mark and an entry of the jump list each hold one, and it stays the same when the pages change.
+_Avoid_: Selection mode, caret mode
 
-_Avoid_: Location, offset, page number
+**Pending key**:
+A key that waits for a second key, such as `m` before the letter of a mark.
+
+_Avoid_: Prefix, partial command, key sequence
+
+### Boxes
 
 **Box**:
 A framed list or panel that opens over the page and dims it, such as recent books or the table of contents.
@@ -104,30 +134,12 @@ The small box at the bottom centre where the user types a command or a search, a
 
 _Avoid_: Bottom line, status line, command line, prompt
 
-**Pending key**:
-A key that waits for a second key, such as `m` before the letter of a mark.
-
-_Avoid_: Prefix, partial command, key sequence
-
-**Accent**:
-The one colour of a theme that marks what the user acts on: the current match, the cursor, the selection and link labels.
-
-_Avoid_: Highlight colour, primary colour
-
-**Window**:
-The application's rectangle on the screen, in which the book shows. It shows exactly one page.
-
-_Avoid_: Viewport, screen, view
-
-**Mode**:
-A state of the application in which the keys have their own meaning. There are five: normal mode for reading, visual mode, command mode while the command box takes text, box mode while a box is open, and link mode while link labels show.
-
-_Avoid_: State, context, layer
-
 **Keys box**:
 The box that lists the keys of the current mode and what each one does.
 
 _Avoid_: Help, cheat sheet
+
+### Settings
 
 **Config file**:
 The file that the user writes by hand to change settings. The application reads it and never writes it.
@@ -139,6 +151,8 @@ A value in the config file that changes how the application looks or lays out a 
 
 _Avoid_: Option, preference, parameter
 
+### Testing
+
 **Test book**:
 A small book that we write ourselves to test one case, such as a broken chapter or a nested table of contents. It lives in the repo.
 
@@ -148,3 +162,8 @@ _Avoid_: Fixture, sample, test file
 A real public-domain book on which the performance targets are measured. There are two, a novel and a collected works, and they live outside the repo.
 
 _Avoid_: Benchmark book, sample book
+
+**Corpus**:
+The collection of real books from many makers, kept outside the repo, on which the application is run to find files it handles badly.
+
+_Avoid_: Sample set, test set, library
