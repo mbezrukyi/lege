@@ -101,7 +101,7 @@ The drawing of a whole book as one row of pieces, one piece for each chapter, as
 _Avoid_: Progress bar, rail, timeline
 
 **Position box**:
-The box that shows where the user is in the book: the chapter, the book strip, the percent and the page.
+The box that shows where the user is in the book: the chapter, the book strip and the percent.
 
 _Avoid_: Status bar, status line
 
