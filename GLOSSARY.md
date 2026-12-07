@@ -167,3 +167,23 @@ _Avoid_: Benchmark book, sample book
 The collection of real books from many makers, kept outside the repo, on which the application is run to find files it handles badly.
 
 _Avoid_: Sample set, test set, library
+
+**Logic test**:
+A test that calls the code with no window, such as one that breaks a chapter into lines.
+
+_Avoid_: Unit test
+
+**Window test**:
+A test that runs the whole application in a window that exists only in memory, sends it keys and reads the state or the drawn page.
+
+_Avoid_: Integration test, UI test
+
+**Display test**:
+A test that starts the real application on a headless X11 or Wayland display, presses keys and takes a screenshot.
+
+_Avoid_: End-to-end test, system test
+
+**Scenario**:
+One fixed list of keys on one reference book with one number at the end, such as the time of a page turn. Performance is measured and profiled by scenarios.
+
+_Avoid_: Benchmark, case
