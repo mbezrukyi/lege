@@ -84,6 +84,11 @@ The unit in which a book is read: one screen of text, laid out for the window an
 
 _Avoid_: Screen, sheet, slide
 
+**Column**:
+The one centred block of text on a page. Its width is a setting, counted in characters, and the rest of the window beside it stays empty.
+
+_Avoid_: Text block, text area, line width
+
 **Place**:
 A point in a book that the application can return to. The reading position, a mark and an entry of the jump list each hold one, and it stays the same when the pages change.
 
