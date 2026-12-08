@@ -1,0 +1,204 @@
+# Lege
+
+A minimalistic, Vim-driven reader of EPUB books for Linux, built to be fast and light on memory.
+
+## Language
+
+### Books
+
+**Book**:
+An EPUB file the application opens to read.
+
+_Avoid_: Document, file
+
+**Content**:
+A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks and pictures, with spans of italic, bold and link. It holds no HTML and no CSS.
+
+_Avoid_: Document, tree, markup, DOM
+
+**Last book**:
+The book the user read most recently. The application opens it when it starts with no file.
+
+_Avoid_: Current book, previous book
+
+**Saved state**:
+What the application writes to disk to remember between runs: for each book its place and marks, and for all books the text size and the theme.
+
+_Avoid_: State, session data, history
+
+**Recent books**:
+The list of every book the user has opened, most recent first. It opens on a key over the page.
+
+_Avoid_: History, library, switcher, pop-up
+
+**Moved book**:
+A book in recent books whose file is no longer at its saved path.
+
+_Avoid_: Missing book, broken book
+
+**Fingerprint**:
+A short value computed from a book's content, by which the application recognises the book after its file moves.
+
+_Avoid_: Hash, checksum, id
+
+**File picker**:
+The built-in list of folders and books, from which the user opens a book that is not in recent books.
+
+_Avoid_: File browser, file dialog, tree
+
+### The page
+
+**Window**:
+The application's rectangle on the screen, in which the book shows. It shows exactly one page.
+
+_Avoid_: Viewport, screen, view
+
+**Empty window**:
+The window with no book in it, which shows only key hints. It appears when there is no last book.
+
+_Avoid_: Start screen, welcome screen
+
+**Page**:
+The unit in which a book is read: one screen of text, laid out for the window and the font size.
+
+_Avoid_: Screen, sheet, slide
+
+**Column**:
+The one centred block of text on a page. Its width is a setting, counted in characters, and the rest of the window beside it stays empty.
+
+_Avoid_: Text block, text area, line width
+
+**Place**:
+A point in a book that the application can return to. The reading position, a mark and an entry of the jump list each hold one, and it stays the same when the pages change.
+
+_Avoid_: Location, offset, page number
+
+**Theme**:
+One set of colours for the page and the interface. The first version has a light theme and a dark theme.
+
+_Avoid_: Colour scheme, night mode, skin
+
+**Accent**:
+The one colour of a theme that marks what the user acts on: the current match, the cursor, the selection and link labels.
+
+_Avoid_: Highlight colour, primary colour
+
+### Moving through a book
+
+**Table of contents**:
+The list of a book's chapters, taken from the file, from which the user jumps to a chapter.
+
+_Avoid_: Index, outline, TOC
+
+**Jump list**:
+The places the user left by a jump, in order, through which the user goes back and forward.
+
+_Avoid_: History, back stack
+
+**Mark**:
+A place in a book that the user saved under a letter, to jump back to it later. Marks are kept for each book.
+
+_Avoid_: Bookmark, quickmark
+
+**Link label**:
+The letters shown after a link while the user follows links from the keyboard. Typing them follows that link.
+
+_Avoid_: Hint, tag
+
+**Book strip**:
+The drawing of a whole book as one row of pieces, one piece for each chapter, as long as the chapter.
+
+_Avoid_: Progress bar, rail, timeline
+
+**Position box**:
+The box that shows where the user is in the book: the chapter, the book strip and the percent.
+
+_Avoid_: Status bar, status line
+
+### Keys and modes
+
+**Mode**:
+A state of the application in which the keys have their own meaning. There are five: normal mode for reading, visual mode, command mode while the command box takes text, box mode while a box is open, and link mode while link labels show.
+
+_Avoid_: State, context, layer
+
+**Visual mode**:
+The mode in which a cursor sits in the text of the page and Vim motions select text to copy.
+
+_Avoid_: Selection mode, caret mode
+
+**Session**:
+What one window is doing while it runs: its book, the place, the mode, the open box and the pending key. It lives only as long as the window.
+
+_Avoid_: Reader, state, context
+
+**Pending key**:
+A key that waits for a second key, such as `m` before the letter of a mark.
+
+_Avoid_: Prefix, partial command, key sequence
+
+### Boxes
+
+**Box**:
+A framed list or panel that opens over the page and dims it, such as recent books or the table of contents.
+
+_Avoid_: Pop-up, dialog, overlay, modal
+
+**Command box**:
+The small box at the bottom centre where the user types a command or a search, and where the application shows a message or an error.
+
+_Avoid_: Bottom line, status line, command line, prompt
+
+**Keys box**:
+The box that lists the keys of the current mode and what each one does.
+
+_Avoid_: Help, cheat sheet
+
+### Settings
+
+**Config file**:
+The file that the user writes by hand to change settings. The application reads it and never writes it.
+
+_Avoid_: Configuration, rc file, preferences
+
+**Setting**:
+A value in the config file that changes how the application looks or lays out a book, such as the reading font or the column width. No key changes it.
+
+_Avoid_: Option, preference, parameter
+
+### Testing
+
+**Test book**:
+A small book that we write ourselves to test one case, such as a broken chapter or a nested table of contents. It lives in the repo.
+
+_Avoid_: Fixture, sample, test file
+
+**Reference book**:
+A real public-domain book on which the performance targets are measured. There are two, a novel and a collected works, and they live outside the repo.
+
+_Avoid_: Benchmark book, sample book
+
+**Corpus**:
+The collection of real books from many makers, kept outside the repo, on which the application is run to find files it handles badly.
+
+_Avoid_: Sample set, test set, library
+
+**Logic test**:
+A test that calls the code with no window, such as one that breaks a chapter into lines.
+
+_Avoid_: Unit test
+
+**Window test**:
+A test that runs the whole application in a window that exists only in memory, sends it keys and reads the state or the drawn page.
+
+_Avoid_: Integration test, UI test
+
+**Display test**:
+A test that starts the real application on a headless X11 or Wayland display, presses keys and takes a screenshot.
+
+_Avoid_: End-to-end test, system test
+
+**Scenario**:
+One fixed list of keys on one reference book with one number at the end, such as the time of a page turn. Performance is measured and profiled by scenarios.
+
+_Avoid_: Benchmark, case
