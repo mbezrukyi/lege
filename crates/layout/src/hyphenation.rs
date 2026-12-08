@@ -3,8 +3,8 @@ use hypher::Lang;
 
 const LETTERS_OF_AN_ISO_CODE: usize = 2;
 const SOFT_HYPHEN: char = '\u{ad}';
-const CHARACTERS_THAT_END_A_PART_OF_A_COMPOUND: [char; 4] =
-    ['-', '\u{2010}', '\u{2013}', '\u{2014}'];
+const CHARACTERS_THAT_END_A_PART_OF_A_COMPOUND: [char; 5] =
+    ['-', '\u{2010}', '\u{2013}', '\u{2014}', '/'];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HyphenAtBreak {

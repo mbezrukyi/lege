@@ -45,6 +45,14 @@ fn a_compound_breaks_after_its_own_hyphen() {
 }
 
 #[test]
+fn a_web_address_breaks_after_a_slash() {
+    assert_eq!(
+        broken("example.org/books/logic", "tlh"),
+        "example.org//books//logic"
+    );
+}
+
+#[test]
 fn a_soft_hyphen_is_a_break() {
     assert_eq!(broken("to\u{ad}do", "en"), "to\u{ad}|do");
 }
