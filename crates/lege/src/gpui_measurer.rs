@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use gpui::{Font, Hsla, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
-use layout::{Measurer, Pixels, TextStyle};
+use layout::{Measurer, Pixels, TextStyle, Typeface};
 
-use crate::fonts::READING_FONT_FAMILY;
+use crate::fonts::{CODE_FONT_FAMILY, READING_FONT_FAMILY};
 
 pub(crate) struct GpuiMeasurer {
     text_system: WindowTextSystem,
@@ -39,7 +39,10 @@ pub(crate) fn text_run(text: &str, style: TextStyle, color: Hsla) -> TextRun {
 }
 
 fn font_of(style: TextStyle) -> Font {
-    let mut font = font(READING_FONT_FAMILY);
+    let mut font = font(match style.typeface {
+        Typeface::Reading => READING_FONT_FAMILY,
+        Typeface::Code => CODE_FONT_FAMILY,
+    });
     if style.is_bold {
         font = font.bold();
     }

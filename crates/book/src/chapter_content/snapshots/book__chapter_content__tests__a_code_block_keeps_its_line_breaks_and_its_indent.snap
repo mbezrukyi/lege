@@ -1,0 +1,10 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p>Before.</p><pre>\\n<code>fn main() {\\n\\t<b>run</b>();<br/>}\\n</code></pre><p>After.</p><pre>  \\n </pre>\")"
+---
+paragraph Start: Before.
+code block
+  |fn main() {
+  |    run();
+  |}
+paragraph Start: After.

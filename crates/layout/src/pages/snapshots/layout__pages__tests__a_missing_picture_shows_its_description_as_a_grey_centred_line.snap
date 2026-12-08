@@ -1,0 +1,12 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: drawn(&pages)
+---
+page 0, from character 0
+  top    20 from   137 to   275  The gulls walked along the
+  top    40 from   125 to   275  harbour wall as if they owned
+  top    60 from   125 to   140  it.
+  top   100 from   170 to   230  A lighthouse
+  top   140 from   137 to   275  The gulls walked along the
+  top   160 from   125 to   275  harbour wall as if they owned
+  top   180 from   125 to   140  it.

@@ -1,6 +1,7 @@
 use content::CharacterCount;
 
 use super::{LineAlignment, LineFrame, place_words};
+use crate::direction::Direction;
 use crate::line_breaking::{BrokenLine, MeasuredPiece, UnbrokenWord};
 use crate::{Pixels, TextStyle};
 
@@ -10,11 +11,9 @@ const FRAME: LineFrame = LineFrame {
     left: Pixels(100.0),
     width: Pixels(200.0),
 };
-const STYLE: TextStyle = TextStyle {
-    size: Pixels(10.0),
-    is_italic: false,
-    is_bold: false,
-};
+const STYLE: TextStyle = TextStyle::reading(Pixels(10.0));
+const HEBREW_WORD: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+const ARABIC_WORD: &str = "\u{633}\u{644}\u{627}\u{645}";
 
 fn line(words: &[&[&str]], is_last_of_block: bool) -> BrokenLine {
     BrokenLine {
@@ -26,7 +25,7 @@ fn line(words: &[&[&str]], is_last_of_block: bool) -> BrokenLine {
                     .map(|text| MeasuredPiece {
                         text: text.to_string(),
                         style: STYLE,
-                        width: Pixels(text.len() as f32 * CHARACTER_WIDTH),
+                        width: Pixels(text.chars().count() as f32 * CHARACTER_WIDTH),
                     })
                     .collect(),
                 start: CharacterCount(0),
@@ -37,7 +36,11 @@ fn line(words: &[&[&str]], is_last_of_block: bool) -> BrokenLine {
 }
 
 fn placed(line: BrokenLine, alignment: LineAlignment) -> String {
-    let words: Vec<String> = place_words(line, FRAME, alignment, SPACE_WIDTH)
+    placed_in_a_block(line, alignment, Direction::LeftToRight)
+}
+
+fn placed_in_a_block(line: BrokenLine, alignment: LineAlignment, direction: Direction) -> String {
+    let words: Vec<String> = place_words(line, FRAME, alignment, SPACE_WIDTH, direction)
         .iter()
         .map(|word| {
             format!(
@@ -137,5 +140,41 @@ fn a_line_aligned_to_the_start_keeps_its_spaces() {
             LineAlignment::Start
         ),
         "aaaa@100..120 bbbb@125..145"
+    );
+}
+
+#[test]
+fn a_line_from_right_to_left_starts_at_the_right_of_the_frame() {
+    assert_eq!(
+        placed_in_a_block(
+            line(&[&[HEBREW_WORD], &[ARABIC_WORD], &["abc"]], LAST_LINE),
+            LineAlignment::Justified,
+            Direction::RightToLeft
+        ),
+        format!("abc@235..250 {ARABIC_WORD}@255..275 {HEBREW_WORD}@280..300")
+    );
+}
+
+#[test]
+fn a_justified_line_from_right_to_left_fills_the_frame() {
+    assert_eq!(
+        placed_in_a_block(
+            line(&[&[HEBREW_WORD], &[ARABIC_WORD]], INNER_LINE),
+            LineAlignment::Justified,
+            Direction::RightToLeft
+        ),
+        format!("{ARABIC_WORD}@100..120 {HEBREW_WORD}@280..300")
+    );
+}
+
+#[test]
+fn the_pieces_of_a_word_from_right_to_left_run_from_the_right() {
+    assert_eq!(
+        placed_in_a_block(
+            line(&[&[HEBREW_WORD, ARABIC_WORD]], LAST_LINE),
+            LineAlignment::Start,
+            Direction::RightToLeft
+        ),
+        format!("{ARABIC_WORD}@260..280 {HEBREW_WORD}@280..300")
     );
 }

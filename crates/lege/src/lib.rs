@@ -1,5 +1,6 @@
 mod fonts;
 mod gpui_measurer;
+mod pictures;
 mod reader_window;
 mod theme;
 

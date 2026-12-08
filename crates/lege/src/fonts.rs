@@ -3,17 +3,19 @@ use std::borrow::Cow;
 use gpui::App;
 
 pub(crate) const READING_FONT_FAMILY: &str = "Literata";
+pub(crate) const CODE_FONT_FAMILY: &str = "JetBrains Mono";
 
-const READING_FONT_FILES: [&[u8]; 4] = [
+const FONT_FILES: [&[u8]; 5] = [
     include_bytes!("../fonts/Literata-Regular.ttf"),
     include_bytes!("../fonts/Literata-Italic.ttf"),
     include_bytes!("../fonts/Literata-Bold.ttf"),
     include_bytes!("../fonts/Literata-BoldItalic.ttf"),
+    include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
 ];
 
 pub fn load_fonts(cx: &App) {
-    let fonts = READING_FONT_FILES.into_iter().map(Cow::Borrowed).collect();
+    let fonts = FONT_FILES.into_iter().map(Cow::Borrowed).collect();
     if let Err(error) = cx.text_system().add_fonts(fonts) {
-        eprintln!("lege: the reading font did not load: {error}");
+        eprintln!("lege: the fonts did not load: {error}");
     }
 }

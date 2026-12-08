@@ -13,6 +13,9 @@ pub enum Block {
     Paragraph(Paragraph),
     BlockQuote(BlockQuote),
     List(List),
+    CodeBlock(CodeBlock),
+    Table(Table),
+    Picture(Picture),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +51,48 @@ pub enum ListKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListItem {
     pub blocks: Vec<Block>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeBlock {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table {
+    pub rows: Vec<TableRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableRow {
+    pub cells: Vec<TableCell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TableCell {
+    pub alignment: Alignment,
+    pub spans: Vec<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub file: Option<PictureFile>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PictureFile {
+    pub href: PictureHref,
+    pub size: PictureSize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PictureHref(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PictureSize {
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

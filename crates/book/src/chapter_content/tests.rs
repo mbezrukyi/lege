@@ -1,6 +1,24 @@
-use content::{Block, Chapter, LanguageTag};
+use content::{Block, Chapter, LanguageTag, PictureFile, PictureHref, PictureSize};
 
-use super::read_chapter;
+use super::{FilesOfBook, read_chapter};
+
+struct TestFiles;
+
+impl FilesOfBook for TestFiles {
+    fn stylesheet(&self, href: &str) -> Option<String> {
+        (href == "style.css").then(|| STYLESHEET.to_string())
+    }
+
+    fn picture(&self, href: &str) -> Option<PictureFile> {
+        (href == "lighthouse.png").then(|| PictureFile {
+            href: PictureHref(href.to_string()),
+            size: PictureSize {
+                width: 240,
+                height: 160,
+            },
+        })
+    }
+}
 
 const STYLESHEET: &str = ".ship { font-style: italic } .verse { text-align: center }";
 
@@ -9,9 +27,7 @@ fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
         "<html xmlns=\"http://www.w3.org/1999/xhtml\"{html_attributes}><head><title>Hidden</title>\
          <link rel=\"stylesheet\" href=\"style.css\"/></head><body>{body}</body></html>"
     );
-    read_chapter(&markup, Some(LanguageTag("en".to_string())), |href| {
-        (href == "style.css").then(|| STYLESHEET.to_string())
-    })
+    read_chapter(&markup, Some(LanguageTag("en".to_string())), &TestFiles)
 }
 
 fn content_of(body: &str) -> String {
@@ -53,6 +69,32 @@ fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
                     write_outline(&item.blocks, depth + 2, outline);
                 }
             }
+            Block::CodeBlock(code) => {
+                outline.push_str(&format!("{indent}code block\n"));
+                for line in code.text.split('\n') {
+                    outline.push_str(&format!("{indent}  |{line}\n"));
+                }
+            }
+            Block::Table(table) => {
+                outline.push_str(&format!("{indent}table\n"));
+                for row in &table.rows {
+                    let cells: Vec<String> = row
+                        .cells
+                        .iter()
+                        .map(|cell| format!("{:?}: {}", cell.alignment, text_of(&cell.spans)))
+                        .collect();
+                    outline.push_str(&format!("{indent}  row [{}]\n", cells.join("] [")));
+                }
+            }
+            Block::Picture(picture) => outline.push_str(&format!(
+                "{indent}picture {:?}, described as {:?}\n",
+                picture.file.as_ref().map(|file| (
+                    file.href.0.as_str(),
+                    file.size.width,
+                    file.size.height
+                )),
+                picture.description
+            )),
         }
     }
 }
@@ -111,4 +153,30 @@ fn the_language_of_the_chapter_goes_before_the_language_of_the_book() {
         language_of(" lang=\"fr\""),
         Some(LanguageTag("fr".to_string()))
     );
+}
+
+#[test]
+fn a_code_block_keeps_its_line_breaks_and_its_indent() {
+    insta::assert_snapshot!(outline_of(
+        "<p>Before.</p><pre>\n<code>fn main() {\n\t<b>run</b>();<br/>}\n</code></pre><p>After.</p><pre>  \n </pre>"
+    ));
+}
+
+#[test]
+fn a_table_keeps_its_rows_and_the_text_of_its_cells() {
+    insta::assert_snapshot!(outline_of(
+        "<table><caption>Ships</caption><thead><tr><th>Ship</th><th>Day</th></tr></thead>\
+         <tbody><tr><td><p>The <em>Arrow</em></p><p>of the north</p></td><td class=\"verse\">Thursday</td></tr>\
+         <tr><td><ul><li>Gull</li><li>Tern</li></ul></td><td></td></tr></tbody></table><p>After.</p>"
+    ));
+}
+
+#[test]
+fn a_picture_is_a_block_with_its_file_and_its_description() {
+    insta::assert_snapshot!(outline_of(
+        "<p>Before <img src=\"lighthouse.png\" alt=\"A  lighthouse\n at dusk\"/> after.</p>\
+         <svg><image xlink:href=\"lighthouse.png\"/></svg>\
+         <img src=\"missing.png\" alt=\"A harbour\"/>\
+         <img src=\"missing.png\" alt=\"\"/><img src=\"missing.png\"/>"
+    ));
 }

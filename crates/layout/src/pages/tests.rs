@@ -1,10 +1,11 @@
 use content::{
-    Alignment, Block, BlockQuote, Chapter, CharacterCount, Heading, HeadingLevel, LanguageTag,
-    List, ListItem, ListKind, Paragraph, Span,
+    Alignment, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading, HeadingLevel,
+    LanguageTag, List, ListItem, ListKind, Paragraph, Picture, PictureFile, PictureHref,
+    PictureSize, Span, Table, TableCell, TableRow,
 };
 
-use super::{Page, PageSettings, lay_out, page_holding};
-use crate::{FixedWidthMeasurer, Pixels};
+use super::{Page, PageSettings, lay_out, lay_out_notice, page_holding};
+use crate::{FixedWidthMeasurer, Pixels, Tone, Typeface};
 
 const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(400.0),
@@ -91,6 +92,30 @@ fn drawn(pages: &[Page]) -> String {
                 words.join(" ")
             ));
         }
+        for picture in &page.pictures {
+            text.push_str(&format!(
+                "  top {:>5} from {:>5} to {:>5}  picture {} high, {}\n",
+                picture.top.0,
+                picture.left.0,
+                (picture.left + picture.width).0,
+                picture.height.0,
+                picture.href.0
+            ));
+        }
+    }
+    text
+}
+
+fn drawn_with_the_place_of_each_word(blocks: Vec<Block>) -> String {
+    let pages = lay_out(&english(blocks), &TALL_WINDOW, &FixedWidthMeasurer);
+    let mut text = String::new();
+    for line in pages.iter().flat_map(|page| &page.lines) {
+        let words: Vec<String> = line
+            .words
+            .iter()
+            .map(|word| format!("{}@{}", word.text, word.left.0))
+            .collect();
+        text.push_str(&format!("top {:>5}  {}\n", line.top.0, words.join(" ")));
     }
     text
 }
@@ -259,4 +284,211 @@ fn the_page_of_a_place_is_the_last_one_that_starts_before_it() {
         page_holding(&pages, CharacterCount(usize::MAX)),
         pages.len() - 1
     );
+}
+
+fn code(text: &str) -> Block {
+    Block::CodeBlock(CodeBlock {
+        text: text.to_string(),
+    })
+}
+
+fn table(rows: &[&[&str]]) -> Block {
+    Block::Table(Table {
+        rows: rows
+            .iter()
+            .map(|cells| TableRow {
+                cells: cells
+                    .iter()
+                    .map(|text| TableCell {
+                        alignment: Alignment::Start,
+                        spans: plain(text),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    })
+}
+
+fn picture(width: u32, height: u32) -> Block {
+    Block::Picture(Picture {
+        file: Some(PictureFile {
+            href: PictureHref(format!("pictures/{width}x{height}.png")),
+            size: PictureSize { width, height },
+        }),
+        description: Some("A lighthouse".to_string()),
+    })
+}
+
+#[test]
+fn a_picture_carries_its_description_for_the_window_that_cannot_show_it() {
+    let pages = lay_out(
+        &english(vec![picture(60, 50)]),
+        &TALL_WINDOW,
+        &FixedWidthMeasurer,
+    );
+    let picture = &pages[0].pictures[0];
+    let description = picture.description_if_it_cannot_be_shown.as_ref().unwrap();
+    let words: Vec<&str> = description
+        .words
+        .iter()
+        .map(|word| word.text.as_str())
+        .collect();
+    assert_eq!(words, vec!["A", "lighthouse"]);
+    assert_eq!(description.words[0].style.tone, Tone::Grey);
+    assert_eq!(
+        (description.top + description.height / 2.0).0,
+        (picture.top + picture.height / 2.0).0
+    );
+}
+
+fn missing_picture(description: Option<&str>) -> Block {
+    Block::Picture(Picture {
+        file: None,
+        description: description.map(str::to_string),
+    })
+}
+
+const HEBREW_SENTENCE: &str = "\u{5d4}\u{5e9}\u{5d7}\u{5e4}\u{5d9}\u{5dd} \u{5d4}\u{5dc}\u{5db}\u{5d5} \u{5dc}\u{5d0}\u{5d5}\u{5e8}\u{5da} \u{5d7}\u{5d5}\u{5de}\u{5ea} \u{5d4}\u{5e0}\u{5de}\u{5dc} Harbour Wall \u{5db}\u{5d0}\u{5d9}\u{5dc}\u{5d5} \u{5d4}\u{5d9}\u{5d0} \u{5e9}\u{5dc}\u{5d4}\u{5dd}.";
+
+#[test]
+fn a_code_block_keeps_its_line_breaks_and_wraps_a_long_line() {
+    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+        paragraph(SENTENCE),
+        code("fn main() {\n    let keeper = Keeper::of(lighthouse);\n\n    keeper.light();\n}"),
+        paragraph(SENTENCE),
+    ]));
+}
+
+#[test]
+fn code_is_set_in_the_code_font_a_little_smaller_than_the_text() {
+    let pages = lay_out(
+        &english(vec![code("let lamp = 1;")]),
+        &TALL_WINDOW,
+        &FixedWidthMeasurer,
+    );
+    let word = &pages[0].lines[0].words[0];
+    assert_eq!(word.text, "let lamp = 1;");
+    assert_eq!(word.style.typeface, Typeface::Code);
+    assert_eq!(word.style.size, Pixels(9.0));
+}
+
+#[test]
+fn a_table_that_fits_keeps_its_columns_side_by_side() {
+    insta::assert_snapshot!(drawn_with_the_place_of_each_word(vec![
+        paragraph("Before."),
+        table(&[
+            &["Ship", "Day"],
+            &["Arrow", "Thursday"],
+            &["Gull", "Monday"]
+        ]),
+        paragraph("After."),
+    ]));
+}
+
+#[test]
+fn a_wide_table_fits_the_column_and_wraps_the_text_of_its_cells() {
+    insta::assert_snapshot!(drawn_with_the_place_of_each_word(vec![table(&[
+        &["Ship", "What the keeper wrote about it"],
+        &["Arrow", SENTENCE],
+        &["Gull"],
+    ])]));
+}
+
+#[test]
+fn a_picture_shows_at_its_own_size_in_the_middle_of_the_column() {
+    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+        paragraph(SENTENCE),
+        picture(60, 50),
+        paragraph(SENTENCE),
+    ]));
+}
+
+#[test]
+fn a_picture_wider_than_the_column_is_shrunk_to_it() {
+    insta::assert_snapshot!(drawn_in_a_tall_window(vec![picture(600, 300)]));
+}
+
+#[test]
+fn a_picture_taller_than_the_page_is_shrunk_to_it() {
+    insta::assert_snapshot!(drawn(&lay_out(
+        &english(vec![picture(100, 640)]),
+        &SETTINGS,
+        &FixedWidthMeasurer
+    )));
+}
+
+#[test]
+fn a_picture_that_does_not_fit_in_the_rest_of_the_page_moves_to_the_next_one() {
+    insta::assert_snapshot!(drawn(&lay_out(
+        &english(vec![
+            paragraph(SENTENCE),
+            picture(60, 110),
+            paragraph(SENTENCE)
+        ]),
+        &SETTINGS,
+        &FixedWidthMeasurer
+    )));
+}
+
+#[test]
+fn a_page_of_only_a_picture_has_a_place_of_its_own() {
+    let pages = lay_out(
+        &english(vec![paragraph("abc"), picture(60, 150), paragraph("def")]),
+        &SETTINGS,
+        &FixedWidthMeasurer,
+    );
+    let starts: Vec<usize> = pages.iter().map(|page| page.start.0).collect();
+    assert_eq!(starts, vec![0, 3, 4]);
+}
+
+#[test]
+fn a_missing_picture_shows_its_description_as_a_grey_centred_line() {
+    let pages = lay_out(
+        &english(vec![
+            paragraph(SENTENCE),
+            missing_picture(Some("A lighthouse")),
+            paragraph(SENTENCE),
+        ]),
+        &TALL_WINDOW,
+        &FixedWidthMeasurer,
+    );
+    assert_eq!(pages[0].lines[3].words[0].style.tone, Tone::Grey);
+    insta::assert_snapshot!(drawn(&pages));
+}
+
+#[test]
+fn a_missing_picture_with_no_description_leaves_no_trace() {
+    assert_eq!(
+        drawn_in_a_tall_window(vec![
+            paragraph(SENTENCE),
+            missing_picture(None),
+            paragraph(SENTENCE)
+        ]),
+        drawn_in_a_tall_window(vec![paragraph(SENTENCE), paragraph(SENTENCE)])
+    );
+}
+
+#[test]
+fn a_notice_is_one_page_with_one_grey_line_in_its_middle() {
+    let pages = lay_out_notice(
+        "this chapter cannot be read",
+        &TALL_WINDOW,
+        &FixedWidthMeasurer,
+    );
+    assert_eq!(pages.len(), 1);
+    assert!(
+        pages[0]
+            .lines
+            .iter()
+            .flat_map(|line| &line.words)
+            .all(|word| word.style.tone == Tone::Grey)
+    );
+    insta::assert_snapshot!(drawn(&pages));
+}
+
+#[test]
+fn a_paragraph_from_right_to_left_starts_at_the_right_with_its_indent_there() {
+    insta::assert_snapshot!(drawn_with_the_place_of_each_word(vec![paragraph(
+        HEBREW_SENTENCE
+    )]));
 }

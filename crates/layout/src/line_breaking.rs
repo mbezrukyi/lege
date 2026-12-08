@@ -55,7 +55,7 @@ impl UnbrokenWord {
             .fold(Pixels::ZERO, |width, piece| width + piece.width)
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         self.pieces
             .iter()
             .map(|piece| piece.text.as_str())
@@ -67,7 +67,7 @@ impl LineBreaker<'_> {
     pub(crate) fn words_of(
         &self,
         spans: &[Span],
-        size: Pixels,
+        style_of_block: TextStyle,
         characters_before: CharacterCount,
     ) -> Vec<UnbrokenWord> {
         let mut words: Vec<UnbrokenWord> = Vec::new();
@@ -75,9 +75,9 @@ impl LineBreaker<'_> {
         let mut characters = characters_before.0;
         for span in spans {
             let style = TextStyle {
-                size,
                 is_italic: span.is_italic,
                 is_bold: span.is_bold,
+                ..style_of_block
             };
             let mut rest = span.text.as_str();
             while !rest.is_empty() {

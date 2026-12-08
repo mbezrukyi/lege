@@ -4,8 +4,26 @@ mod tree;
 use std::fmt;
 use std::path::Path;
 
-use content::{Chapter, ChapterIndex, LanguageTag};
+use content::{Chapter, ChapterIndex, LanguageTag, PictureFile, PictureHref, PictureSize};
+use imagesize::ImageType;
 use rbook::Epub;
+
+use chapter_content::FilesOfBook;
+
+const PICTURE_TYPES_THAT_CAN_BE_SHOWN: [ImageType; 5] = [
+    ImageType::Png,
+    ImageType::Jpeg,
+    ImageType::Gif,
+    ImageType::Webp,
+    ImageType::Bmp,
+];
+
+const CHARACTER_THAT_NO_TEXT_HOLDS: char = '\0';
+
+struct FilesBesideChapter<'a> {
+    epub: &'a Epub,
+    chapter_href: String,
+}
 
 pub struct Book {
     epub: Epub,
@@ -59,18 +77,49 @@ impl Book {
         let markup = entry.read_str().map_err(|error| ChapterError {
             reason: error.to_string(),
         })?;
-        let chapter_href = entry.href().as_str().to_string();
+        if markup.contains(CHARACTER_THAT_NO_TEXT_HOLDS) {
+            return Err(ChapterError {
+                reason: format!("chapter {} is not text", index.0),
+            });
+        }
+        let files = FilesBesideChapter {
+            epub: &self.epub,
+            chapter_href: entry.href().as_str().to_string(),
+        };
         Ok(chapter_content::read_chapter(
             &markup,
             self.language(),
-            |href| {
-                let stylesheet_href = resolve_href(&chapter_href, href);
-                self.epub
-                    .manifest()
-                    .by_href(&stylesheet_href)
-                    .and_then(|stylesheet| stylesheet.read_str().ok())
-            },
+            &files,
         ))
+    }
+
+    pub fn picture(&self, href: &PictureHref) -> Option<Vec<u8>> {
+        self.epub.manifest().by_href(&href.0)?.read_bytes().ok()
+    }
+}
+
+impl FilesOfBook for FilesBesideChapter<'_> {
+    fn stylesheet(&self, href: &str) -> Option<String> {
+        self.epub
+            .manifest()
+            .by_href(&resolve_href(&self.chapter_href, href))?
+            .read_str()
+            .ok()
+    }
+
+    fn picture(&self, href: &str) -> Option<PictureFile> {
+        let href = PictureHref(resolve_href(&self.chapter_href, href));
+        let bytes = self.epub.manifest().by_href(&href.0)?.read_bytes().ok()?;
+        let picture_type = imagesize::image_type(&bytes).ok()?;
+        if !PICTURE_TYPES_THAT_CAN_BE_SHOWN.contains(&picture_type) {
+            return None;
+        }
+        let size = imagesize::blob_size(&bytes).ok()?;
+        let size = PictureSize {
+            width: u32::try_from(size.width).ok()?,
+            height: u32::try_from(size.height).ok()?,
+        };
+        (size.width > 0 && size.height > 0).then_some(PictureFile { href, size })
     }
 }
 

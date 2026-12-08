@@ -1,9 +1,15 @@
-use content::{Alignment, Block, Chapter, CharacterCount, HeadingLevel, ListItem, ListKind, Span};
+use content::{
+    Alignment, Block, Chapter, CharacterCount, CodeBlock, HeadingLevel, LanguageTag, ListItem,
+    ListKind, Picture, PictureHref, Span, Table,
+};
 
+use crate::code::wrapped_lines;
+use crate::direction::{Direction, direction_of_block};
 use crate::hyphenation::Hyphenator;
 use crate::justification::{LineAlignment, LineFrame, place_words};
-use crate::line_breaking::{LineBreaker, LineWidths};
-use crate::{Measurer, Pixels, TextStyle};
+use crate::line_breaking::{BrokenLine, LineBreaker, LineWidths};
+use crate::table::column_widths;
+use crate::{Measurer, Pixels, TextStyle, Tone, Typeface};
 
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN_IN_CHARACTERS: f32 = 2.0;
@@ -13,6 +19,10 @@ const LIST_INSET_IN_TEXT_SIZES: f32 = 2.0;
 const GAP_AFTER_MARKER_IN_TEXT_SIZES: f32 = 0.4;
 const LARGEST_INSET_IN_FRAME_WIDTHS: f32 = 0.125;
 const BULLET: &str = "\u{2022}";
+const CODE_SIZE_IN_TEXT_SIZES: f32 = 0.9;
+const CHARACTER_THAT_MEASURES_CODE: &str = "m";
+const GAP_BETWEEN_COLUMNS_IN_TEXT_SIZES: f32 = 1.0;
+const CHARACTERS_OF_A_PICTURE: usize = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageSettings {
@@ -40,10 +50,21 @@ pub struct Line {
     pub words: Vec<Word>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedPicture {
+    pub left: Pixels,
+    pub top: Pixels,
+    pub width: Pixels,
+    pub height: Pixels,
+    pub href: PictureHref,
+    pub description_if_it_cannot_be_shown: Option<Line>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {
     pub start: CharacterCount,
     pub lines: Vec<Line>,
+    pub pictures: Vec<PlacedPicture>,
 }
 
 enum Row {
@@ -52,6 +73,11 @@ enum Row {
         height_in_rows: usize,
         start: CharacterCount,
         words: Vec<Word>,
+    },
+    Picture {
+        height_in_rows: usize,
+        start: CharacterCount,
+        picture: PlacedPicture,
     },
 }
 
@@ -65,23 +91,25 @@ struct Geometry {
 
 pub fn lay_out(chapter: &Chapter, settings: &PageSettings, measurer: &dyn Measurer) -> Vec<Page> {
     let geometry = Geometry::new(settings, measurer);
-    let mut flow = Flow {
-        settings,
-        geometry: &geometry,
-        line_breaker: LineBreaker {
-            measurer,
-            hyphenator: Hyphenator::for_language(chapter.language.as_ref()),
-        },
-        rows: Vec::new(),
-        characters: CharacterCount(0),
-        open_lists: 0,
-    };
-    let column = Frame {
-        left: geometry.column_left,
-        width: geometry.column_width,
-    };
-    flow.add_blocks(&chapter.blocks, column, FirstParagraph::Indented);
+    let mut flow = Flow::new(settings, &geometry, measurer, chapter.language.as_ref());
+    flow.add_blocks(&chapter.blocks, geometry.column(), FirstParagraph::Indented);
     let mut pages = pages_of(flow.rows, &geometry);
+    if pages.is_empty() {
+        pages.push(Page::default());
+    }
+    pages
+}
+
+pub fn lay_out_notice(notice: &str, settings: &PageSettings, measurer: &dyn Measurer) -> Vec<Page> {
+    let geometry = Geometry::new(settings, measurer);
+    let mut flow = Flow::new(settings, &geometry, measurer, None);
+    flow.add_grey_centred_text(notice, geometry.column());
+    let rows_above = geometry.rows_on_a_page.saturating_sub(flow.rows.len()) / 2;
+    let mut pages = pages_of(flow.rows, &geometry);
+    pages.truncate(1);
+    for line in pages.iter_mut().flat_map(|page| &mut page.lines) {
+        line.top += geometry.row_height * rows_above as f32;
+    }
     if pages.is_empty() {
         pages.push(Page::default());
     }
@@ -97,11 +125,7 @@ pub fn page_holding(pages: &[Page], characters_from_chapter_start: CharacterCoun
 
 impl Geometry {
     fn new(settings: &PageSettings, measurer: &dyn Measurer) -> Geometry {
-        let body = TextStyle {
-            size: settings.text_size,
-            is_italic: false,
-            is_bold: false,
-        };
+        let body = TextStyle::reading(settings.text_size);
         let character_width =
             measurer.width_of(LOWERCASE_ALPHABET, body) / LOWERCASE_ALPHABET.len() as f32;
         let widest_column =
@@ -120,6 +144,17 @@ impl Geometry {
             rows_on_a_page,
             first_row_top: (settings.window_height - row_height * rows_on_a_page as f32) / 2.0,
         }
+    }
+
+    fn column(&self) -> Frame {
+        Frame {
+            left: self.column_left,
+            width: self.column_width,
+        }
+    }
+
+    fn page_height(&self) -> Pixels {
+        self.row_height * self.rows_on_a_page as f32
     }
 }
 
@@ -148,6 +183,7 @@ struct TextBlock<'a> {
     spans: &'a [Span],
     size: Pixels,
     is_bold: bool,
+    tone: Tone,
     alignment: LineAlignment,
     first_line_indent: Pixels,
 }
@@ -170,7 +206,26 @@ impl Frame {
     }
 }
 
-impl Flow<'_> {
+impl<'a> Flow<'a> {
+    fn new(
+        settings: &'a PageSettings,
+        geometry: &'a Geometry,
+        measurer: &'a dyn Measurer,
+        language: Option<&LanguageTag>,
+    ) -> Flow<'a> {
+        Flow {
+            settings,
+            geometry,
+            line_breaker: LineBreaker {
+                measurer,
+                hyphenator: Hyphenator::for_language(language),
+            },
+            rows: Vec::new(),
+            characters: CharacterCount(0),
+            open_lists: 0,
+        }
+    }
+
     fn add_blocks(&mut self, blocks: &[Block], frame: Frame, first_paragraph: FirstParagraph) {
         for (index, block) in blocks.iter().enumerate() {
             match block {
@@ -182,6 +237,7 @@ impl Flow<'_> {
                             size: self.settings.text_size
                                 * heading_size_in_text_sizes(heading.level),
                             is_bold: true,
+                            tone: Tone::Text,
                             alignment: match heading.alignment {
                                 Alignment::Start => LineAlignment::Start,
                                 Alignment::Centred => LineAlignment::Centred,
@@ -203,6 +259,7 @@ impl Flow<'_> {
                             spans: &paragraph.spans,
                             size: self.settings.text_size,
                             is_bold: false,
+                            tone: Tone::Text,
                             alignment: match paragraph.alignment {
                                 Alignment::Start => LineAlignment::Justified,
                                 Alignment::Centred => LineAlignment::Centred,
@@ -245,8 +302,224 @@ impl Flow<'_> {
                         self.add_gap();
                     }
                 }
+                Block::CodeBlock(code) => self.add_code(code, frame),
+                Block::Table(table) => self.add_table(table, frame),
+                Block::Picture(picture) => self.add_picture(picture, frame),
             }
         }
+    }
+
+    fn add_code(&mut self, code: &CodeBlock, frame: Frame) {
+        let style = TextStyle {
+            typeface: Typeface::Code,
+            ..TextStyle::reading(self.settings.text_size * CODE_SIZE_IN_TEXT_SIZES)
+        };
+        let measurer = self.line_breaker.measurer;
+        let character_width = measurer.width_of(CHARACTER_THAT_MEASURES_CODE, style);
+        let characters_on_a_line = (frame.width / character_width).floor() as usize;
+        self.add_gap();
+        for line in wrapped_lines(&code.text, characters_on_a_line) {
+            let words = if line.text.is_empty() {
+                Vec::new()
+            } else {
+                vec![Word {
+                    left: frame.left,
+                    width: measurer.width_of(&line.text, style),
+                    text: line.text,
+                    style,
+                }]
+            };
+            self.rows.push(Row::Text {
+                height_in_rows: 1,
+                start: CharacterCount(self.characters.0 + line.characters_before),
+                words,
+            });
+        }
+        self.add_gap();
+        self.characters.0 += code.text.chars().count();
+    }
+
+    fn add_table(&mut self, table: &Table, frame: Frame) {
+        let style = TextStyle::reading(self.settings.text_size);
+        let space_width = self.line_breaker.measurer.width_of(" ", style);
+        let column_count = table
+            .rows
+            .iter()
+            .map(|row| row.cells.len())
+            .max()
+            .unwrap_or(0);
+        let mut natural_widths = vec![Pixels::ZERO; column_count];
+        let mut narrowest_widths = vec![Pixels::ZERO; column_count];
+        let mut words_of_rows = Vec::new();
+        for row in &table.rows {
+            let mut words_of_cells = Vec::new();
+            for (column, cell) in row.cells.iter().enumerate() {
+                let words = self
+                    .line_breaker
+                    .words_of(&cell.spans, style, self.characters);
+                self.characters.0 += character_count_of(&cell.spans);
+                let mut natural_width = space_width * words.len().saturating_sub(1) as f32;
+                for word in &words {
+                    natural_width += word.width();
+                    narrowest_widths[column] = narrowest_widths[column].max(word.width());
+                }
+                natural_widths[column] = natural_widths[column].max(natural_width);
+                words_of_cells.push(words);
+            }
+            words_of_rows.push(words_of_cells);
+        }
+        let gap_between_columns = self.settings.text_size * GAP_BETWEEN_COLUMNS_IN_TEXT_SIZES;
+        let room = frame.width - gap_between_columns * column_count.saturating_sub(1) as f32;
+        let widths = column_widths(&natural_widths, &narrowest_widths, room);
+        self.add_gap();
+        for (row, words_of_cells) in table.rows.iter().zip(words_of_rows) {
+            let mut lines_of_row: Vec<(CharacterCount, Vec<Word>)> = Vec::new();
+            let mut left = frame.left;
+            for ((cell, words), width) in row.cells.iter().zip(words_of_cells).zip(&widths) {
+                let direction =
+                    direction_of_block(cell.spans.iter().map(|span| span.text.as_str()));
+                let line_widths = LineWidths {
+                    first: *width,
+                    rest: *width,
+                };
+                let lines = self
+                    .line_breaker
+                    .break_into_lines(words, line_widths, space_width);
+                for (index, line) in lines.into_iter().enumerate() {
+                    let Some(start) = line.words.first().map(|word| word.start) else {
+                        continue;
+                    };
+                    let line_frame = LineFrame {
+                        left,
+                        width: *width,
+                    };
+                    let alignment = match cell.alignment {
+                        Alignment::Start => LineAlignment::Start,
+                        Alignment::Centred => LineAlignment::Centred,
+                        Alignment::End => LineAlignment::End,
+                    };
+                    let words = place_words(line, line_frame, alignment, space_width, direction);
+                    match lines_of_row.get_mut(index) {
+                        Some((_, words_of_line)) => words_of_line.extend(words),
+                        None => lines_of_row.push((start, words)),
+                    }
+                }
+                left += *width + gap_between_columns;
+            }
+            for (start, words) in lines_of_row {
+                self.rows.push(Row::Text {
+                    height_in_rows: 1,
+                    start,
+                    words,
+                });
+            }
+        }
+        self.add_gap();
+    }
+
+    fn add_picture(&mut self, picture: &Picture, frame: Frame) {
+        let start = self.characters;
+        match (&picture.file, &picture.description) {
+            (Some(file), _) => {
+                let own_width = Pixels(file.size.width.max(1) as f32);
+                let own_height = Pixels(file.size.height.max(1) as f32);
+                let scale = (frame.width / own_width)
+                    .min(self.geometry.page_height() / own_height)
+                    .min(1.0);
+                let width = own_width * scale;
+                let height = own_height * scale;
+                let height_in_rows = ((height / self.geometry.row_height).ceil() as usize)
+                    .clamp(1, self.geometry.rows_on_a_page);
+                let description_if_it_cannot_be_shown = picture
+                    .description
+                    .as_deref()
+                    .map(|description| self.one_grey_centred_line(description, frame, start));
+                self.add_gap();
+                self.rows.push(Row::Picture {
+                    height_in_rows,
+                    start,
+                    picture: PlacedPicture {
+                        left: frame.left + (frame.width - width) / 2.0,
+                        top: Pixels::ZERO,
+                        width,
+                        height,
+                        href: file.href.clone(),
+                        description_if_it_cannot_be_shown,
+                    },
+                });
+                self.add_gap();
+            }
+            (None, Some(description)) => {
+                let row_count_before = self.rows.len();
+                self.add_gap();
+                self.add_grey_centred_text(description, frame);
+                self.add_gap();
+                for row in &mut self.rows[row_count_before..] {
+                    if let Row::Text {
+                        start: start_of_line,
+                        ..
+                    } = row
+                    {
+                        *start_of_line = start;
+                    }
+                }
+            }
+            (None, None) => return,
+        }
+        self.characters = CharacterCount(start.0 + CHARACTERS_OF_A_PICTURE);
+    }
+
+    fn one_grey_centred_line(&self, text: &str, frame: Frame, start: CharacterCount) -> Line {
+        let style = TextStyle {
+            tone: Tone::Grey,
+            ..TextStyle::reading(self.settings.text_size)
+        };
+        let spans = [Span {
+            text: text.to_string(),
+            is_italic: false,
+            is_bold: false,
+        }];
+        let line = BrokenLine {
+            words: self.line_breaker.words_of(&spans, style, start),
+            is_last_of_block: true,
+        };
+        let line_frame = LineFrame {
+            left: frame.left,
+            width: frame.width,
+        };
+        let space_width = self.line_breaker.measurer.width_of(" ", style);
+        let direction = direction_of_block([text]);
+        Line {
+            top: Pixels::ZERO,
+            height: self.geometry.row_height,
+            start,
+            words: place_words(
+                line,
+                line_frame,
+                LineAlignment::Centred,
+                space_width,
+                direction,
+            ),
+        }
+    }
+
+    fn add_grey_centred_text(&mut self, text: &str, frame: Frame) {
+        let spans = [Span {
+            text: text.to_string(),
+            is_italic: false,
+            is_bold: false,
+        }];
+        self.add_text(
+            TextBlock {
+                spans: &spans,
+                size: self.settings.text_size,
+                is_bold: false,
+                tone: Tone::Grey,
+                alignment: LineAlignment::Centred,
+                first_line_indent: Pixels::ZERO,
+            },
+            frame,
+        );
     }
 
     fn add_list_item(&mut self, item: &ListItem, marker: &str, frame: Frame) {
@@ -254,11 +527,7 @@ impl Flow<'_> {
         let item_frame = frame.inset_by(inset, Pixels::ZERO);
         let row_count_before = self.rows.len();
         self.add_blocks(&item.blocks, item_frame, FirstParagraph::BesideMarker);
-        let style = TextStyle {
-            size: self.settings.text_size,
-            is_italic: false,
-            is_bold: false,
-        };
+        let style = TextStyle::reading(self.settings.text_size);
         let width = self.line_breaker.measurer.width_of(marker, style);
         let gap_after_marker = self.settings.text_size * GAP_AFTER_MARKER_IN_TEXT_SIZES;
         let first_line_of_item =
@@ -266,7 +535,7 @@ impl Flow<'_> {
                 .iter_mut()
                 .find_map(|row| match row {
                     Row::Text { words, .. } => Some(words),
-                    Row::Gap => None,
+                    Row::Gap | Row::Picture { .. } => None,
                 });
         if let Some(words) = first_line_of_item {
             words.insert(
@@ -287,23 +556,27 @@ impl Flow<'_> {
     }
 
     fn add_gap(&mut self) {
-        if matches!(self.rows.last(), Some(Row::Text { .. })) {
+        if !matches!(self.rows.last(), None | Some(Row::Gap)) {
             self.rows.push(Row::Gap);
         }
     }
 
     fn add_text(&mut self, block: TextBlock<'_>, frame: Frame) {
+        let style = TextStyle {
+            tone: block.tone,
+            ..TextStyle::reading(block.size)
+        };
         let space_width = self.line_breaker.measurer.width_of(
             " ",
             TextStyle {
-                size: block.size,
-                is_italic: false,
                 is_bold: block.is_bold,
+                ..style
             },
         );
+        let direction = direction_of_block(block.spans.iter().map(|span| span.text.as_str()));
         let words = self
             .line_breaker
-            .words_of(block.spans, block.size, self.characters);
+            .words_of(block.spans, style, self.characters);
         let lines = self.line_breaker.break_into_lines(
             words,
             LineWidths {
@@ -325,21 +598,24 @@ impl Flow<'_> {
                 continue;
             };
             let line_frame = LineFrame {
-                left: frame.left + indent,
+                left: match direction {
+                    Direction::LeftToRight => frame.left + indent,
+                    Direction::RightToLeft => frame.left,
+                },
                 width: frame.width - indent,
             };
             self.rows.push(Row::Text {
                 height_in_rows,
                 start,
-                words: place_words(line, line_frame, block.alignment, space_width),
+                words: place_words(line, line_frame, block.alignment, space_width, direction),
             });
         }
-        self.characters.0 += block
-            .spans
-            .iter()
-            .map(|span| span.text.chars().count())
-            .sum::<usize>();
+        self.characters.0 += character_count_of(block.spans);
     }
+}
+
+fn character_count_of(spans: &[Span]) -> usize {
+    spans.iter().map(|span| span.text.chars().count()).sum()
 }
 
 fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
@@ -347,37 +623,56 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
     let mut open_page: Option<Page> = None;
     let mut used_rows = 0;
     for row in rows {
-        match row {
+        let (height_in_rows, start) = match &row {
             Row::Gap => {
                 if open_page.is_some() {
                     used_rows += 1;
                 }
+                continue;
             }
             Row::Text {
                 height_in_rows,
                 start,
-                words,
-            } => {
-                if used_rows + height_in_rows > geometry.rows_on_a_page {
-                    pages.extend(open_page.take());
-                }
-                let page = open_page.get_or_insert_with(|| {
-                    used_rows = 0;
-                    Page {
-                        start,
-                        lines: Vec::new(),
-                    }
-                });
-                let height = geometry.row_height * height_in_rows as f32;
-                page.lines.push(Line {
-                    top: geometry.first_row_top + geometry.row_height * used_rows as f32,
-                    height,
-                    start,
-                    words,
-                });
-                used_rows += height_in_rows;
+                ..
             }
+            | Row::Picture {
+                height_in_rows,
+                start,
+                ..
+            } => (*height_in_rows, *start),
+        };
+        if used_rows + height_in_rows > geometry.rows_on_a_page {
+            pages.extend(open_page.take());
         }
+        let page = open_page.get_or_insert_with(|| {
+            used_rows = 0;
+            Page {
+                start,
+                ..Page::default()
+            }
+        });
+        let top = geometry.first_row_top + geometry.row_height * used_rows as f32;
+        let height = geometry.row_height * height_in_rows as f32;
+        match row {
+            Row::Gap => {}
+            Row::Text { words, .. } => page.lines.push(Line {
+                top,
+                height,
+                start,
+                words,
+            }),
+            Row::Picture { picture, .. } => page.pictures.push(PlacedPicture {
+                top: top + (height - picture.height) / 2.0,
+                description_if_it_cannot_be_shown: picture.description_if_it_cannot_be_shown.map(
+                    |description| Line {
+                        top: top + (height - description.height) / 2.0,
+                        ..description
+                    },
+                ),
+                ..picture
+            }),
+        }
+        used_rows += height_in_rows;
     }
     pages.extend(open_page);
     pages

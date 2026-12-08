@@ -2,7 +2,7 @@ use content::{CharacterCount, LanguageTag, Span};
 
 use super::{LineBreaker, LineWidths};
 use crate::hyphenation::Hyphenator;
-use crate::{FixedWidthMeasurer, Pixels};
+use crate::{FixedWidthMeasurer, Pixels, TextStyle};
 
 const SIZE: Pixels = Pixels(10.0);
 const SPACE_WIDTH: Pixels = Pixels(5.0);
@@ -35,7 +35,7 @@ fn lines_of(spans: &[Span], widths: LineWidths, hyphenator: Hyphenator) -> Vec<S
         measurer: &FixedWidthMeasurer,
         hyphenator,
     };
-    let words = line_breaker.words_of(spans, SIZE, CharacterCount(0));
+    let words = line_breaker.words_of(spans, TextStyle::reading(SIZE), CharacterCount(0));
     line_breaker
         .break_into_lines(words, widths, SPACE_WIDTH)
         .into_iter()

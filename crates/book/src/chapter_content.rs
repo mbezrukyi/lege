@@ -1,6 +1,6 @@
 use content::{
-    Alignment, Block, BlockQuote, Chapter, Heading, HeadingLevel, LanguageTag, List, ListItem,
-    ListKind, Paragraph, Span,
+    Alignment, Block, BlockQuote, Chapter, CodeBlock, Heading, HeadingLevel, LanguageTag, List,
+    ListItem, ListKind, Paragraph, Picture, PictureFile, Span, Table, TableCell, TableRow,
 };
 use css::{Element, Styles, TextAlign};
 
@@ -13,6 +13,7 @@ const BLOCK_ELEMENTS: &[&str] = &[
     "blockquote",
     "body",
     "br",
+    "caption",
     "dd",
     "div",
     "dl",
@@ -43,6 +44,14 @@ const BLOCK_ELEMENTS: &[&str] = &[
 ];
 
 const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template", "title"];
+const TABLE_CELL_ELEMENTS: &[&str] = &["td", "th"];
+const SPACES_OF_A_TAB: &str = "    ";
+const LINE_BREAK: char = '\n';
+
+pub(crate) trait FilesOfBook {
+    fn stylesheet(&self, href: &str) -> Option<String>;
+    fn picture(&self, href: &str) -> Option<PictureFile>;
+}
 
 #[derive(Clone, Copy)]
 struct TreeElement<'a> {
@@ -76,6 +85,7 @@ impl Element for TreeElement<'_> {
 
 struct ContentBuilder<'a> {
     tree: &'a Tree,
+    files: &'a dyn FilesOfBook,
     styles: Styles,
     blocks: Vec<Block>,
     items_of_open_list: Option<Vec<ListItem>>,
@@ -87,13 +97,14 @@ struct ContentBuilder<'a> {
 pub(crate) fn read_chapter(
     markup: &str,
     language_of_book: Option<LanguageTag>,
-    read_stylesheet: impl Fn(&str) -> Option<String>,
+    files: &dyn FilesOfBook,
 ) -> Chapter {
     let tree = Tree::parse(markup);
     let mut styles = Styles::default();
-    add_stylesheets(&tree, tree.root(), &mut styles, &read_stylesheet);
+    add_stylesheets(&tree, tree.root(), &mut styles, files);
     let mut builder = ContentBuilder {
         tree: &tree,
+        files,
         styles,
         blocks: Vec::new(),
         items_of_open_list: None,
@@ -119,12 +130,7 @@ fn language_of_chapter(tree: &Tree) -> Option<LanguageTag> {
         .map(|language| LanguageTag(language.to_string()))
 }
 
-fn add_stylesheets(
-    tree: &Tree,
-    id: NodeId,
-    styles: &mut Styles,
-    read_stylesheet: &impl Fn(&str) -> Option<String>,
-) {
+fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn FilesOfBook) {
     match tree.name(id) {
         Some("link") => {
             let is_stylesheet = tree.attribute(id, "rel").is_some_and(|relations| {
@@ -133,7 +139,9 @@ fn add_stylesheets(
                     .any(|relation| relation.eq_ignore_ascii_case("stylesheet"))
             });
             if is_stylesheet
-                && let Some(css_text) = tree.attribute(id, "href").and_then(read_stylesheet)
+                && let Some(css_text) = tree
+                    .attribute(id, "href")
+                    .and_then(|href| files.stylesheet(href))
             {
                 styles.add_stylesheet(&css_text);
             }
@@ -142,7 +150,7 @@ fn add_stylesheets(
         _ => {}
     }
     for child in &tree.node(id).children {
-        add_stylesheets(tree, *child, styles, read_stylesheet);
+        add_stylesheets(tree, *child, styles, files);
     }
 }
 
@@ -159,6 +167,10 @@ impl ContentBuilder<'_> {
                     "ul" => self.visit_list(id, ListKind::Bulleted),
                     "ol" => self.visit_list(id, ListKind::Numbered),
                     "li" if self.items_of_open_list.is_some() => self.visit_list_item(id),
+                    "pre" => self.visit_code_block(id),
+                    "table" => self.visit_table(id),
+                    "img" => self.visit_picture(id, "src"),
+                    "image" => self.visit_picture(id, "href"),
                     name if BLOCK_ELEMENTS.contains(&name) => self.visit_plain_block(id, name),
                     _ => self.visit_children(id),
                 }
@@ -223,6 +235,99 @@ impl ContentBuilder<'_> {
                     items.push(ListItem { blocks });
                 }
             }
+        }
+    }
+
+    fn visit_code_block(&mut self, id: NodeId) {
+        self.close_block();
+        let mut text = String::new();
+        self.collect_code(id, &mut text);
+        let text = text
+            .strip_prefix(LINE_BREAK)
+            .unwrap_or(&text)
+            .trim_end()
+            .replace('\t', SPACES_OF_A_TAB)
+            .replace('\r', "");
+        if !text.trim().is_empty() {
+            self.blocks.push(Block::CodeBlock(CodeBlock { text }));
+        }
+    }
+
+    fn collect_code(&self, id: NodeId, text: &mut String) {
+        match &self.tree.node(id).kind {
+            NodeKind::Text(own) => text.push_str(own),
+            NodeKind::Element { name, .. } if name == "br" => text.push(LINE_BREAK),
+            NodeKind::Element { .. } => {
+                for child in &self.tree.node(id).children {
+                    self.collect_code(*child, text);
+                }
+            }
+        }
+    }
+
+    fn visit_table(&mut self, id: NodeId) {
+        self.close_block();
+        let items_outside = self.items_of_open_list.take();
+        let heading_outside = self.open_heading.take();
+        let mut rows = Vec::new();
+        self.collect_rows(id, &mut rows);
+        self.items_of_open_list = items_outside;
+        self.open_heading = heading_outside;
+        if !rows.is_empty() {
+            self.blocks.push(Block::Table(Table { rows }));
+        }
+    }
+
+    fn collect_rows(&mut self, id: NodeId, rows: &mut Vec<TableRow>) {
+        for child in &self.tree.node(id).children {
+            match self.tree.name(*child) {
+                Some("tr") => {
+                    let cells: Vec<TableCell> = self
+                        .tree
+                        .node(*child)
+                        .children
+                        .iter()
+                        .filter(|cell| {
+                            self.tree
+                                .name(**cell)
+                                .is_some_and(|name| TABLE_CELL_ELEMENTS.contains(&name))
+                        })
+                        .map(|cell| {
+                            let mut flattened = TableCell::default();
+                            flatten_into_cell(self.blocks_inside(*cell), &mut flattened);
+                            flattened
+                        })
+                        .collect();
+                    if !cells.is_empty() {
+                        rows.push(TableRow { cells });
+                    }
+                }
+                Some("caption") => self.visit_plain_block(*child, "caption"),
+                Some(_) => self.collect_rows(*child, rows),
+                None => {}
+            }
+        }
+    }
+
+    fn visit_picture(&mut self, id: NodeId, attribute_with_href: &str) {
+        self.close_block();
+        let file = self
+            .tree
+            .attribute(id, attribute_with_href)
+            .and_then(|href| self.files.picture(href));
+        let description = self
+            .tree
+            .attribute(id, "alt")
+            .map(|description| {
+                description
+                    .split_whitespace()
+                    .collect::<Vec<&str>>()
+                    .join(" ")
+            })
+            .filter(|description| !description.is_empty());
+        if file.is_some() || description.is_some() {
+            self.blocks
+                .push(Block::Picture(Picture { file, description }));
         }
     }
 
@@ -293,6 +398,56 @@ impl ContentBuilder<'_> {
             }),
             None => Block::Paragraph(Paragraph { alignment, spans }),
         });
+    }
+}
+
+fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
+    for block in blocks {
+        match block {
+            Block::Heading(Heading {
+                alignment, spans, ..
+            })
+            | Block::Paragraph(Paragraph { alignment, spans }) => {
+                match cell.spans.last_mut() {
+                    Some(last) => last.text.push(' '),
+                    None => cell.alignment = alignment,
+                }
+                cell.spans.extend(spans);
+            }
+            Block::BlockQuote(BlockQuote { blocks }) => flatten_into_cell(blocks, cell),
+            Block::List(list) => {
+                for item in list.items {
+                    flatten_into_cell(item.blocks, cell);
+                }
+            }
+            Block::CodeBlock(code) => flatten_into_cell(
+                vec![Block::Paragraph(Paragraph {
+                    alignment: Alignment::Start,
+                    spans: vec![Span {
+                        text: code
+                            .text
+                            .split_whitespace()
+                            .collect::<Vec<&str>>()
+                            .join(" "),
+                        is_italic: false,
+                        is_bold: false,
+                    }],
+                })],
+                cell,
+            ),
+            Block::Table(table) => {
+                for inner_cell in table.rows.into_iter().flat_map(|row| row.cells) {
+                    flatten_into_cell(
+                        vec![Block::Paragraph(Paragraph {
+                            alignment: inner_cell.alignment,
+                            spans: inner_cell.spans,
+                        })],
+                        cell,
+                    );
+                }
+            }
+            Block::Picture(_) => {}
+        }
     }
 }
 

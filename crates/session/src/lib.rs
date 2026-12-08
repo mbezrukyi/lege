@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use book::Book;
 pub use book::OpenError;
-use content::{ChapterIndex, CharacterCount};
+use content::{ChapterIndex, CharacterCount, PictureHref};
 use layout::{Page, PageSettings, Pixels, page_holding};
 
 pub use job::{Job, WorkResult};
@@ -45,6 +45,17 @@ pub struct Response {
 pub struct View<'a> {
     pub title: &'a str,
     pub page: Option<&'a Page>,
+}
+
+#[derive(Clone)]
+pub struct Pictures {
+    book: Arc<Book>,
+}
+
+impl Pictures {
+    pub fn bytes_of(&self, href: &PictureHref) -> Option<Vec<u8>> {
+        self.book.picture(href)
+    }
 }
 
 struct ShownChapter {
@@ -101,6 +112,12 @@ impl Session {
                 .shown
                 .as_ref()
                 .and_then(|shown| shown.pages.get(shown.page)),
+        }
+    }
+
+    pub fn pictures(&self) -> Pictures {
+        Pictures {
+            book: self.book.clone(),
         }
     }
 

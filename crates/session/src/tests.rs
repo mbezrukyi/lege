@@ -18,8 +18,12 @@ struct Reader {
 
 impl Reader {
     fn open() -> Reader {
+        Reader::open_book("three-chapters")
+    }
+
+    fn open_book(test_book_name: &str) -> Reader {
         let mut reader = Reader {
-            session: Session::open(&test_book::zipped("three-chapters")).unwrap(),
+            session: Session::open(&test_book::zipped(test_book_name)).unwrap(),
         };
         reader.send(Event::Resized(WINDOW));
         reader
@@ -42,13 +46,27 @@ impl Reader {
     }
 
     fn first_line(&self) -> String {
+        self.lines().remove(0)
+    }
+
+    fn lines(&self) -> Vec<String> {
         let page = self.session.view().page.unwrap();
-        let words: Vec<&str> = page.lines[0]
-            .words
+        page.lines
             .iter()
-            .map(|word| word.text.as_str())
-            .collect();
-        words.join(" ")
+            .map(|line| {
+                let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
+                words.join(" ")
+            })
+            .collect()
+    }
+
+    fn turn_to_the_page_that_starts_with(&mut self, first_line: &str) {
+        let mut turned_pages = 0;
+        while self.first_line() != first_line {
+            self.press("j");
+            turned_pages += 1;
+            assert!(turned_pages < 50, "no page starts with {first_line}");
+        }
     }
 }
 
@@ -151,4 +169,28 @@ fn a_result_laid_out_for_an_old_window_size_is_dropped() {
     let fresh = second.jobs.remove(0).run(&FixedWidthMeasurer);
     session.handle(Event::WorkFinished(fresh), Instant::now());
     assert!(session.view().page.is_some());
+}
+
+#[test]
+fn a_chapter_that_cannot_be_read_is_one_page_that_says_so() {
+    let mut reader = Reader::open_book("code-tables-pictures");
+    reader.turn_to_the_page_that_starts_with("The Log");
+    reader.turn_to_the_page_that_starts_with("this chapter cannot be read");
+    assert_eq!(reader.lines().len(), 1);
+    let chapter_start = reader.session.view().page.unwrap().start;
+    assert_eq!(chapter_start.0, 0);
+    reader.press("j");
+    assert_ne!(reader.first_line(), "this chapter cannot be read");
+    reader.press("k");
+    assert_eq!(reader.first_line(), "this chapter cannot be read");
+    reader.press("k");
+    assert_ne!(reader.first_line(), "this chapter cannot be read");
+}
+
+#[test]
+fn the_bytes_of_a_picture_of_the_page_come_from_the_session() {
+    let reader = Reader::open_book("code-tables-pictures");
+    let page = reader.session.view().page.unwrap();
+    let bytes = reader.session.pictures().bytes_of(&page.pictures[0].href);
+    assert!(bytes.is_some_and(|bytes| bytes.starts_with(b"\x89PNG")));
 }

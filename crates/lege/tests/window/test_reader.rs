@@ -72,6 +72,16 @@ impl TestReader {
                         words.join(" ")
                     ));
                 }
+                for picture in &page.pictures {
+                    text.push_str(&format!(
+                        "top {:>4} from {:>4} to {:>4}  picture {} high, {}\n",
+                        picture.top.0.round(),
+                        picture.left.0.round(),
+                        (picture.left + picture.width).0.round(),
+                        picture.height.0.round(),
+                        picture.href.0
+                    ));
+                }
                 text
             })
             .unwrap()
@@ -103,5 +113,5 @@ impl TestReader {
     }
 }
 
-const DRAWS_TO_SETTLE: usize = 2;
+const DRAWS_TO_SETTLE: usize = 3;
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;
