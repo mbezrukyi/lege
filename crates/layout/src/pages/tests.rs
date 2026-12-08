@@ -124,7 +124,7 @@ fn no_line_is_cut_by_the_vertical_margin() {
 }
 
 #[test]
-fn a_paragraph_is_justified_with_an_indent_and_no_gap_before_it() {
+fn every_paragraph_is_justified_with_an_indent_and_no_gap_before_it() {
     insta::assert_snapshot!(drawn_in_a_tall_window(vec![
         paragraph(SENTENCE),
         paragraph(SENTENCE),

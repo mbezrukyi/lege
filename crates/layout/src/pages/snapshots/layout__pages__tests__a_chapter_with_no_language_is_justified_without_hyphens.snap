@@ -3,6 +3,6 @@ source: crates/layout/src/pages/tests.rs
 expression: "drawn(&lay_out(&chapter, &TALL_WINDOW, &FixedWidthMeasurer))"
 ---
 page 0, from character 0
-  top    20 from   125 to   275  Nobody remembered when the
+  top    20 from   137 to   275  Nobody remembered when the
   top    40 from   125 to   275  extraordinarily patient
   top    60 from   125 to   275  harbourmaster had disappeared.

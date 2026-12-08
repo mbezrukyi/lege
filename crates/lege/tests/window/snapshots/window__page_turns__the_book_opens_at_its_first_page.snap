@@ -3,9 +3,9 @@ source: crates/lege/tests/window/page_turns.rs
 expression: reader.lines_of_the_page()
 ---
 top   63 from  123 to  309  The Harbour
-top  141 from  123 to  777  Paragraph 1 of the harbour. A boy sat on a coil of rope and counted the masts,
-top  167 from  123 to  777  as he had done every day since the spring. The wind came round to the west
-top  193 from  123 to  545  before noon and brought the smell of rain with it.
+top  141 from  145 to  777  Paragraph 1 of the harbour. A boy sat on a coil of rope and counted the
+top  167 from  123 to  777  masts, as he had done every day since the spring. The wind came round to
+top  193 from  123 to  620  the west before noon and brought the smell of rain with it.
 top  220 from  145 to  777  Paragraph 2 of the harbour. Nobody in the town could say when the old
 top  246 from  123 to  777  captain would sail again, though everyone had an opinion. By evening the
 top  272 from  123 to  766  lamps were lit along the quay, and the water under them was black and still.

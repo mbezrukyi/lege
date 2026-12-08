@@ -3,15 +3,15 @@ source: crates/layout/src/pages/tests.rs
 expression: "drawn_in_a_tall_window(vec![paragraph(SENTENCE),\nBlock::BlockQuote(BlockQuote\n{ blocks: vec![paragraph(SENTENCE), paragraph(SENTENCE)], }),\nparagraph(SENTENCE),])"
 ---
 page 0, from character 0
-  top    20 from   125 to   275  The gulls walked along the
+  top    20 from   137 to   275  The gulls walked along the
   top    40 from   125 to   275  harbour wall as if they owned
   top    60 from   125 to   140  it.
-  top   100 from   140 to   260  The gulls walked along
-  top   120 from   140 to   260  the harbour wall as if
-  top   140 from   140 to   210  they owned it.
+  top   100 from   152 to   260  The gulls walked
+  top   120 from   140 to   260  along the harbour wall
+  top   140 from   140 to   240  as if they owned it.
   top   160 from   152 to   260  The gulls walked
   top   180 from   140 to   260  along the harbour wall
   top   200 from   140 to   240  as if they owned it.
-  top   240 from   125 to   275  The gulls walked along the
+  top   240 from   137 to   275  The gulls walked along the
   top   260 from   125 to   275  harbour wall as if they owned
   top   280 from   125 to   140  it.

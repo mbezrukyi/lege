@@ -3,6 +3,6 @@ source: crates/layout/src/pages/tests.rs
 expression: "drawn_in_a_tall_window(vec![paragraph(SENTENCE_OF_LONG_WORDS)])"
 ---
 page 0, from character 0
-  top    20 from   125 to   275  Nobody remembered when the ex-
-  top    40 from   125 to   275  traordinarily patient harbour-
-  top    60 from   125 to   240  master had disappeared.
+  top    20 from   137 to   275  Nobody remembered when the
+  top    40 from   125 to   275  extraordinarily patient har-
+  top    60 from   125 to   260  bourmaster had disappeared.

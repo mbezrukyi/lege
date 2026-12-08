@@ -4,7 +4,7 @@ expression: "drawn(&lay_out(&chapter(), &SETTINGS, &FixedWidthMeasurer))"
 ---
 page 0, from character 0
   top    20 from   125 to   213  The Harbour
-  top    80 from   125 to   275  The gulls walked along the
+  top    80 from   137 to   275  The gulls walked along the
   top   100 from   125 to   275  harbour wall as if they owned
   top   120 from   125 to   140  it.
   top   140 from   137 to   275  The gulls walked along the

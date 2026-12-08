@@ -80,7 +80,7 @@ pub fn lay_out(chapter: &Chapter, settings: &PageSettings, measurer: &dyn Measur
         left: geometry.column_left,
         width: geometry.column_width,
     };
-    flow.add_blocks(&chapter.blocks, column);
+    flow.add_blocks(&chapter.blocks, column, FirstParagraph::Indented);
     let mut pages = pages_of(flow.rows, &geometry);
     if pages.is_empty() {
         pages.push(Page::default());
@@ -138,6 +138,12 @@ struct Frame {
     width: Pixels,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstParagraph {
+    Indented,
+    BesideMarker,
+}
+
 struct TextBlock<'a> {
     spans: &'a [Span],
     size: Pixels,
@@ -165,9 +171,8 @@ impl Frame {
 }
 
 impl Flow<'_> {
-    fn add_blocks(&mut self, blocks: &[Block], frame: Frame) {
-        let mut follows_paragraph = false;
-        for block in blocks {
+    fn add_blocks(&mut self, blocks: &[Block], frame: Frame, first_paragraph: FirstParagraph) {
+        for (index, block) in blocks.iter().enumerate() {
             match block {
                 Block::Heading(heading) => {
                     self.add_gap();
@@ -189,7 +194,10 @@ impl Flow<'_> {
                     self.add_gap();
                 }
                 Block::Paragraph(paragraph) => {
-                    let is_indented = follows_paragraph && paragraph.alignment == Alignment::Start;
+                    let sits_beside_marker =
+                        index == 0 && first_paragraph == FirstParagraph::BesideMarker;
+                    let is_indented =
+                        paragraph.alignment == Alignment::Start && !sits_beside_marker;
                     self.add_text(
                         TextBlock {
                             spans: &paragraph.spans,
@@ -212,7 +220,11 @@ impl Flow<'_> {
                 Block::BlockQuote(quote) => {
                     let inset = self.inset_of(frame, BLOCK_QUOTE_INSET_IN_TEXT_SIZES);
                     self.add_gap();
-                    self.add_blocks(&quote.blocks, frame.inset_by(inset, inset));
+                    self.add_blocks(
+                        &quote.blocks,
+                        frame.inset_by(inset, inset),
+                        FirstParagraph::Indented,
+                    );
                     self.add_gap();
                 }
                 Block::List(list) => {
@@ -234,7 +246,6 @@ impl Flow<'_> {
                     }
                 }
             }
-            follows_paragraph = matches!(block, Block::Paragraph(_));
         }
     }
 
@@ -242,7 +253,7 @@ impl Flow<'_> {
         let inset = self.inset_of(frame, LIST_INSET_IN_TEXT_SIZES);
         let item_frame = frame.inset_by(inset, Pixels::ZERO);
         let row_count_before = self.rows.len();
-        self.add_blocks(&item.blocks, item_frame);
+        self.add_blocks(&item.blocks, item_frame, FirstParagraph::BesideMarker);
         let style = TextStyle {
             size: self.settings.text_size,
             is_italic: false,
