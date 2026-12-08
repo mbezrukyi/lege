@@ -16,6 +16,11 @@ The book the user read most recently. The application opens it when it starts wi
 
 _Avoid_: Current book, previous book
 
+**Saved state**:
+What the application writes to disk to remember between runs: for each book its place and marks, and for all books the text size and the theme.
+
+_Avoid_: State, session data, history
+
 **Recent books**:
 The list of every book the user has opened, most recent first. It opens on a key over the page.
 
