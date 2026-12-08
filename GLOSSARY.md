@@ -117,6 +117,11 @@ The mode in which a cursor sits in the text of the page and Vim motions select t
 
 _Avoid_: Selection mode, caret mode
 
+**Session**:
+What one window is doing while it runs: its book, the place, the mode, the open box and the pending key. It lives only as long as the window.
+
+_Avoid_: Reader, state, context
+
 **Pending key**:
 A key that waits for a second key, such as `m` before the letter of a mark.
 
