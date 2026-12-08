@@ -11,6 +11,11 @@ An EPUB file the application opens to read.
 
 _Avoid_: Document, file
 
+**Content**:
+A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks and pictures, with spans of italic, bold and link. It holds no HTML and no CSS.
+
+_Avoid_: Document, tree, markup, DOM
+
 **Last book**:
 The book the user read most recently. The application opens it when it starts with no file.
 
