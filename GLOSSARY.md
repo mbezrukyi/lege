@@ -12,7 +12,7 @@ An EPUB file the application opens to read.
 _Avoid_: Document, file
 
 **Content**:
-A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks, pictures and blank lines, with spans of italic, bold and link. It holds no HTML and no CSS.
+A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks, pictures, blank lines and horizontal rules, with spans of italic, bold and link. It holds no HTML and no CSS.
 
 _Avoid_: Document, tree, markup, DOM
 
@@ -20,6 +20,11 @@ _Avoid_: Document, tree, markup, DOM
 An empty row that the book puts between two blocks of text, to set apart an example, a stanza or a scene.
 
 _Avoid_: Empty line, spacer, gap, scene break
+
+**Horizontal rule**:
+A short line that the book draws between two blocks of text, most often between two scenes.
+
+_Avoid_: Rule, divider, separator, scene break
 
 **Last book**:
 The book the user read most recently. The application opens it when it starts with no file.
