@@ -1,0 +1,8 @@
+---
+source: crates/layout/src/line_breaking/tests.rs
+expression: "lines_of(&[plain(\"an un\"), italic(\"break\"), plain(\"able word\")], Pixels(70.0),\nPixels::ZERO)"
+---
+[
+    "0: an@0 un@15 break@25 able@50",
+    "15: word@0",
+]

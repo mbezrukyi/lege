@@ -1,0 +1,9 @@
+---
+source: crates/layout/src/line_breaking/tests.rs
+expression: "lines_of(&[plain(\"one two three four five\")], Pixels(60.0), Pixels::ZERO)"
+---
+[
+    "0: one@0 two@20",
+    "8: three@0 four@30",
+    "19: five@0",
+]

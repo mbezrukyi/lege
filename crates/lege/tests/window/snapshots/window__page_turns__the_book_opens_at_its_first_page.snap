@@ -1,0 +1,24 @@
+---
+source: crates/lege/tests/window/page_turns.rs
+expression: reader.lines_of_the_page()
+---
+top   63 left  123  The Harbour
+top  141 left  123  Paragraph 1 of the harbour. A boy sat on a coil of rope and counted the masts,
+top  167 left  123  as he had done every day since the spring. The wind came round to the west
+top  193 left  123  before noon and brought the smell of rain with it.
+top  220 left  145  Paragraph 2 of the harbour. Nobody in the town could say when the old
+top  246 left  123  captain would sail again, though everyone had an opinion. By evening the
+top  272 left  123  lamps were lit along the quay, and the water under them was black and still.
+top  298 left  145  Paragraph 3 of the harbour. The wind came round to the west before noon
+top  324 left  123  and brought the smell of rain with it. The harbour lay quiet under a grey
+top  350 left  123  morning sky, and the gulls walked along the wall as if they owned it.
+top  376 left  145  Paragraph 4 of the harbour. By evening the lamps were lit along the quay,
+top  402 left  123  and the water under them was black and still. A boy sat on a coil of rope and
+top  428 left  123  counted the masts, as he had done every day since the spring.
+top  454 left  145  Paragraph 5 of the harbour. The harbour lay quiet under a grey morning
+top  481 left  123  sky, and the gulls walked along the wall as if they owned it. Nobody in the
+top  507 left  123  town could say when the old captain would sail again, though everyone had
+top  533 left  123  an opinion.
+top  559 left  145  Paragraph 6 of the harbour. A boy sat on a coil of rope and counted the
+top  585 left  123  masts, as he had done every day since the spring. The wind came round to
+top  611 left  123  the west before noon and brought the smell of rain with it.

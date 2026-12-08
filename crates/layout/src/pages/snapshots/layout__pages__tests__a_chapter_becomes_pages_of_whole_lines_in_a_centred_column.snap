@@ -1,0 +1,23 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn(&lay_out(&chapter(), &SETTINGS, &FixedWidthMeasurer))"
+---
+page 0, from character 0
+  top    20 left   125  The Harbour
+  top    80 left   125  The gulls walked along the
+  top   100 left   125  harbour wall as if they owned
+  top   120 left   125  it.
+  top   140 left   137  The gulls walked along the
+  top   160 left   125  harbour wall as if they owned
+page 1, from character 128
+  top    20 left   125  it.
+  top    40 left   137  The gulls walked along the
+  top    60 left   125  harbour wall as if they owned
+  top    80 left   125  it.
+  top   100 left   137  The gulls walked along the
+  top   120 left   125  harbour wall as if they owned
+  top   140 left   125  it.
+  top   160 left   137  The gulls walked along the
+page 2, from character 278
+  top    20 left   125  harbour wall as if they owned
+  top    40 left   125  it.

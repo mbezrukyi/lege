@@ -1,0 +1,49 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>very</em> <b>fast</b>.</p>\")"
+---
+Chapter {
+    blocks: [
+        Paragraph(
+            Paragraph {
+                spans: [
+                    Span {
+                        text: "The ",
+                        is_italic: false,
+                        is_bold: false,
+                    },
+                    Span {
+                        text: "Arrow",
+                        is_italic: true,
+                        is_bold: false,
+                    },
+                    Span {
+                        text: " was ",
+                        is_italic: false,
+                        is_bold: false,
+                    },
+                    Span {
+                        text: "very",
+                        is_italic: true,
+                        is_bold: false,
+                    },
+                    Span {
+                        text: " ",
+                        is_italic: false,
+                        is_bold: false,
+                    },
+                    Span {
+                        text: "fast",
+                        is_italic: false,
+                        is_bold: true,
+                    },
+                    Span {
+                        text: ".",
+                        is_italic: false,
+                        is_bold: false,
+                    },
+                ],
+            },
+        ),
+    ],
+}

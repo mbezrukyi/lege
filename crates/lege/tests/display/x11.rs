@@ -1,0 +1,63 @@
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
+
+use crate::{Display, KilledOnDrop, a_book_opens_a_page_turns_and_lege_quits, output_of};
+
+struct HeadlessX11 {
+    display_name: String,
+    _server: KilledOnDrop,
+}
+
+impl HeadlessX11 {
+    fn start() -> HeadlessX11 {
+        let mut server = Command::new("Xvfb")
+            .args([
+                "-displayfd",
+                "1",
+                "-screen",
+                "0",
+                "1280x800x24",
+                "-nolisten",
+                "tcp",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut display_number = String::new();
+        BufReader::new(server.stdout.take().unwrap())
+            .read_line(&mut display_number)
+            .unwrap();
+        HeadlessX11 {
+            display_name: format!(":{}", display_number.trim()),
+            _server: KilledOnDrop(server),
+        }
+    }
+}
+
+impl Display for HeadlessX11 {
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .env("DISPLAY", &self.display_name)
+            .env_remove("WAYLAND_DISPLAY");
+        command
+    }
+
+    fn press(&self, key: &str) {
+        let pressed = self.command("xdotool").args(["key", key]).status().unwrap();
+        assert!(pressed.success());
+    }
+
+    fn pixels(&self) -> Option<Vec<u8>> {
+        output_of(
+            self.command("import")
+                .args(["-window", "root", "-depth", "8", "rgb:-"]),
+        )
+    }
+}
+
+#[test]
+fn on_x11_a_book_opens_a_page_turns_and_lege_quits() {
+    a_book_opens_a_page_turns_and_lege_quits(&HeadlessX11::start());
+}

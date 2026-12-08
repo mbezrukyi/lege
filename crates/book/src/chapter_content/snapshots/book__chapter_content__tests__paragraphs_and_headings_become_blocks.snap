@@ -1,0 +1,42 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<div><p>Nobody slept.</p></div>\")"
+---
+Chapter {
+    blocks: [
+        Heading(
+            Heading {
+                level: One,
+                spans: [
+                    Span {
+                        text: "The Storm",
+                        is_italic: false,
+                        is_bold: true,
+                    },
+                ],
+            },
+        ),
+        Paragraph(
+            Paragraph {
+                spans: [
+                    Span {
+                        text: "It began at dawn.",
+                        is_italic: false,
+                        is_bold: false,
+                    },
+                ],
+            },
+        ),
+        Paragraph(
+            Paragraph {
+                spans: [
+                    Span {
+                        text: "Nobody slept.",
+                        is_italic: false,
+                        is_bold: false,
+                    },
+                ],
+            },
+        ),
+    ],
+}

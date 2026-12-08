@@ -1,0 +1,91 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use crate::{Display, KilledOnDrop, a_book_opens_a_page_turns_and_lege_quits, output_of, wait_for};
+
+const SWAY_CONFIG: &str = "xwayland disable\noutput HEADLESS-1 resolution 1280x800\n";
+const WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS: &str = "500";
+const PIXEL_BYTES_OF_THE_OUTPUT: usize = 1280 * 800 * 3;
+
+struct HeadlessWayland {
+    runtime_folder: PathBuf,
+    socket_name: String,
+    _compositor: KilledOnDrop,
+}
+
+impl HeadlessWayland {
+    fn start() -> HeadlessWayland {
+        let runtime_folder =
+            std::env::temp_dir().join(format!("lege-wayland-{}", std::process::id()));
+        fs::remove_dir_all(&runtime_folder).ok();
+        fs::create_dir_all(&runtime_folder).unwrap();
+        fs::set_permissions(&runtime_folder, fs::Permissions::from_mode(0o700)).unwrap();
+        let config = runtime_folder.join("sway-config");
+        fs::write(&config, SWAY_CONFIG).unwrap();
+        let compositor = Command::new("sway")
+            .arg("-c")
+            .arg(&config)
+            .env("XDG_RUNTIME_DIR", &runtime_folder)
+            .env("WLR_BACKENDS", "headless")
+            .env("WLR_LIBINPUT_NO_DEVICES", "1")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("SWAYSOCK")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let compositor = KilledOnDrop(compositor);
+        let socket_name = wait_for("the socket of sway", || {
+            fs::read_dir(&runtime_folder)
+                .unwrap()
+                .filter_map(|entry| entry.unwrap().file_name().into_string().ok())
+                .find(|name| name.starts_with("wayland-") && !name.ends_with(".lock"))
+        });
+        HeadlessWayland {
+            runtime_folder,
+            socket_name,
+            _compositor: compositor,
+        }
+    }
+}
+
+impl Drop for HeadlessWayland {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.runtime_folder).ok();
+    }
+}
+
+impl Display for HeadlessWayland {
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .env("XDG_RUNTIME_DIR", &self.runtime_folder)
+            .env("WAYLAND_DISPLAY", &self.socket_name)
+            .env_remove("DISPLAY")
+            .env_remove("SWAYSOCK");
+        command
+    }
+
+    fn press(&self, key: &str) {
+        let pressed = self
+            .command("wtype")
+            .args(["-s", WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS, key])
+            .status()
+            .unwrap();
+        assert!(pressed.success());
+    }
+
+    fn pixels(&self) -> Option<Vec<u8>> {
+        let picture = output_of(self.command("grim").args(["-t", "ppm", "-"]))?;
+        let header_length = picture.len().checked_sub(PIXEL_BYTES_OF_THE_OUTPUT)?;
+        Some(picture[header_length..].to_vec())
+    }
+}
+
+#[test]
+fn on_wayland_a_book_opens_a_page_turns_and_lege_quits() {
+    a_book_opens_a_page_turns_and_lege_quits(&HeadlessWayland::start());
+}
