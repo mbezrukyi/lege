@@ -1,11 +1,18 @@
-use content::{Block, Chapter, CharacterCount, HeadingLevel};
+use content::{Alignment, Block, Chapter, CharacterCount, HeadingLevel, ListItem, ListKind, Span};
 
-use crate::line_breaking::{break_into_lines, words_of};
+use crate::hyphenation::Hyphenator;
+use crate::justification::{LineAlignment, LineFrame, place_words};
+use crate::line_breaking::{LineBreaker, LineWidths};
 use crate::{Measurer, Pixels, TextStyle};
 
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN_IN_CHARACTERS: f32 = 2.0;
 const FIRST_LINE_INDENT_IN_TEXT_SIZES: f32 = 1.2;
+const BLOCK_QUOTE_INSET_IN_TEXT_SIZES: f32 = 1.5;
+const LIST_INSET_IN_TEXT_SIZES: f32 = 2.0;
+const GAP_AFTER_MARKER_IN_TEXT_SIZES: f32 = 0.4;
+const LARGEST_INSET_IN_FRAME_WIDTHS: f32 = 0.125;
+const BULLET: &str = "\u{2022}";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageSettings {
@@ -20,6 +27,7 @@ pub struct PageSettings {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Word {
     pub left: Pixels,
+    pub width: Pixels,
     pub text: String,
     pub style: TextStyle,
 }
@@ -57,8 +65,23 @@ struct Geometry {
 
 pub fn lay_out(chapter: &Chapter, settings: &PageSettings, measurer: &dyn Measurer) -> Vec<Page> {
     let geometry = Geometry::new(settings, measurer);
-    let rows = rows_of(chapter, settings, &geometry, measurer);
-    let mut pages = pages_of(rows, &geometry);
+    let mut flow = Flow {
+        settings,
+        geometry: &geometry,
+        line_breaker: LineBreaker {
+            measurer,
+            hyphenator: Hyphenator::for_language(chapter.language.as_ref()),
+        },
+        rows: Vec::new(),
+        characters: CharacterCount(0),
+        open_lists: 0,
+    };
+    let column = Frame {
+        left: geometry.column_left,
+        width: geometry.column_width,
+    };
+    flow.add_blocks(&chapter.blocks, column);
+    let mut pages = pages_of(flow.rows, &geometry);
     if pages.is_empty() {
         pages.push(Page::default());
     }
@@ -109,72 +132,203 @@ fn heading_size_in_text_sizes(level: HeadingLevel) -> f32 {
     }
 }
 
-fn rows_of(
-    chapter: &Chapter,
-    settings: &PageSettings,
-    geometry: &Geometry,
-    measurer: &dyn Measurer,
-) -> Vec<Row> {
-    let mut rows = Vec::new();
-    let mut characters = CharacterCount(0);
-    let mut follows_heading = true;
-    for block in &chapter.blocks {
-        let (size, indent, is_heading) = match block {
-            Block::Heading(heading) => (
-                settings.text_size * heading_size_in_text_sizes(heading.level),
-                Pixels::ZERO,
-                true,
-            ),
-            Block::Paragraph(_) if follows_heading => (settings.text_size, Pixels::ZERO, false),
-            Block::Paragraph(_) => (
-                settings.text_size,
-                settings.text_size * FIRST_LINE_INDENT_IN_TEXT_SIZES,
-                false,
-            ),
-        };
-        let space_style = TextStyle {
-            size,
-            is_italic: false,
-            is_bold: is_heading,
-        };
-        let words = words_of(block.spans(), size, characters, measurer);
-        let lines = break_into_lines(
-            words,
-            geometry.column_width,
-            indent,
-            measurer.width_of(" ", space_style),
-        );
-        let height_in_rows =
-            ((size * settings.line_spacing / geometry.row_height).ceil() as usize).max(1);
-        if is_heading {
-            rows.push(Row::Gap);
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Frame {
+    left: Pixels,
+    width: Pixels,
+}
+
+struct TextBlock<'a> {
+    spans: &'a [Span],
+    size: Pixels,
+    is_bold: bool,
+    alignment: LineAlignment,
+    first_line_indent: Pixels,
+}
+
+struct Flow<'a> {
+    settings: &'a PageSettings,
+    geometry: &'a Geometry,
+    line_breaker: LineBreaker<'a>,
+    rows: Vec<Row>,
+    characters: CharacterCount,
+    open_lists: usize,
+}
+
+impl Frame {
+    fn inset_by(self, left: Pixels, right: Pixels) -> Frame {
+        Frame {
+            left: self.left + left,
+            width: self.width - left - right,
         }
-        for line in lines {
-            rows.push(Row::Text {
+    }
+}
+
+impl Flow<'_> {
+    fn add_blocks(&mut self, blocks: &[Block], frame: Frame) {
+        let mut follows_paragraph = false;
+        for block in blocks {
+            match block {
+                Block::Heading(heading) => {
+                    self.add_gap();
+                    self.add_text(
+                        TextBlock {
+                            spans: &heading.spans,
+                            size: self.settings.text_size
+                                * heading_size_in_text_sizes(heading.level),
+                            is_bold: true,
+                            alignment: match heading.alignment {
+                                Alignment::Start => LineAlignment::Start,
+                                Alignment::Centred => LineAlignment::Centred,
+                                Alignment::End => LineAlignment::End,
+                            },
+                            first_line_indent: Pixels::ZERO,
+                        },
+                        frame,
+                    );
+                    self.add_gap();
+                }
+                Block::Paragraph(paragraph) => {
+                    let is_indented = follows_paragraph && paragraph.alignment == Alignment::Start;
+                    self.add_text(
+                        TextBlock {
+                            spans: &paragraph.spans,
+                            size: self.settings.text_size,
+                            is_bold: false,
+                            alignment: match paragraph.alignment {
+                                Alignment::Start => LineAlignment::Justified,
+                                Alignment::Centred => LineAlignment::Centred,
+                                Alignment::End => LineAlignment::End,
+                            },
+                            first_line_indent: if is_indented {
+                                self.settings.text_size * FIRST_LINE_INDENT_IN_TEXT_SIZES
+                            } else {
+                                Pixels::ZERO
+                            },
+                        },
+                        frame,
+                    );
+                }
+                Block::BlockQuote(quote) => {
+                    let inset = self.inset_of(frame, BLOCK_QUOTE_INSET_IN_TEXT_SIZES);
+                    self.add_gap();
+                    self.add_blocks(&quote.blocks, frame.inset_by(inset, inset));
+                    self.add_gap();
+                }
+                Block::List(list) => {
+                    let is_outermost = self.open_lists == 0;
+                    if is_outermost {
+                        self.add_gap();
+                    }
+                    self.open_lists += 1;
+                    for (index, item) in list.items.iter().enumerate() {
+                        let marker = match list.kind {
+                            ListKind::Bulleted => BULLET.to_string(),
+                            ListKind::Numbered => format!("{}.", index + 1),
+                        };
+                        self.add_list_item(item, &marker, frame);
+                    }
+                    self.open_lists -= 1;
+                    if is_outermost {
+                        self.add_gap();
+                    }
+                }
+            }
+            follows_paragraph = matches!(block, Block::Paragraph(_));
+        }
+    }
+
+    fn add_list_item(&mut self, item: &ListItem, marker: &str, frame: Frame) {
+        let inset = self.inset_of(frame, LIST_INSET_IN_TEXT_SIZES);
+        let item_frame = frame.inset_by(inset, Pixels::ZERO);
+        let row_count_before = self.rows.len();
+        self.add_blocks(&item.blocks, item_frame);
+        let style = TextStyle {
+            size: self.settings.text_size,
+            is_italic: false,
+            is_bold: false,
+        };
+        let width = self.line_breaker.measurer.width_of(marker, style);
+        let gap_after_marker = self.settings.text_size * GAP_AFTER_MARKER_IN_TEXT_SIZES;
+        let first_line_of_item =
+            self.rows[row_count_before..]
+                .iter_mut()
+                .find_map(|row| match row {
+                    Row::Text { words, .. } => Some(words),
+                    Row::Gap => None,
+                });
+        if let Some(words) = first_line_of_item {
+            words.insert(
+                0,
+                Word {
+                    left: item_frame.left - gap_after_marker - width,
+                    width,
+                    text: marker.to_string(),
+                    style,
+                },
+            );
+        }
+    }
+
+    fn inset_of(&self, frame: Frame, inset_in_text_sizes: f32) -> Pixels {
+        (self.settings.text_size * inset_in_text_sizes)
+            .min(frame.width * LARGEST_INSET_IN_FRAME_WIDTHS)
+    }
+
+    fn add_gap(&mut self) {
+        if matches!(self.rows.last(), Some(Row::Text { .. })) {
+            self.rows.push(Row::Gap);
+        }
+    }
+
+    fn add_text(&mut self, block: TextBlock<'_>, frame: Frame) {
+        let space_width = self.line_breaker.measurer.width_of(
+            " ",
+            TextStyle {
+                size: block.size,
+                is_italic: false,
+                is_bold: block.is_bold,
+            },
+        );
+        let words = self
+            .line_breaker
+            .words_of(block.spans, block.size, self.characters);
+        let lines = self.line_breaker.break_into_lines(
+            words,
+            LineWidths {
+                first: frame.width - block.first_line_indent,
+                rest: frame.width,
+            },
+            space_width,
+        );
+        let height_in_rows = ((block.size * self.settings.line_spacing / self.geometry.row_height)
+            .ceil() as usize)
+            .max(1);
+        for (index, line) in lines.into_iter().enumerate() {
+            let indent = if index == 0 {
+                block.first_line_indent
+            } else {
+                Pixels::ZERO
+            };
+            let Some(start) = line.words.first().map(|word| word.start) else {
+                continue;
+            };
+            let line_frame = LineFrame {
+                left: frame.left + indent,
+                width: frame.width - indent,
+            };
+            self.rows.push(Row::Text {
                 height_in_rows,
-                start: line.start,
-                words: line
-                    .pieces
-                    .into_iter()
-                    .map(|(left, piece)| Word {
-                        left: geometry.column_left + left,
-                        text: piece.text,
-                        style: piece.style,
-                    })
-                    .collect(),
+                start,
+                words: place_words(line, line_frame, block.alignment, space_width),
             });
         }
-        if is_heading {
-            rows.push(Row::Gap);
-        }
-        follows_heading = is_heading;
-        characters.0 += block
-            .spans()
+        self.characters.0 += block
+            .spans
             .iter()
             .map(|span| span.text.chars().count())
             .sum::<usize>();
     }
-    rows
 }
 
 fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {

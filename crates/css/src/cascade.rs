@@ -5,12 +5,22 @@ use crate::selector::Specificity;
 const DEFAULT_STYLES_OF_HTML: &str = "
     i, em, cite, dfn, var, address { font-style: italic }
     b, strong, h1, h2, h3, h4, h5, h6, th { font-weight: bold }
+    center, th { text-align: center }
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Style {
     pub is_italic: bool,
     pub is_bold: bool,
+    pub text_align: TextAlign,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextAlign {
+    #[default]
+    Start,
+    Centre,
+    End,
 }
 
 #[derive(Debug, Clone)]
@@ -31,6 +41,7 @@ type Precedence = (Origin, Specificity, usize);
 struct Declared {
     italic: Option<(Precedence, bool)>,
     bold: Option<(Precedence, bool)>,
+    text_align: Option<(Precedence, TextAlign)>,
 }
 
 impl Default for Styles {
@@ -60,6 +71,9 @@ impl Styles {
             is_bold: declared
                 .bold
                 .map_or(inherited.is_bold, |(_, is_bold)| is_bold),
+            text_align: declared
+                .text_align
+                .map_or(inherited.text_align, |(_, text_align)| text_align),
         }
     }
 
@@ -89,6 +103,9 @@ impl Styles {
                         Declaration::Bold(is_bold) => {
                             replace_if_stronger(&mut declared.bold, precedence, is_bold);
                         }
+                        Declaration::TextAlign(text_align) => {
+                            replace_if_stronger(&mut declared.text_align, precedence, text_align);
+                        }
                     }
                 }
             }
@@ -97,7 +114,11 @@ impl Styles {
     }
 }
 
-fn replace_if_stronger(slot: &mut Option<(Precedence, bool)>, precedence: Precedence, value: bool) {
+fn replace_if_stronger<Value: Copy>(
+    slot: &mut Option<(Precedence, Value)>,
+    precedence: Precedence,
+    value: Value,
+) {
     if slot.is_none_or(|(current, _)| precedence >= current) {
         *slot = Some((precedence, value));
     }

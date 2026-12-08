@@ -28,6 +28,8 @@ gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.16" }
 rbook = { version = "0.7.13", default-features = false, features = ["threadsafe"] }
 quick-xml = { version = "0.42.0", features = ["escape-html"] }
 zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+hypher = "0.1.8"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 insta = "1"
 
 [patch.crates-io]

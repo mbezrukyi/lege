@@ -3,10 +3,16 @@ source: crates/book/src/tests.rs
 expression: chapter
 ---
 Chapter {
+    language: Some(
+        LanguageTag(
+            "en",
+        ),
+    ),
     blocks: [
         Heading(
             Heading {
                 level: One,
+                alignment: Start,
                 spans: [
                     Span {
                         text: "The Island",
@@ -18,6 +24,7 @@ Chapter {
         ),
         Paragraph(
             Paragraph {
+                alignment: Start,
                 spans: [
                     Span {
                         text: "The ",
@@ -59,6 +66,7 @@ Chapter {
         ),
         Paragraph(
             Paragraph {
+                alignment: Start,
                 spans: [
                     Span {
                         text: "Nobody was to go ashore alone.",
@@ -70,6 +78,7 @@ Chapter {
         ),
         Paragraph(
             Paragraph {
+                alignment: Start,
                 spans: [
                     Span {
                         text: "They found cafés where they had expected only sand.",

@@ -4,7 +4,7 @@ mod tree;
 use std::fmt;
 use std::path::Path;
 
-use content::{Chapter, ChapterIndex};
+use content::{Chapter, ChapterIndex, LanguageTag};
 use rbook::Epub;
 
 pub struct Book {
@@ -36,6 +36,13 @@ impl Book {
             .map(|title| title.value().to_string())
     }
 
+    pub fn language(&self) -> Option<LanguageTag> {
+        self.epub
+            .metadata()
+            .language()
+            .map(|language| LanguageTag(language.value().to_string()))
+    }
+
     pub fn chapter_count(&self) -> usize {
         self.epub.spine().len()
     }
@@ -53,13 +60,17 @@ impl Book {
             reason: error.to_string(),
         })?;
         let chapter_href = entry.href().as_str().to_string();
-        Ok(chapter_content::read_chapter(&markup, |href| {
-            let stylesheet_href = resolve_href(&chapter_href, href);
-            self.epub
-                .manifest()
-                .by_href(&stylesheet_href)
-                .and_then(|stylesheet| stylesheet.read_str().ok())
-        }))
+        Ok(chapter_content::read_chapter(
+            &markup,
+            self.language(),
+            |href| {
+                let stylesheet_href = resolve_href(&chapter_href, href);
+                self.epub
+                    .manifest()
+                    .by_href(&stylesheet_href)
+                    .and_then(|stylesheet| stylesheet.read_str().ok())
+            },
+        ))
     }
 }
 

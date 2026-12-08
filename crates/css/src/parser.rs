@@ -1,9 +1,11 @@
+use crate::TextAlign;
 use crate::selector::Selector;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Declaration {
     Italic(bool),
     Bold(bool),
+    TextAlign(TextAlign),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +100,12 @@ fn parse_declaration(text: &str) -> Option<Declaration> {
                 .parse::<f32>()
                 .ok()
                 .map(|weight| Declaration::Bold(weight >= BOLD_WEIGHT_THRESHOLD)),
+        },
+        "text-align" => match value {
+            "left" | "justify" | "start" => Some(Declaration::TextAlign(TextAlign::Start)),
+            "center" => Some(Declaration::TextAlign(TextAlign::Centre)),
+            "right" | "end" => Some(Declaration::TextAlign(TextAlign::End)),
+            _ => None,
         },
         _ => None,
     }

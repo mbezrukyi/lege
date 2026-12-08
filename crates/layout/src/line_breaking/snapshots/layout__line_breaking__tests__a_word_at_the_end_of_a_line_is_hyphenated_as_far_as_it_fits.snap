@@ -1,0 +1,9 @@
+---
+source: crates/layout/src/line_breaking/tests.rs
+expression: "lines_of(&[plain(\"the captain sailed extraordinarily far\")], every_line(80.0),\nenglish())"
+---
+[
+    "the@0 captain@4",
+    "sailed@12 extraor-@19",
+    "dinarily@26 far@35 <end>",
+]

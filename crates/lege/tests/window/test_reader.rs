@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use gpui::{AppContext, HeadlessAppContext, Keystroke, WindowHandle, px, size};
+use image::RgbaImage;
 use lege::ReaderWindow;
 use session::Session;
 
@@ -59,10 +60,15 @@ impl TestReader {
                     let words: Vec<&str> =
                         line.words.iter().map(|word| word.text.as_str()).collect();
                     let left = line.words.first().map_or(0.0, |word| word.left.0);
+                    let right = line
+                        .words
+                        .last()
+                        .map_or(0.0, |word| (word.left + word.width).0);
                     text.push_str(&format!(
-                        "top {:>4} left {:>4}  {}\n",
+                        "top {:>4} from {:>4} to {:>4}  {}\n",
                         line.top.0.round(),
                         left.round(),
+                        right.round(),
                         words.join(" ")
                     ));
                 }
@@ -71,8 +77,12 @@ impl TestReader {
             .unwrap()
     }
 
+    pub fn picture_of_the_window(&mut self) -> RgbaImage {
+        self.cx.capture_screenshot(self.window.into()).unwrap()
+    }
+
     pub fn share_of_pixels_lighter_than_the_ground(&mut self) -> f32 {
-        let picture = self.cx.capture_screenshot(self.window.into()).unwrap();
+        let picture = self.picture_of_the_window();
         let light = picture
             .pixels()
             .filter(|pixel| pixel.0[0] > LIGHT_CHANNEL_THRESHOLD)

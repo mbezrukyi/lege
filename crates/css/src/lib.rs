@@ -2,7 +2,7 @@ mod cascade;
 mod parser;
 mod selector;
 
-pub use cascade::{Style, Styles};
+pub use cascade::{Style, Styles, TextAlign};
 
 pub trait Element: Sized {
     fn name(&self) -> &str;

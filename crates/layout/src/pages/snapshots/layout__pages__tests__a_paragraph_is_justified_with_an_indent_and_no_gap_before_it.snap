@@ -1,0 +1,11 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_in_a_tall_window(vec![paragraph(SENTENCE), paragraph(SENTENCE),])"
+---
+page 0, from character 0
+  top    20 from   125 to   275  The gulls walked along the
+  top    40 from   125 to   275  harbour wall as if they owned
+  top    60 from   125 to   140  it.
+  top    80 from   137 to   275  The gulls walked along the
+  top   100 from   125 to   275  harbour wall as if they owned
+  top   120 from   125 to   140  it.

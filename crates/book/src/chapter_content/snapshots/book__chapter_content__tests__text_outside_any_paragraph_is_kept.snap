@@ -2,40 +2,41 @@
 source: crates/book/src/chapter_content/tests.rs
 expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
 ---
-Chapter {
-    blocks: [
-        Paragraph(
-            Paragraph {
-                spans: [
-                    Span {
-                        text: "loose text",
-                        is_italic: false,
-                        is_bold: false,
-                    },
-                ],
-            },
-        ),
-        Paragraph(
-            Paragraph {
-                spans: [
-                    Span {
-                        text: "a paragraph",
-                        is_italic: false,
-                        is_bold: false,
-                    },
-                ],
-            },
-        ),
-        Paragraph(
-            Paragraph {
-                spans: [
-                    Span {
-                        text: "more loose text",
-                        is_italic: false,
-                        is_bold: false,
-                    },
-                ],
-            },
-        ),
-    ],
-}
+[
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "loose text",
+                    is_italic: false,
+                    is_bold: false,
+                },
+            ],
+        },
+    ),
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "a paragraph",
+                    is_italic: false,
+                    is_bold: false,
+                },
+            ],
+        },
+    ),
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "more loose text",
+                    is_italic: false,
+                    is_bold: false,
+                },
+            ],
+        },
+    ),
+]

@@ -2,25 +2,25 @@
 source: crates/lege/tests/window/page_turns.rs
 expression: reader.lines_of_the_page()
 ---
-top   63 left  145  Paragraph 7 of the harbour. Nobody in the town could say when the old
-top   89 left  123  captain would sail again, though everyone had an opinion. By evening the
-top  115 left  123  lamps were lit along the quay, and the water under them was black and still.
-top  141 left  145  Paragraph 8 of the harbour. The wind came round to the west before noon
-top  167 left  123  and brought the smell of rain with it. The harbour lay quiet under a grey
-top  193 left  123  morning sky, and the gulls walked along the wall as if they owned it.
-top  220 left  145  Paragraph 9 of the harbour. By evening the lamps were lit along the quay,
-top  246 left  123  and the water under them was black and still. A boy sat on a coil of rope and
-top  272 left  123  counted the masts, as he had done every day since the spring.
-top  298 left  145  Paragraph 10 of the harbour. The harbour lay quiet under a grey morning
-top  324 left  123  sky, and the gulls walked along the wall as if they owned it. Nobody in the
-top  350 left  123  town could say when the old captain would sail again, though everyone had
-top  376 left  123  an opinion.
-top  402 left  145  Paragraph 11 of the harbour. A boy sat on a coil of rope and counted the
-top  428 left  123  masts, as he had done every day since the spring. The wind came round to
-top  454 left  123  the west before noon and brought the smell of rain with it.
-top  481 left  145  Paragraph 12 of the harbour. Nobody in the town could say when the old
-top  507 left  123  captain would sail again, though everyone had an opinion. By evening the
-top  533 left  123  lamps were lit along the quay, and the water under them was black and still.
-top  559 left  145  Paragraph 13 of the harbour. The wind came round to the west before
-top  585 left  123  noon and brought the smell of rain with it. The harbour lay quiet under a
-top  611 left  123  grey morning sky, and the gulls walked along the wall as if they owned it.
+top   63 from  145 to  777  Paragraph 7 of the harbour. Nobody in the town could say when the old
+top   89 from  123 to  777  captain would sail again, though everyone had an opinion. By evening the
+top  115 from  123 to  766  lamps were lit along the quay, and the water under them was black and still.
+top  141 from  145 to  777  Paragraph 8 of the harbour. The wind came round to the west before noon
+top  167 from  123 to  777  and brought the smell of rain with it. The harbour lay quiet under a grey
+top  193 from  123 to  704  morning sky, and the gulls walked along the wall as if they owned it.
+top  220 from  145 to  777  Paragraph 9 of the harbour. By evening the lamps were lit along the quay,
+top  246 from  123 to  777  and the water under them was black and still. A boy sat on a coil of rope and
+top  272 from  123 to  642  counted the masts, as he had done every day since the spring.
+top  298 from  145 to  777  Paragraph 10 of the harbour. The harbour lay quiet under a grey morning
+top  324 from  123 to  777  sky, and the gulls walked along the wall as if they owned it. Nobody in the
+top  350 from  123 to  777  town could say when the old captain would sail again, though everyone had
+top  376 from  123 to  222  an opinion.
+top  402 from  145 to  777  Paragraph 11 of the harbour. A boy sat on a coil of rope and counted the
+top  428 from  123 to  777  masts, as he had done every day since the spring. The wind came round to
+top  454 from  123 to  620  the west before noon and brought the smell of rain with it.
+top  481 from  145 to  777  Paragraph 12 of the harbour. Nobody in the town could say when the old
+top  507 from  123 to  777  captain would sail again, though everyone had an opinion. By evening the
+top  533 from  123 to  766  lamps were lit along the quay, and the water under them was black and still.
+top  559 from  145 to  777  Paragraph 13 of the harbour. The wind came round to the west before
+top  585 from  123 to  777  noon and brought the smell of rain with it. The harbour lay quiet under a
+top  611 from  123 to  745  grey morning sky, and the gulls walked along the wall as if they owned it.

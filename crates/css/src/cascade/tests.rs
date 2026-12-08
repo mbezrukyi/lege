@@ -1,4 +1,4 @@
-use crate::{Element, Style, Styles};
+use crate::{Element, Style, Styles, TextAlign};
 
 #[derive(Clone, Copy)]
 struct TestElement<'a> {
@@ -37,17 +37,22 @@ fn style_of(css_text: &str, path_from_root: &[(&str, &str)]) -> Style {
     styles.style_of(&TestElement { path_from_root })
 }
 
-const ITALIC: Style = Style {
-    is_italic: true,
-    is_bold: false,
-};
-const BOLD: Style = Style {
-    is_italic: false,
-    is_bold: true,
-};
 const PLAIN: Style = Style {
     is_italic: false,
     is_bold: false,
+    text_align: TextAlign::Start,
+};
+const ITALIC: Style = Style {
+    is_italic: true,
+    ..PLAIN
+};
+const BOLD: Style = Style {
+    is_bold: true,
+    ..PLAIN
+};
+const CENTRED: Style = Style {
+    text_align: TextAlign::Centre,
+    ..PLAIN
 };
 
 #[test]
@@ -92,4 +97,27 @@ fn the_more_specific_selector_wins_whatever_the_order() {
 fn an_at_rule_is_skipped_and_the_rules_after_it_hold() {
     let css_text = "@media print { .note { font-weight: bold } } @import 'a.css'; .note { font-style: italic }";
     assert_eq!(style_of(css_text, &[("span", "note")]), ITALIC);
+}
+
+#[test]
+fn a_centred_element_centres_its_descendants() {
+    let css_text = ".verse { text-align: center } .left { text-align: left }";
+    assert_eq!(style_of(css_text, &[("div", "verse"), ("p", "")]), CENTRED);
+    assert_eq!(
+        style_of(css_text, &[("div", "verse"), ("p", "left")]),
+        PLAIN
+    );
+    assert_eq!(style_of("", &[("center", ""), ("p", "")]), CENTRED);
+}
+
+#[test]
+fn right_and_end_align_to_the_end() {
+    assert_eq!(
+        style_of("p { text-align: right }", &[("p", "")]).text_align,
+        TextAlign::End
+    );
+    assert_eq!(
+        style_of("p { text-align: end }", &[("p", "")]).text_align,
+        TextAlign::End
+    );
 }

@@ -1,4 +1,6 @@
 mod fixed_width_measurer;
+mod hyphenation;
+mod justification;
 mod line_breaking;
 mod pages;
 mod pixels;

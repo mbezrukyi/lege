@@ -1,0 +1,9 @@
+---
+source: crates/layout/src/line_breaking/tests.rs
+expression: "lines_of(&[plain(\"one two three four five\")], LineWidths\n{ first: Pixels(30.0), rest: Pixels(60.0), }, no_language())"
+---
+[
+    "one@0",
+    "two@4 three@8",
+    "four@14 five@19 <end>",
+]

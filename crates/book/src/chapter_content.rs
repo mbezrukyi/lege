@@ -1,5 +1,8 @@
-use content::{Block, Chapter, Heading, HeadingLevel, Paragraph, Span};
-use css::{Element, Styles};
+use content::{
+    Alignment, Block, BlockQuote, Chapter, Heading, HeadingLevel, LanguageTag, List, ListItem,
+    ListKind, Paragraph, Span,
+};
+use css::{Element, Styles, TextAlign};
 
 use crate::tree::{NodeId, NodeKind, Tree};
 
@@ -75,12 +78,15 @@ struct ContentBuilder<'a> {
     tree: &'a Tree,
     styles: Styles,
     blocks: Vec<Block>,
+    items_of_open_list: Option<Vec<ListItem>>,
     open_spans: Vec<Span>,
+    open_alignment: Alignment,
     open_heading: Option<HeadingLevel>,
 }
 
 pub(crate) fn read_chapter(
     markup: &str,
+    language_of_book: Option<LanguageTag>,
     read_stylesheet: impl Fn(&str) -> Option<String>,
 ) -> Chapter {
     let tree = Tree::parse(markup);
@@ -90,14 +96,27 @@ pub(crate) fn read_chapter(
         tree: &tree,
         styles,
         blocks: Vec::new(),
+        items_of_open_list: None,
         open_spans: Vec::new(),
+        open_alignment: Alignment::default(),
         open_heading: None,
     };
     builder.visit(tree.root());
     builder.close_block();
     Chapter {
+        language: language_of_chapter(&tree).or(language_of_book),
         blocks: builder.blocks,
     }
+}
+
+fn language_of_chapter(tree: &Tree) -> Option<LanguageTag> {
+    tree.node(tree.root())
+        .children
+        .iter()
+        .filter(|child| tree.name(**child) == Some("html"))
+        .find_map(|html| tree.attribute(*html, "lang"))
+        .filter(|language| !language.is_empty())
+        .map(|language| LanguageTag(language.to_string()))
 }
 
 fn add_stylesheets(
@@ -135,18 +154,73 @@ impl ContentBuilder<'_> {
                 if ELEMENTS_WITH_NO_CONTENT.contains(&name.as_str()) {
                     return;
                 }
-                let is_block = BLOCK_ELEMENTS.contains(&name.as_str());
-                let heading_outside = self.open_heading;
-                if is_block {
-                    self.close_block();
-                    self.open_heading = heading_level(name).or(heading_outside);
+                match name.as_str() {
+                    "blockquote" => self.visit_block_quote(id),
+                    "ul" => self.visit_list(id, ListKind::Bulleted),
+                    "ol" => self.visit_list(id, ListKind::Numbered),
+                    "li" if self.items_of_open_list.is_some() => self.visit_list_item(id),
+                    name if BLOCK_ELEMENTS.contains(&name) => self.visit_plain_block(id, name),
+                    _ => self.visit_children(id),
                 }
-                for child in &self.tree.node(id).children {
-                    self.visit(*child);
-                }
-                if is_block {
-                    self.close_block();
-                    self.open_heading = heading_outside;
+            }
+        }
+    }
+
+    fn visit_children(&mut self, id: NodeId) {
+        for child in &self.tree.node(id).children {
+            self.visit(*child);
+        }
+    }
+
+    fn visit_plain_block(&mut self, id: NodeId, name: &str) {
+        let heading_outside = self.open_heading;
+        self.close_block();
+        self.open_heading = heading_level(name).or(heading_outside);
+        self.visit_children(id);
+        self.close_block();
+        self.open_heading = heading_outside;
+    }
+
+    fn blocks_inside(&mut self, id: NodeId) -> Vec<Block> {
+        self.close_block();
+        let blocks_outside = std::mem::take(&mut self.blocks);
+        self.visit_children(id);
+        self.close_block();
+        std::mem::replace(&mut self.blocks, blocks_outside)
+    }
+
+    fn visit_block_quote(&mut self, id: NodeId) {
+        let items_outside = self.items_of_open_list.take();
+        let blocks = self.blocks_inside(id);
+        self.items_of_open_list = items_outside;
+        if !blocks.is_empty() {
+            self.blocks.push(Block::BlockQuote(BlockQuote { blocks }));
+        }
+    }
+
+    fn visit_list(&mut self, id: NodeId, kind: ListKind) {
+        let items_outside = self.items_of_open_list.replace(Vec::new());
+        let blocks_outside_any_item = self.blocks_inside(id);
+        let mut items =
+            std::mem::replace(&mut self.items_of_open_list, items_outside).unwrap_or_default();
+        if !blocks_outside_any_item.is_empty() {
+            items.push(ListItem {
+                blocks: blocks_outside_any_item,
+            });
+        }
+        if !items.is_empty() {
+            self.blocks.push(Block::List(List { kind, items }));
+        }
+    }
+
+    fn visit_list_item(&mut self, id: NodeId) {
+        self.close_block();
+        let blocks_before_the_item = std::mem::take(&mut self.blocks);
+        let blocks_of_the_item = self.blocks_inside(id);
+        if let Some(items) = &mut self.items_of_open_list {
+            for blocks in [blocks_before_the_item, blocks_of_the_item] {
+                if !blocks.is_empty() {
+                    items.push(ListItem { blocks });
                 }
             }
         }
@@ -179,6 +253,13 @@ impl ContentBuilder<'_> {
         if collapsed.is_empty() {
             return;
         }
+        if self.open_spans.is_empty() {
+            self.open_alignment = match style.text_align {
+                TextAlign::Start => Alignment::Start,
+                TextAlign::Centre => Alignment::Centred,
+                TextAlign::End => Alignment::End,
+            };
+        }
         match self.open_spans.last_mut() {
             Some(last) if last.is_italic == style.is_italic && last.is_bold == style.is_bold => {
                 last.text.push_str(&collapsed);
@@ -203,9 +284,14 @@ impl ContentBuilder<'_> {
         if spans.is_empty() {
             return;
         }
+        let alignment = self.open_alignment;
         self.blocks.push(match self.open_heading {
-            Some(level) => Block::Heading(Heading { level, spans }),
-            None => Block::Paragraph(Paragraph { spans }),
+            Some(level) => Block::Heading(Heading {
+                level,
+                alignment,
+                spans,
+            }),
+            None => Block::Paragraph(Paragraph { alignment, spans }),
         });
     }
 }

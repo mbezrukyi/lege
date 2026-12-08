@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 content.workspace = true
+hypher.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

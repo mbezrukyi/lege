@@ -1,0 +1,9 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p>Before.</p><blockquote><p>First quoted.</p><p>Second quoted.</p></blockquote><p>After.</p>\")"
+---
+paragraph Start: Before.
+block quote
+  paragraph Start: First quoted.
+  paragraph Start: Second quoted.
+paragraph Start: After.
