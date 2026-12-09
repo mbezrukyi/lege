@@ -11,6 +11,16 @@ An EPUB file the application opens to read.
 
 _Avoid_: Document, file
 
+**Reading order**:
+The list inside a book that names its files in the order they are read.
+
+_Avoid_: Spine, itemref list
+
+**Chapter**:
+One entry of the reading order that names a file of the book. An entry that names no file is no chapter.
+
+_Avoid_: Section, spine item, document
+
 **Content**:
 A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks, pictures, blank lines and horizontal rules, with spans of italic, bold and link. It holds no HTML and no CSS.
 
