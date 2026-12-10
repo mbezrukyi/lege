@@ -75,12 +75,12 @@ impl Reader {
     fn send(&mut self, event: Event) -> Response {
         let mut response = self.session.handle(event, self.now);
         self.wake_at = response.wake_at;
-        for job in std::mem::take(&mut response.jobs) {
+        let mut jobs = std::mem::take(&mut response.jobs);
+        while let Some(job) = jobs.pop() {
             let result = job.run(&FixedWidthMeasurer);
-            self.wake_at = self
-                .session
-                .handle(Event::WorkFinished(result), self.now)
-                .wake_at;
+            let response_to_result = self.session.handle(Event::WorkFinished(result), self.now);
+            self.wake_at = response_to_result.wake_at;
+            jobs.extend(response_to_result.jobs);
         }
         response
     }
@@ -381,21 +381,21 @@ fn plus_and_minus_change_the_text_size_for_all_books() {
     let mut reader = Reader::open();
     assert_eq!(reader.text_size(), Pixels(18.0));
     reader.press("++");
-    assert_eq!(reader.text_size(), Pixels(20.0));
+    assert_eq!(reader.text_size(), Pixels(22.0));
     reader.press("-");
-    assert_eq!(reader.text_size(), Pixels(19.0));
+    assert_eq!(reader.text_size(), Pixels(20.0));
     reader.press("q");
     let other_book = reader.open_another_book(&test_book::zipped("page-structure"));
-    assert_eq!(other_book.text_size(), Pixels(19.0));
+    assert_eq!(other_book.text_size(), Pixels(20.0));
 }
 
 #[test]
 fn the_text_size_stops_at_its_smallest_and_its_largest() {
     let mut reader = Reader::open();
     reader.press(&"-".repeat(30));
-    assert_eq!(reader.text_size(), Pixels(8.0));
+    assert_eq!(reader.text_size(), Pixels(10.0));
     reader.press(&"+".repeat(100));
-    assert_eq!(reader.text_size(), Pixels(72.0));
+    assert_eq!(reader.text_size(), Pixels(40.0));
 }
 
 #[test]
@@ -485,4 +485,43 @@ fn the_last_book_is_the_book_read_most_recently() {
 #[test]
 fn there_is_no_last_book_before_any_book_was_opened() {
     assert_eq!(last_book(&test_folder::empty()), None);
+}
+
+fn smallest_text_size_on_the_page(session: &Session) -> Pixels {
+    let page = session.view().page.unwrap();
+    let sizes = page
+        .lines
+        .iter()
+        .flat_map(|line| &line.words)
+        .map(|word| word.style.size.0);
+    Pixels(sizes.fold(f32::INFINITY, f32::min))
+}
+
+#[test]
+fn a_held_plus_shows_each_layout_that_finishes_and_then_the_newest_text_size() {
+    let mut reader = Reader::open();
+    let now = reader.now;
+    let plus = || Event::Key(Key::Character('+'));
+    let mut first = reader.session.handle(plus(), now);
+    assert_eq!(first.jobs.len(), 1);
+    assert!(reader.session.handle(plus(), now).jobs.is_empty());
+    assert!(reader.session.handle(plus(), now).jobs.is_empty());
+    let first_result = first.jobs.remove(0).run(&FixedWidthMeasurer);
+    let mut second = reader
+        .session
+        .handle(Event::WorkFinished(first_result), now);
+    assert_eq!(
+        smallest_text_size_on_the_page(&reader.session),
+        Pixels(20.0)
+    );
+    assert_eq!(second.jobs.len(), 1);
+    let second_result = second.jobs.remove(0).run(&FixedWidthMeasurer);
+    let third = reader
+        .session
+        .handle(Event::WorkFinished(second_result), now);
+    assert_eq!(
+        smallest_text_size_on_the_page(&reader.session),
+        Pixels(24.0)
+    );
+    assert!(third.jobs.is_empty());
 }

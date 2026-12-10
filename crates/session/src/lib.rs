@@ -16,9 +16,9 @@ use saved_state::{ForAllBooks, SavedBook, SavedState};
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
-const SMALLEST_TEXT_SIZE: Pixels = Pixels(8.0);
-const LARGEST_TEXT_SIZE: Pixels = Pixels(72.0);
-const TEXT_SIZE_STEP: Pixels = Pixels(1.0);
+const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
+const LARGEST_TEXT_SIZE: Pixels = Pixels(40.0);
+const TEXT_SIZE_STEP: Pixels = Pixels(2.0);
 const WAIT_BEFORE_THE_SAVED_STATE_IS_WRITTEN: Duration = Duration::from_secs(1);
 const LINE_SPACING: f32 = 1.45;
 const COLUMN_WIDTH_IN_CHARACTERS: usize = 66;
@@ -100,6 +100,7 @@ pub struct Session {
     shown: Option<ShownChapter>,
     generation: LayoutGeneration,
     is_layout_running: bool,
+    is_text_size_newer_than_the_running_layout: bool,
     place: Place,
     text_size: Pixels,
     theme: Theme,
@@ -128,6 +129,7 @@ impl Session {
             shown: None,
             generation: LayoutGeneration::default(),
             is_layout_running: false,
+            is_text_size_newer_than_the_running_layout: false,
             place: saved_book.place,
             text_size: Pixels(
                 for_all_books
@@ -163,10 +165,7 @@ impl Session {
             },
             Event::Key(Key::Character(_) | Key::Control(_)) => Response::default(),
             Event::Resized(window_size) => self.resize(window_size),
-            Event::WorkFinished(result) => {
-                self.take(result);
-                Response::default()
-            }
+            Event::WorkFinished(result) => self.take(result),
             Event::Wake => {
                 if self.write_due.is_some_and(|due| due <= now.monotonic) {
                     self.write_saved_state(now);
@@ -249,6 +248,10 @@ impl Session {
         }
         self.text_size = text_size;
         self.is_text_size_or_theme_unsaved = true;
+        if self.is_layout_running {
+            self.is_text_size_newer_than_the_running_layout = true;
+            return Response::default();
+        }
         self.lay_out_again()
     }
 
@@ -264,6 +267,7 @@ impl Session {
     fn lay_out_again(&mut self) -> Response {
         self.generation = self.generation.next();
         self.is_layout_running = false;
+        self.is_text_size_newer_than_the_running_layout = false;
         let last_chapter = ChapterIndex(self.book.chapter_count().saturating_sub(1));
         if self.place.chapter > last_chapter {
             return self.start_layout(last_chapter, Landing::LastPage);
@@ -333,9 +337,9 @@ impl Session {
         }
     }
 
-    fn take(&mut self, result: WorkResult) {
+    fn take(&mut self, result: WorkResult) -> Response {
         if result.generation != self.generation {
-            return;
+            return Response::default();
         }
         self.is_layout_running = false;
         let page = match result.landing {
@@ -352,6 +356,10 @@ impl Session {
         if !is_place_kept {
             self.rest_on_the_shown_page();
         }
+        if self.is_text_size_newer_than_the_running_layout {
+            return self.lay_out_again();
+        }
+        Response::default()
     }
 }
 
