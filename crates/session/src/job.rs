@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use book::Book;
+use book::{Book, Column};
 use content::{ChapterIndex, CharacterCount};
-use layout::{Measurer, Page, PageSettings, lay_out, lay_out_notice};
+use layout::{Measurer, Page, PageSettings, column_width, lay_out, lay_out_notice};
 
 const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
 
@@ -39,7 +39,11 @@ impl LayoutGeneration {
 
 impl Job {
     pub fn run(self, measurer: &dyn Measurer) -> WorkResult {
-        let pages = match self.book.chapter(self.chapter) {
+        let column = Column {
+            width_in_pixels: column_width(&self.settings, measurer).0,
+            text_size_in_pixels: self.settings.text_size.0,
+        };
+        let pages = match self.book.chapter(self.chapter, column) {
             Ok(content) => lay_out(&content, &self.settings, measurer),
             Err(_) => lay_out_notice(
                 WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,

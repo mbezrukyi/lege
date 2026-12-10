@@ -25,5 +25,6 @@
     <itemref idref="chapter-3"/>
     <itemref idref="chapter-4"/>
     <itemref idref="chapter-5"/>
+    <itemref idref="harbour"/>
   </spine>
 </package>

@@ -1,12 +1,27 @@
 use content::{Block, Chapter, LanguageTag, PictureFile, PictureHref, PictureSize};
+use css::{Column, Stylesheet};
 
 use super::{FilesOfBook, read_chapter};
 
 struct TestFiles;
 
 impl FilesOfBook for TestFiles {
-    fn stylesheet(&self, href: &str) -> Option<String> {
-        (href == "style.css").then(|| STYLESHEET.to_string())
+    fn href_of_chapter(&self) -> &str {
+        HREF_OF_CHAPTER
+    }
+
+    fn stylesheet(&self, href_of_referrer: &str, url: &str) -> Option<Stylesheet> {
+        let css_text = match (href_of_referrer, url) {
+            (HREF_OF_CHAPTER, "style.css") => STYLESHEET,
+            (HREF_OF_CHAPTER, "print.css") => STYLESHEET_FOR_PRINT,
+            ("style.css", "verse.css") => IMPORTED_STYLESHEET,
+            _ => return None,
+        };
+        Some(Stylesheet {
+            href: url.to_string(),
+            css_text: css_text.to_string(),
+            media: String::new(),
+        })
     }
 
     fn picture(&self, href: &str) -> Option<PictureFile> {
@@ -20,14 +35,46 @@ impl FilesOfBook for TestFiles {
     }
 }
 
-const STYLESHEET: &str = ".ship { font-style: italic } .verse { text-align: center }";
+const HREF_OF_CHAPTER: &str = "chapter.xhtml";
+const STYLESHEET: &str = "@import 'verse.css'; .ship { font-style: italic }
+    .note, .aside > p { display: none } .veiled { visibility: hidden }
+    .part { page-break-before: always } .colophon { page-break-after: always }
+    @media (max-width: 400px) { .only-wide { display: none } }";
+const IMPORTED_STYLESHEET: &str = ".verse { text-align: center }";
+const STYLESHEET_FOR_PRINT: &str = "p { font-weight: bold }";
+const WIDE_COLUMN: Column = Column {
+    width_in_pixels: 600.0,
+    text_size_in_pixels: 18.0,
+};
+const NARROW_COLUMN: Column = Column {
+    width_in_pixels: 300.0,
+    text_size_in_pixels: 18.0,
+};
 
-fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
+fn chapter_in(column: Column, html_attributes: &str, body: &str) -> Chapter {
     let markup = format!(
         "<html xmlns=\"http://www.w3.org/1999/xhtml\"{html_attributes}><head><title>Hidden</title>\
-         <link rel=\"stylesheet\" href=\"style.css\"/></head><body>{body}</body></html>"
+         <link rel=\"stylesheet\" href=\"style.css\"/>\
+         <link rel=\"stylesheet\" href=\"print.css\" media=\"print\"/>\
+         <link rel=\"alternate stylesheet\" href=\"print.css\"/></head>\
+         <body>{body}</body></html>"
     );
-    read_chapter(&markup, Some(LanguageTag("en".to_string())), &TestFiles)
+    read_chapter(
+        &markup,
+        Some(LanguageTag("en".to_string())),
+        column,
+        &TestFiles,
+    )
+}
+
+fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
+    chapter_in(WIDE_COLUMN, html_attributes, body)
+}
+
+fn outline_in(column: Column, body: &str) -> String {
+    let mut outline = String::new();
+    write_outline(&chapter_in(column, "", body).blocks, 0, &mut outline);
+    outline
 }
 
 fn content_of(body: &str) -> String {
@@ -95,6 +142,7 @@ fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
                 )),
                 picture.description
             )),
+            Block::PageBreak => outline.push_str(&format!("{indent}page break\n")),
         }
     }
 }
@@ -179,4 +227,45 @@ fn a_picture_is_a_block_with_its_file_and_its_description() {
          <img src=\"missing.png\" alt=\"A harbour\"/>\
          <img src=\"missing.png\" alt=\"\"/><img src=\"missing.png\"/>"
     ));
+}
+
+#[test]
+fn text_that_the_stylesheet_hides_is_left_out() {
+    insta::assert_snapshot!(outline_of(
+        "<p>Shown.</p><p class=\"note\">A hidden paragraph.</p>\
+         <p>Kept<span class=\"note\"> and hidden</span>.</p>\
+         <div class=\"aside\"><p>Hidden by its parent.</p><h2>Kept heading</h2></div>\
+         <p hidden=\"hidden\">Hidden by the attribute.</p>\
+         <p style=\"display: none\">Hidden by its own style.</p>\
+         <p>Seen<span class=\"veiled\"> unseen <b style=\"visibility: visible\">seen again</b></span>.</p>\
+         <img class=\"note\" src=\"lighthouse.png\" alt=\"A hidden lighthouse\"/>\
+         <img class=\"veiled\" src=\"lighthouse.png\" alt=\"A veiled lighthouse\"/>\
+         <ul><li>Rope</li><li class=\"note\">Hidden item</li></ul>\
+         <table><tr class=\"note\"><td>Hidden row</td></tr>\
+         <tr><td>Gull</td><td class=\"note\">Hidden cell</td></tr></table>\
+         <pre>shown<span class=\"note\"> hidden</span></pre>"
+    ));
+}
+
+#[test]
+fn an_element_that_starts_or_ends_a_page_leaves_a_page_break() {
+    insta::assert_snapshot!(outline_of(
+        "<p>End of part one.</p><h2 class=\"part\">Part Two</h2><p>It began.</p>\
+         <div class=\"colophon\"><p>Printed on the island.</p></div><p>After.</p>\
+         <p>A <span class=\"part\">span</span> breaks no page.</p>\
+         <div style=\"break-before: page\"></div><p>Last.</p>"
+    ));
+}
+
+#[test]
+fn a_rule_for_a_narrow_column_holds_only_in_a_narrow_column() {
+    let body = "<p class=\"only-wide\">The long table.</p><p>The short table.</p>";
+    assert_eq!(
+        outline_in(WIDE_COLUMN, body),
+        "paragraph Start: The long table.\nparagraph Start: The short table.\n"
+    );
+    assert_eq!(
+        outline_in(NARROW_COLUMN, body),
+        "paragraph Start: The short table.\n"
+    );
 }

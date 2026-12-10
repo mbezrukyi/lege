@@ -3,7 +3,12 @@ mod test_book;
 
 use content::{Block, ChapterIndex, PictureHref};
 
-use crate::{Book, resolve_href};
+use crate::{Book, Column, resolve_href};
+
+const COLUMN: Column = Column {
+    width_in_pixels: 600.0,
+    text_size_in_pixels: 18.0,
+};
 
 #[test]
 fn a_test_book_opens_with_its_title_and_chapters() {
@@ -15,7 +20,7 @@ fn a_test_book_opens_with_its_title_and_chapters() {
 #[test]
 fn a_chapter_leaves_the_book_as_content() {
     let book = Book::open(&test_book::zipped("three-chapters")).unwrap();
-    let chapter = book.chapter(ChapterIndex(2)).unwrap();
+    let chapter = book.chapter(ChapterIndex(2), COLUMN).unwrap();
     insta::assert_debug_snapshot!(chapter);
 }
 
@@ -41,11 +46,12 @@ const CHAPTER_OF_PICTURES: ChapterIndex = ChapterIndex(0);
 const CHAPTER_OF_CODE_AND_A_TABLE: ChapterIndex = ChapterIndex(1);
 const CHAPTER_MISSING_FROM_THE_ARCHIVE: ChapterIndex = ChapterIndex(2);
 const CHAPTER_THAT_IS_NOT_TEXT: ChapterIndex = ChapterIndex(4);
+const CHAPTER_THAT_IS_A_PICTURE: ChapterIndex = ChapterIndex(5);
 
 fn blocks_that_are_not_text(chapter: ChapterIndex) -> Vec<Block> {
     Book::open(&test_book::zipped(BOOK_OF_EVERY_KIND_OF_BLOCK))
         .unwrap()
-        .chapter(chapter)
+        .chapter(chapter, COLUMN)
         .unwrap()
         .blocks
         .into_iter()
@@ -80,7 +86,30 @@ fn the_bytes_of_a_picture_are_read_by_its_href() {
 #[test]
 fn a_chapter_that_is_missing_or_is_not_text_cannot_be_read() {
     let book = Book::open(&test_book::zipped(BOOK_OF_EVERY_KIND_OF_BLOCK)).unwrap();
-    assert!(book.chapter(CHAPTER_MISSING_FROM_THE_ARCHIVE).is_err());
-    assert!(book.chapter(CHAPTER_THAT_IS_NOT_TEXT).is_err());
-    assert!(book.chapter(CHAPTER_OF_PICTURES).is_ok());
+    assert!(
+        book.chapter(CHAPTER_MISSING_FROM_THE_ARCHIVE, COLUMN)
+            .is_err()
+    );
+    assert!(book.chapter(CHAPTER_THAT_IS_NOT_TEXT, COLUMN).is_err());
+    assert!(book.chapter(CHAPTER_OF_PICTURES, COLUMN).is_ok());
+}
+
+#[test]
+fn the_stylesheets_of_a_book_are_read_with_their_imports_and_their_media() {
+    let book = Book::open(&test_book::zipped("css-short-list")).unwrap();
+    insta::assert_debug_snapshot!(book.chapter(ChapterIndex(0), COLUMN).unwrap().blocks);
+}
+
+#[test]
+fn a_picture_in_the_reading_order_is_a_chapter_of_that_picture() {
+    let blocks = blocks_that_are_not_text(CHAPTER_THAT_IS_A_PICTURE);
+    let [Block::Picture(picture)] = blocks.as_slice() else {
+        panic!("the chapter is not one picture: {blocks:?}");
+    };
+    assert!(
+        picture
+            .file
+            .as_ref()
+            .is_some_and(|file| file.href.0.ends_with("pictures/harbour.jpg"))
+    );
 }

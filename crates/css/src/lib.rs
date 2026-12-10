@@ -1,12 +1,21 @@
 mod cascade;
-mod parser;
+mod conditions;
+mod properties;
+mod scanner;
 mod selector;
+mod stylesheet;
+#[cfg(test)]
+mod test_tree;
 
 pub use cascade::{Style, Styles, TextAlign};
+pub use conditions::Column;
+pub use stylesheet::{Imports, NoImports, Stylesheet};
 
 pub trait Element: Sized {
     fn name(&self) -> &str;
-    fn id(&self) -> Option<&str>;
-    fn has_class(&self, class: &str) -> bool;
+    fn attribute(&self, name: &str) -> Option<&str>;
     fn parent(&self) -> Option<Self>;
+    fn previous_sibling(&self) -> Option<Self>;
+    fn next_sibling(&self) -> Option<Self>;
+    fn is_empty(&self) -> bool;
 }

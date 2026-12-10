@@ -492,3 +492,51 @@ fn a_paragraph_from_right_to_left_starts_at_the_right_with_its_indent_there() {
         HEBREW_SENTENCE
     )]));
 }
+
+#[test]
+fn a_page_break_starts_a_new_page() {
+    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+        paragraph(SENTENCE),
+        Block::PageBreak,
+        heading("Part Two"),
+        paragraph(SENTENCE),
+    ]));
+}
+
+#[test]
+fn page_breaks_leave_no_empty_page() {
+    let with_breaks = english(vec![
+        Block::PageBreak,
+        paragraph(SENTENCE),
+        Block::PageBreak,
+        Block::PageBreak,
+        list(
+            ListKind::Bulleted,
+            vec![vec![Block::PageBreak, paragraph("Rope")]],
+        ),
+        Block::PageBreak,
+    ]);
+    let pages = lay_out(&with_breaks, &TALL_WINDOW, &FixedWidthMeasurer);
+    assert_eq!(pages.len(), 2);
+    assert!(pages.iter().all(|page| !page.lines.is_empty()));
+    let marker_and_first_word: Vec<&str> = pages[1].lines[0]
+        .words
+        .iter()
+        .map(|word| word.text.as_str())
+        .collect();
+    assert_eq!(marker_and_first_word, ["\u{2022}", "Rope"]);
+    assert_eq!(
+        pages[1].lines[0].words[1].left,
+        lay_out(
+            &english(vec![list(
+                ListKind::Bulleted,
+                vec![vec![paragraph("Rope")]]
+            )]),
+            &TALL_WINDOW,
+            &FixedWidthMeasurer
+        )[0]
+        .lines[0]
+            .words[1]
+            .left
+    );
+}

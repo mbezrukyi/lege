@@ -1,0 +1,15 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p>Shown.</p><p class=\\\"note\\\">A hidden paragraph.</p>\\\n         <p>Kept<span class=\\\"note\\\"> and hidden</span>.</p>\\\n         <div class=\\\"aside\\\"><p>Hidden by its parent.</p><h2>Kept heading</h2></div>\\\n         <p hidden=\\\"hidden\\\">Hidden by the attribute.</p>\\\n         <p style=\\\"display: none\\\">Hidden by its own style.</p>\\\n         <p>Seen<span class=\\\"veiled\\\"> unseen <b style=\\\"visibility: visible\\\">seen again</b></span>.</p>\\\n         <img class=\\\"note\\\" src=\\\"lighthouse.png\\\" alt=\\\"A hidden lighthouse\\\"/>\\\n         <img class=\\\"veiled\\\" src=\\\"lighthouse.png\\\" alt=\\\"A veiled lighthouse\\\"/>\\\n         <ul><li>Rope</li><li class=\\\"note\\\">Hidden item</li></ul>\\\n         <table><tr class=\\\"note\\\"><td>Hidden row</td></tr>\\\n         <tr><td>Gull</td><td class=\\\"note\\\">Hidden cell</td></tr></table>\\\n         <pre>shown<span class=\\\"note\\\"> hidden</span></pre>\")"
+---
+paragraph Start: Shown.
+paragraph Start: Kept.
+heading Two Start: Kept heading
+paragraph Start: Seenseen again.
+list Bulleted
+  item
+    paragraph Start: Rope
+table
+  row [Start: Gull]
+code block
+  |shown

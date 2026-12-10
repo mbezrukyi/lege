@@ -16,6 +16,7 @@ pub enum Block {
     CodeBlock(CodeBlock),
     Table(Table),
     Picture(Picture),
+    PageBreak,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

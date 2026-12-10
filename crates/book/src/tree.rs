@@ -2,7 +2,7 @@ use quick_xml::Reader;
 use quick_xml::escape::{resolve_html5_entity, unescape_with};
 use quick_xml::events::{BytesStart, Event};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct NodeId(usize);
 
 #[derive(Debug)]
@@ -19,6 +19,7 @@ pub(crate) struct Node {
     pub(crate) kind: NodeKind,
     pub(crate) parent: Option<NodeId>,
     pub(crate) children: Vec<NodeId>,
+    position_among_siblings: usize,
 }
 
 #[derive(Debug)]
@@ -38,6 +39,7 @@ impl Tree {
                 },
                 parent: None,
                 children: Vec::new(),
+                position_among_siblings: 0,
             }],
         };
         let mut reader = Reader::from_str(markup);
@@ -104,6 +106,23 @@ impl Tree {
         }
     }
 
+    pub(crate) fn element_before(&self, id: NodeId) -> Option<NodeId> {
+        let node = self.node(id);
+        self.node(node.parent?).children[..node.position_among_siblings]
+            .iter()
+            .rev()
+            .copied()
+            .find(|sibling| self.name(*sibling).is_some())
+    }
+
+    pub(crate) fn element_after(&self, id: NodeId) -> Option<NodeId> {
+        let node = self.node(id);
+        self.node(node.parent?).children[node.position_among_siblings + 1..]
+            .iter()
+            .copied()
+            .find(|sibling| self.name(*sibling).is_some())
+    }
+
     pub(crate) fn text_inside(&self, id: NodeId) -> String {
         let mut text = String::new();
         self.collect_text(id, &mut text);
@@ -125,6 +144,7 @@ impl Tree {
             kind,
             parent: Some(parent),
             children: Vec::new(),
+            position_among_siblings: self.nodes[parent.0].children.len(),
         });
         self.nodes[parent.0].children.push(id);
         id

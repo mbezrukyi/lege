@@ -2,7 +2,9 @@ use content::{
     Alignment, Block, BlockQuote, Chapter, CodeBlock, Heading, HeadingLevel, LanguageTag, List,
     ListItem, ListKind, Paragraph, Picture, PictureFile, Span, Table, TableCell, TableRow,
 };
-use css::{Element, Styles, TextAlign};
+use std::collections::HashMap;
+
+use css::{Column, Element, Imports, Style, Styles, Stylesheet, TextAlign};
 
 use crate::tree::{NodeId, NodeKind, Tree};
 
@@ -48,9 +50,23 @@ const TABLE_CELL_ELEMENTS: &[&str] = &["td", "th"];
 const SPACES_OF_A_TAB: &str = "    ";
 const LINE_BREAK: char = '\n';
 
+const RELATION_OF_A_STYLESHEET: &str = "stylesheet";
+const RELATION_OF_A_STYLESHEET_NOT_IN_USE: &str = "alternate";
+
 pub(crate) trait FilesOfBook {
-    fn stylesheet(&self, href: &str) -> Option<String>;
+    fn href_of_chapter(&self) -> &str;
+    fn stylesheet(&self, href_of_referrer: &str, url: &str) -> Option<Stylesheet>;
     fn picture(&self, href: &str) -> Option<PictureFile>;
+}
+
+struct ImportsFrom<'a> {
+    files: &'a dyn FilesOfBook,
+}
+
+impl Imports for ImportsFrom<'_> {
+    fn stylesheet(&self, href_of_importer: &str, url: &str) -> Option<Stylesheet> {
+        self.files.stylesheet(href_of_importer, url)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -64,22 +80,34 @@ impl Element for TreeElement<'_> {
         self.tree.name(self.id).unwrap_or("")
     }
 
-    fn id(&self) -> Option<&str> {
-        self.tree.attribute(self.id, "id")
-    }
-
-    fn has_class(&self, class: &str) -> bool {
-        self.tree
-            .attribute(self.id, "class")
-            .is_some_and(|classes| classes.split_ascii_whitespace().any(|own| own == class))
+    fn attribute(&self, name: &str) -> Option<&str> {
+        self.tree.attribute(self.id, name)
     }
 
     fn parent(&self) -> Option<Self> {
         let parent = self.tree.node(self.id).parent?;
-        (parent != self.tree.root()).then_some(TreeElement {
+        (parent != self.tree.root()).then_some(self.at(parent))
+    }
+
+    fn previous_sibling(&self) -> Option<Self> {
+        Some(self.at(self.tree.element_before(self.id)?))
+    }
+
+    fn next_sibling(&self) -> Option<Self> {
+        Some(self.at(self.tree.element_after(self.id)?))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.tree.node(self.id).children.is_empty()
+    }
+}
+
+impl<'a> TreeElement<'a> {
+    fn at(&self, id: NodeId) -> TreeElement<'a> {
+        TreeElement {
             tree: self.tree,
-            id: parent,
-        })
+            id,
+        }
     }
 }
 
@@ -87,6 +115,7 @@ struct ContentBuilder<'a> {
     tree: &'a Tree,
     files: &'a dyn FilesOfBook,
     styles: Styles,
+    styles_of_elements: HashMap<NodeId, Style>,
     blocks: Vec<Block>,
     items_of_open_list: Option<Vec<ListItem>>,
     open_spans: Vec<Span>,
@@ -97,15 +126,17 @@ struct ContentBuilder<'a> {
 pub(crate) fn read_chapter(
     markup: &str,
     language_of_book: Option<LanguageTag>,
+    column: Column,
     files: &dyn FilesOfBook,
 ) -> Chapter {
     let tree = Tree::parse(markup);
-    let mut styles = Styles::default();
+    let mut styles = Styles::for_column(column);
     add_stylesheets(&tree, tree.root(), &mut styles, files);
     let mut builder = ContentBuilder {
         tree: &tree,
         files,
         styles,
+        styles_of_elements: HashMap::new(),
         blocks: Vec::new(),
         items_of_open_list: None,
         open_spans: Vec::new(),
@@ -131,22 +162,41 @@ fn language_of_chapter(tree: &Tree) -> Option<LanguageTag> {
 }
 
 fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn FilesOfBook) {
+    let media = tree.attribute(id, "media").unwrap_or("").to_string();
+    let imports = ImportsFrom { files };
     match tree.name(id) {
         Some("link") => {
-            let is_stylesheet = tree.attribute(id, "rel").is_some_and(|relations| {
-                relations
-                    .split_ascii_whitespace()
-                    .any(|relation| relation.eq_ignore_ascii_case("stylesheet"))
-            });
-            if is_stylesheet
-                && let Some(css_text) = tree
+            let has_relation = |wanted: &str| {
+                tree.attribute(id, "rel").is_some_and(|relations| {
+                    relations
+                        .split_ascii_whitespace()
+                        .any(|relation| relation.eq_ignore_ascii_case(wanted))
+                })
+            };
+            let is_stylesheet_in_use = has_relation(RELATION_OF_A_STYLESHEET)
+                && !has_relation(RELATION_OF_A_STYLESHEET_NOT_IN_USE);
+            if is_stylesheet_in_use
+                && let Some(stylesheet) = tree
                     .attribute(id, "href")
-                    .and_then(|href| files.stylesheet(href))
+                    .and_then(|url| files.stylesheet(files.href_of_chapter(), url))
             {
-                styles.add_stylesheet(&css_text);
+                styles.add_stylesheet(
+                    &Stylesheet {
+                        media,
+                        ..stylesheet
+                    },
+                    &imports,
+                );
             }
         }
-        Some("style") => styles.add_stylesheet(&tree.text_inside(id)),
+        Some("style") => styles.add_stylesheet(
+            &Stylesheet {
+                href: files.href_of_chapter().to_string(),
+                css_text: tree.text_inside(id),
+                media,
+            },
+            &imports,
+        ),
         _ => {}
     }
     for child in &tree.node(id).children {
@@ -162,6 +212,14 @@ impl ContentBuilder<'_> {
                 if ELEMENTS_WITH_NO_CONTENT.contains(&name.as_str()) {
                     return;
                 }
+                let style = self.style_of(id);
+                if !style.is_displayed {
+                    return;
+                }
+                let can_break_the_page = BLOCK_ELEMENTS.contains(&name.as_str());
+                if can_break_the_page && style.starts_new_page {
+                    self.break_page();
+                }
                 match name.as_str() {
                     "blockquote" => self.visit_block_quote(id),
                     "ul" => self.visit_list(id, ListKind::Bulleted),
@@ -174,8 +232,33 @@ impl ContentBuilder<'_> {
                     name if BLOCK_ELEMENTS.contains(&name) => self.visit_plain_block(id, name),
                     _ => self.visit_children(id),
                 }
+                if can_break_the_page && style.ends_its_page {
+                    self.break_page();
+                }
             }
         }
+    }
+
+    fn style_of(&mut self, id: NodeId) -> Style {
+        if let Some(style) = self.styles_of_elements.get(&id) {
+            return *style;
+        }
+        let element = TreeElement {
+            tree: self.tree,
+            id,
+        };
+        let style_of_parent = element
+            .parent()
+            .map(|parent| self.style_of(parent.id))
+            .unwrap_or_default();
+        let style = self.styles.style_of(&element, &style_of_parent);
+        self.styles_of_elements.insert(id, style);
+        style
+    }
+
+    fn break_page(&mut self) {
+        self.close_block();
+        self.blocks.push(Block::PageBreak);
     }
 
     fn visit_children(&mut self, id: NodeId) {
@@ -253,12 +336,18 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn collect_code(&self, id: NodeId, text: &mut String) {
-        match &self.tree.node(id).kind {
-            NodeKind::Text(own) => text.push_str(own),
+    fn collect_code(&mut self, id: NodeId, text: &mut String) {
+        let tree = self.tree;
+        match &tree.node(id).kind {
+            NodeKind::Text(own) => {
+                if self.shows_text_of(id) {
+                    text.push_str(own);
+                }
+            }
+            NodeKind::Element { .. } if !self.style_of(id).is_displayed => {}
             NodeKind::Element { name, .. } if name == "br" => text.push(LINE_BREAK),
             NodeKind::Element { .. } => {
-                for child in &self.tree.node(id).children {
+                for child in &tree.node(id).children {
                     self.collect_code(*child, text);
                 }
             }
@@ -280,18 +369,26 @@ impl ContentBuilder<'_> {
 
     fn collect_rows(&mut self, id: NodeId, rows: &mut Vec<TableRow>) {
         for child in &self.tree.node(id).children {
+            if self.tree.name(*child).is_some() && !self.style_of(*child).is_displayed {
+                continue;
+            }
             match self.tree.name(*child) {
                 Some("tr") => {
-                    let cells: Vec<TableCell> = self
+                    let shown_cells: Vec<NodeId> = self
                         .tree
                         .node(*child)
                         .children
                         .iter()
+                        .copied()
                         .filter(|cell| {
                             self.tree
-                                .name(**cell)
+                                .name(*cell)
                                 .is_some_and(|name| TABLE_CELL_ELEMENTS.contains(&name))
+                                && self.style_of(*cell).is_displayed
                         })
+                        .collect();
+                    let cells: Vec<TableCell> = shown_cells
+                        .iter()
                         .map(|cell| {
                             let mut flattened = TableCell::default();
                             flatten_into_cell(self.blocks_inside(*cell), &mut flattened);
@@ -309,7 +406,18 @@ impl ContentBuilder<'_> {
         }
     }
 
+    fn shows_text_of(&mut self, text_id: NodeId) -> bool {
+        self.tree
+            .node(text_id)
+            .parent
+            .filter(|parent| *parent != self.tree.root())
+            .is_none_or(|parent| self.style_of(parent).is_visible)
+    }
+
     fn visit_picture(&mut self, id: NodeId, attribute_with_href: &str) {
+        if !self.style_of(id).is_visible {
+            return;
+        }
         self.close_block();
         let file = self
             .tree
@@ -335,10 +443,14 @@ impl ContentBuilder<'_> {
         let Some(parent) = self.tree.node(id).parent else {
             return;
         };
-        let style = self.styles.style_of(&TreeElement {
-            tree: self.tree,
-            id: parent,
-        });
+        let style = if parent == self.tree.root() {
+            Style::default()
+        } else {
+            self.style_of(parent)
+        };
+        if !style.is_visible {
+            return;
+        }
         let mut collapsed = String::with_capacity(text.len());
         let mut follows_space = self
             .open_spans
@@ -366,13 +478,13 @@ impl ContentBuilder<'_> {
             };
         }
         match self.open_spans.last_mut() {
-            Some(last) if last.is_italic == style.is_italic && last.is_bold == style.is_bold => {
+            Some(last) if last.is_italic == style.is_italic && last.is_bold == style.is_bold() => {
                 last.text.push_str(&collapsed);
             }
             _ => self.open_spans.push(Span {
                 text: collapsed,
                 is_italic: style.is_italic,
-                is_bold: style.is_bold,
+                is_bold: style.is_bold(),
             }),
         }
     }
@@ -446,7 +558,7 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
                     );
                 }
             }
-            Block::Picture(_) => {}
+            Block::Picture(_) | Block::PageBreak => {}
         }
     }
 }

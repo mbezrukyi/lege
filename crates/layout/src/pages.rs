@@ -69,6 +69,7 @@ pub struct Page {
 
 enum Row {
     Gap,
+    PageBreak,
     Text {
         height_in_rows: usize,
         start: CharacterCount,
@@ -98,6 +99,10 @@ pub fn lay_out(chapter: &Chapter, settings: &PageSettings, measurer: &dyn Measur
         pages.push(Page::default());
     }
     pages
+}
+
+pub fn column_width(settings: &PageSettings, measurer: &dyn Measurer) -> Pixels {
+    Geometry::new(settings, measurer).column_width
 }
 
 pub fn lay_out_notice(notice: &str, settings: &PageSettings, measurer: &dyn Measurer) -> Vec<Page> {
@@ -227,6 +232,9 @@ impl<'a> Flow<'a> {
     }
 
     fn add_blocks(&mut self, blocks: &[Block], frame: Frame, first_paragraph: FirstParagraph) {
+        let first_block_with_content = blocks
+            .iter()
+            .position(|block| !matches!(block, Block::PageBreak));
         for (index, block) in blocks.iter().enumerate() {
             match block {
                 Block::Heading(heading) => {
@@ -250,8 +258,8 @@ impl<'a> Flow<'a> {
                     self.add_gap();
                 }
                 Block::Paragraph(paragraph) => {
-                    let sits_beside_marker =
-                        index == 0 && first_paragraph == FirstParagraph::BesideMarker;
+                    let sits_beside_marker = Some(index) == first_block_with_content
+                        && first_paragraph == FirstParagraph::BesideMarker;
                     let is_indented =
                         paragraph.alignment == Alignment::Start && !sits_beside_marker;
                     self.add_text(
@@ -305,6 +313,7 @@ impl<'a> Flow<'a> {
                 Block::CodeBlock(code) => self.add_code(code, frame),
                 Block::Table(table) => self.add_table(table, frame),
                 Block::Picture(picture) => self.add_picture(picture, frame),
+                Block::PageBreak => self.rows.push(Row::PageBreak),
             }
         }
     }
@@ -535,7 +544,7 @@ impl<'a> Flow<'a> {
                 .iter_mut()
                 .find_map(|row| match row {
                     Row::Text { words, .. } => Some(words),
-                    Row::Gap | Row::Picture { .. } => None,
+                    Row::Gap | Row::PageBreak | Row::Picture { .. } => None,
                 });
         if let Some(words) = first_line_of_item {
             words.insert(
@@ -556,7 +565,7 @@ impl<'a> Flow<'a> {
     }
 
     fn add_gap(&mut self) {
-        if !matches!(self.rows.last(), None | Some(Row::Gap)) {
+        if !matches!(self.rows.last(), None | Some(Row::Gap | Row::PageBreak)) {
             self.rows.push(Row::Gap);
         }
     }
@@ -630,6 +639,10 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
                 }
                 continue;
             }
+            Row::PageBreak => {
+                pages.extend(open_page.take());
+                continue;
+            }
             Row::Text {
                 height_in_rows,
                 start,
@@ -654,7 +667,7 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
         let top = geometry.first_row_top + geometry.row_height * used_rows as f32;
         let height = geometry.row_height * height_in_rows as f32;
         match row {
-            Row::Gap => {}
+            Row::Gap | Row::PageBreak => {}
             Row::Text { words, .. } => page.lines.push(Line {
                 top,
                 height,

@@ -194,3 +194,58 @@ fn the_bytes_of_a_picture_of_the_page_come_from_the_session() {
     let bytes = reader.session.pictures().bytes_of(&page.pictures[0].href);
     assert!(bytes.is_some_and(|bytes| bytes.starts_with(b"\x89PNG")));
 }
+
+const NARROW_WINDOW: WindowSize = WindowSize {
+    width: Pixels(300.0),
+    height: Pixels(700.0),
+};
+
+fn text_of_every_page(reader: &mut Reader) -> String {
+    let mut text = reader.lines().join(" ");
+    loop {
+        let start = reader.session.view().page.unwrap().start;
+        reader.press("j");
+        if reader.session.view().page.unwrap().start == start {
+            return text;
+        }
+        text.push(' ');
+        text.push_str(&reader.lines().join(" "));
+    }
+}
+
+#[test]
+fn text_that_the_book_hides_is_not_on_the_page() {
+    let mut reader = Reader::open_book("css-short-list");
+    let text = text_of_every_page(&mut reader);
+    assert!(text.contains("The chart of flags"));
+    assert!(text.contains("ALL IS WELL"));
+    assert!(!text.contains("Check this against"));
+    assert!(!text.contains("Nobody reads this"));
+    assert!(!text.contains("urgently"));
+    assert!(text.contains("they say"));
+}
+
+#[test]
+fn an_element_that_starts_a_new_page_is_at_the_top_of_a_page() {
+    let mut reader = Reader::open_book("css-short-list");
+    assert_eq!(reader.first_line(), "The Signal Book");
+    reader.press("j");
+    assert_eq!(
+        reader.first_line(),
+        "The second book of signals begins here."
+    );
+    reader.press("j");
+    assert_eq!(reader.first_line(), "Night Signals");
+}
+
+#[test]
+fn the_styles_are_worked_out_again_when_the_column_changes() {
+    let mut reader = Reader::open_book("css-short-list");
+    let wide = reader.lines().join(" ");
+    assert!(wide.contains("the long table of signals"));
+    assert!(!wide.contains("the short table"));
+    reader.send(Event::Resized(NARROW_WINDOW));
+    let narrow = text_of_every_page(&mut reader);
+    assert!(narrow.contains("the short table"));
+    assert!(!narrow.contains("the long table of signals"));
+}

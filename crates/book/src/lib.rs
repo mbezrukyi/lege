@@ -4,7 +4,11 @@ mod tree;
 use std::fmt;
 use std::path::Path;
 
-use content::{Chapter, ChapterIndex, LanguageTag, PictureFile, PictureHref, PictureSize};
+use content::{
+    Block, Chapter, ChapterIndex, LanguageTag, Picture, PictureFile, PictureHref, PictureSize,
+};
+pub use css::Column;
+use css::Stylesheet;
 use imagesize::ImageType;
 use rbook::Epub;
 
@@ -19,6 +23,7 @@ const PICTURE_TYPES_THAT_CAN_BE_SHOWN: [ImageType; 5] = [
 ];
 
 const CHARACTER_THAT_NO_TEXT_HOLDS: char = '\0';
+const START_OF_THE_MEDIA_TYPE_OF_A_PICTURE: &str = "image/";
 
 struct FilesBesideChapter<'a> {
     epub: &'a Epub,
@@ -65,7 +70,7 @@ impl Book {
         self.epub.spine().len()
     }
 
-    pub fn chapter(&self, index: ChapterIndex) -> Result<Chapter, ChapterError> {
+    pub fn chapter(&self, index: ChapterIndex, column: Column) -> Result<Chapter, ChapterError> {
         let entry = self
             .epub
             .spine()
@@ -74,6 +79,22 @@ impl Book {
             .ok_or_else(|| ChapterError {
                 reason: format!("the book has no chapter {}", index.0),
             })?;
+        let files = FilesBesideChapter {
+            epub: &self.epub,
+            chapter_href: entry.href().as_str().to_string(),
+        };
+        let is_picture = entry
+            .media_type()
+            .starts_with(START_OF_THE_MEDIA_TYPE_OF_A_PICTURE);
+        if is_picture && let Some(file) = files.picture(&files.chapter_href) {
+            return Ok(Chapter {
+                language: self.language(),
+                blocks: vec![Block::Picture(Picture {
+                    file: Some(file),
+                    description: None,
+                })],
+            });
+        }
         let markup = entry.read_str().map_err(|error| ChapterError {
             reason: error.to_string(),
         })?;
@@ -82,13 +103,10 @@ impl Book {
                 reason: format!("chapter {} is not text", index.0),
             });
         }
-        let files = FilesBesideChapter {
-            epub: &self.epub,
-            chapter_href: entry.href().as_str().to_string(),
-        };
         Ok(chapter_content::read_chapter(
             &markup,
             self.language(),
+            column,
             &files,
         ))
     }
@@ -99,12 +117,18 @@ impl Book {
 }
 
 impl FilesOfBook for FilesBesideChapter<'_> {
-    fn stylesheet(&self, href: &str) -> Option<String> {
-        self.epub
-            .manifest()
-            .by_href(&resolve_href(&self.chapter_href, href))?
-            .read_str()
-            .ok()
+    fn href_of_chapter(&self) -> &str {
+        &self.chapter_href
+    }
+
+    fn stylesheet(&self, href_of_referrer: &str, url: &str) -> Option<Stylesheet> {
+        let href = resolve_href(href_of_referrer, url);
+        let css_text = self.epub.manifest().by_href(&href)?.read_str().ok()?;
+        Some(Stylesheet {
+            href,
+            css_text,
+            media: String::new(),
+        })
     }
 
     fn picture(&self, href: &str) -> Option<PictureFile> {
