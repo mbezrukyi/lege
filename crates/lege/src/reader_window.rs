@@ -112,21 +112,23 @@ impl ReaderWindow {
         if modifiers.alt || modifiers.platform {
             return;
         }
-        let typed = if modifiers.control {
-            Some(&event.keystroke.key)
+        let key = if modifiers.control {
+            only_character_of(&event.keystroke.key).map(Key::Control)
         } else {
-            event.keystroke.key_char.as_ref()
+            match event.keystroke.key.as_str() {
+                NAME_OF_THE_ENTER_KEY => Some(Key::Enter),
+                NAME_OF_THE_TAB_KEY => Some(Key::Tab),
+                NAME_OF_THE_BACKSPACE_KEY => Some(Key::Backspace),
+                NAME_OF_THE_ESCAPE_KEY => Some(Key::Escape),
+                _ => event
+                    .keystroke
+                    .key_char
+                    .as_deref()
+                    .and_then(only_character_of)
+                    .map(Key::Character),
+            }
         };
-        let Some(typed) = typed else {
-            return;
-        };
-        let mut characters = typed.chars();
-        if let (Some(character), None) = (characters.next(), characters.next()) {
-            let key = if modifiers.control {
-                Key::Control(character)
-            } else {
-                Key::Character(character)
-            };
+        if let Some(key) = key {
             self.handle(Event::Key(key), window, cx);
         }
     }
@@ -142,6 +144,19 @@ impl ReaderWindow {
             height: Pixels(f32::from(viewport_size.height)),
         };
         self.handle(Event::Resized(window_size), window, cx);
+    }
+}
+
+const NAME_OF_THE_ENTER_KEY: &str = "enter";
+const NAME_OF_THE_TAB_KEY: &str = "tab";
+const NAME_OF_THE_BACKSPACE_KEY: &str = "backspace";
+const NAME_OF_THE_ESCAPE_KEY: &str = "escape";
+
+fn only_character_of(typed: &str) -> Option<char> {
+    let mut characters = typed.chars();
+    match (characters.next(), characters.next()) {
+        (Some(character), None) => Some(character),
+        _ => None,
     }
 }
 
@@ -215,6 +230,9 @@ impl Render for ReaderWindow {
         let command_box = view
             .command_box
             .map(|command_box| command_box_at_the_bottom_centre(command_box, &colours));
+        let pending_key_and_count = view
+            .pending_key_and_count
+            .map(|shown| pending_key_in_the_bottom_right_corner(shown, &colours));
         let pictures = self.pictures.clone();
         div()
             .size_full()
@@ -237,6 +255,7 @@ impl Render for ReaderWindow {
             )
             .children(empty_window)
             .children(command_box)
+            .children(pending_key_and_count)
     }
 }
 
@@ -245,6 +264,11 @@ const HEIGHT_OF_A_ROW_IN_TEXT_SIZES: f32 = 2.0;
 const WIDTH_OF_THE_KEY_OF_A_HINT: f32 = 28.0;
 const COMMAND_BOX_ABOVE_THE_BOTTOM: f32 = 24.0;
 const PADDING_AT_THE_SIDES_OF_THE_COMMAND_BOX: f32 = 12.0;
+const LEAST_WIDTH_OF_THE_COMMAND_BOX: f32 = 280.0;
+const GAP_BETWEEN_THE_TYPED_TEXT_AND_THE_REASON: f32 = 24.0;
+const WIDTH_OF_THE_TEXT_CURSOR: f32 = 1.0;
+const PENDING_KEY_FROM_THE_RIGHT_EDGE: f32 = 24.0;
+const PADDING_AT_THE_SIDES_OF_THE_PENDING_KEY: f32 = 8.0;
 
 fn height_of_a_row() -> gpui::Pixels {
     px(INTERFACE_TEXT_SIZE * HEIGHT_OF_A_ROW_IN_TEXT_SIZES)
@@ -278,7 +302,38 @@ fn empty_window(hints: &[KeyHint], colours: &Colours) -> Div {
 }
 
 fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colours) -> Div {
-    let CommandBox::Error(words) = command_box;
+    let words = match command_box {
+        CommandBox::Command {
+            typed,
+            rest_of_the_name,
+        } => div()
+            .flex()
+            .items_center()
+            .child(typed_text(typed, colours))
+            .child(
+                div()
+                    .w(px(WIDTH_OF_THE_TEXT_CURSOR))
+                    .h(px(INTERFACE_TEXT_SIZE))
+                    .bg(colours.text),
+            )
+            .child(
+                div()
+                    .text_color(colours.grey_text)
+                    .child(SharedString::new(rest_of_the_name)),
+            ),
+        CommandBox::Error { typed, reason } => div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_between()
+            .gap(px(GAP_BETWEEN_THE_TYPED_TEXT_AND_THE_REASON))
+            .children(typed.map(|typed| typed_text(typed, colours)))
+            .child(
+                div()
+                    .text_color(colours.error)
+                    .child(SharedString::new(reason)),
+            ),
+    };
     div()
         .absolute()
         .left_0()
@@ -291,13 +346,38 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colou
                 .flex()
                 .items_center()
                 .h(height_of_a_row())
+                .min_w(px(LEAST_WIDTH_OF_THE_COMMAND_BOX))
                 .px(px(PADDING_AT_THE_SIDES_OF_THE_COMMAND_BOX))
                 .bg(colours.box_fill)
                 .border_1()
                 .border_color(colours.hairline)
-                .text_color(colours.error)
-                .child(SharedString::new(words)),
+                .child(words),
         )
+}
+
+fn typed_text(typed: &str, colours: &Colours) -> Div {
+    div()
+        .whitespace_nowrap()
+        .text_color(colours.text)
+        .child(SharedString::new(typed))
+}
+
+fn pending_key_in_the_bottom_right_corner(pending_key_and_count: &str, colours: &Colours) -> Div {
+    div()
+        .absolute()
+        .right(px(PENDING_KEY_FROM_THE_RIGHT_EDGE))
+        .bottom(px(COMMAND_BOX_ABOVE_THE_BOTTOM))
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(height_of_a_row())
+        .min_w(height_of_a_row())
+        .px(px(PADDING_AT_THE_SIDES_OF_THE_PENDING_KEY))
+        .bg(colours.box_fill)
+        .border_1()
+        .border_color(colours.hairline)
+        .text_color(colours.text)
+        .child(SharedString::new(pending_key_and_count))
 }
 
 fn paint_page(

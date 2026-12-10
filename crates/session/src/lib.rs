@@ -1,5 +1,7 @@
+mod command;
 mod job;
 mod saved_state;
+mod typed_command;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,12 +9,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 use book::{Book, OpenFailure};
 use content::{ChapterIndex, CharacterCount, PictureHref, Place};
-use layout::{Page, PageSettings, Pixels, page_holding};
+use layout::{Page, PageSettings, Pixels};
 
+use command::{Bound, Command, bound_in_normal_mode};
 pub use job::{Job, WorkResult};
-use job::{Landing, LayoutGeneration};
+use job::{Landing, LayoutGeneration, PageCount};
 use saved_state::{ForAllBooks, SavedBook, SavedState};
 use serde::{Deserialize, Serialize};
+use typed_command::{Meaning, TypedCommand};
 
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
@@ -22,6 +26,8 @@ const WAIT_BEFORE_THE_SAVED_STATE_IS_WRITTEN: Duration = Duration::from_secs(1);
 const LINE_SPACING: f32 = 1.45;
 const COLUMN_WIDTH_IN_CHARACTERS: usize = 66;
 const VERTICAL_MARGIN_IN_LINES: f32 = 2.0;
+const MOST_DIGITS_OF_A_COUNT: usize = 5;
+const NAME_OF_THE_CONTROL_KEY: &str = "Ctrl-";
 const TITLE_OF_A_BOOK_WITH_NO_TITLE: &str = "lege";
 const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
 const WORDS_FOR_NO_SUCH_FILE: &str = "no such file";
@@ -62,13 +68,24 @@ pub struct KeyHint {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandBox<'a> {
-    Error(&'a str),
+    Command {
+        typed: &'a str,
+        rest_of_the_name: &'a str,
+    },
+    Error {
+        typed: Option<&'a str>,
+        reason: &'a str,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Character(char),
     Control(char),
+    Enter,
+    Tab,
+    Backspace,
+    Escape,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +129,7 @@ pub struct View<'a> {
     pub theme: Theme,
     pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
     pub command_box: Option<CommandBox<'a>>,
+    pub pending_key_and_count: Option<&'a str>,
 }
 
 #[derive(Clone)]
@@ -146,9 +164,18 @@ enum Opening {
     Failure(&'static str),
 }
 
+struct ShownError {
+    typed: Option<String>,
+    reason: &'static str,
+}
+
 pub struct Session {
     open_book: Option<OpenBook>,
-    error: Option<&'static str>,
+    error: Option<ShownError>,
+    typed_command: Option<TypedCommand>,
+    digits_of_the_count: String,
+    pending_keys: Vec<Key>,
+    pending_key_and_count: String,
     window_size: Option<WindowSize>,
     generation: LayoutGeneration,
     is_layout_running: bool,
@@ -225,13 +252,23 @@ impl Session {
         };
         let (open_book, error) = match path.map(|path| OpenBook::open(&path, &saved_state)) {
             Some(Opening::Book(open_book)) => (Some(*open_book), None),
-            Some(Opening::Failure(words)) => (None, Some(words)),
+            Some(Opening::Failure(reason)) => (
+                None,
+                Some(ShownError {
+                    typed: None,
+                    reason,
+                }),
+            ),
             Some(Opening::Folder) | None => (None, None),
         };
         let for_all_books = saved_state.for_all_books();
         let mut session = Session {
             open_book,
             error,
+            typed_command: None,
+            digits_of_the_count: String::new(),
+            pending_keys: Vec::new(),
+            pending_key_and_count: String::new(),
             window_size: None,
             generation: LayoutGeneration::default(),
             is_layout_running: false,
@@ -256,20 +293,12 @@ impl Session {
             self.error = None;
         }
         let mut response = match event {
-            Event::Key(Key::Character('j')) => self.turn_forward(),
-            Event::Key(Key::Character('k')) => self.turn_back(),
-            Event::Key(Key::Character('+')) => {
-                self.change_text_size(self.text_size + TEXT_SIZE_STEP)
-            }
-            Event::Key(Key::Character('-')) => {
-                self.change_text_size(self.text_size - TEXT_SIZE_STEP)
-            }
-            Event::Key(Key::Control('r')) => self.switch_theme(),
-            Event::Key(Key::Character('q')) | Event::CloseRequested => Response {
+            Event::Key(key) if self.typed_command.is_some() => self.press_in_command_mode(key),
+            Event::Key(key) => self.press_in_normal_mode(key),
+            Event::CloseRequested => Response {
                 should_quit: true,
                 ..Response::default()
             },
-            Event::Key(Key::Character(_) | Key::Control(_)) => Response::default(),
             Event::Resized(window_size) => self.resize(window_size),
             Event::WorkFinished(result) => self.take(result),
             Event::Wake => {
@@ -311,8 +340,147 @@ impl Session {
                 .open_book
                 .is_none()
                 .then_some(&HINTS_OF_THE_EMPTY_WINDOW),
-            command_box: self.error.map(CommandBox::Error),
+            command_box: self.command_box(),
+            pending_key_and_count: Some(self.pending_key_and_count.as_str())
+                .filter(|shown| !shown.is_empty()),
         }
+    }
+
+    fn command_box(&self) -> Option<CommandBox<'_>> {
+        if let Some(typed_command) = &self.typed_command {
+            return Some(CommandBox::Command {
+                typed: typed_command.text(),
+                rest_of_the_name: typed_command.rest_of_the_name(),
+            });
+        }
+        self.error.as_ref().map(|error| CommandBox::Error {
+            typed: error.typed.as_deref(),
+            reason: error.reason,
+        })
+    }
+
+    fn press_in_normal_mode(&mut self, key: Key) -> Response {
+        if key == Key::Escape {
+            self.drop_the_pending_key_and_the_count();
+            return Response::default();
+        }
+        if let Key::Character(digit) = key
+            && self.pending_keys.is_empty()
+            && digit.is_ascii_digit()
+            && (digit != '0' || !self.digits_of_the_count.is_empty())
+        {
+            if self.digits_of_the_count.len() < MOST_DIGITS_OF_A_COUNT {
+                self.digits_of_the_count.push(digit);
+                self.pending_key_and_count.push(digit);
+            }
+            return Response::default();
+        }
+        self.pending_keys.push(key);
+        match bound_in_normal_mode(&self.pending_keys) {
+            Bound::MoreKeysToCome => {
+                match key {
+                    Key::Character(character) => self.pending_key_and_count.push(character),
+                    Key::Control(character) => {
+                        self.pending_key_and_count.push_str(NAME_OF_THE_CONTROL_KEY);
+                        self.pending_key_and_count.push(character);
+                    }
+                    Key::Enter | Key::Tab | Key::Backspace | Key::Escape => {}
+                }
+                Response::default()
+            }
+            Bound::Nothing => {
+                self.drop_the_pending_key_and_the_count();
+                Response::default()
+            }
+            Bound::Command(command) => {
+                let count = self.digits_of_the_count.parse().ok();
+                self.drop_the_pending_key_and_the_count();
+                self.run(command, count)
+            }
+        }
+    }
+
+    fn drop_the_pending_key_and_the_count(&mut self) {
+        self.pending_keys.clear();
+        self.digits_of_the_count.clear();
+        self.pending_key_and_count.clear();
+    }
+
+    fn press_in_command_mode(&mut self, key: Key) -> Response {
+        let Some(mut typed_command) = self.typed_command.take() else {
+            return Response::default();
+        };
+        match key {
+            Key::Escape => {}
+            Key::Backspace if typed_command.has_only_its_sign() => {}
+            Key::Enter => match typed_command.meaning() {
+                Meaning::Nothing => {}
+                Meaning::Command(command) => return self.run(command, None),
+                Meaning::Mistake(reason) => {
+                    self.error = Some(ShownError {
+                        typed: Some(typed_command.into_text()),
+                        reason,
+                    });
+                }
+            },
+            Key::Character(_) | Key::Tab | Key::Backspace | Key::Control(_) => {
+                match key {
+                    Key::Character(character) => typed_command.type_character(character),
+                    Key::Tab => typed_command.walk_to_the_next_match(),
+                    Key::Backspace => typed_command.delete_last_character(),
+                    Key::Control(_) | Key::Enter | Key::Escape => {}
+                }
+                self.typed_command = Some(typed_command);
+            }
+        }
+        Response::default()
+    }
+
+    fn run(&mut self, command: Command, count: Option<usize>) -> Response {
+        let pages = PageCount(count.unwrap_or(1));
+        match command {
+            Command::NextPage => self.turn_forward(pages),
+            Command::PreviousPage => self.turn_back(pages),
+            Command::Start => self.go_to(ChapterIndex(0), Landing::FIRST_PAGE),
+            Command::End => {
+                let last_chapter = self.open_book.as_ref().map(|open_book| {
+                    ChapterIndex(open_book.book.chapter_count().saturating_sub(1))
+                });
+                match last_chapter {
+                    Some(last_chapter) => self.go_to(last_chapter, Landing::LAST_PAGE),
+                    None => Response::default(),
+                }
+            }
+            Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
+            Command::Smaller => self.change_text_size(self.text_size - TEXT_SIZE_STEP),
+            Command::SwitchTheme => self.switch_theme(),
+            Command::OpenCommandBox => {
+                self.typed_command = Some(TypedCommand::new());
+                Response::default()
+            }
+            Command::Quit => Response {
+                should_quit: true,
+                ..Response::default()
+            },
+        }
+    }
+
+    fn go_to(&mut self, chapter: ChapterIndex, landing: Landing) -> Response {
+        let Some(open_book) = &mut self.open_book else {
+            return Response::default();
+        };
+        if !self.is_layout_running
+            && let Some(shown) = &mut open_book.shown
+            && shown.index == chapter
+        {
+            shown.page = landing.page_among(&shown.pages);
+            open_book.rest_on_the_shown_page();
+            return Response::default();
+        }
+        self.generation = self.generation.next();
+        self.is_layout_running = false;
+        self.is_text_size_newer_than_the_running_layout = false;
+        self.start_layout(chapter, landing)
     }
 
     pub fn pictures(&self) -> Option<Pictures> {
@@ -321,41 +489,59 @@ impl Session {
         })
     }
 
-    fn turn_forward(&mut self) -> Response {
+    fn turn_forward(&mut self, PageCount(pages): PageCount) -> Response {
         let Some(open_book) = &mut self.open_book else {
             return Response::default();
         };
         let Some(shown) = &mut open_book.shown else {
             return Response::default();
         };
-        if shown.page + 1 < shown.pages.len() {
-            shown.page += 1;
+        let last_page = shown.pages.len().saturating_sub(1);
+        let pages_left_in_the_chapter = last_page.saturating_sub(shown.page);
+        if pages <= pages_left_in_the_chapter {
+            shown.page += pages;
             open_book.rest_on_the_shown_page();
             return Response::default();
         }
         let next = ChapterIndex(shown.index.0 + 1);
         if next.0 < open_book.book.chapter_count() {
-            return self.start_layout(next, Landing::FirstPage);
+            let pages_into_the_next_chapter = PageCount(pages - pages_left_in_the_chapter - 1);
+            return self.start_layout(
+                next,
+                Landing::PagesAfterTheFirst(pages_into_the_next_chapter),
+            );
+        }
+        if shown.page != last_page {
+            shown.page = last_page;
+            open_book.rest_on_the_shown_page();
         }
         Response::default()
     }
 
-    fn turn_back(&mut self) -> Response {
+    fn turn_back(&mut self, PageCount(pages): PageCount) -> Response {
         let Some(open_book) = &mut self.open_book else {
             return Response::default();
         };
         let Some(shown) = &mut open_book.shown else {
             return Response::default();
         };
-        if shown.page > 0 {
-            shown.page -= 1;
+        if pages <= shown.page {
+            shown.page -= pages;
             open_book.rest_on_the_shown_page();
             return Response::default();
         }
-        match shown.index.0.checked_sub(1) {
-            Some(previous) => self.start_layout(ChapterIndex(previous), Landing::LastPage),
-            None => Response::default(),
+        if let Some(previous) = shown.index.0.checked_sub(1) {
+            let pages_into_the_previous_chapter = PageCount(pages - shown.page - 1);
+            return self.start_layout(
+                ChapterIndex(previous),
+                Landing::PagesBeforeTheLast(pages_into_the_previous_chapter),
+            );
         }
+        if shown.page != 0 {
+            shown.page = 0;
+            open_book.rest_on_the_shown_page();
+        }
+        Response::default()
     }
 
     fn resize(&mut self, window_size: WindowSize) -> Response {
@@ -399,7 +585,7 @@ impl Session {
         let place = open_book.place;
         let last_chapter = ChapterIndex(open_book.book.chapter_count().saturating_sub(1));
         if place.chapter > last_chapter {
-            return self.start_layout(last_chapter, Landing::LastPage);
+            return self.start_layout(last_chapter, Landing::LAST_PAGE);
         }
         self.start_layout(
             place.chapter,
@@ -466,11 +652,15 @@ impl Session {
             return Response::default();
         };
         self.is_layout_running = false;
-        let page = match result.landing {
-            Landing::FirstPage => 0,
-            Landing::LastPage => result.pages.len().saturating_sub(1),
-            Landing::PageHolding(characters) => page_holding(&result.pages, characters),
-        };
+        let chapter_count = open_book.book.chapter_count();
+        if let Some((chapter, landing)) =
+            result
+                .landing
+                .past_the_chapter(result.chapter, result.pages.len(), chapter_count)
+        {
+            return self.start_layout(chapter, landing);
+        }
+        let page = result.landing.page_among(&result.pages);
         let is_place_kept = matches!(result.landing, Landing::PageHolding(_));
         open_book.shown = Some(ShownChapter {
             index: result.chapter,

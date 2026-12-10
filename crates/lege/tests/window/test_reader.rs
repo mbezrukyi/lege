@@ -73,6 +73,12 @@ impl TestReader {
         self.settle();
     }
 
+    pub fn type_keys(&mut self, keys: &'static str) {
+        for key in keys.split_inclusive(|_: char| true) {
+            self.press(key);
+        }
+    }
+
     pub fn wait(&mut self, duration: Duration) {
         self.cx.advance_clock(duration);
         self.settle();
@@ -110,10 +116,28 @@ impl TestReader {
                     words.push_str("a page\n");
                 }
                 match view.command_box {
-                    Some(CommandBox::Error(error)) => {
-                        words.push_str(&format!("command box, error: {error}\n"));
+                    Some(CommandBox::Command {
+                        typed,
+                        rest_of_the_name,
+                    }) => {
+                        words.push_str(&format!("command box: {typed}[{rest_of_the_name}]\n"));
+                    }
+                    Some(CommandBox::Error {
+                        typed: Some(typed),
+                        reason,
+                    }) => {
+                        words.push_str(&format!("command box: {typed}, error: {reason}\n"));
+                    }
+                    Some(CommandBox::Error {
+                        typed: None,
+                        reason,
+                    }) => {
+                        words.push_str(&format!("command box, error: {reason}\n"));
                     }
                     None => {}
+                }
+                if let Some(pending_key_and_count) = view.pending_key_and_count {
+                    words.push_str(&format!("pending key: {pending_key_and_count}\n"));
                 }
                 words
             })

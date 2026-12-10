@@ -2,9 +2,11 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
 use crate::{
-    Display, KilledOnDrop, a_book_opens_a_page_turns_and_lege_quits,
+    Display, KilledOnDrop, a_book_opens_a_page_turns_and_the_quit_command_quits,
     a_missing_book_opens_the_empty_window_and_lege_quits, output_of,
 };
+
+const NAME_OF_THE_ENTER_KEY: &str = "Return";
 
 struct HeadlessX11 {
     display_name: String,
@@ -48,7 +50,20 @@ impl Display for HeadlessX11 {
     }
 
     fn press(&self, key: &str) {
-        let pressed = self.command("xdotool").args(["key", key]).status().unwrap();
+        let pressed = self
+            .command("xdotool")
+            .args(["type", key])
+            .status()
+            .unwrap();
+        assert!(pressed.success());
+    }
+
+    fn press_enter(&self) {
+        let pressed = self
+            .command("xdotool")
+            .args(["key", NAME_OF_THE_ENTER_KEY])
+            .status()
+            .unwrap();
         assert!(pressed.success());
     }
 
@@ -61,8 +76,8 @@ impl Display for HeadlessX11 {
 }
 
 #[test]
-fn on_x11_a_book_opens_a_page_turns_and_lege_quits() {
-    a_book_opens_a_page_turns_and_lege_quits(&HeadlessX11::start());
+fn on_x11_a_book_opens_a_page_turns_and_the_quit_command_quits() {
+    a_book_opens_a_page_turns_and_the_quit_command_quits(&HeadlessX11::start());
 }
 
 #[test]

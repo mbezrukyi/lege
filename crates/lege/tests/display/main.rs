@@ -33,6 +33,7 @@ impl Drop for KilledOnDrop {
 pub trait Display {
     fn command(&self, program: &str) -> Command;
     fn press(&self, key: &str);
+    fn press_enter(&self);
     fn pixels(&self) -> Option<Vec<u8>>;
 }
 
@@ -103,7 +104,7 @@ pub fn a_missing_book_opens_the_empty_window_and_lege_quits(display: &dyn Displa
     assert!(std::fs::read_dir(&data_home).unwrap().next().is_none());
 }
 
-pub fn a_book_opens_a_page_turns_and_lege_quits(display: &dyn Display) {
+pub fn a_book_opens_a_page_turns_and_the_quit_command_quits(display: &dyn Display) {
     let book = test_book::zipped("three-chapters");
     let mut lege = KilledOnDrop(
         display
@@ -124,7 +125,9 @@ pub fn a_book_opens_a_page_turns_and_lege_quits(display: &dyn Display) {
             .filter(|pixels| shows_a_page(pixels) && *pixels != first_page)
     });
 
+    display.press(":");
     display.press("q");
+    display.press_enter();
     let status = wait_for("lege to quit", || lege.0.try_wait().unwrap());
     assert!(status.success(), "lege ended with {status}");
 }

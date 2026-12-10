@@ -5,6 +5,7 @@ mod test_book;
 #[path = "../../../../tests/test_folder.rs"]
 mod test_folder;
 
+mod command_box;
 mod page;
 mod page_turns;
 mod reference_picture;

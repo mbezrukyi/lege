@@ -5,13 +5,14 @@ use std::process::{Command, Stdio};
 
 use crate::test_folder;
 use crate::{
-    Display, KilledOnDrop, a_book_opens_a_page_turns_and_lege_quits,
+    Display, KilledOnDrop, a_book_opens_a_page_turns_and_the_quit_command_quits,
     a_missing_book_opens_the_empty_window_and_lege_quits, output_of, wait_for,
 };
 
 const SWAY_CONFIG: &str = "xwayland disable\noutput HEADLESS-1 resolution 1280x800\n";
 const WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS: &str = "500";
 const PIXEL_BYTES_OF_THE_OUTPUT: usize = 1280 * 800 * 3;
+const NAME_OF_THE_ENTER_KEY: &str = "Return";
 
 struct HeadlessWayland {
     runtime_folder: PathBuf,
@@ -79,6 +80,20 @@ impl Display for HeadlessWayland {
         assert!(pressed.success());
     }
 
+    fn press_enter(&self) {
+        let pressed = self
+            .command("wtype")
+            .args([
+                "-s",
+                WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS,
+                "-k",
+                NAME_OF_THE_ENTER_KEY,
+            ])
+            .status()
+            .unwrap();
+        assert!(pressed.success());
+    }
+
     fn pixels(&self) -> Option<Vec<u8>> {
         let picture = output_of(self.command("grim").args(["-t", "ppm", "-"]))?;
         let header_length = picture.len().checked_sub(PIXEL_BYTES_OF_THE_OUTPUT)?;
@@ -87,8 +102,8 @@ impl Display for HeadlessWayland {
 }
 
 #[test]
-fn on_wayland_a_book_opens_a_page_turns_and_lege_quits() {
-    a_book_opens_a_page_turns_and_lege_quits(&HeadlessWayland::start());
+fn on_wayland_a_book_opens_a_page_turns_and_the_quit_command_quits() {
+    a_book_opens_a_page_turns_and_the_quit_command_quits(&HeadlessWayland::start());
 }
 
 #[test]

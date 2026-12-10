@@ -108,6 +108,32 @@ impl Reader {
         self.session.text_size
     }
 
+    fn press_key(&mut self, key: Key) -> Response {
+        self.send(Event::Key(key))
+    }
+
+    fn command_box(&self) -> String {
+        match self.session.view().command_box {
+            Some(CommandBox::Command {
+                typed,
+                rest_of_the_name,
+            }) => format!("{typed}[{rest_of_the_name}]"),
+            Some(CommandBox::Error {
+                typed: Some(typed),
+                reason,
+            }) => format!("{typed}, error: {reason}"),
+            Some(CommandBox::Error {
+                typed: None,
+                reason,
+            }) => format!("error: {reason}"),
+            None => "closed".to_string(),
+        }
+    }
+
+    fn pending_key_and_count(&self) -> Option<&str> {
+        self.session.view().pending_key_and_count
+    }
+
     fn press(&mut self, keys: &str) {
         for character in keys.chars() {
             self.send(Event::Key(Key::Character(character)));
@@ -539,10 +565,13 @@ fn a_held_plus_shows_each_layout_that_finishes_and_then_the_newest_text_size() {
 }
 
 fn error_in_the_command_box(session: &Session) -> Option<&str> {
-    session
-        .view()
-        .command_box
-        .map(|CommandBox::Error(words)| words)
+    match session.view().command_box {
+        Some(CommandBox::Error {
+            typed: None,
+            reason,
+        }) => Some(reason),
+        _ => None,
+    }
 }
 
 fn session_started_with(start: Start, data_folder: &Path) -> Session {
@@ -679,4 +708,336 @@ fn the_theme_switches_in_the_empty_window_and_q_quits_and_saves_it() {
     assert!(response.should_quit);
     let started_again = session_started_with(Start::LastBook, &data_folder);
     assert_eq!(started_again.view().theme, Theme::Light);
+}
+
+#[test]
+fn the_names_of_the_commands_are_in_alphabetical_order() {
+    let names: Vec<&str> = crate::command::COMMANDS_IN_ALPHABETICAL_ORDER
+        .iter()
+        .map(|named| named.name)
+        .collect();
+    assert!(names.is_sorted(), "{names:?}");
+}
+
+#[test]
+fn a_colon_opens_the_command_box_with_no_grey_part() {
+    let mut reader = Reader::open();
+    reader.press(":");
+    assert_eq!(reader.command_box(), ":[]");
+}
+
+#[test]
+fn the_rest_of_the_name_is_the_first_match_in_alphabetical_order() {
+    let mut reader = Reader::open();
+    reader.press(":s");
+    assert_eq!(reader.command_box(), ":s[maller]");
+    reader.press("t");
+    assert_eq!(reader.command_box(), ":st[art]");
+}
+
+#[test]
+fn tab_walks_the_matches_and_comes_back_to_the_first() {
+    let mut reader = Reader::open();
+    reader.press(":s");
+    reader.press_key(Key::Tab);
+    assert_eq!(reader.command_box(), ":s[tart]");
+    reader.press_key(Key::Tab);
+    assert_eq!(reader.command_box(), ":s[maller]");
+}
+
+#[test]
+fn tab_with_nothing_typed_walks_every_command() {
+    let mut reader = Reader::open();
+    reader.press(":");
+    let mut walked = Vec::new();
+    for _ in 0..9 {
+        reader.press_key(Key::Tab);
+        walked.push(reader.command_box());
+    }
+    assert_eq!(
+        walked,
+        [
+            ":[end]",
+            ":[larger]",
+            ":[next-page]",
+            ":[previous-page]",
+            ":[quit]",
+            ":[smaller]",
+            ":[start]",
+            ":[theme]",
+            ":[end]",
+        ]
+    );
+}
+
+#[test]
+fn a_typed_character_starts_the_walk_again() {
+    let mut reader = Reader::open();
+    reader.press(":s");
+    reader.press_key(Key::Tab);
+    reader.press_key(Key::Backspace);
+    reader.press("s");
+    assert_eq!(reader.command_box(), ":s[maller]");
+}
+
+#[test]
+fn enter_runs_what_the_command_box_shows_with_its_grey_part() {
+    let mut reader = Reader::open();
+    reader.press(":q");
+    assert_eq!(reader.command_box(), ":q[uit]");
+    let response = reader.press_key(Key::Enter);
+    assert!(response.should_quit);
+}
+
+#[test]
+fn enter_after_tab_runs_the_match_that_tab_walked_to() {
+    let mut reader = Reader::open();
+    reader.press("j:s");
+    reader.press_key(Key::Tab);
+    assert_eq!(reader.command_box(), ":s[tart]");
+    reader.press_key(Key::Enter);
+    assert_eq!(reader.command_box(), "closed");
+    assert_eq!(reader.text_size(), Pixels(18.0));
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn every_command_runs_by_its_one_name() {
+    let mut reader = Reader::open();
+    let run = |reader: &mut Reader, name: &str| {
+        reader.press(":");
+        reader.press(name);
+        reader.press_key(Key::Enter)
+    };
+    run(&mut reader, "next-page");
+    let second_page = reader.first_line();
+    assert_ne!(second_page, "The Harbour");
+    run(&mut reader, "previous-page");
+    assert_eq!(reader.first_line(), "The Harbour");
+    run(&mut reader, "end");
+    let last_page = reader.first_line();
+    reader.press("j");
+    assert_eq!(reader.first_line(), last_page);
+    run(&mut reader, "start");
+    assert_eq!(reader.first_line(), "The Harbour");
+    run(&mut reader, "larger");
+    assert_eq!(reader.text_size(), Pixels(20.0));
+    run(&mut reader, "smaller");
+    assert_eq!(reader.text_size(), Pixels(18.0));
+    run(&mut reader, "theme");
+    assert_eq!(reader.session.view().theme, Theme::Light);
+    assert!(run(&mut reader, "quit").should_quit);
+}
+
+#[test]
+fn a_name_that_fits_no_command_shows_no_grey_part_and_enter_shows_an_error() {
+    let mut reader = Reader::open();
+    reader.press(":qiut");
+    assert_eq!(reader.command_box(), ":qiut[]");
+    let response = reader.press_key(Key::Enter);
+    assert!(!response.should_quit);
+    assert_eq!(reader.command_box(), ":qiut, error: no such command");
+}
+
+#[test]
+fn an_error_of_a_command_goes_away_on_the_next_key_which_also_acts() {
+    let mut reader = Reader::open();
+    reader.press(":qiut");
+    reader.press_key(Key::Enter);
+    reader.press("j");
+    assert_eq!(reader.command_box(), "closed");
+    assert_ne!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn an_argument_for_a_command_that_takes_none_is_an_error() {
+    let mut reader = Reader::open();
+    reader.press(":quit now");
+    assert_eq!(reader.command_box(), ":quit now[]");
+    let response = reader.press_key(Key::Enter);
+    assert!(!response.should_quit);
+    assert_eq!(
+        reader.command_box(),
+        ":quit now, error: the command takes no argument"
+    );
+}
+
+#[test]
+fn enter_with_nothing_typed_closes_the_command_box() {
+    let mut reader = Reader::open();
+    reader.press(":");
+    reader.press_key(Key::Enter);
+    assert_eq!(reader.command_box(), "closed");
+}
+
+#[test]
+fn escape_closes_the_command_box_and_runs_nothing() {
+    let mut reader = Reader::open();
+    reader.press(":quit");
+    let response = reader.press_key(Key::Escape);
+    assert!(!response.should_quit);
+    assert_eq!(reader.command_box(), "closed");
+}
+
+#[test]
+fn backspace_deletes_a_character_and_then_closes_the_command_box() {
+    let mut reader = Reader::open();
+    reader.press(":th");
+    reader.press_key(Key::Backspace);
+    assert_eq!(reader.command_box(), ":t[heme]");
+    reader.press_key(Key::Backspace);
+    assert_eq!(reader.command_box(), ":[]");
+    reader.press_key(Key::Backspace);
+    assert_eq!(reader.command_box(), "closed");
+}
+
+#[test]
+fn the_keys_of_normal_mode_are_text_inside_the_command_box() {
+    let mut reader = Reader::open();
+    reader.press(":jq5");
+    assert_eq!(reader.command_box(), ":jq5[]");
+    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(reader.pending_key_and_count(), None);
+}
+
+#[test]
+fn the_command_box_works_in_the_empty_window() {
+    let data_folder = test_folder::empty();
+    let mut session = session_started_with(Start::LastBook, &data_folder);
+    for key in [
+        Key::Character(':'),
+        Key::Character('t'),
+        Key::Enter,
+        Key::Character(':'),
+        Key::Character('e'),
+        Key::Enter,
+    ] {
+        session.handle(Event::Key(key), time_of_the_test());
+    }
+    assert_eq!(session.view().theme, Theme::Light);
+    assert!(session.view().command_box.is_none());
+}
+
+#[test]
+fn a_count_shows_as_a_pending_key_and_repeats_a_page_turn() {
+    let mut reader = Reader::open();
+    reader.press("jjj");
+    let fourth_page = reader.first_line();
+    reader.press("kkk");
+    reader.press("3");
+    assert_eq!(reader.pending_key_and_count(), Some("3"));
+    reader.press("j");
+    assert_eq!(reader.pending_key_and_count(), None);
+    assert_eq!(reader.first_line(), fourth_page);
+    reader.press("3k");
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn a_count_of_several_digits_holds_a_zero() {
+    let mut reader = Reader::open();
+    reader.press("0");
+    assert_eq!(reader.pending_key_and_count(), None);
+    reader.press("10");
+    assert_eq!(reader.pending_key_and_count(), Some("10"));
+}
+
+#[test]
+fn a_count_turns_pages_across_chapters() {
+    let mut counted = Reader::open();
+    let mut one_by_one = Reader::open();
+    for pages in [7, 12, 25] {
+        counted.press(&format!("{pages}j"));
+        one_by_one.press(&"j".repeat(pages));
+        assert_eq!(counted.place(), one_by_one.place(), "{pages} pages forward");
+    }
+    for pages in [9, 14, 30] {
+        counted.press(&format!("{pages}k"));
+        one_by_one.press(&"k".repeat(pages));
+        assert_eq!(counted.place(), one_by_one.place(), "{pages} pages back");
+    }
+    assert_eq!(counted.first_line(), "The Harbour");
+}
+
+#[test]
+fn a_count_past_the_end_of_the_book_stops_on_its_last_page() {
+    let mut reader = Reader::open();
+    reader.press("G");
+    let last_page = reader.first_line();
+    reader.press("gg");
+    reader.press("99999j");
+    assert_eq!(reader.first_line(), last_page);
+    reader.press("99999k");
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn a_pending_key_shows_until_its_second_key() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    reader.press("g");
+    assert_eq!(reader.pending_key_and_count(), Some("g"));
+    assert_ne!(reader.first_line(), "The Harbour");
+    reader.press("g");
+    assert_eq!(reader.pending_key_and_count(), None);
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn a_count_shows_before_a_pending_key() {
+    let mut reader = Reader::open();
+    reader.press("12g");
+    assert_eq!(reader.pending_key_and_count(), Some("12g"));
+}
+
+#[test]
+fn escape_clears_a_pending_key_and_a_count() {
+    let mut reader = Reader::open();
+    reader.press("5g");
+    reader.press_key(Key::Escape);
+    assert_eq!(reader.pending_key_and_count(), None);
+    reader.press("j");
+    let second_page = reader.first_line();
+    reader.press("k5");
+    reader.press_key(Key::Escape);
+    reader.press("j");
+    assert_eq!(reader.first_line(), second_page);
+}
+
+#[test]
+fn a_second_key_that_fits_nothing_drops_both_keys_and_does_nothing() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    let second_page = reader.first_line();
+    reader.press("gj");
+    assert_eq!(reader.pending_key_and_count(), None);
+    assert_eq!(reader.first_line(), second_page);
+    assert_eq!(reader.command_box(), "closed");
+}
+
+#[test]
+fn a_key_that_fits_nothing_drops_the_count() {
+    let mut reader = Reader::open();
+    reader.press("5x");
+    assert_eq!(reader.pending_key_and_count(), None);
+    reader.press("j");
+    let second_page = reader.first_line();
+    reader.press("kj");
+    assert_eq!(reader.first_line(), second_page);
+}
+
+#[test]
+fn gg_and_capital_g_go_to_the_start_and_the_end_of_the_book() {
+    let mut reader = Reader::open();
+    reader.press("G");
+    let last_page = reader.first_line();
+    assert_ne!(last_page, "The Harbour");
+    reader.press("j");
+    assert_eq!(reader.first_line(), last_page);
+    let place_at_the_end = reader.place();
+    assert_eq!(place_at_the_end.chapter, content::ChapterIndex(2));
+    reader.wait(Duration::from_secs(1));
+    assert_eq!(reader.start_again().place(), place_at_the_end);
+    reader.press("gg");
+    assert_eq!(reader.first_line(), "The Harbour");
 }
