@@ -84,7 +84,7 @@ The window with no book in it, which shows only key hints. It appears when there
 _Avoid_: Start screen, welcome screen
 
 **Page**:
-The unit in which a book is read: one screen of text, laid out for the window and the font size.
+The unit in which a book is read: one screen of text, laid out for the window and the text size.
 
 _Avoid_: Screen, sheet, slide
 
@@ -92,6 +92,11 @@ _Avoid_: Screen, sheet, slide
 The one centred block of text on a page. Its width is a setting, counted in characters, and the rest of the window beside it stays empty.
 
 _Avoid_: Text block, text area, line width
+
+**Text size**:
+The size of the body text of a book, which the user chooses and which holds for all books. Every other size on the page is counted from it, and so is a length that a book gives in `em`.
+
+_Avoid_: Font size, zoom, scale
 
 **Place**:
 A point in a book that the application can return to. The reading position, a mark and an entry of the jump list each hold one, and it stays the same when the pages change.
