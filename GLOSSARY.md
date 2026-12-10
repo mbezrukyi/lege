@@ -11,6 +11,16 @@ An EPUB file the application opens to read.
 
 _Avoid_: Document, file
 
+**Reflowable book**:
+A book made of text that the application breaks into lines and pages itself, to fit the window and the text size.
+
+_Avoid_: Flowing book, normal book
+
+**Fixed-layout book**:
+A book whose maker gave every page a fixed size and every picture and word an exact position on it, as in a comic or a picture book. The book says so itself.
+
+_Avoid_: Pre-paginated book, picture book, comic
+
 **Reading order**:
 The list inside a book that names its files in the order they are read.
 
