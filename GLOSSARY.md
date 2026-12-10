@@ -21,6 +21,11 @@ One entry of the reading order that names a file of the book. An entry that name
 
 _Avoid_: Section, spine item, document
 
+**Empty chapter**:
+A chapter that gives nothing to show on a page: no text and no picture that the application can show.
+
+_Avoid_: Blank chapter, blank page, chapter with nothing to show
+
 **Content**:
 A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks, pictures, blank lines, horizontal rules and page breaks, with spans of italic, bold and link. It holds no HTML and no CSS.
 
