@@ -22,7 +22,7 @@ One entry of the reading order that names a file of the book. An entry that name
 _Avoid_: Section, spine item, document
 
 **Content**:
-A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks, pictures, blank lines and horizontal rules, with spans of italic, bold and link. It holds no HTML and no CSS.
+A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks, pictures, blank lines, horizontal rules and page breaks, with spans of italic, bold and link. It holds no HTML and no CSS.
 
 _Avoid_: Document, tree, markup, DOM
 
@@ -35,6 +35,11 @@ _Avoid_: Empty line, spacer, gap, scene break
 A short line that the book draws between two blocks of text, most often between two scenes.
 
 _Avoid_: Rule, divider, separator, scene break
+
+**Page break**:
+A point in a chapter where the book asks that what follows start at the top of a new page.
+
+_Avoid_: Forced break, new page, section break
 
 **Last book**:
 The book the user read most recently. The application opens it when it starts with no file.
