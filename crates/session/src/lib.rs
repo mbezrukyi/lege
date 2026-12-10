@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use book::Book;
-pub use book::OpenError;
+use book::{Book, OpenFailure};
 use content::{ChapterIndex, CharacterCount, PictureHref, Place};
 use layout::{Page, PageSettings, Pixels, page_holding};
 
@@ -24,6 +23,47 @@ const LINE_SPACING: f32 = 1.45;
 const COLUMN_WIDTH_IN_CHARACTERS: usize = 66;
 const VERTICAL_MARGIN_IN_LINES: f32 = 2.0;
 const TITLE_OF_A_BOOK_WITH_NO_TITLE: &str = "lege";
+const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
+const WORDS_FOR_NO_SUCH_FILE: &str = "no such file";
+const WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB: &str = "lege opens only EPUB books";
+const WORDS_FOR_A_DAMAGED_BOOK: &str = "the book is damaged";
+const WORDS_FOR_A_BOOK_LOCKED_BY_DRM: &str = "the book is locked by DRM";
+const WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ: &str = "the file cannot be read";
+const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
+    KeyHint {
+        key: "o",
+        what_the_key_does: "open a file",
+    },
+    KeyHint {
+        key: ":",
+        what_the_key_does: "type a command",
+    },
+    KeyHint {
+        key: "q",
+        what_the_key_does: "quit",
+    },
+    KeyHint {
+        key: "?",
+        what_the_key_does: "show the keys",
+    },
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Start {
+    LastBook,
+    Path(PathBuf),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyHint {
+    pub key: &'static str,
+    pub what_the_key_does: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandBox<'a> {
+    Error(&'a str),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
@@ -70,10 +110,8 @@ pub struct View<'a> {
     pub title: &'a str,
     pub page: Option<&'a Page>,
     pub theme: Theme,
-}
-
-pub fn last_book(data_folder: &Path) -> Option<PathBuf> {
-    SavedState::in_folder(data_folder).last_book()
+    pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
+    pub command_box: Option<CommandBox<'a>>,
 }
 
 #[derive(Clone)]
@@ -93,44 +131,111 @@ struct ShownChapter {
     page: usize,
 }
 
-pub struct Session {
+struct OpenBook {
     book: Arc<Book>,
     title: String,
-    window_size: Option<WindowSize>,
     shown: Option<ShownChapter>,
+    place: Place,
+    saved_book: SavedBook,
+    is_place_unsaved: bool,
+}
+
+enum Opening {
+    Book(Box<OpenBook>),
+    Folder,
+    Failure(&'static str),
+}
+
+pub struct Session {
+    open_book: Option<OpenBook>,
+    error: Option<&'static str>,
+    window_size: Option<WindowSize>,
     generation: LayoutGeneration,
     is_layout_running: bool,
     is_text_size_newer_than_the_running_layout: bool,
-    place: Place,
     text_size: Pixels,
     theme: Theme,
     saved_state: SavedState,
-    saved_book: SavedBook,
-    is_place_unsaved: bool,
     is_text_size_or_theme_unsaved: bool,
     write_due: Option<Instant>,
 }
 
-impl Session {
-    pub fn open(book_path: &Path, data_folder: &Path, now: Time) -> Result<Session, OpenError> {
-        let real_path =
-            std::fs::canonicalize(book_path).unwrap_or_else(|_| book_path.to_path_buf());
-        let book = Book::open(&real_path)?;
+impl OpenBook {
+    fn open(path: &Path, saved_state: &SavedState) -> Opening {
+        match std::fs::metadata(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("lege: no such file: {}", path.display());
+                return Opening::Failure(WORDS_FOR_NO_SUCH_FILE);
+            }
+            Err(error) => {
+                eprintln!("lege: {}: {error}", path.display());
+                return Opening::Failure(WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ);
+            }
+            Ok(metadata) if metadata.is_dir() => return Opening::Folder,
+            Ok(_) => {}
+        }
+        let real_path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let book = match Book::open(&real_path) {
+            Ok(book) => book,
+            Err(error) => {
+                eprintln!("lege: {}: {error}", path.display());
+                return Opening::Failure(match error.failure {
+                    OpenFailure::NotAnEpub => WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB,
+                    OpenFailure::Damaged => WORDS_FOR_A_DAMAGED_BOOK,
+                    OpenFailure::LockedByDrm => WORDS_FOR_A_BOOK_LOCKED_BY_DRM,
+                    OpenFailure::FileCannotBeRead => WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ,
+                });
+            }
+        };
         let title = book
             .title()
             .unwrap_or_else(|| TITLE_OF_A_BOOK_WITH_NO_TITLE.to_string());
-        let saved_state = SavedState::in_folder(data_folder);
         let saved_book = saved_state.book(&real_path, book.fingerprint(), &title);
-        let for_all_books = saved_state.for_all_books();
-        let mut session = Session {
+        Opening::Book(Box::new(OpenBook {
             title,
             book: Arc::new(book),
-            window_size: None,
             shown: None,
+            place: saved_book.place,
+            saved_book,
+            is_place_unsaved: false,
+        }))
+    }
+
+    fn rest_on_the_shown_page(&mut self) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        self.place = Place {
+            chapter: shown.index,
+            characters_from_chapter_start: shown
+                .pages
+                .get(shown.page)
+                .map_or(CharacterCount(0), |page| page.start),
+        };
+        self.is_place_unsaved = true;
+    }
+}
+
+impl Session {
+    pub fn start(start: Start, data_folder: &Path, now: Time) -> Session {
+        let saved_state = SavedState::in_folder(data_folder);
+        let path = match start {
+            Start::Path(path) => Some(path),
+            Start::LastBook => saved_state.last_book(),
+        };
+        let (open_book, error) = match path.map(|path| OpenBook::open(&path, &saved_state)) {
+            Some(Opening::Book(open_book)) => (Some(*open_book), None),
+            Some(Opening::Failure(words)) => (None, Some(words)),
+            Some(Opening::Folder) | None => (None, None),
+        };
+        let for_all_books = saved_state.for_all_books();
+        let mut session = Session {
+            open_book,
+            error,
+            window_size: None,
             generation: LayoutGeneration::default(),
             is_layout_running: false,
             is_text_size_newer_than_the_running_layout: false,
-            place: saved_book.place,
             text_size: Pixels(
                 for_all_books
                     .text_size
@@ -138,17 +243,18 @@ impl Session {
             ),
             theme: for_all_books.theme,
             saved_state,
-            saved_book,
-            is_place_unsaved: false,
             is_text_size_or_theme_unsaved: false,
             write_due: None,
         };
         session.write_saved_state(now);
-        Ok(session)
+        session
     }
 
     pub fn handle(&mut self, event: Event, now: Time) -> Response {
         let is_key = matches!(event, Event::Key(_));
+        if is_key {
+            self.error = None;
+        }
         let mut response = match event {
             Event::Key(Key::Character('j')) => self.turn_forward(),
             Event::Key(Key::Character('k')) => self.turn_back(),
@@ -177,7 +283,11 @@ impl Session {
             self.write_saved_state(now);
             return response;
         }
-        let is_unsaved = self.is_place_unsaved || self.is_text_size_or_theme_unsaved;
+        let is_place_unsaved = self
+            .open_book
+            .as_ref()
+            .is_some_and(|open_book| open_book.is_place_unsaved);
+        let is_unsaved = is_place_unsaved || self.is_text_size_or_theme_unsaved;
         if is_unsaved && (is_key || self.write_due.is_none()) {
             self.write_due = Some(now.monotonic + WAIT_BEFORE_THE_SAVED_STATE_IS_WRITTEN);
         }
@@ -186,45 +296,60 @@ impl Session {
     }
 
     pub fn view(&self) -> View<'_> {
+        let shown = self
+            .open_book
+            .as_ref()
+            .and_then(|open_book| open_book.shown.as_ref());
         View {
-            title: &self.title,
-            page: self
-                .shown
+            title: self
+                .open_book
                 .as_ref()
-                .and_then(|shown| shown.pages.get(shown.page)),
+                .map_or(TITLE_OF_THE_EMPTY_WINDOW, |open_book| &open_book.title),
+            page: shown.and_then(|shown| shown.pages.get(shown.page)),
             theme: self.theme,
+            hints_of_the_empty_window: self
+                .open_book
+                .is_none()
+                .then_some(&HINTS_OF_THE_EMPTY_WINDOW),
+            command_box: self.error.map(CommandBox::Error),
         }
     }
 
-    pub fn pictures(&self) -> Pictures {
-        Pictures {
-            book: self.book.clone(),
-        }
+    pub fn pictures(&self) -> Option<Pictures> {
+        self.open_book.as_ref().map(|open_book| Pictures {
+            book: open_book.book.clone(),
+        })
     }
 
     fn turn_forward(&mut self) -> Response {
-        let Some(shown) = &mut self.shown else {
+        let Some(open_book) = &mut self.open_book else {
+            return Response::default();
+        };
+        let Some(shown) = &mut open_book.shown else {
             return Response::default();
         };
         if shown.page + 1 < shown.pages.len() {
             shown.page += 1;
-            self.rest_on_the_shown_page();
+            open_book.rest_on_the_shown_page();
             return Response::default();
         }
         let next = ChapterIndex(shown.index.0 + 1);
-        if next.0 < self.book.chapter_count() {
+        if next.0 < open_book.book.chapter_count() {
             return self.start_layout(next, Landing::FirstPage);
         }
         Response::default()
     }
 
     fn turn_back(&mut self) -> Response {
-        let Some(shown) = &mut self.shown else {
+        let Some(open_book) = &mut self.open_book else {
+            return Response::default();
+        };
+        let Some(shown) = &mut open_book.shown else {
             return Response::default();
         };
         if shown.page > 0 {
             shown.page -= 1;
-            self.rest_on_the_shown_page();
+            open_book.rest_on_the_shown_page();
             return Response::default();
         }
         match shown.index.0.checked_sub(1) {
@@ -268,34 +393,28 @@ impl Session {
         self.generation = self.generation.next();
         self.is_layout_running = false;
         self.is_text_size_newer_than_the_running_layout = false;
-        let last_chapter = ChapterIndex(self.book.chapter_count().saturating_sub(1));
-        if self.place.chapter > last_chapter {
+        let Some(open_book) = &self.open_book else {
+            return Response::default();
+        };
+        let place = open_book.place;
+        let last_chapter = ChapterIndex(open_book.book.chapter_count().saturating_sub(1));
+        if place.chapter > last_chapter {
             return self.start_layout(last_chapter, Landing::LastPage);
         }
         self.start_layout(
-            self.place.chapter,
-            Landing::PageHolding(self.place.characters_from_chapter_start),
+            place.chapter,
+            Landing::PageHolding(place.characters_from_chapter_start),
         )
     }
 
-    fn rest_on_the_shown_page(&mut self) {
-        let Some(shown) = &self.shown else {
-            return;
-        };
-        self.place = Place {
-            chapter: shown.index,
-            characters_from_chapter_start: shown
-                .pages
-                .get(shown.page)
-                .map_or(CharacterCount(0), |page| page.start),
-        };
-        self.is_place_unsaved = true;
-    }
-
     fn write_saved_state(&mut self, now: Time) {
-        self.saved_book.place = self.place;
-        self.saved_book.last_read = now.wall_clock;
-        let mut written = self.saved_state.write_book(&self.saved_book);
+        let mut written = Ok(());
+        if let Some(open_book) = &mut self.open_book {
+            open_book.saved_book.place = open_book.place;
+            open_book.saved_book.last_read = now.wall_clock;
+            open_book.is_place_unsaved = false;
+            written = self.saved_state.write_book(&open_book.saved_book);
+        }
         if self.is_text_size_or_theme_unsaved {
             written = written.and(self.saved_state.write_for_all_books(&ForAllBooks {
                 text_size: self.text_size.0,
@@ -305,7 +424,6 @@ impl Session {
         if let Err(error) = written {
             eprintln!("lege: the saved state was not written: {error}");
         }
-        self.is_place_unsaved = false;
         self.is_text_size_or_theme_unsaved = false;
         self.write_due = None;
     }
@@ -314,13 +432,16 @@ impl Session {
         let Some(window_size) = self.window_size else {
             return Response::default();
         };
+        let Some(open_book) = &self.open_book else {
+            return Response::default();
+        };
         if self.is_layout_running {
             return Response::default();
         }
         self.is_layout_running = true;
         Response {
             jobs: vec![Job {
-                book: self.book.clone(),
+                book: open_book.book.clone(),
                 chapter,
                 landing,
                 generation: self.generation,
@@ -341,6 +462,9 @@ impl Session {
         if result.generation != self.generation {
             return Response::default();
         }
+        let Some(open_book) = &mut self.open_book else {
+            return Response::default();
+        };
         self.is_layout_running = false;
         let page = match result.landing {
             Landing::FirstPage => 0,
@@ -348,13 +472,13 @@ impl Session {
             Landing::PageHolding(characters) => page_holding(&result.pages, characters),
         };
         let is_place_kept = matches!(result.landing, Landing::PageHolding(_));
-        self.shown = Some(ShownChapter {
+        open_book.shown = Some(ShownChapter {
             index: result.chapter,
             pages: result.pages,
             page,
         });
         if !is_place_kept {
-            self.rest_on_the_shown_page();
+            open_book.rest_on_the_shown_page();
         }
         if self.is_text_size_newer_than_the_running_layout {
             return self.lay_out_again();

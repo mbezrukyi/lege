@@ -1,3 +1,4 @@
+pub mod command_line;
 mod fonts;
 mod gpui_measurer;
 mod pictures;
@@ -8,17 +9,17 @@ use std::path::Path;
 use std::time::{Instant, SystemTime};
 
 use gpui::{App, AppContext, WindowOptions};
-use session::{OpenError, Session, Time};
+use session::{Session, Start, Time};
 
 pub use fonts::load_fonts;
 pub use reader_window::ReaderWindow;
 
-pub fn run(book_path: &Path, data_folder: &Path) -> Result<(), OpenError> {
+pub fn run(start: Start, data_folder: &Path) {
     let now = Time {
         monotonic: Instant::now(),
         wall_clock: SystemTime::now(),
     };
-    let session = Session::open(book_path, data_folder, now)?;
+    let session = Session::start(start, data_folder, now);
     gpui_platform::application().run(move |cx: &mut App| {
         load_fonts(cx);
         cx.on_window_closed(|cx, _| {
@@ -39,5 +40,4 @@ pub fn run(book_path: &Path, data_folder: &Path) -> Result<(), OpenError> {
         .detach();
         cx.activate(true);
     });
-    Ok(())
 }

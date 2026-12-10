@@ -1,5 +1,7 @@
 mod chapter_content;
+mod encryption;
 mod fingerprint;
+mod open_error;
 mod tree;
 
 use std::fmt;
@@ -15,6 +17,7 @@ use rbook::Epub;
 
 use chapter_content::FilesOfBook;
 pub use fingerprint::Fingerprint;
+pub use open_error::{OpenError, OpenFailure};
 
 const PICTURE_TYPES_THAT_CAN_BE_SHOWN: [ImageType; 5] = [
     ImageType::Png,
@@ -26,6 +29,12 @@ const PICTURE_TYPES_THAT_CAN_BE_SHOWN: [ImageType; 5] = [
 
 const CHARACTER_THAT_NO_TEXT_HOLDS: char = '\0';
 const START_OF_THE_MEDIA_TYPE_OF_A_PICTURE: &str = "image/";
+const ENCRYPTION_FILE: &str = "/META-INF/encryption.xml";
+
+enum ChapterSource {
+    Picture(PictureFile),
+    Markup(String),
+}
 
 struct FilesBesideChapter<'a> {
     epub: &'a Epub,
@@ -38,24 +47,42 @@ pub struct Book {
 }
 
 #[derive(Debug)]
-pub struct OpenError {
-    reason: String,
-}
-
-#[derive(Debug)]
 pub struct ChapterError {
     reason: String,
 }
 
 impl Book {
     pub fn open(path: &Path) -> Result<Book, OpenError> {
-        let epub = Epub::open(path).map_err(|error| OpenError {
-            reason: error.to_string(),
-        })?;
-        let fingerprint = Fingerprint::of_file(path).map_err(|error| OpenError {
-            reason: error.to_string(),
-        })?;
-        Ok(Book { epub, fingerprint })
+        open_error::file_that_can_be_read(path)?;
+        let epub = Epub::open(path)
+            .map_err(|error| OpenError::of_file_that_rbook_refused(path, error.to_string()))?;
+        let fingerprint = Fingerprint::of_file(path)
+            .map_err(|error| OpenError::new(OpenFailure::FileCannotBeRead, error))?;
+        let book = Book { epub, fingerprint };
+        if let Some(href) = book.chapter_locked_by_drm() {
+            return Err(OpenError::new(
+                OpenFailure::LockedByDrm,
+                format!("the chapter {href} is locked by DRM"),
+            ));
+        }
+        let can_a_chapter_be_read = (0..book.chapter_count())
+            .any(|index| book.source_of_chapter(ChapterIndex(index)).is_ok());
+        if !can_a_chapter_be_read {
+            return Err(OpenError::new(
+                OpenFailure::Damaged,
+                format!("none of the {} chapters can be read", book.chapter_count()),
+            ));
+        }
+        Ok(book)
+    }
+
+    fn chapter_locked_by_drm(&self) -> Option<String> {
+        let encryption_xml = self.epub.read_resource_str(ENCRYPTION_FILE).ok()?;
+        let locked_hrefs = encryption::hrefs_locked_by_drm(&encryption_xml);
+        (0..self.chapter_count())
+            .filter_map(|index| self.epub.spine().get(index)?.manifest_entry())
+            .map(|entry| encryption::href_from_the_archive_root(entry.href().as_str()))
+            .find(|href| locked_hrefs.contains(href))
     }
 
     pub fn fingerprint(&self) -> &Fingerprint {
@@ -81,6 +108,25 @@ impl Book {
     }
 
     pub fn chapter(&self, index: ChapterIndex, column: Column) -> Result<Chapter, ChapterError> {
+        let (files, source) = self.source_of_chapter(index)?;
+        Ok(match source {
+            ChapterSource::Picture(file) => Chapter {
+                language: self.language(),
+                blocks: vec![Block::Picture(Picture {
+                    file: Some(file),
+                    description: None,
+                })],
+            },
+            ChapterSource::Markup(markup) => {
+                chapter_content::read_chapter(&markup, self.language(), column, &files)
+            }
+        })
+    }
+
+    fn source_of_chapter(
+        &self,
+        index: ChapterIndex,
+    ) -> Result<(FilesBesideChapter<'_>, ChapterSource), ChapterError> {
         let entry = self
             .epub
             .spine()
@@ -97,13 +143,7 @@ impl Book {
             .media_type()
             .starts_with(START_OF_THE_MEDIA_TYPE_OF_A_PICTURE);
         if is_picture && let Some(file) = files.picture(&files.chapter_href) {
-            return Ok(Chapter {
-                language: self.language(),
-                blocks: vec![Block::Picture(Picture {
-                    file: Some(file),
-                    description: None,
-                })],
-            });
+            return Ok((files, ChapterSource::Picture(file)));
         }
         let markup = entry.read_str().map_err(|error| ChapterError {
             reason: error.to_string(),
@@ -113,12 +153,7 @@ impl Book {
                 reason: format!("chapter {} is not text", index.0),
             });
         }
-        Ok(chapter_content::read_chapter(
-            &markup,
-            self.language(),
-            column,
-            &files,
-        ))
+        Ok((files, ChapterSource::Markup(markup)))
     }
 
     pub fn picture(&self, href: &PictureHref) -> Option<Vec<u8>> {
@@ -174,14 +209,6 @@ fn resolve_href(base_href: &str, href: &str) -> String {
     }
     segments.join("/")
 }
-
-impl fmt::Display for OpenError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.reason)
-    }
-}
-
-impl std::error::Error for OpenError {}
 
 impl fmt::Display for ChapterError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

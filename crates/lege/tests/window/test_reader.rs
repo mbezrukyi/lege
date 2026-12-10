@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui::{AppContext, HeadlessAppContext, Keystroke, WindowHandle, px, size};
 use image::RgbaImage;
 use lege::ReaderWindow;
-use session::{Session, Theme, Time};
+use session::{CommandBox, Session, Start, Theme, Time};
 
 use crate::{test_book, test_folder};
 
@@ -16,20 +16,28 @@ const FALLBACK_FONT_FAMILY: &str = "Literata";
 pub struct TestReader {
     cx: HeadlessAppContext,
     window: WindowHandle<ReaderWindow>,
-    book_path: PathBuf,
+    start: Start,
     data_folder: PathBuf,
 }
 
 impl TestReader {
     pub fn open(test_book_name: &str) -> TestReader {
-        TestReader::open_at(&test_book::zipped(test_book_name), &test_folder::empty())
+        TestReader::start(Start::Path(test_book::zipped(test_book_name)))
+    }
+
+    pub fn start(start: Start) -> TestReader {
+        TestReader::start_at(start, &test_folder::empty())
     }
 
     pub fn start_again(&self) -> TestReader {
-        TestReader::open_at(&self.book_path, &self.data_folder)
+        TestReader::start_at(self.start.clone(), &self.data_folder)
     }
 
-    fn open_at(book_path: &Path, data_folder: &Path) -> TestReader {
+    pub fn start_again_with(&self, start: Start) -> TestReader {
+        TestReader::start_at(start, &self.data_folder)
+    }
+
+    fn start_at(start: Start, data_folder: &Path) -> TestReader {
         let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new(FALLBACK_FONT_FAMILY));
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
             gpui_platform::current_headless_renderer()
@@ -39,7 +47,7 @@ impl TestReader {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
         };
-        let session = Session::open(book_path, data_folder, now).unwrap();
+        let session = Session::start(start.clone(), data_folder, now);
         let window = cx
             .open_window(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), |window, cx| {
                 cx.new(|cx| ReaderWindow::new(session, window, cx))
@@ -48,7 +56,7 @@ impl TestReader {
         let mut reader = TestReader {
             cx,
             window,
-            book_path: book_path.to_path_buf(),
+            start,
             data_folder: data_folder.to_path_buf(),
         };
         reader.settle();
@@ -73,6 +81,42 @@ impl TestReader {
     pub fn theme(&mut self) -> Theme {
         self.cx
             .read_window(&self.window, |reader, cx| reader.read(cx).view().theme)
+            .unwrap()
+    }
+
+    pub fn title(&mut self) -> String {
+        self.cx
+            .read_window(&self.window, |reader, cx| {
+                reader.read(cx).view().title.to_string()
+            })
+            .unwrap()
+    }
+
+    pub fn has_saved_state(&self) -> bool {
+        self.data_folder
+            .read_dir()
+            .is_ok_and(|mut entries| entries.next().is_some())
+    }
+
+    pub fn words_of_the_window(&mut self) -> String {
+        self.cx
+            .read_window(&self.window, |reader, cx| {
+                let view = reader.read(cx).view();
+                let mut words = String::new();
+                for hint in view.hints_of_the_empty_window.unwrap_or_default() {
+                    words.push_str(&format!("{}  {}\n", hint.key, hint.what_the_key_does));
+                }
+                if view.page.is_some() {
+                    words.push_str("a page\n");
+                }
+                match view.command_box {
+                    Some(CommandBox::Error(error)) => {
+                        words.push_str(&format!("command box, error: {error}\n"));
+                    }
+                    None => {}
+                }
+                words
+            })
             .unwrap()
     }
 

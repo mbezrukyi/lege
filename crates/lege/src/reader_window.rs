@@ -3,13 +3,14 @@ use std::time::{Instant, SystemTime};
 
 use content::PictureHref;
 use gpui::{
-    AppContext, Bounds, Context, Corners, FocusHandle, InteractiveElement, IntoElement,
+    AppContext, Bounds, Context, Corners, Div, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, Render, SharedString, Size, Styled, Task, TextAlign, Window,
     canvas, div, fill, point, px, size,
 };
 use layout::{Line, Page, Pixels};
-use session::{Event, Key, Session, Time, View, WindowSize};
+use session::{CommandBox, Event, Key, KeyHint, Session, Time, View, WindowSize};
 
+use crate::fonts::INTERFACE_FONT_FAMILY;
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
 use crate::pictures::{LoadedPicture, decode};
 use crate::theme::Colours;
@@ -174,8 +175,10 @@ impl ReaderWindow {
             if self.pictures.contains_key(&href) {
                 continue;
             }
+            let Some(pictures_of_book) = self.session.pictures() else {
+                continue;
+            };
             self.pictures.insert(href.clone(), LoadedPicture::Loading);
-            let pictures_of_book = self.session.pictures();
             let svg_renderer = cx.svg_renderer();
             let href_to_load = href.clone();
             let work = cx.background_spawn(async move {
@@ -203,12 +206,22 @@ impl Render for ReaderWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_window_size(window, cx);
         self.keep_the_pictures_of_the_page(window, cx);
-        let colours = Colours::of(self.session.view().theme);
-        let page = self.session.view().page.cloned();
+        let view = self.session.view();
+        let colours = Colours::of(view.theme);
+        let page = view.page.cloned();
+        let empty_window = view
+            .hints_of_the_empty_window
+            .map(|hints| empty_window(hints, &colours));
+        let command_box = view
+            .command_box
+            .map(|command_box| command_box_at_the_bottom_centre(command_box, &colours));
         let pictures = self.pictures.clone();
         div()
             .size_full()
+            .relative()
             .bg(colours.ground)
+            .font_family(INTERFACE_FONT_FAMILY)
+            .text_size(px(INTERFACE_TEXT_SIZE))
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .child(
@@ -222,7 +235,69 @@ impl Render for ReaderWindow {
                 )
                 .size_full(),
             )
+            .children(empty_window)
+            .children(command_box)
     }
+}
+
+const INTERFACE_TEXT_SIZE: f32 = 14.0;
+const HEIGHT_OF_A_ROW_IN_TEXT_SIZES: f32 = 2.0;
+const WIDTH_OF_THE_KEY_OF_A_HINT: f32 = 28.0;
+const COMMAND_BOX_ABOVE_THE_BOTTOM: f32 = 24.0;
+const PADDING_AT_THE_SIDES_OF_THE_COMMAND_BOX: f32 = 12.0;
+
+fn height_of_a_row() -> gpui::Pixels {
+    px(INTERFACE_TEXT_SIZE * HEIGHT_OF_A_ROW_IN_TEXT_SIZES)
+}
+
+fn empty_window(hints: &[KeyHint], colours: &Colours) -> Div {
+    let rows = hints.iter().map(|hint| {
+        div()
+            .flex()
+            .items_center()
+            .h(height_of_a_row())
+            .child(
+                div()
+                    .w(px(WIDTH_OF_THE_KEY_OF_A_HINT))
+                    .text_color(colours.text)
+                    .child(hint.key),
+            )
+            .child(
+                div()
+                    .text_color(colours.grey_text)
+                    .child(hint.what_the_key_does),
+            )
+    });
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(div().flex().flex_col().children(rows))
+}
+
+fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colours) -> Div {
+    let CommandBox::Error(words) = command_box;
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(px(COMMAND_BOX_ABOVE_THE_BOTTOM))
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .h(height_of_a_row())
+                .px(px(PADDING_AT_THE_SIDES_OF_THE_COMMAND_BOX))
+                .bg(colours.box_fill)
+                .border_1()
+                .border_color(colours.hairline)
+                .text_color(colours.error)
+                .child(SharedString::new(words)),
+        )
 }
 
 fn paint_page(

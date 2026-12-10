@@ -8,7 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use layout::{FixedWidthMeasurer, Pixels};
 
-use crate::{Event, Key, Response, Session, Theme, Time, WindowSize, last_book};
+use crate::saved_state::SavedState;
+use crate::{CommandBox, Event, Key, Response, Session, Start, Theme, Time, WindowSize};
 
 const WINDOW: WindowSize = WindowSize {
     width: Pixels(900.0),
@@ -31,12 +32,15 @@ fn time_of_the_test() -> Time {
 }
 
 fn session_with_no_window(test_book_name: &str) -> Session {
-    Session::open(
-        &test_book::zipped(test_book_name),
+    Session::start(
+        Start::Path(test_book::zipped(test_book_name)),
         &test_folder::empty(),
         time_of_the_test(),
     )
-    .unwrap()
+}
+
+fn last_book(data_folder: &Path) -> Option<PathBuf> {
+    SavedState::in_folder(data_folder).last_book()
 }
 
 impl Reader {
@@ -54,7 +58,7 @@ impl Reader {
 
     fn open_at(book_path: &Path, data_folder: &Path, now: Time) -> Reader {
         let mut reader = Reader {
-            session: Session::open(book_path, data_folder, now).unwrap(),
+            session: Session::start(Start::Path(book_path.to_path_buf()), data_folder, now),
             book_path: book_path.to_path_buf(),
             data_folder: data_folder.to_path_buf(),
             now,
@@ -94,6 +98,10 @@ impl Reader {
         {
             self.send(Event::Wake);
         }
+    }
+
+    fn place(&self) -> content::Place {
+        self.session.open_book.as_ref().unwrap().place
     }
 
     fn text_size(&self) -> Pixels {
@@ -253,7 +261,11 @@ fn a_chapter_that_cannot_be_read_is_one_page_that_says_so() {
 fn the_bytes_of_a_picture_of_the_page_come_from_the_session() {
     let reader = Reader::open_book("code-tables-pictures");
     let page = reader.session.view().page.unwrap();
-    let bytes = reader.session.pictures().bytes_of(&page.pictures[0].href);
+    let bytes = reader
+        .session
+        .pictures()
+        .unwrap()
+        .bytes_of(&page.pictures[0].href);
     assert!(bytes.is_some_and(|bytes| bytes.starts_with(b"\x89PNG")));
 }
 
@@ -363,10 +375,10 @@ fn a_session_asks_for_no_wake_when_nothing_is_unsaved() {
 fn a_new_text_size_keeps_the_place() {
     let mut reader = Reader::open();
     reader.press("jj");
-    let place = reader.session.place;
+    let place = reader.place();
     let lines_before = reader.lines().len();
     reader.press("++++");
-    assert_eq!(reader.session.place, place);
+    assert_eq!(reader.place(), place);
     assert!(reader.session.view().page.unwrap().start <= place.characters_from_chapter_start);
     assert!(reader.lines().len() < lines_before);
     reader.press("----");
@@ -524,4 +536,147 @@ fn a_held_plus_shows_each_layout_that_finishes_and_then_the_newest_text_size() {
         Pixels(24.0)
     );
     assert!(third.jobs.is_empty());
+}
+
+fn error_in_the_command_box(session: &Session) -> Option<&str> {
+    session
+        .view()
+        .command_box
+        .map(|CommandBox::Error(words)| words)
+}
+
+fn session_started_with(start: Start, data_folder: &Path) -> Session {
+    Session::start(start, data_folder, time_of_the_test())
+}
+
+#[test]
+fn with_no_last_book_the_empty_window_shows_its_four_hints_and_no_error() {
+    let session = session_started_with(Start::LastBook, &test_folder::empty());
+    let view = session.view();
+    let hints: Vec<(&str, &str)> = view
+        .hints_of_the_empty_window
+        .unwrap()
+        .iter()
+        .map(|hint| (hint.key, hint.what_the_key_does))
+        .collect();
+    assert_eq!(
+        hints,
+        [
+            ("o", "open a file"),
+            (":", "type a command"),
+            ("q", "quit"),
+            ("?", "show the keys"),
+        ]
+    );
+    assert_eq!(view.title, "lege");
+    assert!(view.page.is_none());
+    assert_eq!(error_in_the_command_box(&session), None);
+}
+
+#[test]
+fn an_open_book_shows_no_hints() {
+    let session = session_with_no_window("three-chapters");
+    assert!(session.view().hints_of_the_empty_window.is_none());
+    assert_eq!(error_in_the_command_box(&session), None);
+}
+
+#[test]
+fn a_path_that_does_not_exist_gives_the_empty_window_with_no_such_file() {
+    let data_folder = test_folder::empty();
+    let missing = data_folder.join("missing.epub");
+    let session = session_started_with(Start::Path(missing), &data_folder);
+    assert!(session.view().hints_of_the_empty_window.is_some());
+    assert_eq!(error_in_the_command_box(&session), Some("no such file"));
+}
+
+#[test]
+fn a_folder_gives_the_empty_window_with_no_error() {
+    let data_folder = test_folder::empty();
+    let session = session_started_with(Start::Path(data_folder.clone()), &data_folder);
+    assert!(session.view().hints_of_the_empty_window.is_some());
+    assert_eq!(error_in_the_command_box(&session), None);
+}
+
+#[test]
+fn a_book_that_does_not_open_gives_its_words_and_never_enters_the_saved_state() {
+    let not_an_epub = test_folder::empty().join("notes.txt");
+    std::fs::write(&not_an_epub, "notes").unwrap();
+    let with_no_permission = test_book::zipped("three-chapters");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let no_permission = std::fs::Permissions::from_mode(0o000);
+        std::fs::set_permissions(&with_no_permission, no_permission).unwrap();
+    }
+    let cases = [
+        (not_an_epub, "lege opens only EPUB books"),
+        (test_book::zipped("no-container"), "the book is damaged"),
+        (
+            test_book::zipped("no-chapter-can-be-read"),
+            "the book is damaged",
+        ),
+        (
+            test_book::zipped("locked-by-drm"),
+            "the book is locked by DRM",
+        ),
+        (with_no_permission, "the file cannot be read"),
+    ];
+    for (path, words) in cases {
+        let data_folder = test_folder::empty();
+        let mut session = session_started_with(Start::Path(path.clone()), &data_folder);
+        assert_eq!(error_in_the_command_box(&session), Some(words), "{path:?}");
+        assert!(session.view().hints_of_the_empty_window.is_some());
+        session.handle(Event::Key(Key::Character('q')), time_of_the_test());
+        assert_eq!(last_book(&data_folder), None, "{path:?}");
+        assert!(!data_folder.join("books").exists(), "{path:?}");
+    }
+}
+
+#[test]
+fn a_book_with_obfuscated_fonts_opens_with_no_error() {
+    let session = session_with_no_window("obfuscated-font-and-locked-picture");
+    assert!(session.view().hints_of_the_empty_window.is_none());
+    assert_eq!(error_in_the_command_box(&session), None);
+}
+
+#[test]
+fn a_last_book_that_was_deleted_gives_the_empty_window_with_no_such_file() {
+    let mut reader = Reader::open();
+    reader.press("q");
+    std::fs::remove_file(&reader.book_path).unwrap();
+    let session = session_started_with(Start::LastBook, &reader.data_folder);
+    assert!(session.view().hints_of_the_empty_window.is_some());
+    assert_eq!(error_in_the_command_box(&session), Some("no such file"));
+    assert_eq!(last_book(&reader.data_folder), Some(reader.book_path));
+}
+
+#[test]
+fn with_no_argument_the_last_book_opens() {
+    let mut reader = Reader::open();
+    reader.press("q");
+    let session = session_started_with(Start::LastBook, &reader.data_folder);
+    assert_eq!(session.view().title, "Three Chapters");
+}
+
+#[test]
+fn an_error_goes_away_on_the_next_key_and_the_empty_window_stays() {
+    let data_folder = test_folder::empty();
+    let missing = data_folder.join("missing.epub");
+    let mut session = session_started_with(Start::Path(missing), &data_folder);
+    let response = session.handle(Event::Key(Key::Character('j')), time_of_the_test());
+    assert!(!response.should_quit);
+    assert_eq!(error_in_the_command_box(&session), None);
+    assert!(session.view().hints_of_the_empty_window.is_some());
+}
+
+#[test]
+fn the_theme_switches_in_the_empty_window_and_q_quits_and_saves_it() {
+    let data_folder = test_folder::empty();
+    let mut session = session_started_with(Start::LastBook, &data_folder);
+    session.handle(Event::Resized(WINDOW), time_of_the_test());
+    session.handle(Event::Key(Key::Control('r')), time_of_the_test());
+    assert_eq!(session.view().theme, Theme::Light);
+    let response = session.handle(Event::Key(Key::Character('q')), time_of_the_test());
+    assert!(response.should_quit);
+    let started_again = session_started_with(Start::LastBook, &data_folder);
+    assert_eq!(started_again.view().theme, Theme::Light);
 }

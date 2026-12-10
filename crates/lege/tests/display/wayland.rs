@@ -3,7 +3,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use crate::{Display, KilledOnDrop, a_book_opens_a_page_turns_and_lege_quits, output_of, wait_for};
+use crate::test_folder;
+use crate::{
+    Display, KilledOnDrop, a_book_opens_a_page_turns_and_lege_quits,
+    a_missing_book_opens_the_empty_window_and_lege_quits, output_of, wait_for,
+};
 
 const SWAY_CONFIG: &str = "xwayland disable\noutput HEADLESS-1 resolution 1280x800\n";
 const WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS: &str = "500";
@@ -17,10 +21,7 @@ struct HeadlessWayland {
 
 impl HeadlessWayland {
     fn start() -> HeadlessWayland {
-        let runtime_folder =
-            std::env::temp_dir().join(format!("lege-wayland-{}", std::process::id()));
-        fs::remove_dir_all(&runtime_folder).ok();
-        fs::create_dir_all(&runtime_folder).unwrap();
+        let runtime_folder = test_folder::empty();
         fs::set_permissions(&runtime_folder, fs::Permissions::from_mode(0o700)).unwrap();
         let config = runtime_folder.join("sway-config");
         fs::write(&config, SWAY_CONFIG).unwrap();
@@ -88,4 +89,9 @@ impl Display for HeadlessWayland {
 #[test]
 fn on_wayland_a_book_opens_a_page_turns_and_lege_quits() {
     a_book_opens_a_page_turns_and_lege_quits(&HeadlessWayland::start());
+}
+
+#[test]
+fn on_wayland_a_missing_book_opens_the_empty_window_and_lege_quits() {
+    a_missing_book_opens_the_empty_window_and_lege_quits(&HeadlessWayland::start());
 }

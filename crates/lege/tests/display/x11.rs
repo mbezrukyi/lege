@@ -1,7 +1,10 @@
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
-use crate::{Display, KilledOnDrop, a_book_opens_a_page_turns_and_lege_quits, output_of};
+use crate::{
+    Display, KilledOnDrop, a_book_opens_a_page_turns_and_lege_quits,
+    a_missing_book_opens_the_empty_window_and_lege_quits, output_of,
+};
 
 struct HeadlessX11 {
     display_name: String,
@@ -60,4 +63,9 @@ impl Display for HeadlessX11 {
 #[test]
 fn on_x11_a_book_opens_a_page_turns_and_lege_quits() {
     a_book_opens_a_page_turns_and_lege_quits(&HeadlessX11::start());
+}
+
+#[test]
+fn on_x11_a_missing_book_opens_the_empty_window_and_lege_quits() {
+    a_missing_book_opens_the_empty_window_and_lege_quits(&HeadlessX11::start());
 }

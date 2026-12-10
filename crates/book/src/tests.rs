@@ -1,9 +1,11 @@
 #[path = "../../../tests/test_book.rs"]
 mod test_book;
+#[path = "../../../tests/test_folder.rs"]
+mod test_folder;
 
 use content::{Block, ChapterIndex, PictureHref};
 
-use crate::{Book, Column, resolve_href};
+use crate::{Book, Column, OpenFailure, resolve_href};
 
 const COLUMN: Column = Column {
     width_in_pixels: 600.0,
@@ -36,9 +38,84 @@ fn a_copy_of_a_book_has_its_fingerprint_and_another_book_has_another() {
     assert_ne!(book.fingerprint(), other_book.fingerprint());
 }
 
+fn failure_of(path: &std::path::Path) -> OpenFailure {
+    match Book::open(path) {
+        Ok(_) => panic!("{} opened", path.display()),
+        Err(error) => error.failure,
+    }
+}
+
+fn file_with(bytes: &[u8]) -> std::path::PathBuf {
+    let path = test_folder::empty().join("file.epub");
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
 #[test]
-fn a_file_that_is_no_book_gives_an_error() {
-    assert!(Book::open(std::path::Path::new("Cargo.toml")).is_err());
+fn a_file_that_is_no_zip_file_is_not_an_epub() {
+    assert_eq!(
+        failure_of(std::path::Path::new("Cargo.toml")),
+        OpenFailure::NotAnEpub
+    );
+    assert_eq!(failure_of(&file_with(b"")), OpenFailure::NotAnEpub);
+}
+
+#[test]
+fn a_zip_file_with_no_sign_of_an_epub_is_not_an_epub() {
+    let path = test_folder::empty().join("photos.zip");
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    archive
+        .start_file("harbour.jpg", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    archive.finish().unwrap();
+    assert_eq!(failure_of(&path), OpenFailure::NotAnEpub);
+}
+
+#[test]
+fn an_epub_cut_short_is_damaged() {
+    let whole = std::fs::read(test_book::zipped("three-chapters")).unwrap();
+    assert_eq!(
+        failure_of(&file_with(&whole[..whole.len() / 2])),
+        OpenFailure::Damaged
+    );
+}
+
+#[test]
+fn an_epub_with_no_container_file_is_damaged() {
+    assert_eq!(
+        failure_of(&test_book::zipped("no-container")),
+        OpenFailure::Damaged
+    );
+}
+
+#[test]
+fn an_epub_where_no_chapter_can_be_read_is_damaged() {
+    assert_eq!(
+        failure_of(&test_book::zipped("no-chapter-can-be-read")),
+        OpenFailure::Damaged
+    );
+}
+
+#[test]
+fn an_epub_with_a_locked_chapter_is_locked_by_drm() {
+    assert_eq!(
+        failure_of(&test_book::zipped("locked-by-drm")),
+        OpenFailure::LockedByDrm
+    );
+}
+
+#[test]
+fn an_epub_with_obfuscated_fonts_and_a_locked_picture_opens() {
+    let book = Book::open(&test_book::zipped("obfuscated-font-and-locked-picture")).unwrap();
+    assert!(book.chapter(ChapterIndex(0), COLUMN).is_ok());
+}
+
+#[test]
+fn a_file_with_no_permission_to_read_it_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = test_book::zipped("three-chapters");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(failure_of(&path), OpenFailure::FileCannotBeRead);
 }
 
 #[test]

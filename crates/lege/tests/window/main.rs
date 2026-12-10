@@ -9,4 +9,5 @@ mod page;
 mod page_turns;
 mod reference_picture;
 mod saved_state;
+mod starts;
 mod test_reader;
