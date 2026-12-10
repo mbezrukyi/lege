@@ -25,6 +25,18 @@ fn a_chapter_leaves_the_book_as_content() {
 }
 
 #[test]
+fn a_copy_of_a_book_has_its_fingerprint_and_another_book_has_another() {
+    let path = test_book::zipped("three-chapters");
+    let path_of_copy = path.with_extension("copy.epub");
+    std::fs::copy(&path, &path_of_copy).unwrap();
+    let book = Book::open(&path).unwrap();
+    let copy = Book::open(&path_of_copy).unwrap();
+    let other_book = Book::open(&test_book::zipped("page-structure")).unwrap();
+    assert_eq!(book.fingerprint(), copy.fingerprint());
+    assert_ne!(book.fingerprint(), other_book.fingerprint());
+}
+
+#[test]
 fn a_file_that_is_no_book_gives_an_error() {
     assert!(Book::open(std::path::Path::new("Cargo.toml")).is_err());
 }

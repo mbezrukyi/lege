@@ -2,8 +2,11 @@
 
 #[path = "../../../../tests/test_book.rs"]
 mod test_book;
+#[path = "../../../../tests/test_folder.rs"]
+mod test_folder;
 
 mod page;
 mod page_turns;
 mod reference_picture;
+mod saved_state;
 mod test_reader;

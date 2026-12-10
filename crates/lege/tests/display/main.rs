@@ -2,6 +2,8 @@
 
 #[path = "../../../../tests/test_book.rs"]
 mod test_book;
+#[path = "../../../../tests/test_folder.rs"]
+mod test_folder;
 
 mod wayland;
 mod x11;
@@ -14,6 +16,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;
 const LEAST_LIGHT_PIXELS_OF_A_PAGE: usize = 500;
 const CHANNELS_OF_A_PIXEL: usize = 3;
+const VARIABLE_OF_THE_DATA_HOME: &str = "XDG_DATA_HOME";
 
 pub struct KilledOnDrop(pub Child);
 
@@ -62,6 +65,7 @@ pub fn a_book_opens_a_page_turns_and_lege_quits(display: &dyn Display) {
         display
             .command(env!("CARGO_BIN_EXE_lege"))
             .arg(&book)
+            .env(VARIABLE_OF_THE_DATA_HOME, test_folder::empty())
             .spawn()
             .unwrap(),
     );

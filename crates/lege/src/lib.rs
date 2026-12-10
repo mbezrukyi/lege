@@ -5,15 +5,20 @@ mod reader_window;
 mod theme;
 
 use std::path::Path;
+use std::time::{Instant, SystemTime};
 
 use gpui::{App, AppContext, WindowOptions};
-use session::{OpenError, Session};
+use session::{OpenError, Session, Time};
 
 pub use fonts::load_fonts;
 pub use reader_window::ReaderWindow;
 
-pub fn run(path: &Path) -> Result<(), OpenError> {
-    let session = Session::open(path)?;
+pub fn run(book_path: &Path, data_folder: &Path) -> Result<(), OpenError> {
+    let now = Time {
+        monotonic: Instant::now(),
+        wall_clock: SystemTime::now(),
+    };
+    let session = Session::open(book_path, data_folder, now)?;
     gpui_platform::application().run(move |cx: &mut App| {
         load_fonts(cx);
         cx.on_window_closed(|cx, _| {

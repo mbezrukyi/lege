@@ -1,4 +1,5 @@
 mod chapter_content;
+mod fingerprint;
 mod tree;
 
 use std::fmt;
@@ -13,6 +14,7 @@ use imagesize::ImageType;
 use rbook::Epub;
 
 use chapter_content::FilesOfBook;
+pub use fingerprint::Fingerprint;
 
 const PICTURE_TYPES_THAT_CAN_BE_SHOWN: [ImageType; 5] = [
     ImageType::Png,
@@ -32,6 +34,7 @@ struct FilesBesideChapter<'a> {
 
 pub struct Book {
     epub: Epub,
+    fingerprint: Fingerprint,
 }
 
 #[derive(Debug)]
@@ -49,7 +52,14 @@ impl Book {
         let epub = Epub::open(path).map_err(|error| OpenError {
             reason: error.to_string(),
         })?;
-        Ok(Book { epub })
+        let fingerprint = Fingerprint::of_file(path).map_err(|error| OpenError {
+            reason: error.to_string(),
+        })?;
+        Ok(Book { epub, fingerprint })
+    }
+
+    pub fn fingerprint(&self) -> &Fingerprint {
+        &self.fingerprint
     }
 
     pub fn title(&self) -> Option<String> {

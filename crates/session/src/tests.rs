@@ -1,11 +1,14 @@
 #[path = "../../../tests/test_book.rs"]
 mod test_book;
+#[path = "../../../tests/test_folder.rs"]
+pub(crate) mod test_folder;
 
-use std::time::Instant;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use layout::{FixedWidthMeasurer, Pixels};
 
-use crate::{Event, Key, Response, Session, WindowSize};
+use crate::{Event, Key, Response, Session, Theme, Time, WindowSize, last_book};
 
 const WINDOW: WindowSize = WindowSize {
     width: Pixels(900.0),
@@ -14,6 +17,26 @@ const WINDOW: WindowSize = WindowSize {
 
 struct Reader {
     session: Session,
+    book_path: PathBuf,
+    data_folder: PathBuf,
+    now: Time,
+    wake_at: Option<Instant>,
+}
+
+fn time_of_the_test() -> Time {
+    Time {
+        monotonic: Instant::now(),
+        wall_clock: SystemTime::now(),
+    }
+}
+
+fn session_with_no_window(test_book_name: &str) -> Session {
+    Session::open(
+        &test_book::zipped(test_book_name),
+        &test_folder::empty(),
+        time_of_the_test(),
+    )
+    .unwrap()
 }
 
 impl Reader {
@@ -22,21 +45,59 @@ impl Reader {
     }
 
     fn open_book(test_book_name: &str) -> Reader {
+        Reader::open_at(
+            &test_book::zipped(test_book_name),
+            &test_folder::empty(),
+            time_of_the_test(),
+        )
+    }
+
+    fn open_at(book_path: &Path, data_folder: &Path, now: Time) -> Reader {
         let mut reader = Reader {
-            session: Session::open(&test_book::zipped(test_book_name)).unwrap(),
+            session: Session::open(book_path, data_folder, now).unwrap(),
+            book_path: book_path.to_path_buf(),
+            data_folder: data_folder.to_path_buf(),
+            now,
+            wake_at: None,
         };
         reader.send(Event::Resized(WINDOW));
         reader
     }
 
+    fn start_again(&self) -> Reader {
+        Reader::open_at(&self.book_path, &self.data_folder, self.now)
+    }
+
+    fn open_another_book(&self, book_path: &Path) -> Reader {
+        Reader::open_at(book_path, &self.data_folder, self.now)
+    }
+
     fn send(&mut self, event: Event) -> Response {
-        let mut response = self.session.handle(event, Instant::now());
+        let mut response = self.session.handle(event, self.now);
+        self.wake_at = response.wake_at;
         for job in std::mem::take(&mut response.jobs) {
             let result = job.run(&FixedWidthMeasurer);
-            self.session
-                .handle(Event::WorkFinished(result), Instant::now());
+            self.wake_at = self
+                .session
+                .handle(Event::WorkFinished(result), self.now)
+                .wake_at;
         }
         response
+    }
+
+    fn wait(&mut self, duration: Duration) {
+        self.now.monotonic += duration;
+        self.now.wall_clock += duration;
+        if self
+            .wake_at
+            .is_some_and(|wake_at| wake_at <= self.now.monotonic)
+        {
+            self.send(Event::Wake);
+        }
+    }
+
+    fn text_size(&self) -> Pixels {
+        self.session.text_size
     }
 
     fn press(&mut self, keys: &str) {
@@ -72,7 +133,7 @@ impl Reader {
 
 #[test]
 fn a_session_shows_no_page_before_it_knows_the_window() {
-    let session = Session::open(&test_book::zipped("three-chapters")).unwrap();
+    let session = session_with_no_window("three-chapters");
     assert!(session.view().page.is_none());
     assert_eq!(session.view().title, "Three Chapters");
 }
@@ -154,20 +215,21 @@ fn a_resize_keeps_the_text_that_was_at_the_top_of_the_page() {
 
 #[test]
 fn a_result_laid_out_for_an_old_window_size_is_dropped() {
-    let mut session = Session::open(&test_book::zipped("three-chapters")).unwrap();
-    let mut first = session.handle(Event::Resized(WINDOW), Instant::now());
+    let mut session = session_with_no_window("three-chapters");
+    let now = time_of_the_test();
+    let mut first = session.handle(Event::Resized(WINDOW), now);
     let mut second = session.handle(
         Event::Resized(WindowSize {
             width: Pixels(500.0),
             height: Pixels(400.0),
         }),
-        Instant::now(),
+        now,
     );
     let stale = first.jobs.remove(0).run(&FixedWidthMeasurer);
-    session.handle(Event::WorkFinished(stale), Instant::now());
+    session.handle(Event::WorkFinished(stale), now);
     assert!(session.view().page.is_none());
     let fresh = second.jobs.remove(0).run(&FixedWidthMeasurer);
-    session.handle(Event::WorkFinished(fresh), Instant::now());
+    session.handle(Event::WorkFinished(fresh), now);
     assert!(session.view().page.is_some());
 }
 
@@ -248,4 +310,179 @@ fn the_styles_are_worked_out_again_when_the_column_changes() {
     let narrow = text_of_every_page(&mut reader);
     assert!(narrow.contains("the short table"));
     assert!(!narrow.contains("the long table of signals"));
+}
+
+const SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(900);
+const REST_OF_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(100);
+const LONG_ENOUGH_TO_TELL_TWO_READINGS_APART: Duration = Duration::from_secs(5);
+const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
+
+#[test]
+fn the_place_survives_a_restart() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    let third_page = reader.first_line();
+    reader.press("q");
+    assert_eq!(reader.start_again().first_line(), third_page);
+}
+
+#[test]
+fn the_place_in_a_later_chapter_survives_a_restart() {
+    let mut reader = Reader::open();
+    reader.turn_to_the_page_that_starts_with("The Crossing");
+    reader.press("j");
+    let page_in_second_chapter = reader.first_line();
+    reader.send(Event::CloseRequested);
+    assert_eq!(reader.start_again().first_line(), page_in_second_chapter);
+}
+
+#[test]
+fn the_place_is_written_a_second_after_the_last_key() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    reader.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
+    reader.press("j");
+    let third_page = reader.first_line();
+    reader.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
+    assert_eq!(reader.start_again().first_line(), "The Harbour");
+    reader.wait(REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    assert_eq!(reader.start_again().first_line(), third_page);
+}
+
+#[test]
+fn a_session_asks_for_no_wake_when_nothing_is_unsaved() {
+    let mut reader = Reader::open();
+    assert!(reader.wake_at.is_none());
+    reader.press("j");
+    assert!(reader.wake_at.is_some());
+    reader.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    assert!(reader.wake_at.is_none());
+}
+
+#[test]
+fn a_new_text_size_keeps_the_place() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    let place = reader.session.place;
+    let lines_before = reader.lines().len();
+    reader.press("++++");
+    assert_eq!(reader.session.place, place);
+    assert!(reader.session.view().page.unwrap().start <= place.characters_from_chapter_start);
+    assert!(reader.lines().len() < lines_before);
+    reader.press("----");
+    assert_eq!(
+        reader.session.view().page.unwrap().start,
+        place.characters_from_chapter_start
+    );
+}
+
+#[test]
+fn plus_and_minus_change_the_text_size_for_all_books() {
+    let mut reader = Reader::open();
+    assert_eq!(reader.text_size(), Pixels(18.0));
+    reader.press("++");
+    assert_eq!(reader.text_size(), Pixels(20.0));
+    reader.press("-");
+    assert_eq!(reader.text_size(), Pixels(19.0));
+    reader.press("q");
+    let other_book = reader.open_another_book(&test_book::zipped("page-structure"));
+    assert_eq!(other_book.text_size(), Pixels(19.0));
+}
+
+#[test]
+fn the_text_size_stops_at_its_smallest_and_its_largest() {
+    let mut reader = Reader::open();
+    reader.press(&"-".repeat(30));
+    assert_eq!(reader.text_size(), Pixels(8.0));
+    reader.press(&"+".repeat(100));
+    assert_eq!(reader.text_size(), Pixels(72.0));
+}
+
+#[test]
+fn ctrl_r_switches_the_theme_for_all_books() {
+    let mut reader = Reader::open();
+    assert_eq!(reader.session.view().theme, Theme::Dark);
+    reader.send(Event::Key(Key::Control('r')));
+    assert_eq!(reader.session.view().theme, Theme::Light);
+    reader.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    let other_book = reader.open_another_book(&test_book::zipped("page-structure"));
+    assert_eq!(other_book.session.view().theme, Theme::Light);
+    reader.send(Event::Key(Key::Control('r')));
+    assert_eq!(reader.session.view().theme, Theme::Dark);
+}
+
+#[test]
+fn a_renamed_file_keeps_its_place() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    let third_page = reader.first_line();
+    reader.press("q");
+    let new_path = reader.book_path.with_extension("renamed.epub");
+    std::fs::rename(&reader.book_path, &new_path).unwrap();
+    assert_eq!(reader.open_another_book(&new_path).first_line(), third_page);
+}
+
+#[test]
+fn a_copy_beside_the_original_is_a_new_book() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    let third_page = reader.first_line();
+    reader.press("q");
+    let path_of_copy = reader.book_path.with_extension("copy.epub");
+    std::fs::copy(&reader.book_path, &path_of_copy).unwrap();
+    let mut copy = reader.open_another_book(&path_of_copy);
+    assert_eq!(copy.first_line(), "The Harbour");
+    copy.press("jq");
+    assert_eq!(reader.start_again().first_line(), third_page);
+}
+
+#[test]
+fn a_book_opened_through_a_link_is_the_same_book() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    let third_page = reader.first_line();
+    reader.press("q");
+    let link = reader.data_folder.join("link-to-the-book.epub");
+    std::os::unix::fs::symlink(&reader.book_path, &link).unwrap();
+    assert_eq!(reader.open_another_book(&link).first_line(), third_page);
+}
+
+#[test]
+fn a_place_past_the_end_of_a_changed_file_lands_on_the_last_page() {
+    let mut last_page_of_shorter_book = Reader::open_book("page-structure");
+    last_page_of_shorter_book.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
+    let mut reader = Reader::open();
+    reader.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
+    reader.press("q");
+    std::fs::copy(&last_page_of_shorter_book.book_path, &reader.book_path).unwrap();
+    assert_eq!(
+        reader.start_again().lines(),
+        last_page_of_shorter_book.lines()
+    );
+}
+
+#[test]
+fn the_last_book_is_the_book_read_most_recently() {
+    let mut first = Reader::open();
+    assert_eq!(last_book(&first.data_folder), Some(first.book_path.clone()));
+    first.wait(LONG_ENOUGH_TO_TELL_TWO_READINGS_APART);
+    let mut second = first.open_another_book(&test_book::zipped("page-structure"));
+    assert_eq!(
+        last_book(&first.data_folder),
+        Some(second.book_path.clone())
+    );
+    second.wait(LONG_ENOUGH_TO_TELL_TWO_READINGS_APART);
+    first.now = second.now;
+    first.press("j");
+    assert_eq!(
+        last_book(&first.data_folder),
+        Some(second.book_path.clone())
+    );
+    first.press("q");
+    assert_eq!(last_book(&first.data_folder), Some(first.book_path.clone()));
+}
+
+#[test]
+fn there_is_no_last_book_before_any_book_was_opened() {
+    assert_eq!(last_book(&test_folder::empty()), None);
 }

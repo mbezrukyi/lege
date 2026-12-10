@@ -1,24 +1,42 @@
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use content::PictureHref;
 use gpui::{
     AppContext, Bounds, Context, Corners, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, SharedString, Size, Styled, TextAlign, Window, canvas,
-    div, fill, point, px, size,
+    KeyDownEvent, ParentElement, Render, SharedString, Size, Styled, Task, TextAlign, Window,
+    canvas, div, fill, point, px, size,
 };
 use layout::{Line, Page, Pixels};
-use session::{Event, Key, Session, View, WindowSize};
+use session::{Event, Key, Session, Time, View, WindowSize};
 
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
 use crate::pictures::{LoadedPicture, decode};
-use crate::theme::Theme;
+use crate::theme::Colours;
 
 pub struct ReaderWindow {
     session: Session,
     focus_handle: FocusHandle,
     viewport_size: Option<Size<gpui::Pixels>>,
     pictures: HashMap<PictureHref, LoadedPicture>,
+    clock: Clock,
+    wake: Option<Task<()>>,
+}
+
+struct Clock {
+    started: Instant,
+    wall_clock_at_start: SystemTime,
+}
+
+impl Clock {
+    fn time(&self, cx: &gpui::App) -> Time {
+        let monotonic = cx.background_executor().now();
+        Time {
+            monotonic,
+            wall_clock: self.wall_clock_at_start
+                + monotonic.saturating_duration_since(self.started),
+        }
+    }
 }
 
 impl ReaderWindow {
@@ -40,6 +58,11 @@ impl ReaderWindow {
             focus_handle,
             viewport_size: None,
             pictures: HashMap::new(),
+            clock: Clock {
+                started: cx.background_executor().now(),
+                wall_clock_at_start: SystemTime::now(),
+            },
+            wake: None,
         }
     }
 
@@ -48,7 +71,8 @@ impl ReaderWindow {
     }
 
     fn handle(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
-        let response = self.session.handle(event, Instant::now());
+        let changes_nothing_to_draw = matches!(event, Event::Wake);
+        let response = self.session.handle(event, self.clock.time(cx));
         for job in response.jobs {
             let text_system = cx.text_system().clone();
             let work = cx.background_spawn(async move { job.run(&GpuiMeasurer::new(text_system)) });
@@ -62,23 +86,47 @@ impl ReaderWindow {
             })
             .detach();
         }
+        if let Some(wake_at) = response.wake_at {
+            let wait = wake_at.saturating_duration_since(cx.background_executor().now());
+            let timer = cx.background_executor().timer(wait);
+            self.wake = Some(cx.spawn_in(window, async move |reader, cx| {
+                timer.await;
+                reader
+                    .update_in(cx, |reader, window, cx| {
+                        reader.handle(Event::Wake, window, cx);
+                    })
+                    .ok();
+            }));
+        }
         if response.should_quit {
             window.remove_window();
         }
-        cx.notify();
+        if !changes_nothing_to_draw {
+            cx.notify();
+        }
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let modifiers = event.keystroke.modifiers;
-        if modifiers.control || modifiers.alt || modifiers.platform {
+        if modifiers.alt || modifiers.platform {
             return;
         }
-        let Some(typed) = &event.keystroke.key_char else {
+        let typed = if modifiers.control {
+            Some(&event.keystroke.key)
+        } else {
+            event.keystroke.key_char.as_ref()
+        };
+        let Some(typed) = typed else {
             return;
         };
         let mut characters = typed.chars();
         if let (Some(character), None) = (characters.next(), characters.next()) {
-            self.handle(Event::Key(Key::Character(character)), window, cx);
+            let key = if modifiers.control {
+                Key::Control(character)
+            } else {
+                Key::Character(character)
+            };
+            self.handle(Event::Key(key), window, cx);
         }
     }
 
@@ -155,12 +203,12 @@ impl Render for ReaderWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_window_size(window, cx);
         self.keep_the_pictures_of_the_page(window, cx);
-        let theme = Theme::dark();
+        let colours = Colours::of(self.session.view().theme);
         let page = self.session.view().page.cloned();
         let pictures = self.pictures.clone();
         div()
             .size_full()
-            .bg(theme.ground)
+            .bg(colours.ground)
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .child(
@@ -168,7 +216,7 @@ impl Render for ReaderWindow {
                     |_, _, _| {},
                     move |_, _, window, cx| {
                         if let Some(page) = &page {
-                            paint_page(page, &pictures, &theme, window, cx);
+                            paint_page(page, &pictures, &colours, window, cx);
                         }
                     },
                 )
@@ -180,12 +228,12 @@ impl Render for ReaderWindow {
 fn paint_page(
     page: &Page,
     pictures: &HashMap<PictureHref, LoadedPicture>,
-    theme: &Theme,
+    colours: &Colours,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
     for line in &page.lines {
-        paint_line(line, theme, window, cx);
+        paint_line(line, colours, window, cx);
     }
     for picture in &page.pictures {
         match pictures.get(&picture.href) {
@@ -205,11 +253,11 @@ fn paint_page(
                 if let Err(error) = painted {
                     eprintln!("lege: a picture was not painted: {error}");
                 }
-                window.paint_quad(fill(bounds, theme.dimming_of_a_picture()));
+                window.paint_quad(fill(bounds, colours.dimming_of_a_picture()));
             }
             Some(LoadedPicture::Failed) => {
                 if let Some(description) = &picture.description_if_it_cannot_be_shown {
-                    paint_line(description, theme, window, cx);
+                    paint_line(description, colours, window, cx);
                 }
             }
             Some(LoadedPicture::Loading) | None => {}
@@ -219,9 +267,9 @@ fn paint_page(
 
 const FIRST_FRAME: usize = 0;
 
-fn paint_line(line: &Line, theme: &Theme, window: &mut Window, cx: &mut gpui::App) {
+fn paint_line(line: &Line, colours: &Colours, window: &mut Window, cx: &mut gpui::App) {
     for word in &line.words {
-        let run = text_run(&word.text, word.style, theme.color_of(word.style.tone));
+        let run = text_run(&word.text, word.style, colours.color_of(word.style.tone));
         let shaped = window.text_system().shape_line(
             SharedString::new(word.text.as_str()),
             px(word.style.size.0),

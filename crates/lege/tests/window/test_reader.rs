@@ -1,11 +1,13 @@
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{AppContext, HeadlessAppContext, Keystroke, WindowHandle, px, size};
 use image::RgbaImage;
 use lege::ReaderWindow;
-use session::Session;
+use session::{Session, Theme, Time};
 
-use crate::test_book;
+use crate::{test_book, test_folder};
 
 const WINDOW_WIDTH: f32 = 900.0;
 const WINDOW_HEIGHT: f32 = 700.0;
@@ -14,22 +16,41 @@ const FALLBACK_FONT_FAMILY: &str = "Literata";
 pub struct TestReader {
     cx: HeadlessAppContext,
     window: WindowHandle<ReaderWindow>,
+    book_path: PathBuf,
+    data_folder: PathBuf,
 }
 
 impl TestReader {
     pub fn open(test_book_name: &str) -> TestReader {
+        TestReader::open_at(&test_book::zipped(test_book_name), &test_folder::empty())
+    }
+
+    pub fn start_again(&self) -> TestReader {
+        TestReader::open_at(&self.book_path, &self.data_folder)
+    }
+
+    fn open_at(book_path: &Path, data_folder: &Path) -> TestReader {
         let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new(FALLBACK_FONT_FAMILY));
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
             gpui_platform::current_headless_renderer()
         });
         cx.update(|cx| lege::load_fonts(cx));
-        let session = Session::open(&test_book::zipped(test_book_name)).unwrap();
+        let now = Time {
+            monotonic: Instant::now(),
+            wall_clock: SystemTime::now(),
+        };
+        let session = Session::open(book_path, data_folder, now).unwrap();
         let window = cx
             .open_window(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), |window, cx| {
                 cx.new(|cx| ReaderWindow::new(session, window, cx))
             })
             .unwrap();
-        let mut reader = TestReader { cx, window };
+        let mut reader = TestReader {
+            cx,
+            window,
+            book_path: book_path.to_path_buf(),
+            data_folder: data_folder.to_path_buf(),
+        };
         reader.settle();
         reader
     }
@@ -42,6 +63,17 @@ impl TestReader {
             })
             .ok();
         self.settle();
+    }
+
+    pub fn wait(&mut self, duration: Duration) {
+        self.cx.advance_clock(duration);
+        self.settle();
+    }
+
+    pub fn theme(&mut self) -> Theme {
+        self.cx
+            .read_window(&self.window, |reader, cx| reader.read(cx).view().theme)
+            .unwrap()
     }
 
     pub fn is_open(&mut self) -> bool {

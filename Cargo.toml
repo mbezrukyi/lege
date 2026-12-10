@@ -32,6 +32,8 @@ hypher = "0.1.8"
 imagesize = "0.15.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 insta = "1"
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.3"
 
 [patch.crates-io]
 gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
