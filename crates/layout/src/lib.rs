@@ -11,7 +11,7 @@ mod table;
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use pages::{
     Line, Page, PageSettings, PlacedPicture, Word, column_width, lay_out, lay_out_notice,
-    page_holding,
+    length_of, page_holding,
 };
 pub use pixels::Pixels;
 

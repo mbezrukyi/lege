@@ -4,7 +4,10 @@ use content::{
     PictureSize, Span, Table, TableCell, TableRow,
 };
 
-use super::{Page, PageSettings, lay_out, lay_out_notice, page_holding};
+use super::{
+    FirstParagraph, Flow, Geometry, Page, PageSettings, lay_out, lay_out_notice, length_of,
+    page_holding,
+};
 use crate::{FixedWidthMeasurer, Pixels, Tone, Typeface};
 
 const SETTINGS: PageSettings = PageSettings {
@@ -539,4 +542,40 @@ fn page_breaks_leave_no_empty_page() {
             .words[1]
             .left
     );
+}
+
+#[test]
+fn the_length_of_a_chapter_is_the_count_that_the_pages_are_laid_out_by() {
+    let chapter = english(vec![
+        heading("The Harbour"),
+        paragraph(SENTENCE),
+        Block::BlockQuote(BlockQuote {
+            blocks: vec![paragraph(SENTENCE_OF_LONG_WORDS)],
+        }),
+        list(
+            ListKind::Numbered,
+            vec![
+                vec![paragraph("nets")],
+                vec![paragraph("ropes"), code("tar")],
+            ],
+        ),
+        code("let tide = high;\nlet boats = 3;"),
+        table(&[&["boat", "berth"], &["Gannet", "four"]]),
+        picture(40, 20),
+        missing_picture(Some("a map of the harbour")),
+        missing_picture(None),
+        Block::PageBreak,
+        paragraph(SENTENCE),
+    ]);
+    let geometry = Geometry::new(&SETTINGS, &FixedWidthMeasurer);
+    let mut flow = Flow::new(&SETTINGS, &geometry, &FixedWidthMeasurer, None);
+    flow.add_blocks(&chapter.blocks, geometry.column(), FirstParagraph::Indented);
+    assert_eq!(length_of(&chapter), flow.characters);
+    assert!(length_of(&chapter) > CharacterCount(SENTENCE.len() * 2));
+}
+
+#[test]
+fn a_chapter_with_nothing_to_read_has_no_length() {
+    let chapter = english(vec![missing_picture(None), Block::PageBreak]);
+    assert_eq!(length_of(&chapter), CharacterCount(0));
 }

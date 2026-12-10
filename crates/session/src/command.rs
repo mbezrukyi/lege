@@ -1,99 +1,242 @@
 use crate::Key;
+use crate::chapter_lengths::Percent;
+use crate::mark::{MarkLetter, SetOfMarkLetters};
+
+const WORDS_FOR_A_WRONG_PERCENT: &str = "a percent is a number from 0 to 100";
+const WORDS_FOR_A_WRONG_MARK: &str = "a mark is a letter from a to z";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Command {
+    Back,
+    DeleteMarks(SetOfMarkLetters),
     End,
+    Forward,
+    JumpToMark(MarkLetter),
     Larger,
+    NextChapter,
     NextPage,
+    Percent(Percent),
+    PreviousChapter,
     PreviousPage,
     Quit,
+    Return,
+    SetMark(MarkLetter),
     Smaller,
     Start,
     SwitchTheme,
     OpenCommandBox,
 }
 
-pub(crate) struct NamedCommand {
-    pub(crate) name: &'static str,
-    pub(crate) command: Command,
+pub(crate) enum Takes {
+    NoArgument(Command),
+    Argument(fn(&str) -> Result<Command, &'static str>),
 }
 
-pub(crate) const COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 8] = [
+pub(crate) struct NamedCommand {
+    pub(crate) name: &'static str,
+    pub(crate) takes: Takes,
+}
+
+pub(crate) const COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 17] = [
+    NamedCommand {
+        name: "back",
+        takes: Takes::NoArgument(Command::Back),
+    },
+    NamedCommand {
+        name: "delmarks",
+        takes: Takes::Argument(delete_marks),
+    },
     NamedCommand {
         name: "end",
-        command: Command::End,
+        takes: Takes::NoArgument(Command::End),
+    },
+    NamedCommand {
+        name: "forward",
+        takes: Takes::NoArgument(Command::Forward),
+    },
+    NamedCommand {
+        name: "jump",
+        takes: Takes::Argument(jump_to_mark),
     },
     NamedCommand {
         name: "larger",
-        command: Command::Larger,
+        takes: Takes::NoArgument(Command::Larger),
+    },
+    NamedCommand {
+        name: "mark",
+        takes: Takes::Argument(set_mark),
+    },
+    NamedCommand {
+        name: "next-chapter",
+        takes: Takes::NoArgument(Command::NextChapter),
     },
     NamedCommand {
         name: "next-page",
-        command: Command::NextPage,
+        takes: Takes::NoArgument(Command::NextPage),
+    },
+    NamedCommand {
+        name: "percent",
+        takes: Takes::Argument(percent),
+    },
+    NamedCommand {
+        name: "previous-chapter",
+        takes: Takes::NoArgument(Command::PreviousChapter),
     },
     NamedCommand {
         name: "previous-page",
-        command: Command::PreviousPage,
+        takes: Takes::NoArgument(Command::PreviousPage),
     },
     NamedCommand {
         name: "quit",
-        command: Command::Quit,
+        takes: Takes::NoArgument(Command::Quit),
+    },
+    NamedCommand {
+        name: "return",
+        takes: Takes::NoArgument(Command::Return),
     },
     NamedCommand {
         name: "smaller",
-        command: Command::Smaller,
+        takes: Takes::NoArgument(Command::Smaller),
     },
     NamedCommand {
         name: "start",
-        command: Command::Start,
+        takes: Takes::NoArgument(Command::Start),
     },
     NamedCommand {
         name: "theme",
-        command: Command::SwitchTheme,
+        takes: Takes::NoArgument(Command::SwitchTheme),
     },
 ];
 
-struct Binding {
-    keys: &'static [Key],
-    command: Command,
+fn percent(argument: &str) -> Result<Command, &'static str> {
+    argument
+        .parse()
+        .ok()
+        .and_then(Percent::of)
+        .map(Command::Percent)
+        .ok_or(WORDS_FOR_A_WRONG_PERCENT)
 }
 
-const BINDINGS_OF_NORMAL_MODE: [Binding; 9] = [
+fn set_mark(argument: &str) -> Result<Command, &'static str> {
+    MarkLetter::only_character_of(argument)
+        .map(Command::SetMark)
+        .ok_or(WORDS_FOR_A_WRONG_MARK)
+}
+
+fn jump_to_mark(argument: &str) -> Result<Command, &'static str> {
+    MarkLetter::only_character_of(argument)
+        .map(Command::JumpToMark)
+        .ok_or(WORDS_FOR_A_WRONG_MARK)
+}
+
+fn delete_marks(argument: &str) -> Result<Command, &'static str> {
+    let mut letters = SetOfMarkLetters::default();
+    for character in argument
+        .chars()
+        .filter(|character| !character.is_whitespace())
+    {
+        letters.insert(MarkLetter::of(character).ok_or(WORDS_FOR_A_WRONG_MARK)?);
+    }
+    if letters.is_empty() {
+        return Err(WORDS_FOR_A_WRONG_MARK);
+    }
+    Ok(Command::DeleteMarks(letters))
+}
+
+#[derive(Clone, Copy)]
+enum KeyOfBinding {
+    Exactly(Key),
+    LetterOfAMark,
+}
+
+#[derive(Clone, Copy)]
+enum Runs {
+    Command(Command),
+    CommandOfTheLetter(fn(MarkLetter) -> Command),
+    PercentOfTheCount,
+}
+
+struct Binding {
+    keys: &'static [KeyOfBinding],
+    runs: Runs,
+}
+
+const fn character(character: char) -> KeyOfBinding {
+    KeyOfBinding::Exactly(Key::Character(character))
+}
+
+const fn control(character: char) -> KeyOfBinding {
+    KeyOfBinding::Exactly(Key::Control(character))
+}
+
+const BINDINGS_OF_NORMAL_MODE: [Binding; 17] = [
     Binding {
-        keys: &[Key::Character('j')],
-        command: Command::NextPage,
+        keys: &[character('j')],
+        runs: Runs::Command(Command::NextPage),
     },
     Binding {
-        keys: &[Key::Character('k')],
-        command: Command::PreviousPage,
+        keys: &[character('k')],
+        runs: Runs::Command(Command::PreviousPage),
     },
     Binding {
-        keys: &[Key::Character('g'), Key::Character('g')],
-        command: Command::Start,
+        keys: &[character('g'), character('g')],
+        runs: Runs::Command(Command::Start),
     },
     Binding {
-        keys: &[Key::Character('G')],
-        command: Command::End,
+        keys: &[character('G')],
+        runs: Runs::Command(Command::End),
     },
     Binding {
-        keys: &[Key::Character(':')],
-        command: Command::OpenCommandBox,
+        keys: &[character(']'), character(']')],
+        runs: Runs::Command(Command::NextChapter),
     },
     Binding {
-        keys: &[Key::Character('+')],
-        command: Command::Larger,
+        keys: &[character('['), character('[')],
+        runs: Runs::Command(Command::PreviousChapter),
     },
     Binding {
-        keys: &[Key::Character('-')],
-        command: Command::Smaller,
+        keys: &[character('%')],
+        runs: Runs::PercentOfTheCount,
     },
     Binding {
-        keys: &[Key::Control('r')],
-        command: Command::SwitchTheme,
+        keys: &[control('o')],
+        runs: Runs::Command(Command::Back),
     },
     Binding {
-        keys: &[Key::Character('q')],
-        command: Command::Quit,
+        keys: &[control('i')],
+        runs: Runs::Command(Command::Forward),
+    },
+    Binding {
+        keys: &[character('m'), KeyOfBinding::LetterOfAMark],
+        runs: Runs::CommandOfTheLetter(Command::SetMark),
+    },
+    Binding {
+        keys: &[character('\''), KeyOfBinding::LetterOfAMark],
+        runs: Runs::CommandOfTheLetter(Command::JumpToMark),
+    },
+    Binding {
+        keys: &[character('\''), character('\'')],
+        runs: Runs::Command(Command::Return),
+    },
+    Binding {
+        keys: &[character(':')],
+        runs: Runs::Command(Command::OpenCommandBox),
+    },
+    Binding {
+        keys: &[character('+')],
+        runs: Runs::Command(Command::Larger),
+    },
+    Binding {
+        keys: &[character('-')],
+        runs: Runs::Command(Command::Smaller),
+    },
+    Binding {
+        keys: &[control('r')],
+        runs: Runs::Command(Command::SwitchTheme),
+    },
+    Binding {
+        keys: &[character('q')],
+        runs: Runs::Command(Command::Quit),
     },
 ];
 
@@ -104,15 +247,58 @@ pub(crate) enum Bound {
     Nothing,
 }
 
-pub(crate) fn bound_in_normal_mode(keys: &[Key]) -> Bound {
+impl KeyOfBinding {
+    fn fits(self, key: Key) -> bool {
+        match self {
+            KeyOfBinding::Exactly(key_of_binding) => key_of_binding == key,
+            KeyOfBinding::LetterOfAMark => letter_of_a_mark(key).is_some(),
+        }
+    }
+}
+
+fn letter_of_a_mark(key: Key) -> Option<MarkLetter> {
+    match key {
+        Key::Character(character) => MarkLetter::of(character),
+        Key::Control(_) | Key::Enter | Key::Tab | Key::Backspace | Key::Escape => None,
+    }
+}
+
+impl Binding {
+    fn starts_with(&self, keys: &[Key]) -> bool {
+        keys.len() <= self.keys.len()
+            && self
+                .keys
+                .iter()
+                .zip(keys)
+                .all(|(key_of_binding, key)| key_of_binding.fits(*key))
+    }
+
+    fn command(&self, keys: &[Key], count: Option<usize>) -> Option<Command> {
+        match self.runs {
+            Runs::Command(command) => Some(command),
+            Runs::CommandOfTheLetter(command_of) => keys
+                .iter()
+                .zip(self.keys)
+                .find(|(_, key_of_binding)| matches!(key_of_binding, KeyOfBinding::LetterOfAMark))
+                .and_then(|(key, _)| letter_of_a_mark(*key))
+                .map(command_of),
+            Runs::PercentOfTheCount => count.and_then(Percent::of).map(Command::Percent),
+        }
+    }
+}
+
+pub(crate) fn bound_in_normal_mode(keys: &[Key], count: Option<usize>) -> Bound {
     let mut bound = Bound::Nothing;
     for binding in &BINDINGS_OF_NORMAL_MODE {
-        if binding.keys == keys {
-            return Bound::Command(binding.command);
+        if !binding.starts_with(keys) {
+            continue;
         }
-        if binding.keys.starts_with(keys) {
-            bound = Bound::MoreKeysToCome;
+        if binding.keys.len() == keys.len() {
+            return binding
+                .command(keys, count)
+                .map_or(Bound::Nothing, Bound::Command);
         }
+        bound = Bound::MoreKeysToCome;
     }
     bound
 }
@@ -124,9 +310,9 @@ pub(crate) fn names_starting_with(typed_name: &str) -> impl Iterator<Item = &'st
         .filter(move |name| name.starts_with(typed_name))
 }
 
-pub(crate) fn command_named(name: &str) -> Option<Command> {
+pub(crate) fn command_named(name: &str) -> Option<&'static Takes> {
     COMMANDS_IN_ALPHABETICAL_ORDER
         .iter()
         .find(|named| named.name == name)
-        .map(|named| named.command)
+        .map(|named| &named.takes)
 }

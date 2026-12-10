@@ -2,7 +2,11 @@ use std::sync::Arc;
 
 use book::{Book, Column};
 use content::{ChapterIndex, CharacterCount};
-use layout::{Measurer, Page, PageSettings, column_width, lay_out, lay_out_notice, page_holding};
+use layout::{
+    Measurer, Page, PageSettings, column_width, lay_out, lay_out_notice, length_of, page_holding,
+};
+
+use crate::chapter_lengths::ChapterLengths;
 
 const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
 
@@ -17,6 +21,7 @@ pub(crate) enum Landing {
     PagesAfterTheFirst(PageCount),
     PagesBeforeTheLast(PageCount),
     PageHolding(CharacterCount),
+    PageHoldingThePlaceToKeep(CharacterCount),
 }
 
 impl Landing {
@@ -30,7 +35,9 @@ impl Landing {
             Landing::PagesBeforeTheLast(PageCount(pages_to_pass)) => {
                 last_page - pages_to_pass.min(last_page)
             }
-            Landing::PageHolding(characters) => page_holding(pages, characters),
+            Landing::PageHolding(characters) | Landing::PageHoldingThePlaceToKeep(characters) => {
+                page_holding(pages, characters)
+            }
         }
     }
 
@@ -65,13 +72,32 @@ impl Landing {
 
 pub struct Job {
     pub(crate) book: Arc<Book>,
-    pub(crate) chapter: ChapterIndex,
-    pub(crate) landing: Landing,
-    pub(crate) generation: LayoutGeneration,
     pub(crate) settings: PageSettings,
+    pub(crate) work: Work,
+}
+
+pub(crate) enum Work {
+    LayOutChapter {
+        chapter: ChapterIndex,
+        landing: Landing,
+        generation: LayoutGeneration,
+    },
+    MeasureEveryChapter,
 }
 
 pub struct WorkResult {
+    pub(crate) finished: Finished,
+}
+
+pub(crate) enum Finished {
+    LaidOutChapter(LaidOutChapter),
+    MeasuredEveryChapter {
+        settings: PageSettings,
+        lengths: ChapterLengths,
+    },
+}
+
+pub(crate) struct LaidOutChapter {
     pub(crate) chapter: ChapterIndex,
     pub(crate) landing: Landing,
     pub(crate) generation: LayoutGeneration,
@@ -90,19 +116,37 @@ impl Job {
             width_in_pixels: column_width(&self.settings, measurer).0,
             text_size_in_pixels: self.settings.text_size.0,
         };
-        let pages = match self.book.chapter(self.chapter, column) {
-            Ok(content) => lay_out(&content, &self.settings, measurer),
-            Err(_) => lay_out_notice(
-                WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
-                &self.settings,
-                measurer,
-            ),
+        let finished = match self.work {
+            Work::LayOutChapter {
+                chapter,
+                landing,
+                generation,
+            } => Finished::LaidOutChapter(LaidOutChapter {
+                chapter,
+                landing,
+                generation,
+                pages: match self.book.chapter(chapter, column) {
+                    Ok(content) => lay_out(&content, &self.settings, measurer),
+                    Err(_) => lay_out_notice(
+                        WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
+                        &self.settings,
+                        measurer,
+                    ),
+                },
+            }),
+            Work::MeasureEveryChapter => Finished::MeasuredEveryChapter {
+                settings: self.settings,
+                lengths: ChapterLengths(
+                    (0..self.book.chapter_count())
+                        .map(|index| {
+                            self.book
+                                .chapter(ChapterIndex(index), column)
+                                .map_or(CharacterCount(0), |content| length_of(&content))
+                        })
+                        .collect(),
+                ),
+            },
         };
-        WorkResult {
-            chapter: self.chapter,
-            landing: self.landing,
-            generation: self.generation,
-            pages,
-        }
+        WorkResult { finished }
     }
 }

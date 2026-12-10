@@ -101,6 +101,48 @@ pub fn lay_out(chapter: &Chapter, settings: &PageSettings, measurer: &dyn Measur
     pages
 }
 
+pub fn length_of(chapter: &Chapter) -> CharacterCount {
+    CharacterCount(blocks_character_count(&chapter.blocks))
+}
+
+fn blocks_character_count(blocks: &[Block]) -> usize {
+    blocks.iter().map(block_character_count).sum()
+}
+
+fn block_character_count(block: &Block) -> usize {
+    match block {
+        Block::Heading(heading) => character_count_of(&heading.spans),
+        Block::Paragraph(paragraph) => character_count_of(&paragraph.spans),
+        Block::BlockQuote(quote) => blocks_character_count(&quote.blocks),
+        Block::List(list) => list
+            .items
+            .iter()
+            .map(|item| blocks_character_count(&item.blocks))
+            .sum(),
+        Block::CodeBlock(code) => code_character_count(code),
+        Block::Table(table) => table
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .map(|cell| character_count_of(&cell.spans))
+            .sum(),
+        Block::Picture(picture) => picture_character_count(picture),
+        Block::PageBreak => 0,
+    }
+}
+
+fn code_character_count(code: &CodeBlock) -> usize {
+    code.text.chars().count()
+}
+
+fn picture_character_count(picture: &Picture) -> usize {
+    if picture.file.is_some() || picture.description.is_some() {
+        CHARACTERS_OF_A_PICTURE
+    } else {
+        0
+    }
+}
+
 pub fn column_width(settings: &PageSettings, measurer: &dyn Measurer) -> Pixels {
     Geometry::new(settings, measurer).column_width
 }
@@ -345,7 +387,7 @@ impl<'a> Flow<'a> {
             });
         }
         self.add_gap();
-        self.characters.0 += code.text.chars().count();
+        self.characters.0 += code_character_count(code);
     }
 
     fn add_table(&mut self, table: &Table, frame: Frame) {
@@ -475,7 +517,7 @@ impl<'a> Flow<'a> {
             }
             (None, None) => return,
         }
-        self.characters = CharacterCount(start.0 + CHARACTERS_OF_A_PICTURE);
+        self.characters = CharacterCount(start.0 + picture_character_count(picture));
     }
 
     fn one_grey_centred_line(&self, text: &str, frame: Frame, start: CharacterCount) -> Line {

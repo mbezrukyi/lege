@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,7 @@ use book::Fingerprint;
 use content::{ChapterIndex, CharacterCount, Place};
 use serde::{Deserialize, Serialize};
 
+use crate::mark::{MarkLetter, Marks};
 use crate::{DEFAULT_TEXT_SIZE, Theme};
 
 const BOOKS_FOLDER: &str = "books";
@@ -26,6 +28,7 @@ pub(crate) struct SavedBook {
     pub(crate) title: String,
     pub(crate) place: Place,
     pub(crate) last_read: SystemTime,
+    pub(crate) marks: Marks,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -42,12 +45,30 @@ struct BookFile {
     title: String,
     last_read: u64,
     place: PlaceInBookFile,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    marks: BTreeMap<String, PlaceInBookFile>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct PlaceInBookFile {
     chapter: usize,
     characters: usize,
+}
+
+impl PlaceInBookFile {
+    fn of(place: Place) -> PlaceInBookFile {
+        PlaceInBookFile {
+            chapter: place.chapter.0,
+            characters: place.characters_from_chapter_start.0,
+        }
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            chapter: ChapterIndex(self.chapter),
+            characters_from_chapter_start: CharacterCount(self.characters),
+        }
+    }
 }
 
 impl Default for ForAllBooks {
@@ -82,6 +103,7 @@ impl SavedState {
                 title: title.to_string(),
                 place: Place::default(),
                 last_read: SystemTime::UNIX_EPOCH,
+                marks: Marks::new(),
             },
         };
         book.path = path.to_path_buf();
@@ -107,10 +129,14 @@ impl SavedState {
             fingerprint: book.fingerprint.0.clone(),
             title: book.title.clone(),
             last_read: last_read.as_secs(),
-            place: PlaceInBookFile {
-                chapter: book.place.chapter.0,
-                characters: book.place.characters_from_chapter_start.0,
-            },
+            place: PlaceInBookFile::of(book.place),
+            marks: book
+                .marks
+                .iter()
+                .map(|(letter, place)| {
+                    (letter.character().to_string(), PlaceInBookFile::of(*place))
+                })
+                .collect(),
         };
         replace_in_one_step(&book.file, &to_toml(&book_file)?)
     }
@@ -171,11 +197,15 @@ fn read_book(file: PathBuf) -> Option<SavedBook> {
         path: book_file.path,
         fingerprint: Fingerprint(book_file.fingerprint),
         title: book_file.title,
-        place: Place {
-            chapter: ChapterIndex(book_file.place.chapter),
-            characters_from_chapter_start: CharacterCount(book_file.place.characters),
-        },
+        place: book_file.place.place(),
         last_read: SystemTime::UNIX_EPOCH + Duration::from_secs(book_file.last_read),
+        marks: book_file
+            .marks
+            .iter()
+            .filter_map(|(letter, place)| {
+                Some((MarkLetter::only_character_of(letter)?, place.place()))
+            })
+            .collect(),
     })
 }
 

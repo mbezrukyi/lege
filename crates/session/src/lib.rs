@@ -1,5 +1,8 @@
+mod chapter_lengths;
 mod command;
 mod job;
+mod jump_list;
+mod mark;
 mod saved_state;
 mod typed_command;
 
@@ -11,9 +14,11 @@ use book::{Book, OpenFailure};
 use content::{ChapterIndex, CharacterCount, PictureHref, Place};
 use layout::{Page, PageSettings, Pixels};
 
+use chapter_lengths::{ChapterLengths, Percent};
 use command::{Bound, Command, bound_in_normal_mode};
+use job::{Finished, LaidOutChapter, Landing, LayoutGeneration, PageCount, Work};
 pub use job::{Job, WorkResult};
-use job::{Landing, LayoutGeneration, PageCount};
+use jump_list::{JumpList, StepCount};
 use saved_state::{ForAllBooks, SavedBook, SavedState};
 use serde::{Deserialize, Serialize};
 use typed_command::{Meaning, TypedCommand};
@@ -35,6 +40,7 @@ const WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB: &str = "lege opens only EPUB books";
 const WORDS_FOR_A_DAMAGED_BOOK: &str = "the book is damaged";
 const WORDS_FOR_A_BOOK_LOCKED_BY_DRM: &str = "the book is locked by DRM";
 const WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ: &str = "the file cannot be read";
+const WORDS_FOR_A_MARK_THAT_IS_NOT_SET: &str = "mark not set";
 const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
     KeyHint {
         key: "o",
@@ -154,8 +160,15 @@ struct OpenBook {
     title: String,
     shown: Option<ShownChapter>,
     place: Place,
+    jump_list: JumpList,
+    measured: Option<MeasuredBook>,
     saved_book: SavedBook,
-    is_place_unsaved: bool,
+    is_place_or_a_mark_unsaved: bool,
+}
+
+struct MeasuredBook {
+    settings: PageSettings,
+    chapter_lengths: ChapterLengths,
 }
 
 enum Opening {
@@ -180,6 +193,8 @@ pub struct Session {
     generation: LayoutGeneration,
     is_layout_running: bool,
     is_text_size_newer_than_the_running_layout: bool,
+    is_measuring_running: bool,
+    percent_waiting_for_the_chapter_lengths: Option<Percent>,
     text_size: Pixels,
     theme: Theme,
     saved_state: SavedState,
@@ -223,8 +238,10 @@ impl OpenBook {
             book: Arc::new(book),
             shown: None,
             place: saved_book.place,
+            jump_list: JumpList::default(),
+            measured: None,
             saved_book,
-            is_place_unsaved: false,
+            is_place_or_a_mark_unsaved: false,
         }))
     }
 
@@ -239,7 +256,7 @@ impl OpenBook {
                 .get(shown.page)
                 .map_or(CharacterCount(0), |page| page.start),
         };
-        self.is_place_unsaved = true;
+        self.is_place_or_a_mark_unsaved = true;
     }
 }
 
@@ -273,6 +290,8 @@ impl Session {
             generation: LayoutGeneration::default(),
             is_layout_running: false,
             is_text_size_newer_than_the_running_layout: false,
+            is_measuring_running: false,
+            percent_waiting_for_the_chapter_lengths: None,
             text_size: Pixels(
                 for_all_books
                     .text_size
@@ -312,11 +331,11 @@ impl Session {
             self.write_saved_state(now);
             return response;
         }
-        let is_place_unsaved = self
+        let is_book_unsaved = self
             .open_book
             .as_ref()
-            .is_some_and(|open_book| open_book.is_place_unsaved);
-        let is_unsaved = is_place_unsaved || self.is_text_size_or_theme_unsaved;
+            .is_some_and(|open_book| open_book.is_place_or_a_mark_unsaved);
+        let is_unsaved = is_book_unsaved || self.is_text_size_or_theme_unsaved;
         if is_unsaved && (is_key || self.write_due.is_none()) {
             self.write_due = Some(now.monotonic + WAIT_BEFORE_THE_SAVED_STATE_IS_WRITTEN);
         }
@@ -376,26 +395,43 @@ impl Session {
             return Response::default();
         }
         self.pending_keys.push(key);
-        match bound_in_normal_mode(&self.pending_keys) {
-            Bound::MoreKeysToCome => {
-                match key {
-                    Key::Character(character) => self.pending_key_and_count.push(character),
-                    Key::Control(character) => {
-                        self.pending_key_and_count.push_str(NAME_OF_THE_CONTROL_KEY);
-                        self.pending_key_and_count.push(character);
-                    }
-                    Key::Enter | Key::Tab | Key::Backspace | Key::Escape => {}
-                }
-                Response::default()
+        match key {
+            Key::Character(character) => self.pending_key_and_count.push(character),
+            Key::Control(character) => {
+                self.pending_key_and_count.push_str(NAME_OF_THE_CONTROL_KEY);
+                self.pending_key_and_count.push(character);
             }
+            Key::Enter | Key::Tab | Key::Backspace | Key::Escape => {}
+        }
+        let count = self.digits_of_the_count.parse().ok();
+        match bound_in_normal_mode(&self.pending_keys, count) {
+            Bound::MoreKeysToCome => Response::default(),
             Bound::Nothing => {
                 self.drop_the_pending_key_and_the_count();
                 Response::default()
             }
             Bound::Command(command) => {
-                let count = self.digits_of_the_count.parse().ok();
+                let typed_keys = std::mem::take(&mut self.pending_key_and_count);
                 self.drop_the_pending_key_and_the_count();
-                self.run(command, count)
+                self.run_or_show_the_mistake(command, count, typed_keys)
+            }
+        }
+    }
+
+    fn run_or_show_the_mistake(
+        &mut self,
+        command: Command,
+        count: Option<usize>,
+        typed: String,
+    ) -> Response {
+        match self.run(command, count) {
+            Ok(response) => response,
+            Err(reason) => {
+                self.error = Some(ShownError {
+                    typed: Some(typed),
+                    reason,
+                });
+                Response::default()
             }
         }
     }
@@ -415,7 +451,9 @@ impl Session {
             Key::Backspace if typed_command.has_only_its_sign() => {}
             Key::Enter => match typed_command.meaning() {
                 Meaning::Nothing => {}
-                Meaning::Command(command) => return self.run(command, None),
+                Meaning::Command(command) => {
+                    return self.run_or_show_the_mistake(command, None, typed_command.into_text());
+                }
                 Meaning::Mistake(reason) => {
                     self.error = Some(ShownError {
                         typed: Some(typed_command.into_text()),
@@ -436,20 +474,66 @@ impl Session {
         Response::default()
     }
 
-    fn run(&mut self, command: Command, count: Option<usize>) -> Response {
-        let pages = PageCount(count.unwrap_or(1));
-        match command {
-            Command::NextPage => self.turn_forward(pages),
-            Command::PreviousPage => self.turn_back(pages),
-            Command::Start => self.go_to(ChapterIndex(0), Landing::FIRST_PAGE),
-            Command::End => {
-                let last_chapter = self.open_book.as_ref().map(|open_book| {
-                    ChapterIndex(open_book.book.chapter_count().saturating_sub(1))
-                });
-                match last_chapter {
-                    Some(last_chapter) => self.go_to(last_chapter, Landing::LAST_PAGE),
+    fn run(&mut self, command: Command, count: Option<usize>) -> Result<Response, &'static str> {
+        self.percent_waiting_for_the_chapter_lengths = None;
+        let repeats = count.unwrap_or(1);
+        Ok(match command {
+            Command::NextPage => self.turn_forward(PageCount(repeats)),
+            Command::PreviousPage => self.turn_back(PageCount(repeats)),
+            Command::Start | Command::End if count.is_some() => Response::default(),
+            Command::Start => self.jump_to(ChapterIndex(0), Landing::FIRST_PAGE),
+            Command::End => match self.last_chapter() {
+                Some(last_chapter) => self.jump_to(last_chapter, Landing::LAST_PAGE),
+                None => Response::default(),
+            },
+            Command::NextChapter => {
+                self.jump_to_the_chapter(|chapter| chapter.saturating_add(repeats))
+            }
+            Command::PreviousChapter => {
+                self.jump_to_the_chapter(|chapter| chapter.saturating_sub(repeats))
+            }
+            Command::Percent(percent) => self.jump_to_percent(percent),
+            Command::Back => self.go_through_the_jump_list(JumpList::go_back, StepCount(repeats)),
+            Command::Forward => {
+                self.go_through_the_jump_list(JumpList::go_forward, StepCount(repeats))
+            }
+            Command::Return => {
+                let place_before_the_last_jump = self
+                    .open_book
+                    .as_ref()
+                    .and_then(|open_book| open_book.jump_list.place_before_the_last_jump());
+                match place_before_the_last_jump {
+                    Some(place) => self.jump_to_place(place),
                     None => Response::default(),
                 }
+            }
+            Command::SetMark(letter) => {
+                if let Some(open_book) = &mut self.open_book {
+                    open_book.saved_book.marks.insert(letter, open_book.place);
+                    open_book.is_place_or_a_mark_unsaved = true;
+                }
+                Response::default()
+            }
+            Command::JumpToMark(letter) => {
+                let Some(open_book) = &self.open_book else {
+                    return Ok(Response::default());
+                };
+                let place = *open_book
+                    .saved_book
+                    .marks
+                    .get(&letter)
+                    .ok_or(WORDS_FOR_A_MARK_THAT_IS_NOT_SET)?;
+                self.jump_to_place(place)
+            }
+            Command::DeleteMarks(letters) => {
+                if let Some(open_book) = &mut self.open_book {
+                    open_book
+                        .saved_book
+                        .marks
+                        .retain(|letter, _| !letters.contains(*letter));
+                    open_book.is_place_or_a_mark_unsaved = true;
+                }
+                Response::default()
             }
             Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
             Command::Smaller => self.change_text_size(self.text_size - TEXT_SIZE_STEP),
@@ -462,7 +546,92 @@ impl Session {
                 should_quit: true,
                 ..Response::default()
             },
+        })
+    }
+
+    fn last_chapter(&self) -> Option<ChapterIndex> {
+        self.open_book
+            .as_ref()
+            .map(|open_book| ChapterIndex(open_book.book.chapter_count().saturating_sub(1)))
+    }
+
+    fn leave_the_place_by_a_jump(&mut self) {
+        if let Some(open_book) = &mut self.open_book {
+            open_book.jump_list.leave(open_book.place);
         }
+    }
+
+    fn jump_to(&mut self, chapter: ChapterIndex, landing: Landing) -> Response {
+        self.leave_the_place_by_a_jump();
+        self.go_to(chapter, landing)
+    }
+
+    fn jump_to_place(&mut self, place: Place) -> Response {
+        self.leave_the_place_by_a_jump();
+        self.go_to_place(place)
+    }
+
+    fn jump_to_the_chapter(&mut self, chapter_counted_from: impl Fn(usize) -> usize) -> Response {
+        let (Some(open_book), Some(last_chapter)) = (&self.open_book, self.last_chapter()) else {
+            return Response::default();
+        };
+        let chapter = open_book
+            .shown
+            .as_ref()
+            .map_or(open_book.place.chapter, |shown| shown.index);
+        let chapter_to_show = ChapterIndex(chapter_counted_from(chapter.0)).min(last_chapter);
+        if chapter_to_show == chapter {
+            return Response::default();
+        }
+        self.jump_to(chapter_to_show, Landing::FIRST_PAGE)
+    }
+
+    fn jump_to_percent(&mut self, percent: Percent) -> Response {
+        let Some(open_book) = &self.open_book else {
+            return Response::default();
+        };
+        match &open_book.measured {
+            Some(measured) => {
+                let place = measured.chapter_lengths.place_at(percent);
+                self.jump_to_place(place)
+            }
+            None => {
+                self.percent_waiting_for_the_chapter_lengths = Some(percent);
+                Response::default()
+            }
+        }
+    }
+
+    fn go_through_the_jump_list(
+        &mut self,
+        go: fn(&mut JumpList, Place, StepCount) -> Option<Place>,
+        steps: StepCount,
+    ) -> Response {
+        let Some(open_book) = &mut self.open_book else {
+            return Response::default();
+        };
+        match go(&mut open_book.jump_list, open_book.place, steps) {
+            Some(place) => self.go_to_place(place),
+            None => Response::default(),
+        }
+    }
+
+    fn go_to_place(&mut self, place: Place) -> Response {
+        let Some(last_chapter) = self.last_chapter() else {
+            return Response::default();
+        };
+        let Some(open_book) = &mut self.open_book else {
+            return Response::default();
+        };
+        if place.chapter > last_chapter {
+            return self.go_to(last_chapter, Landing::LAST_PAGE);
+        }
+        open_book.place = place;
+        open_book.is_place_or_a_mark_unsaved = true;
+        self.go_to(
+            place.chapter,
+            Landing::PageHolding(place.characters_from_chapter_start),
+        )
     }
 
     fn go_to(&mut self, chapter: ChapterIndex, landing: Landing) -> Response {
@@ -584,13 +753,67 @@ impl Session {
         };
         let place = open_book.place;
         let last_chapter = ChapterIndex(open_book.book.chapter_count().saturating_sub(1));
-        if place.chapter > last_chapter {
-            return self.start_layout(last_chapter, Landing::LAST_PAGE);
+        let mut response = if place.chapter > last_chapter {
+            self.start_layout(last_chapter, Landing::LAST_PAGE)
+        } else {
+            self.start_layout(
+                place.chapter,
+                Landing::PageHoldingThePlaceToKeep(place.characters_from_chapter_start),
+            )
+        };
+        response.jobs.extend(self.start_measuring());
+        response
+    }
+
+    fn page_settings(&self) -> Option<PageSettings> {
+        let window_size = self.window_size?;
+        Some(PageSettings {
+            window_width: window_size.width,
+            window_height: window_size.height,
+            text_size: self.text_size,
+            line_spacing: LINE_SPACING,
+            column_width_in_characters: COLUMN_WIDTH_IN_CHARACTERS,
+            vertical_margin_in_lines: VERTICAL_MARGIN_IN_LINES,
+        })
+    }
+
+    fn start_measuring(&mut self) -> Option<Job> {
+        let settings = self.page_settings()?;
+        let open_book = self.open_book.as_ref()?;
+        let is_measured = open_book
+            .measured
+            .as_ref()
+            .is_some_and(|measured| measured.settings == settings);
+        if is_measured || self.is_measuring_running {
+            return None;
         }
-        self.start_layout(
-            place.chapter,
-            Landing::PageHolding(place.characters_from_chapter_start),
-        )
+        self.is_measuring_running = true;
+        Some(Job {
+            book: open_book.book.clone(),
+            settings,
+            work: Work::MeasureEveryChapter,
+        })
+    }
+
+    fn take_chapter_lengths(
+        &mut self,
+        settings: PageSettings,
+        chapter_lengths: ChapterLengths,
+    ) -> Response {
+        self.is_measuring_running = false;
+        let Some(open_book) = &mut self.open_book else {
+            return Response::default();
+        };
+        open_book.measured = Some(MeasuredBook {
+            settings,
+            chapter_lengths,
+        });
+        let mut response = match self.percent_waiting_for_the_chapter_lengths.take() {
+            Some(percent) => self.jump_to_percent(percent),
+            None => Response::default(),
+        };
+        response.jobs.extend(self.start_measuring());
+        response
     }
 
     fn write_saved_state(&mut self, now: Time) {
@@ -598,7 +821,7 @@ impl Session {
         if let Some(open_book) = &mut self.open_book {
             open_book.saved_book.place = open_book.place;
             open_book.saved_book.last_read = now.wall_clock;
-            open_book.is_place_unsaved = false;
+            open_book.is_place_or_a_mark_unsaved = false;
             written = self.saved_state.write_book(&open_book.saved_book);
         }
         if self.is_text_size_or_theme_unsaved {
@@ -615,7 +838,7 @@ impl Session {
     }
 
     fn start_layout(&mut self, chapter: ChapterIndex, landing: Landing) -> Response {
-        let Some(window_size) = self.window_size else {
+        let Some(settings) = self.page_settings() else {
             return Response::default();
         };
         let Some(open_book) = &self.open_book else {
@@ -628,16 +851,11 @@ impl Session {
         Response {
             jobs: vec![Job {
                 book: open_book.book.clone(),
-                chapter,
-                landing,
-                generation: self.generation,
-                settings: PageSettings {
-                    window_width: window_size.width,
-                    window_height: window_size.height,
-                    text_size: self.text_size,
-                    line_spacing: LINE_SPACING,
-                    column_width_in_characters: COLUMN_WIDTH_IN_CHARACTERS,
-                    vertical_margin_in_lines: VERTICAL_MARGIN_IN_LINES,
+                settings,
+                work: Work::LayOutChapter {
+                    chapter,
+                    landing,
+                    generation: self.generation,
                 },
             }],
             ..Response::default()
@@ -645,6 +863,15 @@ impl Session {
     }
 
     fn take(&mut self, result: WorkResult) -> Response {
+        match result.finished {
+            Finished::LaidOutChapter(laid_out_chapter) => self.take_chapter(laid_out_chapter),
+            Finished::MeasuredEveryChapter { settings, lengths } => {
+                self.take_chapter_lengths(settings, lengths)
+            }
+        }
+    }
+
+    fn take_chapter(&mut self, result: LaidOutChapter) -> Response {
         if result.generation != self.generation {
             return Response::default();
         }
@@ -661,7 +888,7 @@ impl Session {
             return self.start_layout(chapter, landing);
         }
         let page = result.landing.page_among(&result.pages);
-        let is_place_kept = matches!(result.landing, Landing::PageHolding(_));
+        let is_place_kept = matches!(result.landing, Landing::PageHoldingThePlaceToKeep(_));
         open_book.shown = Some(ShownChapter {
             index: result.chapter,
             pages: result.pages,

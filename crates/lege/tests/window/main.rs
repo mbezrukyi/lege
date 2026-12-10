@@ -6,6 +6,7 @@ mod test_book;
 mod test_folder;
 
 mod command_box;
+mod moving;
 mod page;
 mod page_turns;
 mod reference_picture;

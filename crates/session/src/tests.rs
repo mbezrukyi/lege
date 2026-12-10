@@ -134,6 +134,25 @@ impl Reader {
         self.session.view().pending_key_and_count
     }
 
+    fn press_control(&mut self, character: char) -> Response {
+        self.send(Event::Key(Key::Control(character)))
+    }
+
+    fn run(&mut self, command: &str) -> Response {
+        self.press(":");
+        self.press(command);
+        self.press_key(Key::Enter)
+    }
+
+    fn chapter(&self) -> usize {
+        self.place().chapter.0
+    }
+
+    fn marks(&self) -> String {
+        let marks = &self.session.open_book.as_ref().unwrap().saved_book.marks;
+        marks.keys().map(|letter| letter.character()).collect()
+    }
+
     fn press(&mut self, keys: &str) {
         for character in keys.chars() {
             self.send(Event::Key(Key::Character(character)));
@@ -541,7 +560,7 @@ fn a_held_plus_shows_each_layout_that_finishes_and_then_the_newest_text_size() {
     let now = reader.now;
     let plus = || Event::Key(Key::Character('+'));
     let mut first = reader.session.handle(plus(), now);
-    assert_eq!(first.jobs.len(), 1);
+    assert_eq!(first.jobs.len(), 2);
     assert!(reader.session.handle(plus(), now).jobs.is_empty());
     assert!(reader.session.handle(plus(), now).jobs.is_empty());
     let first_result = first.jobs.remove(0).run(&FixedWidthMeasurer);
@@ -750,22 +769,31 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut reader = Reader::open();
     reader.press(":");
     let mut walked = Vec::new();
-    for _ in 0..9 {
+    for _ in 0..18 {
         reader.press_key(Key::Tab);
         walked.push(reader.command_box());
     }
     assert_eq!(
         walked,
         [
+            ":[back]",
+            ":[delmarks]",
             ":[end]",
+            ":[forward]",
+            ":[jump]",
             ":[larger]",
+            ":[mark]",
+            ":[next-chapter]",
             ":[next-page]",
+            ":[percent]",
+            ":[previous-chapter]",
             ":[previous-page]",
             ":[quit]",
+            ":[return]",
             ":[smaller]",
             ":[start]",
             ":[theme]",
-            ":[end]",
+            ":[back]",
         ]
     );
 }
@@ -1040,4 +1068,466 @@ fn gg_and_capital_g_go_to_the_start_and_the_end_of_the_book() {
     assert_eq!(reader.start_again().place(), place_at_the_end);
     reader.press("gg");
     assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn double_brackets_go_to_the_first_page_of_the_next_and_the_previous_chapter() {
+    let mut reader = Reader::open();
+    reader.press("j]]");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.press("]]");
+    assert_eq!(reader.first_line(), "The Island");
+    reader.press("[[");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.press("j");
+    let second_page_of_the_crossing = reader.first_line();
+    reader.press("[[");
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), second_page_of_the_crossing);
+}
+
+#[test]
+fn double_brackets_do_nothing_where_no_chapter_follows() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    let second_page = reader.first_line();
+    reader.press("[[");
+    assert_eq!(reader.first_line(), second_page);
+    reader.press("G");
+    let last_page = reader.first_line();
+    reader.press("]]");
+    assert_eq!(reader.first_line(), last_page);
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), second_page);
+}
+
+#[test]
+fn a_count_before_double_brackets_counts_chapters_and_stops_at_the_last() {
+    let mut reader = Reader::open();
+    reader.press("2]]");
+    assert_eq!(reader.first_line(), "The Island");
+    reader.press("2[[");
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press("9]]");
+    assert_eq!(reader.first_line(), "The Island");
+    reader.press("9[[");
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn a_count_before_gg_or_capital_g_does_nothing() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    let second_page = reader.first_line();
+    reader.press("3G");
+    assert_eq!(reader.first_line(), second_page);
+    reader.press("3gg");
+    assert_eq!(reader.first_line(), second_page);
+    assert_eq!(reader.pending_key_and_count(), None);
+}
+
+#[test]
+fn every_jump_goes_into_the_jump_list_and_ctrl_o_and_ctrl_i_go_through_it() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    let second_page = reader.first_line();
+    reader.press("maj");
+    let mut places = vec![reader.place()];
+    for jump in ["G", "gg", "]]", "50%", "90%", "'a"] {
+        reader.press(jump);
+        assert!(!places.contains(&reader.place()), "{jump} went nowhere new");
+        places.push(reader.place());
+    }
+    assert_eq!(reader.first_line(), second_page);
+    for place in places.iter().rev().skip(1) {
+        reader.press_control('o');
+        assert_eq!(reader.place(), *place);
+    }
+    reader.press_control('o');
+    assert_eq!(reader.place(), places[0]);
+    for place in places.iter().skip(1) {
+        reader.press_control('i');
+        assert_eq!(reader.place(), *place);
+    }
+    reader.press_control('i');
+    assert_eq!(reader.place(), places[places.len() - 1]);
+}
+
+#[test]
+fn a_jump_rests_on_the_start_of_the_page_it_shows() {
+    let mut reader = Reader::open();
+    reader.press("30%");
+    let place_in_the_shown_chapter = reader.place();
+    assert_eq!(
+        place_in_the_shown_chapter.characters_from_chapter_start,
+        reader.session.view().page.unwrap().start
+    );
+    reader.press("90%");
+    assert_eq!(
+        reader.place().characters_from_chapter_start,
+        reader.session.view().page.unwrap().start
+    );
+    reader.press_control('o');
+    assert_eq!(reader.place(), place_in_the_shown_chapter);
+}
+
+#[test]
+fn a_page_turn_is_no_jump() {
+    let mut reader = Reader::open();
+    reader.press("jjj");
+    let fourth_page = reader.first_line();
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), fourth_page);
+    reader.press("''");
+    assert_eq!(reader.first_line(), fourth_page);
+}
+
+#[test]
+fn a_count_before_ctrl_o_goes_several_jumps_back() {
+    let mut reader = Reader::open();
+    reader.press("]]]]gg");
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press("2");
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.press("2");
+    reader.press_control('i');
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn a_new_jump_after_going_back_drops_the_way_forward() {
+    let mut reader = Reader::open();
+    reader.press("]]]]");
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.press("gg");
+    reader.press_control('i');
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), "The Crossing");
+}
+
+#[test]
+fn two_quotes_go_back_to_the_place_before_the_last_jump_and_back_again() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    let third_page = reader.first_line();
+    reader.press("G");
+    let last_page = reader.first_line();
+    reader.press("''");
+    assert_eq!(reader.first_line(), third_page);
+    reader.press("''");
+    assert_eq!(reader.first_line(), last_page);
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), third_page);
+    reader.press("''");
+    assert_eq!(reader.first_line(), last_page);
+}
+
+#[test]
+fn the_jump_list_does_not_survive_a_restart() {
+    let mut reader = Reader::open();
+    reader.press("Gq");
+    let mut started_again = reader.start_again();
+    let last_page = started_again.first_line();
+    started_again.press_control('o');
+    assert_eq!(started_again.first_line(), last_page);
+}
+
+#[test]
+fn m_sets_a_mark_and_a_quote_jumps_to_it() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    let third_page = reader.first_line();
+    reader.press("m");
+    assert_eq!(reader.pending_key_and_count(), Some("m"));
+    reader.press("a");
+    assert_eq!(reader.pending_key_and_count(), None);
+    reader.press("G'");
+    assert_eq!(reader.pending_key_and_count(), Some("'"));
+    reader.press("a");
+    assert_eq!(reader.first_line(), third_page);
+    assert_eq!(reader.command_box(), "closed");
+}
+
+#[test]
+fn a_mark_in_the_shown_chapter_and_one_in_another_chapter_are_both_reached() {
+    let mut reader = Reader::open();
+    reader.press("jmajjmb]]mc");
+    reader.press("'a");
+    let page_of_a = reader.place();
+    reader.press("'b");
+    assert!(reader.place() > page_of_a);
+    assert_eq!(reader.chapter(), 0);
+    reader.press("'c");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.press("'a");
+    assert_eq!(reader.place(), page_of_a);
+}
+
+#[test]
+fn a_mark_that_is_not_set_is_an_error_that_keeps_the_typed_keys() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    let second_page = reader.first_line();
+    reader.press("'a");
+    assert_eq!(reader.command_box(), "'a, error: mark not set");
+    assert_eq!(reader.first_line(), second_page);
+    reader.press("j");
+    assert_eq!(reader.command_box(), "closed");
+    reader.run("jump b");
+    assert_eq!(reader.command_box(), ":jump b, error: mark not set");
+}
+
+#[test]
+fn a_capital_or_a_digit_after_m_or_a_quote_drops_the_pending_key() {
+    let mut reader = Reader::open();
+    for keys in ["mA", "'A", "m1", "'1"] {
+        reader.press(keys);
+        assert_eq!(reader.pending_key_and_count(), None, "{keys}");
+        assert_eq!(reader.command_box(), "closed", "{keys}");
+    }
+    assert_eq!(reader.marks(), "");
+}
+
+#[test]
+fn m_on_a_used_letter_moves_the_mark() {
+    let mut reader = Reader::open();
+    reader.press("majjma");
+    let third_page = reader.first_line();
+    reader.press("gg'a");
+    assert_eq!(reader.first_line(), third_page);
+    assert_eq!(reader.marks(), "a");
+}
+
+#[test]
+fn delmarks_deletes_the_marks_it_names() {
+    let mut reader = Reader::open();
+    reader.press("mambmcmd");
+    assert_eq!(reader.marks(), "abcd");
+    reader.run("delmarks a c");
+    assert_eq!(reader.command_box(), "closed");
+    assert_eq!(reader.marks(), "bd");
+    reader.run("delmarks bz");
+    assert_eq!(reader.marks(), "d");
+    reader.press("'a");
+    assert_eq!(reader.command_box(), "'a, error: mark not set");
+}
+
+#[test]
+fn marks_are_saved_for_each_book() {
+    let mut reader = Reader::open();
+    reader.press("jjma]]mb");
+    reader.wait(Duration::from_secs(1));
+    let mut started_again = reader.start_again();
+    assert_eq!(started_again.marks(), "ab");
+    started_again.press("'a");
+    reader.press("'a");
+    assert_eq!(started_again.place(), reader.place());
+    let another_book = reader.open_another_book(&test_book::zipped("page-structure"));
+    assert_eq!(another_book.marks(), "");
+}
+
+#[test]
+fn a_deleted_mark_is_gone_after_a_restart() {
+    let mut reader = Reader::open();
+    reader.press("mamb");
+    reader.run("delmarks a");
+    reader.press("q");
+    assert_eq!(reader.start_again().marks(), "b");
+}
+
+#[test]
+fn a_mark_past_the_end_of_a_changed_file_lands_on_the_last_page() {
+    let mut last_page_of_shorter_book = Reader::open_book("page-structure");
+    last_page_of_shorter_book.press("G");
+    let mut reader = Reader::open();
+    reader.press("Gmaggq");
+    std::fs::copy(&last_page_of_shorter_book.book_path, &reader.book_path).unwrap();
+    let mut started_again = reader.start_again();
+    started_again.press("'a");
+    assert_eq!(started_again.lines(), last_page_of_shorter_book.lines());
+}
+
+#[test]
+fn a_count_before_a_percent_sign_goes_to_that_percent_of_the_book() {
+    let mut reader = Reader::open();
+    reader.press("30%");
+    assert_eq!(reader.chapter(), 0);
+    assert_ne!(reader.first_line(), "The Harbour");
+    let place_at_30_percent = reader.place();
+    reader.press("50%");
+    assert!(reader.place() > place_at_30_percent);
+    reader.press("90%");
+    assert_eq!(reader.chapter(), 1);
+    reader.press("100%");
+    let page_at_100_percent = reader.lines();
+    reader.press("G");
+    assert_eq!(reader.lines(), page_at_100_percent);
+    reader.run("percent 0");
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn a_percent_sign_with_no_count_or_a_count_past_100_does_nothing() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    let second_page = reader.first_line();
+    reader.press("%");
+    assert_eq!(reader.first_line(), second_page);
+    reader.press("101%");
+    assert_eq!(reader.first_line(), second_page);
+    assert_eq!(reader.pending_key_and_count(), None);
+    assert_eq!(reader.command_box(), "closed");
+}
+
+fn job_that_measures_every_chapter(response: &mut Response) -> crate::Job {
+    let index = response
+        .jobs
+        .iter()
+        .position(|job| matches!(job.work, crate::job::Work::MeasureEveryChapter))
+        .unwrap();
+    response.jobs.remove(index)
+}
+
+#[test]
+fn a_percent_asked_before_the_book_is_measured_is_reached_when_it_is() {
+    let mut session = session_with_no_window("three-chapters");
+    let now = time_of_the_test();
+    let mut response = session.handle(Event::Resized(WINDOW), now);
+    assert_eq!(response.jobs.len(), 2);
+    let measuring = job_that_measures_every_chapter(&mut response);
+    let first_page = response.jobs.remove(0).run(&FixedWidthMeasurer);
+    session.handle(Event::WorkFinished(first_page), now);
+    for key in ['9', '0', '%'] {
+        let response = session.handle(Event::Key(Key::Character(key)), now);
+        assert!(response.jobs.is_empty());
+    }
+    assert_eq!(session.open_book.as_ref().unwrap().place.chapter.0, 0);
+    let measured = measuring.run(&FixedWidthMeasurer);
+    let mut response = session.handle(Event::WorkFinished(measured), now);
+    assert_eq!(response.jobs.len(), 1);
+    let page_at_90_percent = response.jobs.remove(0).run(&FixedWidthMeasurer);
+    session.handle(Event::WorkFinished(page_at_90_percent), now);
+    assert_eq!(session.open_book.as_ref().unwrap().place.chapter.0, 1);
+}
+
+#[test]
+fn a_key_after_a_percent_that_waits_drops_it() {
+    let mut session = session_with_no_window("three-chapters");
+    let now = time_of_the_test();
+    let mut response = session.handle(Event::Resized(WINDOW), now);
+    let measuring = job_that_measures_every_chapter(&mut response);
+    let first_page = response.jobs.remove(0).run(&FixedWidthMeasurer);
+    session.handle(Event::WorkFinished(first_page), now);
+    for key in ['9', '0', '%', 'j'] {
+        session.handle(Event::Key(Key::Character(key)), now);
+    }
+    let measured = measuring.run(&FixedWidthMeasurer);
+    let response = session.handle(Event::WorkFinished(measured), now);
+    assert!(response.jobs.is_empty());
+}
+
+#[test]
+fn the_book_is_measured_once_for_a_window_and_again_for_a_new_one() {
+    let mut session = session_with_no_window("three-chapters");
+    let now = time_of_the_test();
+    let narrow_window = Event::Resized(WindowSize {
+        width: Pixels(500.0),
+        height: Pixels(400.0),
+    });
+    let mut first = session.handle(Event::Resized(WINDOW), now);
+    let mut second = session.handle(narrow_window, now);
+    assert_eq!(first.jobs.len(), 2);
+    assert_eq!(second.jobs.len(), 1);
+    let measured_for_the_old_window =
+        job_that_measures_every_chapter(&mut first).run(&FixedWidthMeasurer);
+    let mut third = session.handle(Event::WorkFinished(measured_for_the_old_window), now);
+    assert_eq!(third.jobs.len(), 1);
+    let measured = job_that_measures_every_chapter(&mut third).run(&FixedWidthMeasurer);
+    let fourth = session.handle(Event::WorkFinished(measured), now);
+    assert!(fourth.jobs.is_empty());
+    let page = second.jobs.remove(0).run(&FixedWidthMeasurer);
+    session.handle(Event::WorkFinished(page), now);
+    let turned = session.handle(Event::Key(Key::Character('j')), now);
+    assert!(turned.jobs.is_empty());
+}
+
+#[test]
+fn the_commands_that_move_through_the_book_run_by_their_names() {
+    let mut reader = Reader::open();
+    reader.run("next-chapter");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.run("next-chapter");
+    reader.run("previous-chapter");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.run("mark c");
+    reader.run("start");
+    reader.run("back");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.run("forward");
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.run("return");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.run("percent 100");
+    assert_eq!(reader.chapter(), 2);
+    reader.run("jump c");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.run("delmarks c");
+    assert_eq!(reader.marks(), "");
+}
+
+#[test]
+fn a_wrong_argument_of_a_command_is_an_error_that_keeps_the_typed_text() {
+    let mut reader = Reader::open();
+    for (command, error) in [
+        (
+            "percent",
+            ":percent, error: a percent is a number from 0 to 100",
+        ),
+        (
+            "percent 101",
+            ":percent 101, error: a percent is a number from 0 to 100",
+        ),
+        (
+            "percent half",
+            ":percent half, error: a percent is a number from 0 to 100",
+        ),
+        ("mark", ":mark, error: a mark is a letter from a to z"),
+        ("mark A", ":mark A, error: a mark is a letter from a to z"),
+        ("mark ab", ":mark ab, error: a mark is a letter from a to z"),
+        ("jump 1", ":jump 1, error: a mark is a letter from a to z"),
+        (
+            "delmarks",
+            ":delmarks, error: a mark is a letter from a to z",
+        ),
+        (
+            "delmarks a B",
+            ":delmarks a B, error: a mark is a letter from a to z",
+        ),
+        ("back 2", ":back 2, error: the command takes no argument"),
+    ] {
+        reader.run(command);
+        assert_eq!(reader.command_box(), error);
+    }
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn the_keys_that_move_through_the_book_do_nothing_in_the_empty_window() {
+    let mut session = session_started_with(
+        Start::Path(test_folder::empty().join("no-such-book.epub")),
+        &test_folder::empty(),
+    );
+    let now = time_of_the_test();
+    for key in "]][[Gggma'a''50%".chars() {
+        let response = session.handle(Event::Key(Key::Character(key)), now);
+        assert!(response.jobs.is_empty());
+    }
+    session.handle(Event::Key(Key::Control('o')), now);
+    session.handle(Event::Key(Key::Control('i')), now);
+    assert!(session.view().command_box.is_none());
+    assert!(session.view().hints_of_the_empty_window.is_some());
 }

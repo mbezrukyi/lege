@@ -1,4 +1,4 @@
-use crate::command::{Command, command_named, names_starting_with};
+use crate::command::{Command, Takes, command_named, names_starting_with};
 
 const SIGN_OF_A_COMMAND: char = ':';
 const WORDS_FOR_NO_SUCH_COMMAND: &str = "no such command";
@@ -67,10 +67,14 @@ impl TypedCommand {
         }
         match command_named(name) {
             None => Meaning::Mistake(WORDS_FOR_NO_SUCH_COMMAND),
-            Some(_) if !argument.is_empty() => {
+            Some(Takes::NoArgument(_)) if !argument.is_empty() => {
                 Meaning::Mistake(WORDS_FOR_A_COMMAND_THAT_TAKES_NO_ARGUMENT)
             }
-            Some(command) => Meaning::Command(command),
+            Some(Takes::NoArgument(command)) => Meaning::Command(*command),
+            Some(Takes::Argument(command_with)) => match command_with(argument) {
+                Ok(command) => Meaning::Command(command),
+                Err(reason) => Meaning::Mistake(reason),
+            },
         }
     }
 
