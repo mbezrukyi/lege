@@ -3,7 +3,9 @@ use content::{ChapterIndex, CharacterCount, Place};
 
 use crate::OpenBook;
 use crate::book_strip::{BookStrip, PieceIndex};
+use crate::file_picker::FilePickerBox;
 use crate::list_box::{ListBox, RowCounts};
+use crate::recent_books::RecentBooksBox;
 
 const END_OF_THE_CHAPTER: CharacterCount = CharacterCount(usize::MAX);
 
@@ -11,6 +13,8 @@ const END_OF_THE_CHAPTER: CharacterCount = CharacterCount(usize::MAX);
 pub enum ShownBox<'a> {
     TableOfContents(TableOfContents<'a>),
     Position(PositionBox<'a>),
+    RecentBooks(RecentBooksBox<'a>),
+    FilePicker(FilePickerBox<'a>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -89,7 +93,7 @@ impl OpenBook {
         }
     }
 
-    fn end_of_the_shown_page(&self) -> Place {
+    pub(crate) fn end_of_the_shown_page(&self) -> Place {
         let Some(shown) = self
             .shown
             .as_ref()

@@ -11,8 +11,8 @@ use gpui::{
 };
 use layout::{Line, Mark, Page, Pixels, Tone, Word, marks_of};
 use session::{
-    CommandBox, Event, Key, KeyHint, LinkLabel, Match, PointInTheWindow, PressCount, Session, Time,
-    View, WindowSize,
+    CommandBox, Event, Key, KeyHint, LinkLabel, Match, Pictures, PointInTheWindow, PressCount,
+    Session, Time, View, WindowSize,
 };
 
 use crate::boxes::box_over_the_dimmed_page;
@@ -26,6 +26,8 @@ pub struct ReaderWindow {
     focus_handle: FocusHandle,
     viewport_size: Option<Size<gpui::Pixels>>,
     pictures: HashMap<PictureHref, LoadedPicture>,
+    book_of_the_pictures: Option<Pictures>,
+    shown_title: String,
     clock: Clock,
     wake: Option<Task<()>>,
 }
@@ -50,7 +52,8 @@ impl ReaderWindow {
     pub fn new(session: Session, window: &mut Window, cx: &mut Context<Self>) -> ReaderWindow {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
-        window.set_window_title(session.view().title);
+        let shown_title = session.view().title.to_string();
+        window.set_window_title(&shown_title);
         let reader = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             reader
@@ -65,6 +68,8 @@ impl ReaderWindow {
             focus_handle,
             viewport_size: None,
             pictures: HashMap::new(),
+            book_of_the_pictures: None,
+            shown_title,
             clock: Clock {
                 started: cx.background_executor().now(),
                 wall_clock_at_start: SystemTime::now(),
@@ -110,6 +115,11 @@ impl ReaderWindow {
         }
         if let Some(text) = response.text_to_copy {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        let title = self.session.view().title;
+        if title != self.shown_title {
+            self.shown_title = title.to_string();
+            window.set_window_title(&self.shown_title);
         }
         if response.should_quit {
             window.remove_window();
@@ -212,6 +222,15 @@ fn only_character_of(typed: &str) -> Option<char> {
 
 impl ReaderWindow {
     fn keep_the_pictures_of_the_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let book_of_the_page = self.session.pictures();
+        let is_the_book_of_the_pictures = match (&self.book_of_the_pictures, &book_of_the_page) {
+            (Some(of_the_pictures), Some(of_the_page)) => {
+                of_the_pictures.are_of_the_same_book_as(of_the_page)
+            }
+            (None, None) => true,
+            (Some(_), None) | (None, Some(_)) => false,
+        };
+        self.book_of_the_pictures = book_of_the_page;
         let hrefs_on_the_page: Vec<PictureHref> = self
             .session
             .view()
@@ -226,7 +245,7 @@ impl ReaderWindow {
         let hrefs_off_the_page: Vec<PictureHref> = self
             .pictures
             .keys()
-            .filter(|href| !hrefs_on_the_page.contains(href))
+            .filter(|href| !is_the_book_of_the_pictures || !hrefs_on_the_page.contains(href))
             .cloned()
             .collect();
         for href in hrefs_off_the_page {
@@ -394,12 +413,7 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colou
             .flex()
             .items_center()
             .child(typed_text(typed, colours))
-            .child(
-                div()
-                    .w(px(WIDTH_OF_THE_TEXT_CURSOR))
-                    .h(px(INTERFACE_TEXT_SIZE))
-                    .bg(colours.text),
-            )
+            .child(text_cursor(colours))
             .child(
                 div()
                     .text_color(colours.grey_text)
@@ -459,6 +473,13 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colou
                 .border_color(colours.hairline)
                 .child(words),
         )
+}
+
+pub(crate) fn text_cursor(colours: &Colours) -> Div {
+    div()
+        .w(px(WIDTH_OF_THE_TEXT_CURSOR))
+        .h(px(INTERFACE_TEXT_SIZE))
+        .bg(colours.text)
 }
 
 fn typed_text(typed: &str, colours: &Colours) -> Div {

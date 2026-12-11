@@ -18,7 +18,10 @@ pub(crate) enum Command {
     NextChapter,
     NextMatch,
     NextPage,
+    Open(String),
     OpenContents,
+    OpenFilePicker,
+    OpenRecentBooks,
     Percent(Percent),
     PreviousChapter,
     PreviousMatch,
@@ -47,7 +50,7 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 24] = [
+pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 26] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
@@ -97,6 +100,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 24] = [
         takes: Takes::NoArgument(Command::NextPage),
     },
     NamedCommand {
+        name: "open",
+        takes: Takes::Argument(open),
+    },
+    NamedCommand {
         name: "percent",
         takes: Takes::Argument(percent),
     },
@@ -119,6 +126,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 24] = [
     NamedCommand {
         name: "quit",
         takes: Takes::NoArgument(Command::Quit),
+    },
+    NamedCommand {
+        name: "recent",
+        takes: Takes::NoArgument(Command::OpenRecentBooks),
     },
     NamedCommand {
         name: "return",
@@ -160,6 +171,14 @@ fn search(argument: &str) -> Result<Command, &'static str> {
         return Err(WORDS_FOR_A_SEARCH_WITH_NO_TEXT);
     }
     Ok(Command::Search(argument.to_string()))
+}
+
+fn open(argument: &str) -> Result<Command, &'static str> {
+    Ok(if argument.is_empty() {
+        Command::OpenFilePicker
+    } else {
+        Command::Open(argument.to_string())
+    })
 }
 
 fn set_mark(argument: &str) -> Result<Command, &'static str> {
@@ -213,7 +232,7 @@ const fn control(character: char) -> KeyOfBinding {
     KeyOfBinding::Exactly(Key::Control(character))
 }
 
-static BINDINGS_OF_NORMAL_MODE: [Binding; 24] = [
+static BINDINGS_OF_NORMAL_MODE: [Binding; 26] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
@@ -284,6 +303,14 @@ static BINDINGS_OF_NORMAL_MODE: [Binding; 24] = [
     Binding {
         keys: &[character('t')],
         runs: Runs::Command(Command::OpenContents),
+    },
+    Binding {
+        keys: &[character('b')],
+        runs: Runs::Command(Command::OpenRecentBooks),
+    },
+    Binding {
+        keys: &[character('o')],
+        runs: Runs::Command(Command::OpenFilePicker),
     },
     Binding {
         keys: &[control('g')],

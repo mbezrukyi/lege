@@ -381,7 +381,7 @@ impl Session {
     }
 
     fn is_the_page_under_a_box(&self) -> bool {
-        self.typed_command.is_some() || self.contents_box.is_some()
+        self.typed_command.is_some() || self.kind_of_the_open_box().is_some()
     }
 
     pub(crate) fn press_the_mouse(

@@ -2,6 +2,7 @@ mod boxes;
 pub mod command_line;
 mod fonts;
 mod gpui_measurer;
+mod icons;
 mod pictures;
 mod reader_window;
 mod theme;

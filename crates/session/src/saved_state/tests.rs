@@ -53,6 +53,7 @@ fn a_book_file_is_toml_that_a_person_can_read() {
     fingerprint = "00aa11bb22cc33dd"
     title = "The Harbour"
     last_read = 1800000000
+    progress = 0
 
     [place]
     chapter = 2
@@ -112,7 +113,10 @@ fn a_book_at_an_unknown_path_is_recognised_by_its_fingerprint_when_the_saved_pat
     assert_eq!(book.path, new_path);
     saved_state.write_book(&book).unwrap();
     assert_eq!(files_in(&folder.join("books")).len(), 1);
-    assert_eq!(saved_state.last_book(), Some(new_path));
+    assert_eq!(
+        saved_state.last_book().map(|book| book.path),
+        Some(new_path)
+    );
 }
 
 #[test]
@@ -210,6 +214,7 @@ fn the_marks_of_a_book_are_in_its_file_and_come_back() {
     fingerprint = "00aa11bb22cc33dd"
     title = "The Harbour"
     last_read = 0
+    progress = 0
 
     [place]
     chapter = 0

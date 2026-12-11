@@ -1,11 +1,14 @@
 mod book_strip;
 mod chapter_lengths;
 mod command;
+mod file_picker;
 mod job;
 mod jump_list;
 mod link_labels;
 mod list_box;
 mod mark;
+mod narrowed_rows;
+mod recent_books;
 mod saved_state;
 mod search;
 mod shown_box;
@@ -27,6 +30,8 @@ use book_strip::PiecesOfTheBook;
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use chapter_lengths::{ChapterLengths, Percent};
 use command::{Bound, Command, KEY_BEFORE_THE_MARK_TO_JUMP_TO, bound_in_normal_mode};
+use file_picker::{FilePicker, folder_to_start_in};
+pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
 use job::{
     DragNumber, Finished, LaidOutChapter, Landing, LayoutGeneration, PageCount, StopOfSearch, Work,
 };
@@ -34,7 +39,11 @@ pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
 pub use link_labels::LinkLabel;
 use link_labels::{AfterALetter, LinkLabels, LinkNumber};
-use list_box::{BoundInBoxMode, BoxAction, ListBox, RowCounts, bound_in_box_mode};
+use list_box::{BoundInBoxMode, BoxAction, KindOfBox, ListBox, RowCounts, bound_in_box_mode};
+use narrowed_rows::NarrowedRows;
+pub use narrowed_rows::Narrowing;
+use recent_books::RecentBooks;
+pub use recent_books::{RecentBookRow, RecentBooksBox, StateMark};
 use saved_state::{ForAllBooks, SavedBook, SavedState};
 pub use search::Match;
 use search::{SearchNumber, SearchedText};
@@ -50,18 +59,23 @@ const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
 const LARGEST_TEXT_SIZE: Pixels = Pixels(40.0);
 const TEXT_SIZE_STEP: Pixels = Pixels(2.0);
 const WAIT_BEFORE_THE_SAVED_STATE_IS_WRITTEN: Duration = Duration::from_secs(1);
+const SMALLEST_STEP_OF_THE_TIME_LAST_READ: Duration = Duration::from_secs(1);
 const LINE_SPACING: f32 = 1.45;
 const COLUMN_WIDTH_IN_CHARACTERS: usize = 66;
 const VERTICAL_MARGIN_IN_LINES: f32 = 2.0;
 const MOST_DIGITS_OF_A_COUNT: usize = 5;
 const NAME_OF_THE_CONTROL_KEY: &str = "Ctrl-";
-const TITLE_OF_A_BOOK_WITH_NO_TITLE: &str = "lege";
 const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
 const WORDS_FOR_NO_SUCH_FILE: &str = "no such file";
 const WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB: &str = "lege opens only EPUB books";
 const WORDS_FOR_A_DAMAGED_BOOK: &str = "the book is damaged";
 const WORDS_FOR_A_BOOK_LOCKED_BY_DRM: &str = "the book is locked by DRM";
 const WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ: &str = "the file cannot be read";
+const WORDS_FOR_NO_RECENT_BOOKS: &str = "there are no recent books";
+const WORDS_FOR_REMOVING_THE_OPEN_BOOK: &str = "the open book stays in recent books";
+const VARIABLE_OF_THE_HOME_FOLDER: &str = "HOME";
+const START_OF_A_PATH_IN_THE_HOME_FOLDER: &str = "~/";
+const ROW_OF_THE_BOOK_AFTER_THE_LAST_BOOK: usize = 1;
 const WORDS_FOR_A_MARK_THAT_IS_NOT_SET: &str = "mark not set";
 const WORDS_FOR_A_BOOK_WITH_NO_TABLE_OF_CONTENTS: &str = "this book has no table of contents";
 const WORDS_FOR_A_SEARCH_WITH_NO_MATCH: &str = "not found";
@@ -204,6 +218,15 @@ impl Pictures {
     pub fn bytes_of(&self, href: &PictureHref) -> Option<Vec<u8>> {
         self.book.picture(href)
     }
+
+    pub fn are_of_the_same_book_as(&self, other: &Pictures) -> bool {
+        Arc::ptr_eq(&self.book, &other.book)
+    }
+}
+
+struct BookShownBefore {
+    book: Arc<Book>,
+    page: Page,
 }
 
 struct ShownChapter {
@@ -223,6 +246,7 @@ struct OpenBook {
     search: Option<Search>,
     measured: Option<MeasuredBook>,
     saved_book: SavedBook,
+    newest_time_another_book_was_read: Option<SystemTime>,
     is_place_or_a_mark_unsaved: bool,
 }
 
@@ -257,7 +281,7 @@ struct MeasuredBook {
 
 enum Opening {
     Book(Box<OpenBook>),
-    Folder,
+    Folder(PathBuf),
     Failure(&'static str),
 }
 
@@ -267,7 +291,12 @@ struct ShownError {
 }
 
 pub struct Session {
+    now: Time,
     open_book: Option<OpenBook>,
+    book_shown_until_the_open_book_has_a_page: Option<BookShownBefore>,
+    recent_books: Option<RecentBooks>,
+    file_picker: Option<FilePicker>,
+    is_started_on_recent_books: bool,
     error: Option<ShownError>,
     message: Option<&'static str>,
     typed_command: Option<TypedCommand>,
@@ -299,7 +328,11 @@ pub struct Session {
 }
 
 impl OpenBook {
-    fn open(path: &Path, saved_state: &SavedState) -> Opening {
+    fn open(
+        path: &Path,
+        saved_state: &SavedState,
+        moved_book_whose_place_it_takes: Option<SavedBook>,
+    ) -> Opening {
         match std::fs::metadata(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 eprintln!("lege: no such file: {}", path.display());
@@ -309,7 +342,7 @@ impl OpenBook {
                 eprintln!("lege: {}: {error}", path.display());
                 return Opening::Failure(WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ);
             }
-            Ok(metadata) if metadata.is_dir() => return Opening::Folder,
+            Ok(metadata) if metadata.is_dir() => return Opening::Folder(path.to_path_buf()),
             Ok(_) => {}
         }
         let real_path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -325,10 +358,22 @@ impl OpenBook {
                 });
             }
         };
-        let title = book
-            .title()
-            .unwrap_or_else(|| TITLE_OF_A_BOOK_WITH_NO_TITLE.to_string());
-        let saved_book = saved_state.book(&real_path, book.fingerprint(), &title);
+        let title = book.title().unwrap_or_else(|| {
+            real_path
+                .file_name()
+                .unwrap_or(real_path.as_os_str())
+                .to_string_lossy()
+                .into_owned()
+        });
+        let saved_book = match moved_book_whose_place_it_takes {
+            Some(moved_book) => saved_state.book_taking_the_place_of(
+                moved_book,
+                &real_path,
+                book.fingerprint(),
+                &title,
+            ),
+            None => saved_state.book(&real_path, book.fingerprint(), &title),
+        };
         let contents = book.table_of_contents();
         let first_chapter_of_each_top_level_entry: Vec<ChapterIndex> = contents
             .iter()
@@ -353,6 +398,7 @@ impl OpenBook {
             jump_list: JumpList::default(),
             search: None,
             measured: None,
+            newest_time_another_book_was_read: None,
             saved_book,
             is_place_or_a_mark_unsaved: false,
         }))
@@ -419,25 +465,15 @@ impl OpenBook {
 impl Session {
     pub fn start(start: Start, data_folder: &Path, now: Time) -> Session {
         let saved_state = SavedState::in_folder(data_folder);
-        let path = match start {
-            Start::Path(path) => Some(path),
-            Start::LastBook => saved_state.last_book(),
-        };
-        let (open_book, error) = match path.map(|path| OpenBook::open(&path, &saved_state)) {
-            Some(Opening::Book(open_book)) => (Some(*open_book), None),
-            Some(Opening::Failure(reason)) => (
-                None,
-                Some(ShownError {
-                    typed: None,
-                    reason,
-                }),
-            ),
-            Some(Opening::Folder) | None => (None, None),
-        };
         let for_all_books = saved_state.for_all_books();
         let mut session = Session {
-            open_book,
-            error,
+            now,
+            open_book: None,
+            book_shown_until_the_open_book_has_a_page: None,
+            recent_books: None,
+            file_picker: None,
+            is_started_on_recent_books: false,
+            error: None,
             message: None,
             typed_command: None,
             contents_box: None,
@@ -470,11 +506,67 @@ impl Session {
             is_text_size_or_theme_unsaved: false,
             write_due: None,
         };
+        match start {
+            Start::Path(path) => session.start_with(&path),
+            Start::LastBook => session.start_with_the_last_book(),
+        }
+        session.read_the_open_book_after_every_other_book();
         session.write_saved_state(now);
         session
     }
 
+    fn start_with(&mut self, path: &Path) {
+        match OpenBook::open(path, &self.saved_state, None) {
+            Opening::Book(open_book) => self.open_book = Some(*open_book),
+            Opening::Folder(folder) => {
+                self.file_picker = Some(FilePicker::in_folder(
+                    &folder,
+                    self.rows_that_fit_in_a_box(),
+                ));
+            }
+            Opening::Failure(reason) => self.show_error(reason),
+        }
+    }
+
+    fn start_with_the_last_book(&mut self) {
+        let Some(last_book) = self.saved_state.last_book() else {
+            return;
+        };
+        if !last_book.is_moved() {
+            match OpenBook::open(&last_book.path, &self.saved_state, None) {
+                Opening::Book(open_book) => {
+                    self.open_book = Some(*open_book);
+                    return;
+                }
+                Opening::Folder(_) => self.show_error(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB),
+                Opening::Failure(reason) => self.show_error(reason),
+            }
+        }
+        self.is_started_on_recent_books = true;
+        self.recent_books = Some(RecentBooks::of(
+            self.saved_state.books_most_recent_first(),
+            ROW_OF_THE_BOOK_AFTER_THE_LAST_BOOK,
+            self.rows_that_fit_in_a_box(),
+        ));
+    }
+
+    fn read_the_open_book_after_every_other_book(&mut self) {
+        if let Some(open_book) = &mut self.open_book {
+            open_book.newest_time_another_book_was_read = self
+                .saved_state
+                .newest_time_another_book_was_read(&open_book.saved_book);
+        }
+    }
+
+    fn show_error(&mut self, reason: &'static str) {
+        self.error = Some(ShownError {
+            typed: None,
+            reason,
+        });
+    }
+
     pub fn handle(&mut self, event: Event, now: Time) -> Response {
+        self.now = now;
         let is_key = matches!(event, Event::Key(_));
         if is_key {
             self.error = None;
@@ -485,7 +577,7 @@ impl Session {
         }
         let mut response = match event {
             Event::Key(key) if self.typed_command.is_some() => self.press_in_command_mode(key),
-            Event::Key(key) if self.contents_box.is_some() => self.press_in_box_mode(key),
+            Event::Key(key) if self.kind_of_the_open_box().is_some() => self.press_in_box_mode(key),
             Event::Key(key) if self.link_labels.is_some() => self.press_in_link_mode(key),
             Event::Key(key) if self.visual_mode.is_some() => self.press_in_visual_mode(key),
             Event::Key(key) => self.press_in_normal_mode(key),
@@ -548,7 +640,10 @@ impl Session {
                 .open_book
                 .as_ref()
                 .map_or(TITLE_OF_THE_EMPTY_WINDOW, |open_book| &open_book.title),
-            page: shown.and_then(|shown| shown.pages.get(shown.page)),
+            page: shown.and_then(|shown| shown.pages.get(shown.page)).or(self
+                .book_shown_until_the_open_book_has_a_page
+                .as_ref()
+                .map(|shown_before| &shown_before.page)),
             theme: self.theme,
             hints_of_the_empty_window: self
                 .open_book
@@ -587,6 +682,16 @@ impl Session {
     }
 
     fn shown_box(&self) -> Option<ShownBox<'_>> {
+        if let Some(file_picker) = &self.file_picker {
+            return Some(ShownBox::FilePicker(
+                file_picker.shown(self.rows_that_fit_in_a_box()),
+            ));
+        }
+        if let Some(recent_books) = &self.recent_books {
+            return Some(ShownBox::RecentBooks(
+                recent_books.shown(self.rows_that_fit_in_a_box()),
+            ));
+        }
         let open_book = self.open_book.as_ref()?;
         if let Some(list_box) = &self.contents_box {
             return Some(ShownBox::TableOfContents(
@@ -636,9 +741,53 @@ impl Session {
         ));
     }
 
+    fn kind_of_the_open_box(&self) -> Option<KindOfBox> {
+        if self.file_picker.is_some() {
+            Some(KindOfBox::FilePicker)
+        } else if self.recent_books.is_some() {
+            Some(KindOfBox::RecentBooks)
+        } else if self.contents_box.is_some() {
+            Some(KindOfBox::TableOfContents)
+        } else {
+            None
+        }
+    }
+
+    fn narrowed_rows_of_the_open_box(&mut self) -> Option<&mut NarrowedRows> {
+        match (&mut self.file_picker, &mut self.recent_books) {
+            (Some(file_picker), _) => Some(&mut file_picker.rows),
+            (None, Some(recent_books)) => Some(&mut recent_books.rows),
+            (None, None) => None,
+        }
+    }
+
+    fn is_nothing_behind_recent_books(&self) -> bool {
+        self.is_started_on_recent_books && self.open_book.is_none()
+    }
+
+    fn close_the_open_box(&mut self, kind: KindOfBox) {
+        match kind {
+            KindOfBox::FilePicker => self.file_picker = None,
+            KindOfBox::RecentBooks if self.is_nothing_behind_recent_books() => {}
+            KindOfBox::RecentBooks => self.recent_books = None,
+            KindOfBox::TableOfContents => self.contents_box = None,
+        }
+    }
+
     fn press_in_box_mode(&mut self, key: Key) -> Response {
+        let Some(kind) = self.kind_of_the_open_box() else {
+            return Response::default();
+        };
+        let rows_that_fit = self.rows_that_fit_in_a_box();
+        if let Some(rows) = self
+            .narrowed_rows_of_the_open_box()
+            .filter(|rows| rows.is_narrowing_being_typed())
+        {
+            rows.press_while_narrowing(key, rows_that_fit);
+            return Response::default();
+        }
         if key == Key::Escape {
-            self.contents_box = None;
+            self.close_the_open_box(kind);
             self.drop_the_pending_key_and_the_count();
             return Response::default();
         }
@@ -647,7 +796,7 @@ impl Session {
         }
         self.add_to_the_pending_keys(key);
         let count = self.digits_of_the_count.parse().ok();
-        match bound_in_box_mode(&self.pending_keys) {
+        match bound_in_box_mode(&self.pending_keys, kind) {
             BoundInBoxMode::MoreKeysToCome => Response::default(),
             BoundInBoxMode::Nothing => {
                 self.drop_the_pending_key_and_the_count();
@@ -655,9 +804,184 @@ impl Session {
             }
             BoundInBoxMode::Action(action) => {
                 self.drop_the_pending_key_and_the_count();
-                self.act_in_the_contents_box(action, count)
+                match kind {
+                    KindOfBox::TableOfContents => self.act_in_the_contents_box(action, count),
+                    KindOfBox::RecentBooks => self.act_in_recent_books(action, count),
+                    KindOfBox::FilePicker => self.act_in_the_file_picker(action, count),
+                }
             }
         }
+    }
+
+    fn open_recent_books(&mut self) {
+        self.write_saved_state(self.now);
+        let books = self.saved_state.books_most_recent_first();
+        if books.is_empty() {
+            self.message = Some(WORDS_FOR_NO_RECENT_BOOKS);
+            return;
+        }
+        self.recent_books = Some(RecentBooks::of(books, 0, self.rows_that_fit_in_a_box()));
+    }
+
+    fn open_the_file_picker(&mut self) {
+        let path_of_the_open_book = self
+            .open_book
+            .as_ref()
+            .map(|open_book| open_book.saved_book.path.as_path());
+        self.file_picker = Some(FilePicker::in_folder(
+            &folder_to_start_in(path_of_the_open_book),
+            self.rows_that_fit_in_a_box(),
+        ));
+    }
+
+    fn act_in_recent_books(&mut self, action: BoxAction, count: Option<usize>) -> Response {
+        let rows_that_fit = self.rows_that_fit_in_a_box();
+        let is_nothing_behind = self.is_nothing_behind_recent_books();
+        let Some(recent_books) = &mut self.recent_books else {
+            return Response::default();
+        };
+        match action {
+            BoxAction::Move(motion) => recent_books.rows.move_by(motion, count, rows_that_fit),
+            BoxAction::Narrow => recent_books.rows.start_narrowing(rows_that_fit),
+            BoxAction::GoUpAFolder => {}
+            BoxAction::Quit => {
+                return Response {
+                    should_quit: is_nothing_behind,
+                    ..Response::default()
+                };
+            }
+            BoxAction::RemoveTheSelectedRow => {
+                let Some(selected) = recent_books.selected() else {
+                    return Response::default();
+                };
+                let is_the_open_book = self
+                    .open_book
+                    .as_ref()
+                    .is_some_and(|open_book| open_book.saved_book.path == selected.path);
+                if is_the_open_book {
+                    self.show_error(WORDS_FOR_REMOVING_THE_OPEN_BOOK);
+                    return Response::default();
+                }
+                if let Err(error) = self.saved_state.remove_book(selected) {
+                    eprintln!("lege: a book was not removed from the saved state: {error}");
+                }
+                recent_books.remove_the_selected(rows_that_fit);
+                if recent_books.is_empty() {
+                    self.recent_books = None;
+                }
+            }
+            BoxAction::ChooseTheSelectedRow => {
+                let Some(selected) = recent_books.selected().cloned() else {
+                    return Response::default();
+                };
+                let is_the_open_book = self
+                    .open_book
+                    .as_ref()
+                    .is_some_and(|open_book| open_book.saved_book.path == selected.path);
+                if is_the_open_book {
+                    self.recent_books = None;
+                } else if selected.is_moved() {
+                    self.file_picker =
+                        Some(FilePicker::for_the_moved_book(selected, rows_that_fit));
+                } else {
+                    return self.open_from_a_box(&selected.path, None);
+                }
+            }
+        }
+        Response::default()
+    }
+
+    fn act_in_the_file_picker(&mut self, action: BoxAction, count: Option<usize>) -> Response {
+        let rows_that_fit = self.rows_that_fit_in_a_box();
+        let Some(file_picker) = &mut self.file_picker else {
+            return Response::default();
+        };
+        match action {
+            BoxAction::Move(motion) => file_picker.rows.move_by(motion, count, rows_that_fit),
+            BoxAction::Narrow => file_picker.rows.start_narrowing(rows_that_fit),
+            BoxAction::GoUpAFolder => file_picker.go_up_a_folder(rows_that_fit),
+            BoxAction::RemoveTheSelectedRow | BoxAction::Quit => {}
+            BoxAction::ChooseTheSelectedRow => {
+                let Some(chosen) = file_picker.selected() else {
+                    return Response::default();
+                };
+                match chosen.kind {
+                    KindOfFile::Folder => file_picker.go_into(&chosen.path, rows_that_fit),
+                    KindOfFile::Book => {
+                        let moved_book = file_picker.moved_book_to_point_to.clone();
+                        return self.open_from_a_box(&chosen.path, moved_book);
+                    }
+                }
+            }
+        }
+        Response::default()
+    }
+
+    fn open_from_a_box(
+        &mut self,
+        path: &Path,
+        moved_book_whose_place_it_takes: Option<SavedBook>,
+    ) -> Response {
+        match OpenBook::open(path, &self.saved_state, moved_book_whose_place_it_takes) {
+            Opening::Book(open_book) => self.show_in_place_of_the_open_book(*open_book),
+            Opening::Folder(_) => {
+                self.show_error(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB);
+                Response::default()
+            }
+            Opening::Failure(reason) => {
+                self.show_error(reason);
+                Response::default()
+            }
+        }
+    }
+
+    fn open_the_typed_path(&mut self, typed_path: &str) -> Result<Response, &'static str> {
+        let path = match typed_path.strip_prefix(START_OF_A_PATH_IN_THE_HOME_FOLDER) {
+            Some(inside_the_home_folder) => std::env::var_os(VARIABLE_OF_THE_HOME_FOLDER)
+                .map_or(PathBuf::from(typed_path), |home_folder| {
+                    PathBuf::from(home_folder).join(inside_the_home_folder)
+                }),
+            None => PathBuf::from(typed_path),
+        };
+        match OpenBook::open(&path, &self.saved_state, None) {
+            Opening::Book(open_book) => Ok(self.show_in_place_of_the_open_book(*open_book)),
+            Opening::Folder(folder) => {
+                self.file_picker = Some(FilePicker::in_folder(
+                    &folder,
+                    self.rows_that_fit_in_a_box(),
+                ));
+                Ok(Response::default())
+            }
+            Opening::Failure(reason) => Err(reason),
+        }
+    }
+
+    fn show_in_place_of_the_open_book(&mut self, new_book: OpenBook) -> Response {
+        self.write_saved_state(self.now);
+        let book_shown_before = self.open_book.take().and_then(|book_before| {
+            let shown = book_before.shown?;
+            Some(BookShownBefore {
+                book: book_before.book,
+                page: shown.pages.into_iter().nth(shown.page)?,
+            })
+        });
+        if book_shown_before.is_some() {
+            self.book_shown_until_the_open_book_has_a_page = book_shown_before;
+        }
+        self.open_book = Some(new_book);
+        self.read_the_open_book_after_every_other_book();
+        self.recent_books = None;
+        self.file_picker = None;
+        self.contents_box = None;
+        self.link_labels = None;
+        self.visual_mode = None;
+        self.press_of_the_mouse = None;
+        self.link_whose_anchor_is_awaited = None;
+        self.percent_waiting_for_the_chapter_lengths = None;
+        self.is_position_box_shown = false;
+        self.is_measuring_running = false;
+        self.write_saved_state(self.now);
+        self.lay_out_again()
     }
 
     fn act_in_the_contents_box(&mut self, action: BoxAction, count: Option<usize>) -> Response {
@@ -683,6 +1007,10 @@ impl Session {
                     None => Response::default(),
                 }
             }
+            BoxAction::RemoveTheSelectedRow
+            | BoxAction::GoUpAFolder
+            | BoxAction::Narrow
+            | BoxAction::Quit => Response::default(),
         }
     }
 
@@ -742,7 +1070,8 @@ impl Session {
     }
 
     fn click(&mut self, point: PointInTheWindow) -> Response {
-        let is_the_page_under_a_box = self.typed_command.is_some() || self.contents_box.is_some();
+        let is_the_page_under_a_box =
+            self.typed_command.is_some() || self.kind_of_the_open_box().is_some();
         if is_the_page_under_a_box {
             return Response::default();
         }
@@ -994,6 +1323,15 @@ impl Session {
                 self.open_the_contents_box();
                 Response::default()
             }
+            Command::OpenRecentBooks => {
+                self.open_recent_books();
+                Response::default()
+            }
+            Command::OpenFilePicker => {
+                self.open_the_file_picker();
+                Response::default()
+            }
+            Command::Open(typed_path) => self.open_the_typed_path(&typed_path)?,
             Command::ShowLinkLabels => {
                 self.show_link_labels();
                 Response::default()
@@ -1332,9 +1670,11 @@ impl Session {
     }
 
     pub fn pictures(&self) -> Option<Pictures> {
-        self.open_book.as_ref().map(|open_book| Pictures {
-            book: open_book.book.clone(),
-        })
+        let book = match &self.book_shown_until_the_open_book_has_a_page {
+            Some(shown_before) => &shown_before.book,
+            None => &self.open_book.as_ref()?.book,
+        };
+        Some(Pictures { book: book.clone() })
     }
 
     fn turn_forward(&mut self, PageCount(pages): PageCount) -> Response {
@@ -1396,10 +1736,26 @@ impl Session {
         if self.window_size == Some(window_size) {
             return Response::default();
         }
+        let is_first_size = self.window_size.is_none();
         self.window_size = Some(window_size);
         let rows = self.rows_of_the_contents_box();
         if let Some(list_box) = &mut self.contents_box {
             list_box.keep_the_selection_shown(rows);
+        }
+        let narrowed_rows_of_each_box = [
+            self.recent_books
+                .as_mut()
+                .map(|recent_books| &mut recent_books.rows),
+            self.file_picker
+                .as_mut()
+                .map(|file_picker| &mut file_picker.rows),
+        ];
+        for narrowed_rows in narrowed_rows_of_each_box.into_iter().flatten() {
+            if is_first_size {
+                narrowed_rows.show_the_rows_around_the_selection(rows.that_fit_in_the_box);
+            } else {
+                narrowed_rows.keep_the_selection_shown(rows.that_fit_in_the_box);
+            }
         }
         self.lay_out_again()
     }
@@ -1483,13 +1839,18 @@ impl Session {
 
     fn take_chapter_lengths(
         &mut self,
+        measured_book: &Arc<Book>,
         settings: PageSettings,
         chapter_lengths: ChapterLengths,
     ) -> Response {
-        self.is_measuring_running = false;
-        let Some(open_book) = &mut self.open_book else {
+        let Some(open_book) = self
+            .open_book
+            .as_mut()
+            .filter(|open_book| Arc::ptr_eq(&open_book.book, measured_book))
+        else {
             return Response::default();
         };
+        self.is_measuring_running = false;
         open_book.measured = Some(MeasuredBook {
             settings,
             chapter_lengths,
@@ -1506,7 +1867,18 @@ impl Session {
         let mut written = Ok(());
         if let Some(open_book) = &mut self.open_book {
             open_book.saved_book.place = open_book.place;
-            open_book.saved_book.last_read = now.wall_clock;
+            let earliest_time_that_makes_it_the_last_book = open_book
+                .newest_time_another_book_was_read
+                .map_or(SystemTime::UNIX_EPOCH, |newest| {
+                    newest + SMALLEST_STEP_OF_THE_TIME_LAST_READ
+                });
+            open_book.saved_book.last_read = now
+                .wall_clock
+                .max(earliest_time_that_makes_it_the_last_book);
+            if let Some(chapter_lengths) = open_book.chapter_lengths() {
+                open_book.saved_book.progress_in_percent =
+                    chapter_lengths.percent_at(open_book.end_of_the_shown_page());
+            }
             open_book.is_place_or_a_mark_unsaved = false;
             written = self.saved_state.write_book(&open_book.saved_book);
         }
@@ -1551,9 +1923,11 @@ impl Session {
     fn take(&mut self, result: WorkResult) -> Response {
         match result.finished {
             Finished::LaidOutChapter(laid_out_chapter) => self.take_chapter(laid_out_chapter),
-            Finished::MeasuredEveryChapter { settings, lengths } => {
-                self.take_chapter_lengths(settings, lengths)
-            }
+            Finished::MeasuredEveryChapter {
+                book,
+                settings,
+                lengths,
+            } => self.take_chapter_lengths(&book, settings, lengths),
             Finished::Searched {
                 number,
                 matches,
@@ -1595,6 +1969,7 @@ impl Session {
             return self.start_layout(chapter, landing);
         }
         self.link_labels = None;
+        self.book_shown_until_the_open_book_has_a_page = None;
         let page = result.landing.page_among(&result.pages);
         let is_place_kept = matches!(result.landing, Landing::PageHoldingThePlaceToKeep(_));
         let shown = open_book.shown.insert(ShownChapter {

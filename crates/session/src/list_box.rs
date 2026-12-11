@@ -22,6 +22,17 @@ pub(crate) enum Motion {
 pub(crate) enum BoxAction {
     Move(Motion),
     ChooseTheSelectedRow,
+    RemoveTheSelectedRow,
+    GoUpAFolder,
+    Narrow,
+    Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KindOfBox {
+    TableOfContents,
+    RecentBooks,
+    FilePicker,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,43 +45,83 @@ pub(crate) enum BoundInBoxMode {
 struct BoxBinding {
     keys: &'static [Key],
     action: BoxAction,
+    boxes: &'static [KindOfBox],
 }
 
-const BINDINGS_OF_BOX_MODE: [BoxBinding; 7] = [
+const EVERY_BOX: &[KindOfBox] = &[
+    KindOfBox::TableOfContents,
+    KindOfBox::RecentBooks,
+    KindOfBox::FilePicker,
+];
+const BOXES_THAT_NARROW: &[KindOfBox] = &[KindOfBox::RecentBooks, KindOfBox::FilePicker];
+
+const BINDINGS_OF_BOX_MODE: [BoxBinding; 12] = [
     BoxBinding {
         keys: &[Key::Character('j')],
         action: BoxAction::Move(Motion::Down),
+        boxes: EVERY_BOX,
     },
     BoxBinding {
         keys: &[Key::Character('k')],
         action: BoxAction::Move(Motion::Up),
+        boxes: EVERY_BOX,
     },
     BoxBinding {
         keys: &[Key::Character('g'), Key::Character('g')],
         action: BoxAction::Move(Motion::ToTheFirstRow),
+        boxes: EVERY_BOX,
     },
     BoxBinding {
         keys: &[Key::Character('G')],
         action: BoxAction::Move(Motion::ToTheLastRow),
+        boxes: EVERY_BOX,
     },
     BoxBinding {
         keys: &[Key::Control('d')],
         action: BoxAction::Move(Motion::HalfABoxDown),
+        boxes: EVERY_BOX,
     },
     BoxBinding {
         keys: &[Key::Control('u')],
         action: BoxAction::Move(Motion::HalfABoxUp),
+        boxes: EVERY_BOX,
     },
     BoxBinding {
         keys: &[Key::Enter],
         action: BoxAction::ChooseTheSelectedRow,
+        boxes: EVERY_BOX,
+    },
+    BoxBinding {
+        keys: &[Key::Character('/')],
+        action: BoxAction::Narrow,
+        boxes: BOXES_THAT_NARROW,
+    },
+    BoxBinding {
+        keys: &[Key::Character('d'), Key::Character('d')],
+        action: BoxAction::RemoveTheSelectedRow,
+        boxes: &[KindOfBox::RecentBooks],
+    },
+    BoxBinding {
+        keys: &[Key::Character('q')],
+        action: BoxAction::Quit,
+        boxes: &[KindOfBox::RecentBooks],
+    },
+    BoxBinding {
+        keys: &[Key::Character('l')],
+        action: BoxAction::ChooseTheSelectedRow,
+        boxes: &[KindOfBox::FilePicker],
+    },
+    BoxBinding {
+        keys: &[Key::Character('h')],
+        action: BoxAction::GoUpAFolder,
+        boxes: &[KindOfBox::FilePicker],
     },
 ];
 
-pub(crate) fn bound_in_box_mode(keys: &[Key]) -> BoundInBoxMode {
+pub(crate) fn bound_in_box_mode(keys: &[Key], kind: KindOfBox) -> BoundInBoxMode {
     let mut bound = BoundInBoxMode::Nothing;
     for binding in &BINDINGS_OF_BOX_MODE {
-        if !binding.keys.starts_with(keys) {
+        if !binding.boxes.contains(&kind) || !binding.keys.starts_with(keys) {
             continue;
         }
         if binding.keys.len() == keys.len() {

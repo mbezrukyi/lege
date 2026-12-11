@@ -1,7 +1,11 @@
-use gpui::{Div, ParentElement, SharedString, Styled, div, px};
-use session::{BookStrip, ContentsRow, PositionBox, ShownBox, TableOfContents};
+use gpui::{Div, Hsla, ParentElement, SharedString, Styled, div, px};
+use session::{
+    BookStrip, ContentsRow, FilePickerBox, FileRow, KindOfFile, Narrowing, PositionBox,
+    RecentBookRow, RecentBooksBox, ShownBox, StateMark, TableOfContents,
+};
 
-use crate::reader_window::height_of_a_row;
+use crate::icons::{ColoursOfAnIcon, Icon, drawn};
+use crate::reader_window::{height_of_a_row, text_cursor};
 use crate::theme::Colours;
 
 const WIDTH_OF_A_BOX: f32 = 520.0;
@@ -19,6 +23,8 @@ const HEIGHT_OF_THE_MARKS: f32 = 16.0;
 const TEXT_SIZE_OF_A_MARK: f32 = 11.0;
 const HALF_THE_WIDTH_OF_A_MARK: f32 = 3.0;
 const SIGN_OF_PERCENT: char = '%';
+const GAP_BETWEEN_AN_ICON_AND_A_NAME: f32 = 10.0;
+const WHOLE_BOOK_IN_PERCENT: f32 = 100.0;
 
 pub(crate) fn box_over_the_dimmed_page(
     shown_box: ShownBox<'_>,
@@ -36,6 +42,8 @@ pub(crate) fn box_over_the_dimmed_page(
         ShownBox::Position(position_box) => {
             parts_of_the_position_box(position_box, colours, width_inside)
         }
+        ShownBox::RecentBooks(recent_books) => parts_of_recent_books(&recent_books, colours),
+        ShownBox::FilePicker(file_picker) => parts_of_the_file_picker(&file_picker, colours),
     };
     div()
         .absolute()
@@ -98,6 +106,122 @@ fn row_of_the_table_of_contents(row: &ContentsRow<'_>, colours: &Colours) -> Div
     } else {
         row_of_the_box
     }
+}
+
+fn colours_of_an_icon(drawing: impl Into<Hsla>, colours: &Colours) -> ColoursOfAnIcon {
+    ColoursOfAnIcon {
+        drawing: drawing.into(),
+        unfilled_ring: colours.hairline.into(),
+        behind: colours.box_fill.into(),
+    }
+}
+
+fn row_of_a_list(is_selected: bool, colours: &Colours) -> Div {
+    let row_of_the_box = div()
+        .flex()
+        .items_center()
+        .gap(px(GAP_BETWEEN_AN_ICON_AND_A_NAME))
+        .h(height_of_a_row())
+        .px(px(PADDING_AT_THE_SIDES_OF_A_BOX));
+    if is_selected {
+        row_of_the_box.bg(colours.selected_row)
+    } else {
+        row_of_the_box
+    }
+}
+
+fn name_of_a_row(name: &str) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .child(SharedString::new(name))
+}
+
+fn line_of_the_narrowing(narrowing: Narrowing<'_>, colours: &Colours) -> Div {
+    let text_cursor_while_typing = narrowing.is_being_typed.then(|| text_cursor(colours));
+    div()
+        .flex()
+        .items_center()
+        .gap(px(GAP_BETWEEN_AN_ICON_AND_A_NAME))
+        .h(height_of_a_row())
+        .px(px(PADDING_AT_THE_SIDES_OF_A_BOX))
+        .child(drawn(
+            Icon::Search,
+            colours_of_an_icon(colours.grey_text, colours),
+        ))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .child(SharedString::new(narrowing.typed))
+                .children(text_cursor_while_typing),
+        )
+}
+
+fn row_of_recent_books(row: &RecentBookRow<'_>, colours: &Colours) -> Div {
+    let (icon, colour) = match row.state_mark {
+        StateMark::NotStarted => (Icon::EmptyRing, colours.text),
+        StateMark::ReadTo { percent } => (
+            Icon::RingFilledTo {
+                share: percent as f32 / WHOLE_BOOK_IN_PERCENT,
+            },
+            colours.text,
+        ),
+        StateMark::Finished => (Icon::Check, colours.text),
+        StateMark::Moved => (Icon::DashedRing, colours.grey_text),
+    };
+    row_of_a_list(row.is_selected, colours)
+        .child(name_of_a_row(row.name))
+        .child(drawn(icon, colours_of_an_icon(colour, colours)))
+}
+
+fn parts_of_recent_books(recent_books: &RecentBooksBox<'_>, colours: &Colours) -> Vec<Div> {
+    let mut parts: Vec<Div> = recent_books
+        .narrowing
+        .map(|narrowing| line_of_the_narrowing(narrowing, colours))
+        .into_iter()
+        .collect();
+    parts.extend(
+        recent_books
+            .shown_rows
+            .iter()
+            .map(|row| row_of_recent_books(row, colours)),
+    );
+    parts
+}
+
+fn row_of_the_file_picker(row: &FileRow<'_>, colours: &Colours) -> Div {
+    let (icon, colour) = match row.kind {
+        KindOfFile::Folder => (Icon::Folder, colours.grey_text),
+        KindOfFile::Book => (Icon::Book, colours.book_icon),
+    };
+    row_of_a_list(row.is_selected, colours)
+        .child(drawn(icon, colours_of_an_icon(colour, colours)))
+        .child(name_of_a_row(row.name))
+}
+
+fn parts_of_the_file_picker(file_picker: &FilePickerBox<'_>, colours: &Colours) -> Vec<Div> {
+    let folder = div()
+        .flex()
+        .items_center()
+        .h(height_of_a_row())
+        .px(px(PADDING_AT_THE_SIDES_OF_A_BOX))
+        .text_color(colours.grey_text)
+        .child(name_of_a_row(file_picker.folder));
+    let mut parts = vec![folder];
+    parts.extend(
+        file_picker
+            .narrowing
+            .map(|narrowing| line_of_the_narrowing(narrowing, colours)),
+    );
+    parts.extend(
+        file_picker
+            .shown_rows
+            .iter()
+            .map(|row| row_of_the_file_picker(row, colours)),
+    );
+    parts
 }
 
 fn parts_of_the_position_box(

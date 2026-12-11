@@ -13,6 +13,7 @@ pub(crate) struct Colours {
     pub(crate) accent: Rgba,
     pub(crate) other_matches: Rgba,
     pub(crate) error: Rgba,
+    pub(crate) book_icon: Rgba,
     pub(crate) share_of_ground_over_a_picture: f32,
 }
 
@@ -25,6 +26,7 @@ const DARK_SELECTED_ROW: u32 = 0x383c41;
 const DARK_ACCENT: u32 = 0xd8a657;
 const DARK_OTHER_MATCHES: u32 = 0x5a4a22;
 const DARK_ERROR: u32 = 0xe0876a;
+const DARK_BOOK_ICON: u32 = 0x7f9cb8;
 const DARK_SHARE_OF_GROUND_OVER_A_PICTURE: f32 = 0.3;
 const LIGHT_GROUND: u32 = 0xd3ccbc;
 const LIGHT_TEXT: u32 = 0x2b2722;
@@ -35,6 +37,7 @@ const LIGHT_SELECTED_ROW: u32 = 0xb8af9b;
 const LIGHT_ACCENT: u32 = 0xa8690a;
 const LIGHT_OTHER_MATCHES: u32 = 0xc9b27a;
 const LIGHT_ERROR: u32 = 0xa23b1f;
+const LIGHT_BOOK_ICON: u32 = 0x3f6183;
 const LIGHT_SHARE_OF_GROUND_OVER_A_PICTURE: f32 = 0.0;
 const SHARE_OF_GROUND_OVER_THE_PAGE_UNDER_A_BOX: f32 = 0.6;
 
@@ -51,6 +54,7 @@ impl Colours {
                 accent: rgb(DARK_ACCENT),
                 other_matches: rgb(DARK_OTHER_MATCHES),
                 error: rgb(DARK_ERROR),
+                book_icon: rgb(DARK_BOOK_ICON),
                 share_of_ground_over_a_picture: DARK_SHARE_OF_GROUND_OVER_A_PICTURE,
             },
             Theme::Light => Colours {
@@ -63,6 +67,7 @@ impl Colours {
                 accent: rgb(LIGHT_ACCENT),
                 other_matches: rgb(LIGHT_OTHER_MATCHES),
                 error: rgb(LIGHT_ERROR),
+                book_icon: rgb(LIGHT_BOOK_ICON),
                 share_of_ground_over_a_picture: LIGHT_SHARE_OF_GROUND_OVER_A_PICTURE,
             },
         }

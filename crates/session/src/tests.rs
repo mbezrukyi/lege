@@ -40,7 +40,9 @@ fn session_with_no_window(test_book_name: &str) -> Session {
 }
 
 fn last_book(data_folder: &Path) -> Option<PathBuf> {
-    SavedState::in_folder(data_folder).last_book()
+    SavedState::in_folder(data_folder)
+        .last_book()
+        .map(|book| book.path)
 }
 
 impl Reader {
@@ -203,7 +205,9 @@ fn shown_rows_of_the_table_of_contents(reader: &Reader) -> Vec<String> {
                 format!("{sign_of_the_selection}{}", row.name)
             })
             .collect(),
-        Some(ShownBox::Position(_)) | None => Vec::new(),
+        Some(ShownBox::Position(_) | ShownBox::RecentBooks(_) | ShownBox::FilePicker(_)) | None => {
+            Vec::new()
+        }
     }
 }
 
@@ -763,13 +767,16 @@ fn a_book_with_obfuscated_fonts_opens_with_no_error() {
 }
 
 #[test]
-fn a_last_book_that_was_deleted_gives_the_empty_window_with_no_such_file() {
+fn a_last_book_that_was_deleted_starts_on_recent_books_with_no_error() {
     let mut reader = Reader::open();
     reader.press("q");
     std::fs::remove_file(&reader.book_path).unwrap();
     let session = session_started_with(Start::LastBook, &reader.data_folder);
-    assert!(session.view().hints_of_the_empty_window.is_some());
-    assert_eq!(error_in_the_command_box(&session), Some("no such file"));
+    assert!(matches!(
+        session.view().shown_box,
+        Some(ShownBox::RecentBooks(_))
+    ));
+    assert_eq!(error_in_the_command_box(&session), None);
     assert_eq!(last_book(&reader.data_folder), Some(reader.book_path));
 }
 
@@ -847,7 +854,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut reader = Reader::open();
     reader.press(":");
     let mut walked = Vec::new();
-    for _ in 0..25 {
+    for _ in 0..27 {
         reader.press_key(Key::Tab);
         walked.push(reader.command_box());
     }
@@ -866,12 +873,14 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[next-chapter]",
             ":[next-match]",
             ":[next-page]",
+            ":[open]",
             ":[percent]",
             ":[position]",
             ":[previous-chapter]",
             ":[previous-match]",
             ":[previous-page]",
             ":[quit]",
+            ":[recent]",
             ":[return]",
             ":[search]",
             ":[smaller]",
@@ -2612,4 +2621,47 @@ fn a_plain_click_on_text_does_nothing() {
     reader.press("v");
     reader.click_on_the_word("masts,");
     assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+}
+
+#[test]
+fn the_page_of_the_book_before_stays_until_the_new_book_has_a_page() {
+    let mut reader = Reader::open();
+    let first_line_of_the_book_before = reader.first_line();
+    let another_book = test_book::zipped("nested-contents");
+    reader.press(&format!(":open {}", another_book.display()));
+    let response = reader.session.handle(Event::Key(Key::Enter), reader.now);
+    assert_eq!(reader.session.view().title, "A Year at the Harbour");
+    assert_eq!(reader.first_line(), first_line_of_the_book_before);
+    for job in response.jobs {
+        let result = job.run(&FixedWidthMeasurer);
+        reader.send(Event::WorkFinished(result));
+    }
+    assert_ne!(reader.first_line(), first_line_of_the_book_before);
+}
+
+#[test]
+fn the_chapter_lengths_of_the_book_before_do_not_reach_the_new_book() {
+    let mut reader = Reader::open();
+    let another_book = test_book::zipped("nested-contents");
+    let jobs_of_the_book_before = reader
+        .session
+        .handle(Event::Key(Key::Character('+')), reader.now)
+        .jobs;
+    reader.press(&format!(":open {}", another_book.display()));
+    reader.press_key(Key::Enter);
+    reader.press_key(Key::Control('g'));
+    let percent_of_the_new_book = position_box_percent(&reader);
+    for job in jobs_of_the_book_before {
+        let result = job.run(&FixedWidthMeasurer);
+        reader.send(Event::WorkFinished(result));
+    }
+    reader.press_key(Key::Control('g'));
+    assert_eq!(position_box_percent(&reader), percent_of_the_new_book);
+}
+
+fn position_box_percent(reader: &Reader) -> Option<usize> {
+    match reader.session.view().shown_box {
+        Some(ShownBox::Position(position_box)) => position_box.percent,
+        _ => None,
+    }
 }

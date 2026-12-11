@@ -28,7 +28,14 @@ pub(crate) struct SavedBook {
     pub(crate) title: String,
     pub(crate) place: Place,
     pub(crate) last_read: SystemTime,
+    pub(crate) progress_in_percent: usize,
     pub(crate) marks: Marks,
+}
+
+impl SavedBook {
+    pub(crate) fn is_moved(&self) -> bool {
+        !self.path.exists()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -44,6 +51,8 @@ struct BookFile {
     fingerprint: String,
     title: String,
     last_read: u64,
+    #[serde(default)]
+    progress: usize,
     place: PlaceInBookFile,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     marks: BTreeMap<String, PlaceInBookFile>,
@@ -103,6 +112,7 @@ impl SavedState {
                 title: title.to_string(),
                 place: Place::default(),
                 last_read: SystemTime::UNIX_EPOCH,
+                progress_in_percent: 0,
                 marks: Marks::new(),
             },
         };
@@ -112,11 +122,51 @@ impl SavedState {
         book
     }
 
-    pub(crate) fn last_book(&self) -> Option<PathBuf> {
+    pub(crate) fn book_taking_the_place_of(
+        &self,
+        moved_book: SavedBook,
+        path: &Path,
+        fingerprint: &Fingerprint,
+        title: &str,
+    ) -> SavedBook {
+        for book_of_the_same_file in self
+            .books()
+            .iter()
+            .filter(|book| book.path == path && book.file != moved_book.file)
+        {
+            if let Err(error) = self.remove_book(book_of_the_same_file) {
+                eprintln!("lege: a book was not removed from the saved state: {error}");
+            }
+        }
+        SavedBook {
+            path: path.to_path_buf(),
+            fingerprint: fingerprint.clone(),
+            title: title.to_string(),
+            ..moved_book
+        }
+    }
+
+    pub(crate) fn last_book(&self) -> Option<SavedBook> {
+        self.books_most_recent_first().into_iter().next()
+    }
+
+    pub(crate) fn newest_time_another_book_was_read(&self, book: &SavedBook) -> Option<SystemTime> {
         self.books()
-            .into_iter()
-            .max_by_key(|book| book.last_read)
-            .map(|book| book.path)
+            .iter()
+            .filter(|another_book| another_book.file != book.file)
+            .map(|another_book| another_book.last_read)
+            .max()
+    }
+
+    pub(crate) fn books_most_recent_first(&self) -> Vec<SavedBook> {
+        let mut books = self.books();
+        books.reverse();
+        books.sort_by_key(|book| std::cmp::Reverse(book.last_read));
+        books
+    }
+
+    pub(crate) fn remove_book(&self, book: &SavedBook) -> io::Result<()> {
+        fs::remove_file(&book.file)
     }
 
     pub(crate) fn write_book(&self, book: &SavedBook) -> io::Result<()> {
@@ -129,6 +179,7 @@ impl SavedState {
             fingerprint: book.fingerprint.0.clone(),
             title: book.title.clone(),
             last_read: last_read.as_secs(),
+            progress: book.progress_in_percent,
             place: PlaceInBookFile::of(book.place),
             marks: book
                 .marks
@@ -199,6 +250,7 @@ fn read_book(file: PathBuf) -> Option<SavedBook> {
         title: book_file.title,
         place: book_file.place.place(),
         last_read: SystemTime::UNIX_EPOCH + Duration::from_secs(book_file.last_read),
+        progress_in_percent: book_file.progress,
         marks: book_file
             .marks
             .iter()

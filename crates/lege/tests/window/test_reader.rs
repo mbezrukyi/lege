@@ -10,7 +10,9 @@ use gpui::{
 };
 use image::RgbaImage;
 use lege::ReaderWindow;
-use session::{BookStrip, CommandBox, Session, ShownBox, Start, Theme, Time};
+use session::{
+    BookStrip, CommandBox, KindOfFile, Narrowing, Session, ShownBox, Start, StateMark, Theme, Time,
+};
 
 use crate::{test_book, test_folder};
 
@@ -86,6 +88,27 @@ impl TestReader {
                 key
             });
         }
+    }
+
+    pub fn type_text(&mut self, text: &str) {
+        for character in text.chars() {
+            let keystroke = Keystroke {
+                modifiers: Modifiers::default(),
+                key: character.to_string(),
+                key_char: Some(character.to_string()),
+            };
+            self.cx
+                .update_window(self.window.into(), |_, window, cx| {
+                    window.dispatch_keystroke(keystroke, cx);
+                })
+                .ok();
+            self.settle();
+        }
+    }
+
+    pub fn open_by_its_typed_path(&mut self, path: &Path) {
+        self.type_text(&format!(":open {}", path.display()));
+        self.press("enter");
     }
 
     fn middle_of_the_word(&mut self, text: &str) -> Point<Pixels> {
@@ -310,6 +333,38 @@ impl TestReader {
                         ));
                         words.push_str(&words_of_the_book_strip(&position_box.book_strip));
                     }
+                    Some(ShownBox::RecentBooks(recent_books)) => {
+                        words.push_str("recent books\n");
+                        words.push_str(&words_of_the_narrowing(recent_books.narrowing));
+                        for row in &recent_books.shown_rows {
+                            let state_mark = match row.state_mark {
+                                StateMark::NotStarted => "not started".to_string(),
+                                StateMark::ReadTo { percent } => format!("read to {percent}%"),
+                                StateMark::Finished => "finished".to_string(),
+                                StateMark::Moved => "moved".to_string(),
+                            };
+                            words.push_str(&format!(
+                                "{} {}, {state_mark}\n",
+                                sign_of_a_row(row.is_selected),
+                                row.name
+                            ));
+                        }
+                    }
+                    Some(ShownBox::FilePicker(file_picker)) => {
+                        words.push_str(&format!("file picker in {}\n", file_picker.folder));
+                        words.push_str(&words_of_the_narrowing(file_picker.narrowing));
+                        for row in &file_picker.shown_rows {
+                            words.push_str(&format!(
+                                "{} {}{}\n",
+                                sign_of_a_row(row.is_selected),
+                                row.name,
+                                match row.kind {
+                                    KindOfFile::Folder => "/",
+                                    KindOfFile::Book => "",
+                                }
+                            ));
+                        }
+                    }
                     None => {}
                 }
                 if let Some(pending_key_and_count) = view.pending_key_and_count {
@@ -457,6 +512,21 @@ fn mouse_up(position: Point<Pixels>, click_count: usize) -> PlatformInput {
         modifiers: Modifiers::default(),
         click_count,
     })
+}
+
+fn sign_of_a_row(is_selected: bool) -> &'static str {
+    if is_selected { ">" } else { " " }
+}
+
+fn words_of_the_narrowing(narrowing: Option<Narrowing<'_>>) -> String {
+    match narrowing {
+        Some(narrowing) => format!(
+            "narrowed by: {}{}\n",
+            narrowing.typed,
+            if narrowing.is_being_typed { "|" } else { "" }
+        ),
+        None => String::new(),
+    }
 }
 
 fn words_of_the_book_strip(book_strip: &BookStrip) -> String {

@@ -134,6 +134,7 @@ pub struct WorkResult {
 pub(crate) enum Finished {
     LaidOutChapter(LaidOutChapter),
     MeasuredEveryChapter {
+        book: Arc<Book>,
         settings: PageSettings,
         lengths: ChapterLengths,
     },
@@ -197,9 +198,8 @@ impl Job {
                     ),
                 },
             }),
-            Work::MeasureEveryChapter => Finished::MeasuredEveryChapter {
-                settings: self.settings,
-                lengths: ChapterLengths(
+            Work::MeasureEveryChapter => {
+                let lengths = ChapterLengths(
                     (0..self.book.chapter_count())
                         .map(|index| {
                             self.book
@@ -207,8 +207,13 @@ impl Job {
                                 .map_or(CharacterCount(0), |content| length_of(&content))
                         })
                         .collect(),
-                ),
-            },
+                );
+                Finished::MeasuredEveryChapter {
+                    book: self.book,
+                    settings: self.settings,
+                    lengths,
+                }
+            }
             Work::Search {
                 number,
                 text,

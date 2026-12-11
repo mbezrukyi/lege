@@ -1,4 +1,4 @@
-use super::{BoundInBoxMode, BoxAction, ListBox, Motion, RowCounts, bound_in_box_mode};
+use super::{BoundInBoxMode, BoxAction, KindOfBox, ListBox, Motion, RowCounts, bound_in_box_mode};
 use crate::Key;
 
 const ROWS: RowCounts = RowCounts {
@@ -86,11 +86,14 @@ fn a_smaller_box_keeps_the_selection_shown() {
 #[test]
 fn g_waits_for_a_second_g_in_a_box() {
     assert_eq!(
-        bound_in_box_mode(&[Key::Character('g')]),
+        bound_in_box_mode(&[Key::Character('g')], KindOfBox::TableOfContents),
         BoundInBoxMode::MoreKeysToCome
     );
     assert_eq!(
-        bound_in_box_mode(&[Key::Character('g'), Key::Character('g')]),
+        bound_in_box_mode(
+            &[Key::Character('g'), Key::Character('g')],
+            KindOfBox::TableOfContents
+        ),
         BoundInBoxMode::Action(BoxAction::Move(Motion::ToTheFirstRow))
     );
 }
@@ -102,6 +105,39 @@ fn a_key_of_normal_mode_does_nothing_in_a_box() {
         Key::Character('t'),
         Key::Character(':'),
     ] {
-        assert_eq!(bound_in_box_mode(&[key]), BoundInBoxMode::Nothing);
+        assert_eq!(
+            bound_in_box_mode(&[key], KindOfBox::TableOfContents),
+            BoundInBoxMode::Nothing
+        );
     }
+}
+#[test]
+fn each_box_has_its_own_keys_beside_the_keys_of_every_box() {
+    let narrow = [Key::Character('/')];
+    let remove = [Key::Character('d'), Key::Character('d')];
+    let go_up = [Key::Character('h')];
+    assert_eq!(
+        bound_in_box_mode(&narrow, KindOfBox::TableOfContents),
+        BoundInBoxMode::Nothing
+    );
+    assert_eq!(
+        bound_in_box_mode(&narrow, KindOfBox::RecentBooks),
+        BoundInBoxMode::Action(BoxAction::Narrow)
+    );
+    assert_eq!(
+        bound_in_box_mode(&remove, KindOfBox::RecentBooks),
+        BoundInBoxMode::Action(BoxAction::RemoveTheSelectedRow)
+    );
+    assert_eq!(
+        bound_in_box_mode(&remove, KindOfBox::FilePicker),
+        BoundInBoxMode::Nothing
+    );
+    assert_eq!(
+        bound_in_box_mode(&go_up, KindOfBox::FilePicker),
+        BoundInBoxMode::Action(BoxAction::GoUpAFolder)
+    );
+    assert_eq!(
+        bound_in_box_mode(&go_up, KindOfBox::RecentBooks),
+        BoundInBoxMode::Nothing
+    );
 }

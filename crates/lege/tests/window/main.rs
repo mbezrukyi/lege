@@ -7,10 +7,12 @@ mod test_folder;
 
 mod boxes;
 mod command_box;
+mod file_picker;
 mod links;
 mod moving;
 mod page;
 mod page_turns;
+mod recent_books;
 mod reference_picture;
 mod saved_state;
 mod search;
