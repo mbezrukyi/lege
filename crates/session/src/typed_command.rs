@@ -1,15 +1,23 @@
 use crate::command::{Command, Takes, command_named, names_starting_with};
 
 const SIGN_OF_A_COMMAND: char = ':';
+const SIGN_OF_A_SEARCH: char = '/';
 const WORDS_FOR_NO_SUCH_COMMAND: &str = "no such command";
 const WORDS_FOR_A_COMMAND_THAT_TAKES_NO_ARGUMENT: &str = "the command takes no argument";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sign {
+    Command,
+    Search,
+}
+
 pub(crate) struct TypedCommand {
+    sign: Sign,
     text_after_its_sign: String,
     presses_of_tab: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Meaning {
     Nothing,
     Command(Command),
@@ -17,9 +25,13 @@ pub(crate) enum Meaning {
 }
 
 impl TypedCommand {
-    pub(crate) fn new() -> TypedCommand {
+    pub(crate) fn new(sign: Sign) -> TypedCommand {
         TypedCommand {
-            text_after_its_sign: String::from(SIGN_OF_A_COMMAND),
+            sign,
+            text_after_its_sign: String::from(match sign {
+                Sign::Command => SIGN_OF_A_COMMAND,
+                Sign::Search => SIGN_OF_A_SEARCH,
+            }),
             presses_of_tab: 0,
         }
     }
@@ -58,6 +70,12 @@ impl TypedCommand {
     }
 
     pub(crate) fn meaning(&self) -> Meaning {
+        if self.sign == Sign::Search {
+            return match self.typed() {
+                "" => Meaning::Nothing,
+                text => Meaning::Command(Command::Search(text.to_string())),
+            };
+        }
         let (name, argument) = match self.typed().split_once(char::is_whitespace) {
             Some((name, argument)) => (name, argument.trim()),
             None => (self.matching_name().unwrap_or(self.typed()), ""),
@@ -70,7 +88,7 @@ impl TypedCommand {
             Some(Takes::NoArgument(_)) if !argument.is_empty() => {
                 Meaning::Mistake(WORDS_FOR_A_COMMAND_THAT_TAKES_NO_ARGUMENT)
             }
-            Some(Takes::NoArgument(command)) => Meaning::Command(*command),
+            Some(Takes::NoArgument(command)) => Meaning::Command(command.clone()),
             Some(Takes::Argument(command_with)) => match command_with(argument) {
                 Ok(command) => Meaning::Command(command),
                 Err(reason) => Meaning::Mistake(reason),
@@ -79,12 +97,17 @@ impl TypedCommand {
     }
 
     fn typed(&self) -> &str {
-        &self.text_after_its_sign[SIGN_OF_A_COMMAND.len_utf8()..]
+        let sign_length = self
+            .text_after_its_sign
+            .chars()
+            .next()
+            .map_or(0, char::len_utf8);
+        &self.text_after_its_sign[sign_length..]
     }
 
     fn matching_name(&self) -> Option<&'static str> {
         let typed = self.typed();
-        if typed.contains(char::is_whitespace) {
+        if self.sign == Sign::Search || typed.contains(char::is_whitespace) {
             return None;
         }
         let matches_to_pass = if typed.is_empty() {

@@ -127,6 +127,11 @@ impl Reader {
                 reason,
             }) => format!("error: {reason}"),
             Some(CommandBox::Message { words }) => format!("message: {words}"),
+            Some(CommandBox::Search {
+                typed,
+                number_of_the_current_match,
+                match_count,
+            }) => format!("{typed}, match {number_of_the_current_match} of {match_count}"),
             None => "closed".to_string(),
         }
     }
@@ -817,7 +822,7 @@ fn a_colon_opens_the_command_box_with_no_grey_part() {
 fn the_rest_of_the_name_is_the_first_match_in_alphabetical_order() {
     let mut reader = Reader::open();
     reader.press(":s");
-    assert_eq!(reader.command_box(), ":s[maller]");
+    assert_eq!(reader.command_box(), ":s[earch]");
     reader.press("t");
     assert_eq!(reader.command_box(), ":st[art]");
 }
@@ -827,9 +832,11 @@ fn tab_walks_the_matches_and_comes_back_to_the_first() {
     let mut reader = Reader::open();
     reader.press(":s");
     reader.press_key(Key::Tab);
+    assert_eq!(reader.command_box(), ":s[maller]");
+    reader.press_key(Key::Tab);
     assert_eq!(reader.command_box(), ":s[tart]");
     reader.press_key(Key::Tab);
-    assert_eq!(reader.command_box(), ":s[maller]");
+    assert_eq!(reader.command_box(), ":s[earch]");
 }
 
 #[test]
@@ -837,7 +844,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut reader = Reader::open();
     reader.press(":");
     let mut walked = Vec::new();
-    for _ in 0..20 {
+    for _ in 0..23 {
         reader.press_key(Key::Tab);
         walked.push(reader.command_box());
     }
@@ -853,13 +860,16 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[larger]",
             ":[mark]",
             ":[next-chapter]",
+            ":[next-match]",
             ":[next-page]",
             ":[percent]",
             ":[position]",
             ":[previous-chapter]",
+            ":[previous-match]",
             ":[previous-page]",
             ":[quit]",
             ":[return]",
+            ":[search]",
             ":[smaller]",
             ":[start]",
             ":[theme]",
@@ -875,7 +885,7 @@ fn a_typed_character_starts_the_walk_again() {
     reader.press_key(Key::Tab);
     reader.press_key(Key::Backspace);
     reader.press("s");
-    assert_eq!(reader.command_box(), ":s[maller]");
+    assert_eq!(reader.command_box(), ":s[earch]");
 }
 
 #[test]
@@ -891,6 +901,7 @@ fn enter_runs_what_the_command_box_shows_with_its_grey_part() {
 fn enter_after_tab_runs_the_match_that_tab_walked_to() {
     let mut reader = Reader::open();
     reader.press("j:s");
+    reader.press_key(Key::Tab);
     reader.press_key(Key::Tab);
     assert_eq!(reader.command_box(), ":s[tart]");
     reader.press_key(Key::Enter);
@@ -1600,4 +1611,297 @@ fn the_keys_that_move_through_the_book_do_nothing_in_the_empty_window() {
     session.handle(Event::Key(Key::Control('i')), now);
     assert!(session.view().command_box.is_none());
     assert!(session.view().hints_of_the_empty_window.is_some());
+}
+
+impl Reader {
+    fn search(&mut self, text: &str) -> Response {
+        self.press("/");
+        self.press(text);
+        self.press_key(Key::Enter)
+    }
+
+    fn marked_matches(&self) -> Vec<String> {
+        let view = self.session.view();
+        let page = view.page.unwrap();
+        view.matches_on_the_page
+            .iter()
+            .map(|found| {
+                let words: Vec<&str> = page
+                    .lines
+                    .iter()
+                    .flat_map(|line| &line.words)
+                    .filter(|word| {
+                        word.characters_of_the_chapter
+                            .as_ref()
+                            .is_some_and(|of_word| {
+                                of_word.start < found.characters.end
+                                    && found.characters.start < of_word.end
+                            })
+                    })
+                    .map(|word| word.text.as_str())
+                    .collect();
+                let is_current = view.current_match == Some(found);
+                format!(
+                    "{}{}",
+                    words.join(" "),
+                    if is_current { ", current" } else { "" }
+                )
+            })
+            .collect()
+    }
+
+    fn run_in_the_background(&mut self, response: Response) -> Vec<Response> {
+        response
+            .jobs
+            .into_iter()
+            .map(|job| {
+                let result = job.run(&FixedWidthMeasurer);
+                self.session.handle(Event::WorkFinished(result), self.now)
+            })
+            .collect()
+    }
+
+    fn press_without_running_jobs(&mut self, keys: &str) -> Response {
+        let mut response = Response::default();
+        for character in keys.chars() {
+            response = self
+                .session
+                .handle(Event::Key(Key::Character(character)), self.now);
+        }
+        response
+    }
+}
+
+#[test]
+fn a_search_goes_to_the_first_match_from_the_place_and_counts_the_matches() {
+    let mut reader = Reader::open();
+    reader.search("island");
+    assert_eq!(reader.chapter(), 2);
+    assert_eq!(reader.command_box(), "/island, match 1 of 2");
+    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+}
+
+#[test]
+fn the_typed_search_shows_in_the_command_box_with_no_grey_part() {
+    let mut reader = Reader::open();
+    reader.press("/qu");
+    assert_eq!(reader.command_box(), "/qu[]");
+    reader.press_key(Key::Tab);
+    assert_eq!(reader.command_box(), "/qu[]");
+}
+
+#[test]
+fn enter_with_no_text_searches_for_nothing() {
+    let mut reader = Reader::open();
+    let response = reader.search("");
+    assert!(response.jobs.is_empty());
+    assert_eq!(reader.command_box(), "closed");
+}
+
+#[test]
+fn a_search_in_lowercase_finds_any_case_and_one_with_a_capital_only_that_case() {
+    let mut reader = Reader::open();
+    reader.search("Island");
+    assert_eq!(reader.command_box(), "/Island, match 1 of 1");
+    assert_eq!(reader.marked_matches(), ["Island, current"]);
+}
+
+#[test]
+fn a_search_finds_a_word_across_a_hyphen_and_a_line_break_that_the_layout_added() {
+    let mut reader = Reader::open();
+    assert!(
+        reader.lines().contains(
+            &"Paragraph 3 of the harbour. The wind came round to the west be-".to_string()
+        )
+    );
+    reader.search("west before noon");
+    assert_eq!(
+        reader.marked_matches(),
+        ["west before noon, current", "west be- fore noon"]
+    );
+}
+
+#[test]
+fn a_search_with_no_match_keeps_the_place_and_shows_an_error() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    let place = reader.place();
+    reader.search("Jabberwock");
+    assert_eq!(reader.command_box(), "/Jabberwock, error: not found");
+    assert_eq!(reader.place(), place);
+    assert!(reader.marked_matches().is_empty());
+    reader.press("n");
+    assert_eq!(reader.place(), place);
+}
+
+#[test]
+fn n_and_capital_n_go_to_the_next_and_the_previous_match() {
+    let mut reader = Reader::open();
+    reader.search("island");
+    reader.press("n");
+    assert_eq!(reader.command_box(), "/island, match 2 of 2");
+    assert_eq!(reader.marked_matches(), ["Island", "island, current"]);
+    reader.press("N");
+    assert_eq!(reader.command_box(), "/island, match 1 of 2");
+    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+}
+
+#[test]
+fn n_at_the_last_match_goes_to_the_first_with_a_message_and_capital_n_mirrors_it() {
+    let mut reader = Reader::open();
+    reader.search("island");
+    reader.press("n");
+    reader.press("n");
+    assert_eq!(
+        reader.command_box(),
+        "message: search continued from the start"
+    );
+    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+    reader.press("N");
+    assert_eq!(
+        reader.command_box(),
+        "message: search continued from the end"
+    );
+    assert_eq!(reader.marked_matches(), ["Island", "island, current"]);
+}
+
+#[test]
+fn a_search_past_the_last_match_of_the_book_goes_to_the_first() {
+    let mut reader = Reader::open();
+    reader.press("G");
+    reader.search("Paragraph 1 of the harbour");
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(
+        reader.command_box(),
+        "/Paragraph 1 of the harbour, match 1 of 1"
+    );
+}
+
+#[test]
+fn a_count_before_n_passes_that_many_matches() {
+    let mut reader = Reader::open();
+    reader.search("crossing");
+    reader.press("3n");
+    assert_eq!(reader.command_box(), "/crossing, match 4 of 15");
+}
+
+#[test]
+fn a_search_and_each_n_are_jumps() {
+    let mut reader = Reader::open();
+    reader.search("Paragraph 12 of the");
+    let page_of_the_first_match = reader.first_line();
+    assert_ne!(page_of_the_first_match, "The Harbour");
+    assert_eq!(reader.chapter(), 0);
+    reader.press("n");
+    assert_eq!(reader.chapter(), 1);
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), page_of_the_first_match);
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn n_counts_from_the_shown_page_when_the_current_match_is_on_another() {
+    let mut reader = Reader::open();
+    reader.search("harbour lay");
+    let match_count_of_the_book = 15;
+    assert_eq!(
+        reader.command_box(),
+        format!("/harbour lay, match 1 of {match_count_of_the_book}")
+    );
+    reader.press("G");
+    reader.press("N");
+    assert_eq!(
+        reader.command_box(),
+        format!("/harbour lay, match {match_count_of_the_book} of {match_count_of_the_book}")
+    );
+    assert_eq!(reader.chapter(), 1);
+    reader.press("gg");
+    reader.press("n");
+    assert_eq!(
+        reader.command_box(),
+        format!("/harbour lay, match 1 of {match_count_of_the_book}")
+    );
+}
+
+#[test]
+fn escape_clears_the_marked_matches_and_n_marks_them_again() {
+    let mut reader = Reader::open();
+    reader.search("island");
+    reader.press_key(Key::Escape);
+    assert!(reader.marked_matches().is_empty());
+    assert_eq!(reader.command_box(), "closed");
+    reader.press("n");
+    assert_eq!(reader.marked_matches(), ["Island", "island, current"]);
+}
+
+#[test]
+fn the_count_goes_away_on_the_next_key_and_the_matches_stay_marked() {
+    let mut reader = Reader::open();
+    reader.search("island");
+    reader.press_control('g');
+    reader.press_key(Key::Escape);
+    reader.search("island");
+    reader.press("m");
+    assert_eq!(reader.command_box(), "closed");
+    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+}
+
+#[test]
+fn search_runs_by_its_name_with_its_text() {
+    let mut reader = Reader::open();
+    reader.run("search island");
+    assert_eq!(reader.chapter(), 2);
+    assert_eq!(reader.command_box(), ":search island, match 1 of 2");
+    reader.run("next-match");
+    assert_eq!(reader.marked_matches(), ["Island", "island, current"]);
+    reader.run("previous-match");
+    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+    reader.run("search");
+    assert_eq!(
+        reader.command_box(),
+        ":search, error: a search needs its text"
+    );
+}
+
+#[test]
+fn the_first_match_shows_before_the_rest_of_the_book_is_searched() {
+    let mut reader = Reader::open();
+    reader.press_without_running_jobs("/quay");
+    let search_started = reader.session.handle(Event::Key(Key::Enter), reader.now);
+    assert_eq!(search_started.jobs.len(), 1);
+    assert_eq!(reader.command_box(), "closed");
+    let mut first_chapter_searched = reader.run_in_the_background(search_started);
+    let matches_of_the_first_chapter = 10;
+    assert_eq!(
+        reader.command_box(),
+        format!("/quay, match 1 of {matches_of_the_first_chapter}")
+    );
+    let rest_to_search = first_chapter_searched.remove(0);
+    assert_eq!(rest_to_search.jobs.len(), 1);
+    let whole_book_searched = reader.run_in_the_background(rest_to_search);
+    assert!(whole_book_searched[0].jobs.is_empty());
+    assert_eq!(reader.command_box(), "/quay, match 1 of 16");
+}
+
+#[test]
+fn the_matches_of_an_older_search_are_dropped() {
+    let mut reader = Reader::open();
+    reader.press_without_running_jobs("/quay");
+    let older_search = reader.session.handle(Event::Key(Key::Enter), reader.now);
+    reader.search("island");
+    reader.run_in_the_background(older_search);
+    assert_eq!(reader.command_box(), "/island, match 1 of 2");
+    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+}
+
+#[test]
+fn a_search_in_the_empty_window_does_nothing() {
+    let mut session = session_started_with(Start::LastBook, &test_folder::empty());
+    for key in [Key::Character('/'), Key::Character('a'), Key::Enter] {
+        let response = session.handle(Event::Key(key), time_of_the_test());
+        assert!(response.jobs.is_empty());
+    }
+    assert!(session.view().command_box.is_none());
 }

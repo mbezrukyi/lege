@@ -12,5 +12,6 @@ mod page;
 mod page_turns;
 mod reference_picture;
 mod saved_state;
+mod search;
 mod starts;
 mod test_reader;

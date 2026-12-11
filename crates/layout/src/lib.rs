@@ -4,14 +4,16 @@ mod fixed_width_measurer;
 mod hyphenation;
 mod justification;
 mod line_breaking;
+mod marks;
 mod pages;
 mod pixels;
 mod table;
 
 pub use fixed_width_measurer::FixedWidthMeasurer;
+pub use marks::{Mark, marks_of};
 pub use pages::{
-    Line, Page, PageSettings, PlacedPicture, Word, column_width, lay_out, lay_out_notice,
-    length_of, page_holding,
+    Line, Page, PageSettings, PlacedPicture, TextOfTheChapter, Word, column_width, lay_out,
+    lay_out_notice, length_of, page_holding, texts_of,
 };
 pub use pixels::Pixels;
 

@@ -26,6 +26,7 @@ fn line(words: &[&[&str]], is_last_of_block: bool) -> BrokenLine {
                         text: text.to_string(),
                         style: STYLE,
                         width: Pixels(text.chars().count() as f32 * CHARACTER_WIDTH),
+                        characters_of_the_chapter: CharacterCount(0)..CharacterCount(0),
                     })
                     .collect(),
                 start: CharacterCount(0),

@@ -24,7 +24,7 @@ fn the_rest_of_the_name_of_a_command_appears_as_it_is_typed() {
     reader.type_keys(":s");
     assert_eq!(
         reader.words_of_the_window(),
-        page_with_command_box(":s[maller]")
+        page_with_command_box(":s[earch]")
     );
 }
 
@@ -35,12 +35,12 @@ fn tab_walks_the_matches() {
     reader.press("tab");
     assert_eq!(
         reader.words_of_the_window(),
-        page_with_command_box(":s[tart]")
+        page_with_command_box(":s[maller]")
     );
     reader.press("tab");
     assert_eq!(
         reader.words_of_the_window(),
-        page_with_command_box(":s[maller]")
+        page_with_command_box(":s[tart]")
     );
 }
 

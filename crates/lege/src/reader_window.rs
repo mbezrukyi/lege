@@ -3,12 +3,12 @@ use std::time::{Instant, SystemTime};
 
 use content::PictureHref;
 use gpui::{
-    AppContext, Bounds, Context, Corners, Div, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, SharedString, Size, Styled, Task, TextAlign, Window,
-    canvas, div, fill, point, px, size,
+    AppContext, Bounds, ContentMask, Context, Corners, Div, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Render, SharedString, Size, Styled, Task, TextAlign,
+    Window, canvas, div, fill, point, px, size,
 };
-use layout::{Line, Page, Pixels};
-use session::{CommandBox, Event, Key, KeyHint, Session, Time, View, WindowSize};
+use layout::{Line, Mark, Page, Pixels, Tone, marks_of};
+use session::{CommandBox, Event, Key, KeyHint, Match, Session, Time, View, WindowSize};
 
 use crate::boxes::box_over_the_dimmed_page;
 use crate::fonts::INTERFACE_FONT_FAMILY;
@@ -225,6 +225,8 @@ impl Render for ReaderWindow {
         let view = self.session.view();
         let colours = Colours::of(view.theme);
         let page = view.page.cloned();
+        let matches_on_the_page = view.matches_on_the_page.to_vec();
+        let current_match = view.current_match.cloned();
         let empty_window = view
             .hints_of_the_empty_window
             .map(|hints| empty_window(hints, &colours));
@@ -252,7 +254,13 @@ impl Render for ReaderWindow {
                     |_, _, _| {},
                     move |_, _, window, cx| {
                         if let Some(page) = &page {
-                            paint_page(page, &pictures, &colours, window, cx);
+                            let marks = MarksOnThePage::of(
+                                page,
+                                &matches_on_the_page,
+                                current_match.as_ref(),
+                                cx,
+                            );
+                            paint_page(page, &marks, &pictures, &colours, window, cx);
                         }
                     },
                 )
@@ -330,6 +338,25 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colou
         CommandBox::Message { words } => div()
             .text_color(colours.text)
             .child(SharedString::new(words)),
+        CommandBox::Search {
+            typed,
+            number_of_the_current_match,
+            match_count,
+        } => div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_between()
+            .gap(px(GAP_BETWEEN_THE_TYPED_TEXT_AND_THE_REASON))
+            .child(typed_text(typed, colours))
+            .child(
+                div()
+                    .whitespace_nowrap()
+                    .text_color(colours.grey_text)
+                    .child(SharedString::from(format!(
+                        "{number_of_the_current_match} of {match_count}"
+                    ))),
+            ),
         CommandBox::Error { typed, reason } => div()
             .flex()
             .flex_1()
@@ -389,15 +416,67 @@ fn pending_key_in_the_bottom_right_corner(pending_key_and_count: &str, colours: 
         .child(SharedString::new(pending_key_and_count))
 }
 
+#[derive(Default)]
+struct MarksOnThePage {
+    of_the_other_matches: Vec<Mark>,
+    of_the_current_match: Vec<Mark>,
+}
+
+impl MarksOnThePage {
+    fn of(
+        page: &Page,
+        matches_on_the_page: &[Match],
+        current_match: Option<&Match>,
+        cx: &gpui::App,
+    ) -> MarksOnThePage {
+        let mut marks = MarksOnThePage::default();
+        if matches_on_the_page.is_empty() {
+            return marks;
+        }
+        let measurer = GpuiMeasurer::new(cx.text_system().clone());
+        for found in matches_on_the_page {
+            let marks_of_the_match = marks_of(page, &found.characters, &measurer);
+            if current_match == Some(found) {
+                marks.of_the_current_match.extend(marks_of_the_match);
+            } else {
+                marks.of_the_other_matches.extend(marks_of_the_match);
+            }
+        }
+        marks
+    }
+}
+
+fn bounds_of(mark: &Mark) -> Bounds<gpui::Pixels> {
+    Bounds::new(
+        point(px(mark.left.0), px(mark.top.0)),
+        size(px(mark.width.0), px(mark.height.0)),
+    )
+}
+
 fn paint_page(
     page: &Page,
+    marks: &MarksOnThePage,
     pictures: &HashMap<PictureHref, LoadedPicture>,
     colours: &Colours,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
+    let colour_of_the_tone = |tone: Tone| colours.color_of(tone);
+    let colour_of_the_ground = |_: Tone| Hsla::from(colours.ground);
+    for mark in &marks.of_the_other_matches {
+        window.paint_quad(fill(bounds_of(mark), colours.other_matches));
+    }
     for line in &page.lines {
-        paint_line(line, colours, window, cx);
+        paint_line(line, &colour_of_the_tone, window, cx);
+    }
+    for mark in &marks.of_the_current_match {
+        let bounds = bounds_of(mark);
+        window.paint_quad(fill(bounds, colours.accent));
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for line in page.lines.iter().filter(|line| line.top == mark.top) {
+                paint_line(line, &colour_of_the_ground, window, cx);
+            }
+        });
     }
     for picture in &page.pictures {
         match pictures.get(&picture.href) {
@@ -421,7 +500,7 @@ fn paint_page(
             }
             Some(LoadedPicture::Failed) => {
                 if let Some(description) = &picture.description_if_it_cannot_be_shown {
-                    paint_line(description, colours, window, cx);
+                    paint_line(description, &colour_of_the_tone, window, cx);
                 }
             }
             Some(LoadedPicture::Loading) | None => {}
@@ -431,9 +510,14 @@ fn paint_page(
 
 const FIRST_FRAME: usize = 0;
 
-fn paint_line(line: &Line, colours: &Colours, window: &mut Window, cx: &mut gpui::App) {
+fn paint_line(
+    line: &Line,
+    colour_of: &dyn Fn(Tone) -> Hsla,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
     for word in &line.words {
-        let run = text_run(&word.text, word.style, colours.color_of(word.style.tone));
+        let run = text_run(&word.text, word.style, colour_of(word.style.tone));
         let shaped = window.text_system().shape_line(
             SharedString::new(word.text.as_str()),
             px(word.style.size.0),

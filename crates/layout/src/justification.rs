@@ -68,6 +68,7 @@ pub(crate) fn place_words(
                 width: piece.width,
                 text: piece.text,
                 style: piece.style,
+                characters_of_the_chapter: Some(piece.characters_of_the_chapter),
             });
             pen += piece.width;
         }

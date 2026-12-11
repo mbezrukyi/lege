@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
 use book::{Book, Column};
-use content::{ChapterIndex, CharacterCount};
+use content::{ChapterIndex, CharacterCount, Place};
 use layout::{
     Measurer, Page, PageSettings, column_width, lay_out, lay_out_notice, length_of, page_holding,
+    texts_of,
 };
 
 use crate::chapter_lengths::ChapterLengths;
+use crate::search::{Match, SearchNumber, SearchedText};
 
 const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
 
@@ -83,6 +85,19 @@ pub(crate) enum Work {
         generation: LayoutGeneration,
     },
     MeasureEveryChapter,
+    Search {
+        number: SearchNumber,
+        text: SearchedText,
+        first_chapter: ChapterIndex,
+        chapters_to_search: usize,
+        stop: StopOfSearch,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StopOfSearch {
+    AfterTheChapterWithAMatchFrom(Place),
+    AfterTheLastChapter,
 }
 
 pub struct WorkResult {
@@ -94,6 +109,11 @@ pub(crate) enum Finished {
     MeasuredEveryChapter {
         settings: PageSettings,
         lengths: ChapterLengths,
+    },
+    Searched {
+        number: SearchNumber,
+        matches: Vec<Match>,
+        searched_chapters: usize,
     },
 }
 
@@ -146,6 +166,41 @@ impl Job {
                         .collect(),
                 ),
             },
+            Work::Search {
+                number,
+                text,
+                first_chapter,
+                chapters_to_search,
+                stop,
+            } => {
+                let chapter_count = self.book.chapter_count();
+                let mut matches = Vec::new();
+                let mut searched_chapters = 0;
+                while searched_chapters < chapters_to_search.min(chapter_count) {
+                    let chapter =
+                        ChapterIndex((first_chapter.0 + searched_chapters) % chapter_count);
+                    searched_chapters += 1;
+                    let Ok(content) = self.book.chapter(chapter, column) else {
+                        continue;
+                    };
+                    let matches_of_chapter = text.matches_in(chapter, &texts_of(&content));
+                    let is_stop_reached = match stop {
+                        StopOfSearch::AfterTheChapterWithAMatchFrom(place) => matches_of_chapter
+                            .iter()
+                            .any(|found| found.place() >= place),
+                        StopOfSearch::AfterTheLastChapter => false,
+                    };
+                    matches.extend(matches_of_chapter);
+                    if is_stop_reached {
+                        break;
+                    }
+                }
+                Finished::Searched {
+                    number,
+                    matches,
+                    searched_chapters,
+                }
+            }
         };
         WorkResult { finished }
     }

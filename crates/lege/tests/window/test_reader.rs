@@ -75,7 +75,11 @@ impl TestReader {
 
     pub fn type_keys(&mut self, keys: &'static str) {
         for key in keys.split_inclusive(|_: char| true) {
-            self.press(key);
+            self.press(if key == " " {
+                NAME_OF_THE_SPACE_KEY
+            } else {
+                key
+            });
         }
     }
 
@@ -133,6 +137,15 @@ impl TestReader {
                         reason,
                     }) => {
                         words.push_str(&format!("command box, error: {reason}\n"));
+                    }
+                    Some(CommandBox::Search {
+                        typed,
+                        number_of_the_current_match,
+                        match_count,
+                    }) => {
+                        words.push_str(&format!(
+                            "command box: {typed}, match {number_of_the_current_match} of {match_count}\n"
+                        ));
                     }
                     Some(CommandBox::Message { words: message }) => {
                         words.push_str(&format!("command box, message: {message}\n"));
@@ -215,6 +228,42 @@ impl TestReader {
             .unwrap()
     }
 
+    pub fn marked_matches(&mut self) -> Vec<String> {
+        self.cx
+            .read_window(&self.window, |reader, cx| {
+                let view = reader.read(cx).view();
+                let Some(page) = view.page else {
+                    return Vec::new();
+                };
+                view.matches_on_the_page
+                    .iter()
+                    .map(|found| {
+                        let words: Vec<&str> = page
+                            .lines
+                            .iter()
+                            .flat_map(|line| &line.words)
+                            .filter(|word| {
+                                word.characters_of_the_chapter
+                                    .as_ref()
+                                    .is_some_and(|of_word| {
+                                        of_word.start < found.characters.end
+                                            && found.characters.start < of_word.end
+                                    })
+                            })
+                            .map(|word| word.text.as_str())
+                            .collect();
+                        let is_current = view.current_match == Some(found);
+                        format!(
+                            "{}{}",
+                            words.join(" "),
+                            if is_current { ", current" } else { "" }
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap()
+    }
+
     pub fn picture_of_the_window(&mut self) -> RgbaImage {
         self.cx.capture_screenshot(self.window.into()).unwrap()
     }
@@ -266,6 +315,7 @@ fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
     words
 }
 
+const NAME_OF_THE_SPACE_KEY: &str = "space";
 const WHOLE_IN_PERCENT: f32 = 100.0;
 const DRAWS_TO_SETTLE: usize = 3;
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;

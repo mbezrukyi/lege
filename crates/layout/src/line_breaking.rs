@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::ops::Range;
 
 use content::{CharacterCount, Span};
 
@@ -12,6 +13,7 @@ pub(crate) struct MeasuredPiece {
     pub(crate) text: String,
     pub(crate) style: TextStyle,
     pub(crate) width: Pixels,
+    pub(crate) characters_of_the_chapter: Range<CharacterCount>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,11 +41,17 @@ pub(crate) struct LineBreaker<'a> {
 }
 
 impl MeasuredPiece {
-    fn measured(text: String, style: TextStyle, measurer: &dyn Measurer) -> MeasuredPiece {
+    fn measured(
+        text: String,
+        style: TextStyle,
+        characters_of_the_chapter: Range<CharacterCount>,
+        measurer: &dyn Measurer,
+    ) -> MeasuredPiece {
         MeasuredPiece {
             width: measurer.width_of(&text, style),
             text,
             style,
+            characters_of_the_chapter,
         }
     }
 }
@@ -90,7 +98,13 @@ impl LineBreaker<'_> {
                 }
                 let text_length = rest.find(' ').unwrap_or(rest.len());
                 let text = &rest[..text_length];
-                let piece = MeasuredPiece::measured(text.to_string(), style, self.measurer);
+                let characters_after = characters + text.chars().count();
+                let piece = MeasuredPiece::measured(
+                    text.to_string(),
+                    style,
+                    CharacterCount(characters)..CharacterCount(characters_after),
+                    self.measurer,
+                );
                 match words.last_mut() {
                     Some(word) if is_word_open => word.pieces.push(piece),
                     _ => words.push(UnbrokenWord {
@@ -99,7 +113,7 @@ impl LineBreaker<'_> {
                     }),
                 }
                 is_word_open = true;
-                characters += text.chars().count();
+                characters = characters_after;
                 rest = &rest[text_length..];
             }
         }
@@ -191,10 +205,17 @@ impl LineBreaker<'_> {
                 pieces.push(piece.clone());
             } else {
                 let mut text = piece.text[..length_in_head.min(piece.text.len())].to_string();
+                let start = piece.characters_of_the_chapter.start;
+                let end = CharacterCount(start.0 + text.chars().count());
                 if needs_hyphen {
                     text.push(HYPHEN);
                 }
-                pieces.push(MeasuredPiece::measured(text, piece.style, self.measurer));
+                pieces.push(MeasuredPiece::measured(
+                    text,
+                    piece.style,
+                    start..end,
+                    self.measurer,
+                ));
             }
             offset_of_piece += piece.text.len();
         }
@@ -217,8 +238,15 @@ impl LineBreaker<'_> {
             if offset_of_piece >= opportunity.offset_in_word {
                 pieces.push(piece.clone());
             } else if end_of_piece > opportunity.offset_in_word {
-                let text = piece.text[opportunity.offset_in_word - offset_of_piece..].to_string();
-                pieces.push(MeasuredPiece::measured(text, piece.style, self.measurer));
+                let offset_in_piece = opportunity.offset_in_word - offset_of_piece;
+                let characters_in_head = piece.text[..offset_in_piece].chars().count();
+                let characters = &piece.characters_of_the_chapter;
+                pieces.push(MeasuredPiece::measured(
+                    piece.text[offset_in_piece..].to_string(),
+                    piece.style,
+                    CharacterCount(characters.start.0 + characters_in_head)..characters.end,
+                    self.measurer,
+                ));
             }
             offset_of_piece = end_of_piece;
         }

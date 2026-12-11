@@ -4,9 +4,10 @@ use crate::mark::{MarkLetter, SetOfMarkLetters};
 
 const WORDS_FOR_A_WRONG_PERCENT: &str = "a percent is a number from 0 to 100";
 const WORDS_FOR_A_WRONG_MARK: &str = "a mark is a letter from a to z";
+const WORDS_FOR_A_SEARCH_WITH_NO_TEXT: &str = "a search needs its text";
 pub(crate) const KEY_BEFORE_THE_MARK_TO_JUMP_TO: Key = Key::Character('\'');
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
     Back,
     DeleteMarks(SetOfMarkLetters),
@@ -15,19 +16,23 @@ pub(crate) enum Command {
     JumpToMark(MarkLetter),
     Larger,
     NextChapter,
+    NextMatch,
     NextPage,
     OpenContents,
     Percent(Percent),
     PreviousChapter,
+    PreviousMatch,
     PreviousPage,
     Quit,
     Return,
+    Search(String),
     SetMark(MarkLetter),
     ShowPosition,
     Smaller,
     Start,
     SwitchTheme,
     OpenCommandBox,
+    OpenSearchBox,
 }
 
 pub(crate) enum Takes {
@@ -40,7 +45,7 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) const COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 19] = [
+pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 22] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
@@ -78,6 +83,10 @@ pub(crate) const COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 19] = [
         takes: Takes::NoArgument(Command::NextChapter),
     },
     NamedCommand {
+        name: "next-match",
+        takes: Takes::NoArgument(Command::NextMatch),
+    },
+    NamedCommand {
         name: "next-page",
         takes: Takes::NoArgument(Command::NextPage),
     },
@@ -94,6 +103,10 @@ pub(crate) const COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 19] = [
         takes: Takes::NoArgument(Command::PreviousChapter),
     },
     NamedCommand {
+        name: "previous-match",
+        takes: Takes::NoArgument(Command::PreviousMatch),
+    },
+    NamedCommand {
         name: "previous-page",
         takes: Takes::NoArgument(Command::PreviousPage),
     },
@@ -104,6 +117,10 @@ pub(crate) const COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 19] = [
     NamedCommand {
         name: "return",
         takes: Takes::NoArgument(Command::Return),
+    },
+    NamedCommand {
+        name: "search",
+        takes: Takes::Argument(search),
     },
     NamedCommand {
         name: "smaller",
@@ -126,6 +143,13 @@ fn percent(argument: &str) -> Result<Command, &'static str> {
         .and_then(Percent::of)
         .map(Command::Percent)
         .ok_or(WORDS_FOR_A_WRONG_PERCENT)
+}
+
+fn search(argument: &str) -> Result<Command, &'static str> {
+    if argument.is_empty() {
+        return Err(WORDS_FOR_A_SEARCH_WITH_NO_TEXT);
+    }
+    Ok(Command::Search(argument.to_string()))
 }
 
 fn set_mark(argument: &str) -> Result<Command, &'static str> {
@@ -160,7 +184,6 @@ enum KeyOfBinding {
     LetterOfAMark,
 }
 
-#[derive(Clone, Copy)]
 enum Runs {
     Command(Command),
     CommandOfTheLetter(fn(MarkLetter) -> Command),
@@ -180,7 +203,7 @@ const fn control(character: char) -> KeyOfBinding {
     KeyOfBinding::Exactly(Key::Control(character))
 }
 
-const BINDINGS_OF_NORMAL_MODE: [Binding; 19] = [
+static BINDINGS_OF_NORMAL_MODE: [Binding; 22] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
@@ -208,6 +231,18 @@ const BINDINGS_OF_NORMAL_MODE: [Binding; 19] = [
     Binding {
         keys: &[character('%')],
         runs: Runs::PercentOfTheCount,
+    },
+    Binding {
+        keys: &[character('/')],
+        runs: Runs::Command(Command::OpenSearchBox),
+    },
+    Binding {
+        keys: &[character('n')],
+        runs: Runs::Command(Command::NextMatch),
+    },
+    Binding {
+        keys: &[character('N')],
+        runs: Runs::Command(Command::PreviousMatch),
     },
     Binding {
         keys: &[control('o')],
@@ -262,7 +297,7 @@ const BINDINGS_OF_NORMAL_MODE: [Binding; 19] = [
     },
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Bound {
     Command(Command),
     MoreKeysToCome,
@@ -296,8 +331,8 @@ impl Binding {
     }
 
     fn command(&self, keys: &[Key], count: Option<usize>) -> Option<Command> {
-        match self.runs {
-            Runs::Command(command) => Some(command),
+        match &self.runs {
+            Runs::Command(command) => Some(command.clone()),
             Runs::CommandOfTheLetter(command_of) => keys
                 .iter()
                 .zip(self.keys)
