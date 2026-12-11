@@ -71,6 +71,11 @@ The list of every book the user has opened, most recent first. It opens on a key
 
 _Avoid_: History, library, switcher, pop-up
 
+**State mark**:
+The small sign at the end of a row of recent books that shows how far the book is read: an empty ring, a ring filled to the percent, a check mark, or a dashed ring for a moved book.
+
+_Avoid_: Progress icon, badge, status
+
 **Moved book**:
 A book in recent books whose file is no longer at its saved path.
 
@@ -124,7 +129,7 @@ One set of colours for the page and the interface. The first version has a light
 _Avoid_: Colour scheme, night mode, skin
 
 **Accent**:
-The one colour of a theme that marks what the user acts on: the current match, the cursor, the selection and link labels.
+The one colour of a theme that marks what the user acts on, the current match, the cursor, the selection and link labels, and how far a book is read, the state mark.
 
 _Avoid_: Highlight colour, primary colour
 
