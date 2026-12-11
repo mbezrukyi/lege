@@ -545,10 +545,11 @@ fn paint_page(
 }
 
 const FIRST_FRAME: usize = 0;
-const TEXT_SIZE_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.42;
-const HEIGHT_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.58;
-const PADDING_AT_THE_SIDES_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.2;
-const GAP_BETWEEN_A_LINK_AND_ITS_LABEL_IN_LINE_HEIGHTS: f32 = 0.08;
+const TEXT_SIZE_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.34;
+const HEIGHT_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.45;
+const LINK_LABEL_ABOVE_THE_BASELINE_IN_LINE_HEIGHTS: f32 = 0.31;
+const PADDING_AT_THE_SIDES_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.14;
+const GAP_BETWEEN_A_LINK_AND_ITS_LABEL_IN_LINE_HEIGHTS: f32 = 0.03;
 const CORNER_RADIUS_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.08;
 
 const LETTER_THAT_MEASURES_A_LINE: &str = "x";
@@ -693,7 +694,11 @@ fn paint_link_label(
         + last_mark_of_the_link.width.0
         + line_height * GAP_BETWEEN_A_LINK_AND_ITS_LABEL_IN_LINE_HEIGHTS;
     let top = match baseline_of_the_link {
-        Some(baseline) => baseline.from_the_top_of_the_window - height,
+        Some(baseline) => {
+            baseline.from_the_top_of_the_window
+                - line_height * LINK_LABEL_ABOVE_THE_BASELINE_IN_LINE_HEIGHTS
+                - height
+        }
         None => last_mark_of_the_link.top.0 + (line_height - height) / 2.0,
     };
     let bounds = Bounds::new(
