@@ -7,7 +7,7 @@ use gpui::{
     AppContext, Bounds, ClipboardItem, ContentMask, Context, Corners, Div, FocusHandle, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Render, SharedString, Size, Styled, Task, TextAlign, TextRun,
-    Window, canvas, div, fill, font, point, px, size,
+    Window, canvas, div, fill, font, point, px, rems, size,
 };
 use layout::{Line, Mark, Page, Pixels, Tone, Word, marks_of};
 use session::{
@@ -16,7 +16,7 @@ use session::{
 };
 
 use crate::boxes::box_over_the_dimmed_page;
-use crate::fonts::INTERFACE_FONT_FAMILY;
+use crate::fonts::Fonts;
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
 use crate::pictures::{LoadedPicture, decode};
 use crate::theme::Colours;
@@ -87,7 +87,9 @@ impl ReaderWindow {
         let response = self.session.handle(event, self.clock.time(cx));
         for job in response.jobs {
             let text_system = cx.text_system().clone();
-            let work = cx.background_spawn(async move { job.run(&GpuiMeasurer::new(text_system)) });
+            let fonts = Fonts::of(self.session.view().settings);
+            let work =
+                cx.background_spawn(async move { job.run(&GpuiMeasurer::new(text_system, fonts)) });
             cx.spawn_in(window, async move |reader, cx| {
                 let result = work.await;
                 reader
@@ -291,7 +293,9 @@ impl Render for ReaderWindow {
         self.follow_window_size(window, cx);
         self.keep_the_pictures_of_the_page(window, cx);
         let view = self.session.view();
-        let colours = Colours::of(view.theme);
+        let colours = Colours::of(view.theme, view.settings);
+        let fonts = Fonts::of(view.settings);
+        window.set_rem_size(px(view.settings.interface_text_size.0));
         let page = view.page.cloned();
         let matches_on_the_page = view.matches_on_the_page.to_vec();
         let current_match = view.current_match.cloned();
@@ -316,8 +320,8 @@ impl Render for ReaderWindow {
             .size_full()
             .relative()
             .bg(colours.ground)
-            .font_family(INTERFACE_FONT_FAMILY)
-            .text_size(px(INTERFACE_TEXT_SIZE))
+            .font_family(fonts.interface.clone())
+            .text_size(rems(INTERFACE_TEXT_SIZE_IN_REMS))
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
@@ -334,21 +338,20 @@ impl Render for ReaderWindow {
                                 current_match.as_ref(),
                                 selection.as_ref(),
                                 cursor.as_ref(),
+                                &fonts,
                                 cx,
                             );
-                            paint_page(page, &marks, &pictures, &colours, window, cx);
+                            let look = Look {
+                                colours: &colours,
+                                fonts: &fonts,
+                            };
+                            paint_page(page, &marks, &pictures, look, window, cx);
                             if let Some(link_labels) = &link_labels {
                                 window.paint_quad(fill(
                                     bounds_of_the_window,
                                     colours.dimming_of_the_page_under_a_box(),
                                 ));
-                                paint_links_with_their_labels(
-                                    page,
-                                    link_labels,
-                                    &colours,
-                                    window,
-                                    cx,
-                                );
+                                paint_links_with_their_labels(page, link_labels, look, window, cx);
                             }
                         }
                     },
@@ -362,8 +365,8 @@ impl Render for ReaderWindow {
     }
 }
 
-const INTERFACE_TEXT_SIZE: f32 = 14.0;
-const HEIGHT_OF_A_ROW_IN_TEXT_SIZES: f32 = 2.0;
+const INTERFACE_TEXT_SIZE_IN_REMS: f32 = 1.0;
+const HEIGHT_OF_A_ROW: f32 = 28.0;
 const WIDTH_OF_THE_KEY_OF_A_HINT: f32 = 28.0;
 const COMMAND_BOX_ABOVE_THE_BOTTOM: f32 = 24.0;
 const PADDING_AT_THE_SIDES_OF_THE_COMMAND_BOX: f32 = 12.0;
@@ -374,7 +377,7 @@ const PENDING_KEY_FROM_THE_RIGHT_EDGE: f32 = 24.0;
 const PADDING_AT_THE_SIDES_OF_THE_PENDING_KEY: f32 = 8.0;
 
 pub(crate) fn height_of_a_row() -> gpui::Pixels {
-    px(INTERFACE_TEXT_SIZE * HEIGHT_OF_A_ROW_IN_TEXT_SIZES)
+    px(HEIGHT_OF_A_ROW)
 }
 
 fn empty_window(hints: &[KeyHint], colours: &Colours) -> Div {
@@ -478,7 +481,7 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colou
 pub(crate) fn text_cursor(colours: &Colours) -> Div {
     div()
         .w(px(WIDTH_OF_THE_TEXT_CURSOR))
-        .h(px(INTERFACE_TEXT_SIZE))
+        .h(rems(INTERFACE_TEXT_SIZE_IN_REMS))
         .bg(colours.text)
 }
 
@@ -507,6 +510,12 @@ fn pending_key_in_the_bottom_right_corner(pending_key_and_count: &str, colours: 
         .child(SharedString::new(pending_key_and_count))
 }
 
+#[derive(Clone, Copy)]
+struct Look<'a> {
+    colours: &'a Colours,
+    fonts: &'a Fonts,
+}
+
 #[derive(Default)]
 struct MarksOnThePage {
     of_the_other_matches: Vec<Mark>,
@@ -522,13 +531,14 @@ impl MarksOnThePage {
         current_match: Option<&Match>,
         selection: Option<&Range<CharacterCount>>,
         cursor: Option<&Range<CharacterCount>>,
+        fonts: &Fonts,
         cx: &gpui::App,
     ) -> MarksOnThePage {
         let mut marks = MarksOnThePage::default();
         if matches_on_the_page.is_empty() && selection.is_none() && cursor.is_none() {
             return marks;
         }
-        let measurer = GpuiMeasurer::new(cx.text_system().clone());
+        let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.clone());
         if let Some(selection) = selection {
             marks.of_the_selection = marks_of(page, selection, &measurer);
         }
@@ -563,18 +573,19 @@ fn paint_page(
     page: &Page,
     marks: &MarksOnThePage,
     pictures: &HashMap<PictureHref, LoadedPicture>,
-    colours: &Colours,
+    look: Look<'_>,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
+    let Look { colours, fonts } = look;
     let colour_of_the_tone = |tone: Tone| colours.color_of(tone);
     let colour_of_the_ground = |_: Tone| Hsla::from(colours.ground);
     for mark in &marks.of_the_other_matches {
         window.paint_quad(fill(bounds_of(mark), colours.other_matches));
     }
-    paint_underlines_of_the_links(page, colours, window, cx);
+    paint_underlines_of_the_links(page, look, window, cx);
     for line in &page.lines {
-        paint_line(line, &colour_of_the_tone, window, cx);
+        paint_line(line, &colour_of_the_tone, fonts, window, cx);
     }
     let colour_of_the_cursor = if marks.of_the_selection.is_empty() {
         colours.accent
@@ -592,7 +603,7 @@ fn paint_page(
             window.paint_quad(fill(bounds, colour));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 for line in page.lines.iter().filter(|line| holds(line, mark)) {
-                    paint_line(line, &colour_of_the_ground, window, cx);
+                    paint_line(line, &colour_of_the_ground, fonts, window, cx);
                 }
             });
         }
@@ -619,7 +630,7 @@ fn paint_page(
             }
             Some(LoadedPicture::Failed) => {
                 if let Some(description) = &picture.description_if_it_cannot_be_shown {
-                    paint_line(description, &colour_of_the_tone, window, cx);
+                    paint_line(description, &colour_of_the_tone, fonts, window, cx);
                 }
             }
             Some(LoadedPicture::Loading) | None => {}
@@ -652,6 +663,7 @@ fn baseline_of_the_text(
     page: &Page,
     mark: &Mark,
     characters: &Range<CharacterCount>,
+    fonts: &Fonts,
     window: &Window,
 ) -> Option<Baseline> {
     let line = page.lines.iter().find(|line| holds(line, mark))?;
@@ -673,6 +685,7 @@ fn baseline_of_the_text(
             LETTER_THAT_MEASURES_A_LINE,
             style,
             Hsla::default(),
+            fonts,
         )],
         None,
     );
@@ -686,18 +699,20 @@ fn baseline_of_the_text(
 
 fn paint_underlines_of_the_links(
     page: &Page,
-    colours: &Colours,
+    look: Look<'_>,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
     if page.links.is_empty() {
         return;
     }
-    let measurer = GpuiMeasurer::new(cx.text_system().clone());
+    let Look { colours, fonts } = look;
+    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.clone());
     let colour_of_the_ground = |_: Tone| Hsla::from(colours.ground);
     for link in &page.links {
         for mark in marks_of(page, &link.characters, &measurer) {
-            let Some(baseline) = baseline_of_the_text(page, &mark, &link.characters, window) else {
+            let Some(baseline) = baseline_of_the_text(page, &mark, &link.characters, fonts, window)
+            else {
                 continue;
             };
             let top = (baseline.from_the_top_of_the_window
@@ -737,7 +752,7 @@ fn paint_underlines_of_the_links(
                                 words: shifted_words,
                                 ..line.clone()
                             };
-                            paint_line(&shifted_line, &colour_of_the_ground, window, cx);
+                            paint_line(&shifted_line, &colour_of_the_ground, fonts, window, cx);
                         }
                     }
                 }
@@ -749,11 +764,12 @@ fn paint_underlines_of_the_links(
 fn paint_links_with_their_labels(
     page: &Page,
     link_labels: &[LinkLabel],
-    colours: &Colours,
+    look: Look<'_>,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
-    let measurer = GpuiMeasurer::new(cx.text_system().clone());
+    let Look { colours, fonts } = look;
+    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.clone());
     let colour_of_the_tone = |tone: Tone| colours.color_of(tone);
     let marks_of_each_link: Vec<Vec<Mark>> = link_labels
         .iter()
@@ -763,21 +779,15 @@ fn paint_links_with_their_labels(
         let bounds = bounds_of(mark);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             for line in page.lines.iter().filter(|line| holds(line, mark)) {
-                paint_line(line, &colour_of_the_tone, window, cx);
+                paint_line(line, &colour_of_the_tone, fonts, window, cx);
             }
         });
     }
     for (link_label, marks_of_the_link) in link_labels.iter().zip(&marks_of_each_link) {
         if let Some(last_mark) = marks_of_the_link.last() {
-            let baseline = baseline_of_the_text(page, last_mark, &link_label.characters, window);
-            paint_link_label(
-                &link_label.letters,
-                last_mark,
-                baseline,
-                colours,
-                window,
-                cx,
-            );
+            let baseline =
+                baseline_of_the_text(page, last_mark, &link_label.characters, fonts, window);
+            paint_link_label(&link_label.letters, last_mark, baseline, look, window, cx);
         }
     }
 }
@@ -786,13 +796,14 @@ fn paint_link_label(
     letters: &str,
     last_mark_of_the_link: &Mark,
     baseline_of_the_link: Option<Baseline>,
-    colours: &Colours,
+    look: Look<'_>,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
+    let Look { colours, fonts } = look;
     let run = TextRun {
         len: letters.len(),
-        font: font(INTERFACE_FONT_FAMILY),
+        font: font(fonts.interface.clone()),
         color: Hsla::from(colours.ground),
         background_color: None,
         underline: None,
@@ -835,11 +846,12 @@ fn paint_link_label(
 fn paint_line(
     line: &Line,
     colour_of: &dyn Fn(Tone) -> Hsla,
+    fonts: &Fonts,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
     for word in &line.words {
-        let run = text_run(&word.text, word.style, colour_of(word.style.tone));
+        let run = text_run(&word.text, word.style, colour_of(word.style.tone), fonts);
         let shaped = window.text_system().shape_line(
             SharedString::new(word.text.as_str()),
             px(word.style.size.0),

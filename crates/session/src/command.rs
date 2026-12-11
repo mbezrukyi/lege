@@ -30,6 +30,7 @@ pub(crate) enum Command {
     PreviousMatch,
     PreviousPage,
     Quit,
+    Reload,
     Return,
     Search(String),
     SetMark(MarkLetter),
@@ -53,7 +54,7 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 27] = [
+pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 28] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
@@ -137,6 +138,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 27] = [
     NamedCommand {
         name: "recent",
         takes: Takes::NoArgument(Command::OpenRecentBooks),
+    },
+    NamedCommand {
+        name: "reload",
+        takes: Takes::NoArgument(Command::Reload),
     },
     NamedCommand {
         name: "return",

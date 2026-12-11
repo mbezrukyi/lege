@@ -1,3 +1,4 @@
+use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,8 +12,8 @@ use gpui::{
 use image::RgbaImage;
 use lege::ReaderWindow;
 use session::{
-    BookStrip, CommandBox, KeysBoxRow, KindOfFile, Narrowing, Session, ShownBox, Start, StateMark,
-    Theme, Time,
+    BookStrip, CommandBox, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, ShownBox, Start,
+    StateMark, Theme, Time,
 };
 
 use crate::{test_book, test_folder};
@@ -20,12 +21,21 @@ use crate::{test_book, test_folder};
 const WINDOW_WIDTH: f32 = 900.0;
 const WINDOW_HEIGHT: f32 = 700.0;
 const FALLBACK_FONT_FAMILY: &str = "Literata";
+const NAME_OF_THE_CONFIG_FILE: &str = "config.toml";
+
+fn folders_of_a_first_start() -> Folders {
+    Folders {
+        data: test_folder::empty(),
+        config: test_folder::empty(),
+    }
+}
 
 pub struct TestReader {
     cx: HeadlessAppContext,
     window: WindowHandle<ReaderWindow>,
     start: Start,
     data_folder: PathBuf,
+    config_folder: PathBuf,
 }
 
 impl TestReader {
@@ -34,18 +44,35 @@ impl TestReader {
     }
 
     pub fn start(start: Start) -> TestReader {
-        TestReader::start_at(start, &test_folder::empty())
+        TestReader::start_at(start, folders_of_a_first_start())
+    }
+
+    pub fn start_with_config_file(start: Start, text: &str) -> TestReader {
+        let folders = folders_of_a_first_start();
+        fs::write(folders.config.join(NAME_OF_THE_CONFIG_FILE), text).unwrap();
+        TestReader::start_at(start, folders)
     }
 
     pub fn start_again(&self) -> TestReader {
-        TestReader::start_at(self.start.clone(), &self.data_folder)
+        TestReader::start_at(self.start.clone(), self.folders())
     }
 
     pub fn start_again_with(&self, start: Start) -> TestReader {
-        TestReader::start_at(start, &self.data_folder)
+        TestReader::start_at(start, self.folders())
     }
 
-    fn start_at(start: Start, data_folder: &Path) -> TestReader {
+    pub fn write_config_file(&self, text: &str) {
+        fs::write(self.config_folder.join(NAME_OF_THE_CONFIG_FILE), text).unwrap();
+    }
+
+    fn folders(&self) -> Folders {
+        Folders {
+            data: self.data_folder.clone(),
+            config: self.config_folder.clone(),
+        }
+    }
+
+    fn start_at(start: Start, folders: Folders) -> TestReader {
         let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new(FALLBACK_FONT_FAMILY));
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
             gpui_platform::current_headless_renderer()
@@ -55,7 +82,8 @@ impl TestReader {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
         };
-        let session = Session::start(start.clone(), data_folder, now);
+        let font_families = cx.update(|cx| lege::font_families_of_the_system(cx));
+        let session = Session::start(start.clone(), &folders, font_families, now);
         let window = cx
             .open_window(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), |window, cx| {
                 cx.new(|cx| ReaderWindow::new(session, window, cx))
@@ -65,7 +93,8 @@ impl TestReader {
             cx,
             window,
             start,
-            data_folder: data_folder.to_path_buf(),
+            data_folder: folders.data,
+            config_folder: folders.config,
         };
         reader.settle();
         reader

@@ -4,15 +4,17 @@ use std::sync::Arc;
 use gpui::{Font, Hsla, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
 use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_the_widths_of_the_text_before};
 
-use crate::fonts::{CODE_FONT_FAMILY, READING_FONT_FAMILY};
+use crate::fonts::Fonts;
 
 pub(crate) struct GpuiMeasurer {
     text_system: WindowTextSystem,
+    fonts: Fonts,
 }
 
 impl GpuiMeasurer {
-    pub(crate) fn new(text_system: Arc<TextSystem>) -> GpuiMeasurer {
+    pub(crate) fn new(text_system: Arc<TextSystem>, fonts: Fonts) -> GpuiMeasurer {
         GpuiMeasurer {
+            fonts,
             text_system: WindowTextSystem::new(text_system),
         }
     }
@@ -20,7 +22,7 @@ impl GpuiMeasurer {
 
 impl Measurer for GpuiMeasurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
-        let run = text_run(text, style, Hsla::default());
+        let run = text_run(text, style, Hsla::default(), &self.fonts);
         let shaped =
             self.text_system
                 .shape_line(SharedString::new(text), px(style.size.0), &[run], None);
@@ -33,7 +35,7 @@ impl Measurer for GpuiMeasurer {
         style: TextStyle,
         characters_of_the_text: Range<usize>,
     ) -> Range<Pixels> {
-        let run = text_run(text, style, Hsla::default());
+        let run = text_run(text, style, Hsla::default(), &self.fonts);
         let shaped =
             self.text_system
                 .shape_line(SharedString::new(text), px(style.size.0), &[run], None);
@@ -80,10 +82,10 @@ struct GlyphOfTheText {
     left: f32,
 }
 
-pub(crate) fn text_run(text: &str, style: TextStyle, color: Hsla) -> TextRun {
+pub(crate) fn text_run(text: &str, style: TextStyle, color: Hsla, fonts: &Fonts) -> TextRun {
     TextRun {
         len: text.len(),
-        font: font_of(style),
+        font: font_of(style, fonts),
         color,
         background_color: None,
         underline: None,
@@ -91,10 +93,10 @@ pub(crate) fn text_run(text: &str, style: TextStyle, color: Hsla) -> TextRun {
     }
 }
 
-fn font_of(style: TextStyle) -> Font {
+fn font_of(style: TextStyle, fonts: &Fonts) -> Font {
     let mut font = font(match style.typeface {
-        Typeface::Reading => READING_FONT_FAMILY,
-        Typeface::Code => CODE_FONT_FAMILY,
+        Typeface::Reading => fonts.reading.clone(),
+        Typeface::Code => fonts.code.clone(),
     });
     if style.is_bold {
         font = font.bold();

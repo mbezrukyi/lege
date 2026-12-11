@@ -1,6 +1,7 @@
 mod book_strip;
 mod chapter_lengths;
 mod command;
+mod config;
 mod file_picker;
 mod job;
 mod jump_list;
@@ -17,6 +18,7 @@ mod shown_text;
 mod typed_command;
 mod visual_mode;
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,6 +35,10 @@ use chapter_lengths::{ChapterLengths, Percent};
 use command::{
     Bound, Command, KEY_BEFORE_THE_MARK_TO_JUMP_TO, bound_in_normal_mode,
     listed_bindings_of_normal_mode,
+};
+use config::Mistake;
+pub use config::{
+    Colour, ColoursOfATheme, FontFamiliesOfTheSystem, FontFamily, Settings, default_config_file,
 };
 use file_picker::{FilePicker, folder_to_start_in};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
@@ -66,9 +72,6 @@ const LARGEST_TEXT_SIZE: Pixels = Pixels(40.0);
 const TEXT_SIZE_STEP: Pixels = Pixels(2.0);
 const WAIT_BEFORE_THE_SAVED_STATE_IS_WRITTEN: Duration = Duration::from_secs(1);
 const SMALLEST_STEP_OF_THE_TIME_LAST_READ: Duration = Duration::from_secs(1);
-const LINE_SPACING: f32 = 1.45;
-const COLUMN_WIDTH_IN_CHARACTERS: usize = 66;
-const VERTICAL_MARGIN_IN_LINES: f32 = 2.0;
 const MOST_DIGITS_OF_A_COUNT: usize = 5;
 const NAME_OF_THE_CONTROL_KEY: &str = "Ctrl-";
 const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
@@ -113,6 +116,12 @@ const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
 pub enum Start {
     LastBook,
     Path(PathBuf),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folders {
+    pub data: PathBuf,
+    pub config: PathBuf,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,6 +218,7 @@ pub struct View<'a> {
     pub cursor: Option<Range<CharacterCount>>,
     pub selection: Option<Range<CharacterCount>>,
     pub theme: Theme,
+    pub settings: &'a Settings,
     pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
     pub command_box: Option<CommandBox<'a>>,
     pub shown_box: Option<ShownBox<'a>>,
@@ -293,7 +303,7 @@ enum Opening {
 
 struct ShownError {
     typed: Option<String>,
-    reason: &'static str,
+    reason: Cow<'static, str>,
 }
 
 pub struct Session {
@@ -329,6 +339,9 @@ pub struct Session {
     percent_waiting_for_the_chapter_lengths: Option<Percent>,
     text_size: Pixels,
     theme: Theme,
+    settings: Settings,
+    config_folder: PathBuf,
+    font_families: FontFamiliesOfTheSystem,
     saved_state: SavedState,
     is_text_size_or_theme_unsaved: bool,
     write_due: Option<Instant>,
@@ -470,8 +483,14 @@ impl OpenBook {
 }
 
 impl Session {
-    pub fn start(start: Start, data_folder: &Path, now: Time) -> Session {
-        let saved_state = SavedState::in_folder(data_folder);
+    pub fn start(
+        start: Start,
+        folders: &Folders,
+        font_families: FontFamiliesOfTheSystem,
+        now: Time,
+    ) -> Session {
+        let saved_state = SavedState::in_folder(&folders.data);
+        let read_config = config::read_in(&folders.config, &font_families);
         let for_all_books = saved_state.for_all_books();
         let mut session = Session {
             now,
@@ -510,6 +529,9 @@ impl Session {
                     .clamp(SMALLEST_TEXT_SIZE.0, LARGEST_TEXT_SIZE.0),
             ),
             theme: for_all_books.theme,
+            settings: read_config.settings,
+            config_folder: folders.config.clone(),
+            font_families,
             saved_state,
             is_text_size_or_theme_unsaved: false,
             write_due: None,
@@ -517,6 +539,9 @@ impl Session {
         match start {
             Start::Path(path) => session.start_with(&path),
             Start::LastBook => session.start_with_the_last_book(),
+        }
+        if let Some(mistake) = read_config.first_mistake {
+            session.show_mistake_of_the_config_file(&mistake);
         }
         session.read_the_open_book_after_every_other_book();
         session.write_saved_state(now);
@@ -566,11 +591,34 @@ impl Session {
         }
     }
 
-    fn show_error(&mut self, reason: &'static str) {
+    fn show_error(&mut self, reason: impl Into<Cow<'static, str>>) {
         self.error = Some(ShownError {
             typed: None,
-            reason,
+            reason: reason.into(),
         });
+    }
+
+    fn show_mistake_of_the_config_file(&mut self, mistake: &Mistake) {
+        eprintln!("lege: {mistake}");
+        if self.error.is_none() {
+            self.show_error(mistake.to_string());
+        }
+    }
+
+    fn reload_the_config_file(&mut self) -> Response {
+        let read_config = config::read_in(&self.config_folder, &self.font_families);
+        let does_a_page_stay_as_laid_out = read_config.settings.lay_out_a_page_as(&self.settings);
+        self.settings = read_config.settings;
+        if let Some(mistake) = read_config.first_mistake {
+            self.show_mistake_of_the_config_file(&mistake);
+        }
+        if does_a_page_stay_as_laid_out {
+            return Response::default();
+        }
+        if let Some(open_book) = &mut self.open_book {
+            open_book.measured = None;
+        }
+        self.lay_out_again()
     }
 
     pub fn handle(&mut self, event: Event, now: Time) -> Response {
@@ -653,6 +701,7 @@ impl Session {
                 .as_ref()
                 .map(|shown_before| &shown_before.page)),
             theme: self.theme,
+            settings: &self.settings,
             hints_of_the_empty_window: self
                 .open_book
                 .is_none()
@@ -674,7 +723,7 @@ impl Session {
         if let Some(error) = &self.error {
             return Some(CommandBox::Error {
                 typed: error.typed.as_deref(),
-                reason: error.reason,
+                reason: &error.reason,
             });
         }
         if let Some(words) = self.message {
@@ -1177,7 +1226,7 @@ impl Session {
     fn show_that_the_link_has_no_target(&mut self) {
         self.error = Some(ShownError {
             typed: None,
-            reason: WORDS_FOR_A_LINK_WITH_NO_TARGET,
+            reason: WORDS_FOR_A_LINK_WITH_NO_TARGET.into(),
         });
     }
 
@@ -1256,7 +1305,7 @@ impl Session {
             Err(reason) => {
                 self.error = Some(ShownError {
                     typed: Some(typed),
-                    reason,
+                    reason: reason.into(),
                 });
                 Response::default()
             }
@@ -1284,7 +1333,7 @@ impl Session {
                 Meaning::Mistake(reason) => {
                     self.error = Some(ShownError {
                         typed: Some(typed_command.into_text()),
-                        reason,
+                        reason: reason.into(),
                     });
                 }
             },
@@ -1405,6 +1454,7 @@ impl Session {
             Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
             Command::Smaller => self.change_text_size(self.text_size - TEXT_SIZE_STEP),
             Command::SwitchTheme => self.switch_theme(),
+            Command::Reload => self.reload_the_config_file(),
             Command::Visual => {
                 self.enter_visual_mode();
                 Response::default()
@@ -1526,7 +1576,7 @@ impl Session {
                 search.is_first_match_awaited = false;
                 self.error = Some(ShownError {
                     typed: Some(search.typed.clone()),
-                    reason: WORDS_FOR_A_SEARCH_WITH_NO_MATCH,
+                    reason: WORDS_FOR_A_SEARCH_WITH_NO_MATCH.into(),
                 });
             }
         }
@@ -1875,9 +1925,9 @@ impl Session {
             window_width: window_size.width,
             window_height: window_size.height,
             text_size: self.text_size,
-            line_spacing: LINE_SPACING,
-            column_width_in_characters: COLUMN_WIDTH_IN_CHARACTERS,
-            vertical_margin_in_lines: VERTICAL_MARGIN_IN_LINES,
+            line_spacing: self.settings.line_spacing,
+            column_width_in_characters: self.settings.column_width_in_characters,
+            vertical_margin_in_lines: self.settings.vertical_margin_in_lines,
         })
     }
 

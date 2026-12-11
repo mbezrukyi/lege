@@ -7,6 +7,7 @@ mod test_folder;
 
 mod boxes;
 mod command_box;
+mod config;
 mod file_picker;
 mod keys_box;
 mod links;

@@ -1,6 +1,6 @@
-use gpui::{Hsla, Rgba, rgb};
+use gpui::{Hsla, Rgba};
 use layout::Tone;
-use session::Theme;
+use session::{Colour, Settings, Theme};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Colours {
@@ -17,58 +17,38 @@ pub(crate) struct Colours {
     pub(crate) share_of_ground_over_a_picture: f32,
 }
 
-const DARK_GROUND: u32 = 0x16181c;
-const DARK_TEXT: u32 = 0xd6d3cc;
-const DARK_GREY_TEXT: u32 = 0x9197a1;
-const DARK_BOX_FILL: u32 = 0x1c1f25;
-const DARK_HAIRLINE: u32 = 0x3a3f4a;
-const DARK_SELECTED_ROW: u32 = 0x262a32;
-const DARK_ACCENT: u32 = 0xe0a458;
-const DARK_OTHER_MATCHES: u32 = 0x5c4826;
-const DARK_ERROR: u32 = 0xe27d60;
-const DARK_BOOK_ICON: u32 = 0x7fb0e0;
 const DARK_SHARE_OF_GROUND_OVER_A_PICTURE: f32 = 0.3;
-const LIGHT_GROUND: u32 = 0xd3ccbc;
-const LIGHT_TEXT: u32 = 0x2b2722;
-const LIGHT_GREY_TEXT: u32 = 0x5e574b;
-const LIGHT_BOX_FILL: u32 = 0xc7bfad;
-const LIGHT_HAIRLINE: u32 = 0xa39a86;
-const LIGHT_SELECTED_ROW: u32 = 0xb8af9b;
-const LIGHT_ACCENT: u32 = 0xa8690a;
-const LIGHT_OTHER_MATCHES: u32 = 0xc9b27a;
-const LIGHT_ERROR: u32 = 0xa23b1f;
-const LIGHT_BOOK_ICON: u32 = 0x2f6ea8;
 const LIGHT_SHARE_OF_GROUND_OVER_A_PICTURE: f32 = 0.0;
 const SHARE_OF_GROUND_OVER_THE_PAGE_UNDER_A_BOX: f32 = 0.6;
+const MOST_OF_A_PART_OF_A_COLOUR: f32 = 255.0;
+const OPAQUE: f32 = 1.0;
+
+fn rgba_of(colour: Colour) -> Rgba {
+    Rgba {
+        r: f32::from(colour.red) / MOST_OF_A_PART_OF_A_COLOUR,
+        g: f32::from(colour.green) / MOST_OF_A_PART_OF_A_COLOUR,
+        b: f32::from(colour.blue) / MOST_OF_A_PART_OF_A_COLOUR,
+        a: OPAQUE,
+    }
+}
 
 impl Colours {
-    pub(crate) fn of(theme: Theme) -> Colours {
-        match theme {
-            Theme::Dark => Colours {
-                ground: rgb(DARK_GROUND),
-                text: rgb(DARK_TEXT),
-                grey_text: rgb(DARK_GREY_TEXT),
-                box_fill: rgb(DARK_BOX_FILL),
-                hairline: rgb(DARK_HAIRLINE),
-                selected_row: rgb(DARK_SELECTED_ROW),
-                accent: rgb(DARK_ACCENT),
-                other_matches: rgb(DARK_OTHER_MATCHES),
-                error: rgb(DARK_ERROR),
-                book_icon: rgb(DARK_BOOK_ICON),
-                share_of_ground_over_a_picture: DARK_SHARE_OF_GROUND_OVER_A_PICTURE,
-            },
-            Theme::Light => Colours {
-                ground: rgb(LIGHT_GROUND),
-                text: rgb(LIGHT_TEXT),
-                grey_text: rgb(LIGHT_GREY_TEXT),
-                box_fill: rgb(LIGHT_BOX_FILL),
-                hairline: rgb(LIGHT_HAIRLINE),
-                selected_row: rgb(LIGHT_SELECTED_ROW),
-                accent: rgb(LIGHT_ACCENT),
-                other_matches: rgb(LIGHT_OTHER_MATCHES),
-                error: rgb(LIGHT_ERROR),
-                book_icon: rgb(LIGHT_BOOK_ICON),
-                share_of_ground_over_a_picture: LIGHT_SHARE_OF_GROUND_OVER_A_PICTURE,
+    pub(crate) fn of(theme: Theme, settings: &Settings) -> Colours {
+        let colours = settings.colours_of(theme);
+        Colours {
+            ground: rgba_of(colours.ground),
+            text: rgba_of(colours.text),
+            grey_text: rgba_of(colours.grey_text),
+            box_fill: rgba_of(colours.box_fill),
+            hairline: rgba_of(colours.hairline),
+            selected_row: rgba_of(colours.selected_row),
+            accent: rgba_of(colours.accent),
+            other_matches: rgba_of(colours.other_matches),
+            error: rgba_of(colours.error),
+            book_icon: rgba_of(colours.book_icon),
+            share_of_ground_over_a_picture: match theme {
+                Theme::Dark => DARK_SHARE_OF_GROUND_OVER_A_PICTURE,
+                Theme::Light => LIGHT_SHARE_OF_GROUND_OVER_A_PICTURE,
             },
         }
     }

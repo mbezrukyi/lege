@@ -9,8 +9,12 @@ use std::time::{Duration, Instant, SystemTime};
 use layout::{FixedWidthMeasurer, Pixels};
 
 use crate::saved_state::SavedState;
-use crate::{CommandBox, Event, Key, Response, Session, ShownBox, Start, Theme, Time, WindowSize};
+use crate::{
+    CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, Response, Session, ShownBox, Start,
+    Theme, Time, WindowSize,
+};
 
+const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
 const WINDOW: WindowSize = WindowSize {
     width: Pixels(900.0),
     height: Pixels(700.0),
@@ -32,10 +36,32 @@ fn time_of_the_test() -> Time {
 }
 
 fn session_with_no_window(test_book_name: &str) -> Session {
-    Session::start(
+    session_started_with(
         Start::Path(test_book::zipped(test_book_name)),
         &test_folder::empty(),
-        time_of_the_test(),
+    )
+}
+
+fn config_folder_of(data_folder: &Path) -> PathBuf {
+    data_folder.join("config")
+}
+
+fn write_config_file(data_folder: &Path, text: &str) {
+    let config_folder = config_folder_of(data_folder);
+    std::fs::create_dir_all(&config_folder).unwrap();
+    std::fs::write(config_folder.join("config.toml"), text).unwrap();
+}
+
+fn session_started_at(start: Start, data_folder: &Path, now: Time) -> Session {
+    let folders = Folders {
+        data: data_folder.to_path_buf(),
+        config: config_folder_of(data_folder),
+    };
+    Session::start(
+        start,
+        &folders,
+        FontFamiliesOfTheSystem(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
+        now,
     )
 }
 
@@ -60,7 +86,7 @@ impl Reader {
 
     fn open_at(book_path: &Path, data_folder: &Path, now: Time) -> Reader {
         let mut reader = Reader {
-            session: Session::start(Start::Path(book_path.to_path_buf()), data_folder, now),
+            session: session_started_at(Start::Path(book_path.to_path_buf()), data_folder, now),
             book_path: book_path.to_path_buf(),
             data_folder: data_folder.to_path_buf(),
             now,
@@ -678,7 +704,7 @@ fn error_in_the_command_box(session: &Session) -> Option<&str> {
 }
 
 fn session_started_with(start: Start, data_folder: &Path) -> Session {
-    Session::start(start, data_folder, time_of_the_test())
+    session_started_at(start, data_folder, time_of_the_test())
 }
 
 #[test]
@@ -858,7 +884,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut reader = Reader::open();
     reader.press(":");
     let mut walked = Vec::new();
-    for _ in 0..28 {
+    for _ in 0..29 {
         reader.press_key(Key::Tab);
         walked.push(reader.command_box());
     }
@@ -886,6 +912,7 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[previous-page]",
             ":[quit]",
             ":[recent]",
+            ":[reload]",
             ":[return]",
             ":[search]",
             ":[smaller]",
@@ -2669,4 +2696,112 @@ fn position_box_percent(reader: &Reader) -> Option<usize> {
         Some(ShownBox::Position(position_box)) => position_box.percent,
         _ => None,
     }
+}
+
+#[test]
+fn the_config_file_sets_the_column_width_from_the_start() {
+    let data_folder = test_folder::empty();
+    let book_path = test_book::zipped("three-chapters");
+    let widest_line = |reader: &Reader| {
+        let lengths = reader.lines().into_iter().map(|line| line.chars().count());
+        lengths.max().unwrap()
+    };
+    let with_defaults = Reader::open_at(&book_path, &data_folder, time_of_the_test());
+    write_config_file(&data_folder, "column_width = 30\n");
+    let with_a_narrow_column = Reader::open_at(&book_path, &data_folder, time_of_the_test());
+    assert!(widest_line(&with_defaults) > 30);
+    assert!(widest_line(&with_a_narrow_column) <= 30);
+    assert_eq!(with_a_narrow_column.command_box(), "closed");
+}
+
+#[test]
+fn reload_reads_the_config_file_again_and_keeps_the_place() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    let place = reader.place();
+    let lines_before = reader.lines();
+    write_config_file(&reader.data_folder, "column_width = 30\nline_spacing = 2\n");
+    reader.run("reload");
+    assert_eq!(reader.command_box(), "closed");
+    assert_eq!(reader.place(), place);
+    assert!(reader.session.view().page.unwrap().start <= place.characters_from_chapter_start);
+    assert!(reader.lines().len() < lines_before.len());
+    std::fs::remove_file(config_folder_of(&reader.data_folder).join("config.toml")).unwrap();
+    reader.run("reload");
+    assert_eq!(reader.place(), place);
+    assert_eq!(reader.lines(), lines_before);
+}
+
+#[test]
+fn reload_measures_the_book_again_for_the_new_column() {
+    let mut reader = Reader::open();
+    let measured_for = |reader: &Reader| {
+        let measured = reader.session.open_book.as_ref().unwrap().measured.as_ref();
+        measured.unwrap().settings.column_width_in_characters
+    };
+    assert_eq!(measured_for(&reader), 66);
+    write_config_file(&reader.data_folder, "column_width = 30\n");
+    reader.run("reload");
+    assert_eq!(measured_for(&reader), 30);
+}
+
+#[test]
+fn a_mistake_in_the_config_file_shows_at_the_start_and_costs_only_its_own_entry() {
+    let data_folder = test_folder::empty();
+    write_config_file(
+        &data_folder,
+        "line_spacing = 2\ncolumn_width = \"wide\"\nvertical_margin = 1\n",
+    );
+    let reader = Reader::open_at(
+        &test_book::zipped("three-chapters"),
+        &data_folder,
+        time_of_the_test(),
+    );
+    assert_eq!(
+        reader.command_box(),
+        "error: config.toml line 2: column_width must be a number"
+    );
+    let settings = reader.session.view().settings;
+    assert_eq!(settings.line_spacing, 2.0);
+    assert_eq!(settings.column_width_in_characters, 66);
+    assert_eq!(settings.vertical_margin_in_lines, 1.0);
+}
+
+#[test]
+fn reload_shows_a_mistake_as_the_start_does_and_the_next_key_removes_it() {
+    let mut reader = Reader::open();
+    write_config_file(&reader.data_folder, "colum_width = 30\n");
+    reader.run("reload");
+    assert_eq!(
+        reader.command_box(),
+        "error: config.toml line 1: unknown setting colum_width"
+    );
+    reader.press("j");
+    assert_eq!(reader.command_box(), "closed");
+}
+
+#[test]
+fn the_error_of_the_book_shows_before_a_mistake_in_the_config_file() {
+    let data_folder = test_folder::empty();
+    write_config_file(&data_folder, "colum_width = 30\n");
+    let missing = data_folder.join("missing.epub");
+    let session = session_started_with(Start::Path(missing), &data_folder);
+    assert_eq!(error_in_the_command_box(&session), Some("no such file"));
+}
+
+#[test]
+fn a_font_of_the_system_is_taken_and_a_font_it_lacks_falls_back_to_the_shipped_font() {
+    let data_folder = test_folder::empty();
+    write_config_file(
+        &data_folder,
+        "reading_font = \"A Font Of The System\"\ncode_font = \"No Such Font\"\n",
+    );
+    let session = session_started_with(Start::LastBook, &data_folder);
+    let settings = session.view().settings;
+    assert_eq!(settings.reading_font.0, "A Font Of The System");
+    assert_eq!(settings.code_font.0, "JetBrains Mono");
+    assert_eq!(
+        error_in_the_command_box(&session),
+        Some("config.toml line 2: the system has no font No Such Font")
+    );
 }

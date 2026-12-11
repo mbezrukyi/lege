@@ -99,3 +99,23 @@ fn the_command_line_is_judged_with_no_look_at_the_disk() {
         start_with("/no/such/folder/book.epub")
     );
 }
+
+#[test]
+fn the_default_config_has_only_a_long_form_and_goes_after_help_and_version() {
+    assert_eq!(
+        parsed(&["--default-config"]),
+        Ok(Request::PrintDefaultConfig)
+    );
+    assert_eq!(
+        parsed(&["--default-config", "book.epub"]),
+        Ok(Request::PrintDefaultConfig)
+    );
+    assert_eq!(
+        parsed(&["--default-config", "--help"]),
+        Ok(Request::PrintHelp)
+    );
+    assert_eq!(
+        parsed(&["--default-config", "-V"]),
+        Ok(Request::PrintVersion)
+    );
+}

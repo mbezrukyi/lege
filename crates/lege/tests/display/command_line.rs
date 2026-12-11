@@ -7,10 +7,14 @@ lege - a Vim-driven reader of EPUB books
 Usage: lege [BOOK]
 
 With no BOOK, lege opens the last book.
+With a folder, it opens the file picker there.
 
 Options:
+      --default-config   Print the default config file
   -h, --help             Print this help
   -V, --version          Print the version
+
+Press ? inside lege for the keys.
 ";
 
 fn lege_with_no_display(arguments: &[&str]) -> Output {
@@ -51,6 +55,11 @@ fn version_prints_to_the_standard_output_with_exit_code_0_and_no_window() {
     let version = concat!("lege ", env!("CARGO_PKG_VERSION"), "\n");
     assert_prints_and_succeeds(&["--version"], version);
     assert_prints_and_succeeds(&["-V"], version);
+}
+
+#[test]
+fn the_default_config_prints_to_the_standard_output_with_exit_code_0_and_no_window() {
+    assert_prints_and_succeeds(&["--default-config"], &session::default_config_file());
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use gpui::{Div, Hsla, ParentElement, SharedString, Styled, div, px};
+use gpui::{Div, Hsla, ParentElement, SharedString, Styled, div, px, rems};
 use session::{
     BookStrip, ContentsRow, FilePickerBox, FileRow, KeysBox, KeysBoxRow, KeysOfABinding,
     KindOfFile, Narrowing, PositionBox, RecentBookRow, RecentBooksBox, ShownBox, StateMark,
@@ -21,7 +21,7 @@ const GAP_AROUND_THE_BOOK_STRIP: f32 = 10.0;
 const GAP_BETWEEN_TWO_PIECES: f32 = 2.0;
 const WIDTH_OF_THE_THINNEST_PIECE: f32 = 3.0;
 const HEIGHT_OF_THE_MARKS: f32 = 16.0;
-const TEXT_SIZE_OF_A_MARK: f32 = 11.0;
+const TEXT_SIZE_OF_A_MARK_IN_INTERFACE_TEXT_SIZES: f32 = 11.0 / 14.0;
 const HALF_THE_WIDTH_OF_A_MARK: f32 = 3.0;
 const SIGN_OF_PERCENT: char = '%';
 const GAP_BETWEEN_AN_ICON_AND_A_NAME: f32 = 10.0;
@@ -30,7 +30,7 @@ const WIDTH_OF_THE_KEYS_OF_A_ROW: f32 = 136.0;
 const GAP_BETWEEN_TWO_KEYS: f32 = 6.0;
 const HEIGHT_OF_THE_SQUARE_OF_A_KEY: f32 = 20.0;
 const PADDING_AT_THE_SIDES_OF_A_KEY: f32 = 5.0;
-const TEXT_SIZE_OF_A_KEY: f32 = 12.0;
+const TEXT_SIZE_OF_A_KEY_IN_INTERFACE_TEXT_SIZES: f32 = 12.0 / 14.0;
 const WORD_FOR_THE_LETTER_OF_A_MARK: &str = "letter";
 
 pub(crate) fn box_over_the_dimmed_page(
@@ -243,7 +243,7 @@ fn square_of_a_key(keys: &KeysOfABinding, colours: &Colours) -> Div {
         .px(px(PADDING_AT_THE_SIDES_OF_A_KEY))
         .border_1()
         .border_color(colours.hairline)
-        .text_size(px(TEXT_SIZE_OF_A_KEY))
+        .text_size(rems(TEXT_SIZE_OF_A_KEY_IN_INTERFACE_TEXT_SIZES))
         .child(SharedString::new(keys.in_the_square.as_str()))
 }
 
@@ -393,7 +393,7 @@ fn book_strip(book_strip: &BookStrip, colours: &Colours, width: f32) -> Div {
         div()
             .relative()
             .h(px(HEIGHT_OF_THE_MARKS))
-            .text_size(px(TEXT_SIZE_OF_A_MARK))
+            .text_size(rems(TEXT_SIZE_OF_A_MARK_IN_INTERFACE_TEXT_SIZES))
             .text_color(colours.accent)
             .children(marks)
     });

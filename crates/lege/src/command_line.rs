@@ -10,10 +10,14 @@ lege - a Vim-driven reader of EPUB books
 Usage: lege [BOOK]
 
 With no BOOK, lege opens the last book.
+With a folder, it opens the file picker there.
 
 Options:
+      --default-config   Print the default config file
   -h, --help             Print this help
   -V, --version          Print the version
+
+Press ? inside lege for the keys.
 ";
 pub const VERSION: &str = concat!("lege ", env!("CARGO_PKG_VERSION"));
 
@@ -26,6 +30,7 @@ pub enum Request {
     Start(Start),
     PrintHelp,
     PrintVersion,
+    PrintDefaultConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +43,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Request, M
     let mut books: Vec<PathBuf> = Vec::new();
     let mut is_help_asked = false;
     let mut is_version_asked = false;
+    let mut is_default_config_asked = false;
     let mut are_options_over = false;
     for argument in arguments {
         let bytes = argument.as_encoded_bytes();
@@ -51,6 +57,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Request, M
             Some(END_OF_THE_OPTIONS) => are_options_over = true,
             Some("-h" | "--help") => is_help_asked = true,
             Some("-V" | "--version") => is_version_asked = true,
+            Some("--default-config") => is_default_config_asked = true,
             _ => return Err(Mistake::UnknownOption(argument)),
         }
     }
@@ -59,6 +66,9 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Request, M
     }
     if is_version_asked {
         return Ok(Request::PrintVersion);
+    }
+    if is_default_config_asked {
+        return Ok(Request::PrintDefaultConfig);
     }
     if books.len() > MOST_BOOKS_OF_ONE_START {
         return Err(Mistake::SeveralBooks(books.len()));

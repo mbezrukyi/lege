@@ -7,23 +7,22 @@ mod pictures;
 mod reader_window;
 mod theme;
 
-use std::path::Path;
 use std::time::{Instant, SystemTime};
 
 use gpui::{App, AppContext, WindowOptions};
-use session::{Session, Start, Time};
+use session::{Folders, Session, Start, Time};
 
-pub use fonts::load_fonts;
+pub use fonts::{font_families_of_the_system, load_fonts};
 pub use reader_window::ReaderWindow;
 
-pub fn run(start: Start, data_folder: &Path) {
-    let now = Time {
-        monotonic: Instant::now(),
-        wall_clock: SystemTime::now(),
-    };
-    let session = Session::start(start, data_folder, now);
+pub fn run(start: Start, folders: Folders) {
     gpui_platform::application().run(move |cx: &mut App| {
         load_fonts(cx);
+        let now = Time {
+            monotonic: Instant::now(),
+            wall_clock: SystemTime::now(),
+        };
+        let session = Session::start(start, &folders, font_families_of_the_system(cx), now);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
