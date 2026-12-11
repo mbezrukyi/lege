@@ -1905,3 +1905,22 @@ fn a_search_in_the_empty_window_does_nothing() {
     }
     assert!(session.view().command_box.is_none());
 }
+
+#[test]
+fn n_pressed_again_before_the_page_of_its_match_shows_counts_from_that_match() {
+    let mut reader = Reader::open();
+    reader.search("Paragraph 14 of the");
+    assert_eq!(reader.command_box(), "/Paragraph 14 of the, match 1 of 2");
+    let page_of_the_second_match_awaited = reader.press_without_running_jobs("n");
+    assert_eq!(page_of_the_second_match_awaited.jobs.len(), 1);
+    reader.press("N");
+    assert_eq!(reader.command_box(), "/Paragraph 14 of the, match 1 of 2");
+    assert_eq!(reader.chapter(), 0);
+    reader.press_without_running_jobs("n");
+    reader.press("n");
+    assert_eq!(
+        reader.command_box(),
+        "message: search continued from the start"
+    );
+    assert_eq!(reader.chapter(), 0);
+}

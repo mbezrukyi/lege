@@ -974,12 +974,16 @@ impl Session {
         else {
             return Response::default();
         };
-        let shown_page = open_book.shown_page();
+        let shown_page = open_book.shown_page().filter(|_| !self.is_layout_running);
         let current_on_the_page = search.current.filter(|current| {
             let found = &search.matches[*current];
-            shown_page.as_ref().is_none_or(|page| {
-                found.chapter == page.chapter && page.characters.contains(&found.characters.start)
-            })
+            match &shown_page {
+                Some(page) => {
+                    found.chapter == page.chapter
+                        && page.characters.contains(&found.characters.start)
+                }
+                None => found.place() == open_book.place,
+            }
         });
         let start_of_the_page = shown_page.map_or(open_book.place, |page| Place {
             chapter: page.chapter,
