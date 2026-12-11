@@ -692,11 +692,8 @@ fn paint_link_label(
     let left = last_mark_of_the_link.left.0
         + last_mark_of_the_link.width.0
         + line_height * GAP_BETWEEN_A_LINK_AND_ITS_LABEL_IN_LINE_HEIGHTS;
-    let baseline_inside_the_label = (height - f32::from(shaped.ascent) - f32::from(shaped.descent))
-        / 2.0
-        + f32::from(shaped.ascent);
     let top = match baseline_of_the_link {
-        Some(baseline) => baseline.from_the_top_of_the_window - baseline_inside_the_label,
+        Some(baseline) => baseline.from_the_top_of_the_window - height,
         None => last_mark_of_the_link.top.0 + (line_height - height) / 2.0,
     };
     let bounds = Bounds::new(
