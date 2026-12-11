@@ -1,7 +1,9 @@
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use content::CharacterCount;
 use gpui::{
     AppContext, HeadlessAppContext, Keystroke, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, WindowHandle, point, px, size,
@@ -150,6 +152,12 @@ impl TestReader {
     pub fn copied_text(&mut self) -> Option<String> {
         self.cx
             .update(|cx| cx.read_from_clipboard().and_then(|copied| copied.text()))
+    }
+
+    pub fn cursor(&mut self) -> Option<Range<CharacterCount>> {
+        self.cx
+            .read_window(&self.window, |reader, cx| reader.read(cx).view().cursor)
+            .unwrap()
     }
 
     pub fn word_under_the_cursor(&mut self) -> Option<String> {

@@ -36,11 +36,9 @@ pub fn character_at(word: &Word, left: Pixels, measurer: &dyn Measurer) -> Optio
     let of_word = word.characters_of_the_chapter.as_ref()?;
     let last = CharacterCount(of_word.end.0.checked_sub(1)?);
     let character_count = of_word.end.0.saturating_sub(of_word.start.0);
-    let mut text_up_to_the_character = String::new();
-    for (index, character) in word.text.chars().take(character_count).enumerate() {
-        text_up_to_the_character.push(character);
-        let right_edge = word.left + measurer.width_of(&text_up_to_the_character, word.style);
-        if left < right_edge {
+    for index in 0..character_count {
+        let edges = measurer.edges_of_characters(&word.text, word.style, index..index + 1);
+        if left < word.left + edges.end {
             return Some(CharacterCount(of_word.start.0 + index));
         }
     }

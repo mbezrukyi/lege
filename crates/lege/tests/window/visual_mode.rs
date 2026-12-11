@@ -82,3 +82,16 @@ fn a_selection_is_drawn_as_its_reference_image() {
     reader.type_keys("vj3wv2j5w");
     assert_matches_reference("a-selection", &reader.picture_of_the_window());
 }
+
+#[test]
+fn the_cursor_covers_a_whole_ligature_from_either_of_its_letters() {
+    let mut reader = TestReader::open(BOOK);
+    reader.press("v");
+    let cursor_on_the_first_letter = reader.cursor();
+    let picture_on_the_first_letter = reader.picture_of_the_window();
+    reader.press("l");
+    assert_ne!(reader.cursor(), cursor_on_the_first_letter);
+    assert!(reader.picture_of_the_window() == picture_on_the_first_letter);
+    reader.press("l");
+    assert!(reader.picture_of_the_window() != picture_on_the_first_letter);
+}

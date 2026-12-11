@@ -1,7 +1,8 @@
+use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{Font, Hsla, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
-use layout::{Measurer, Pixels, TextStyle, Typeface};
+use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_the_widths_of_the_text_before};
 
 use crate::fonts::{CODE_FONT_FAMILY, READING_FONT_FAMILY};
 
@@ -25,6 +26,58 @@ impl Measurer for GpuiMeasurer {
                 .shape_line(SharedString::new(text), px(style.size.0), &[run], None);
         Pixels(f32::from(shaped.width()))
     }
+
+    fn edges_of_characters(
+        &self,
+        text: &str,
+        style: TextStyle,
+        characters_of_the_text: Range<usize>,
+    ) -> Range<Pixels> {
+        let run = text_run(text, style, Hsla::default());
+        let shaped =
+            self.text_system
+                .shape_line(SharedString::new(text), px(style.size.0), &[run], None);
+        let glyphs: Vec<GlyphOfTheText> = shaped
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter())
+            .map(|glyph| GlyphOfTheText {
+                first_byte: glyph.index,
+                left: f32::from(glyph.position.x),
+            })
+            .collect();
+        let do_the_glyphs_run_from_left_to_right = glyphs
+            .is_sorted_by(|one, next| one.first_byte <= next.first_byte && one.left <= next.left);
+        if !do_the_glyphs_run_from_left_to_right {
+            return edges_by_the_widths_of_the_text_before(
+                self,
+                text,
+                style,
+                characters_of_the_text,
+            );
+        }
+        let byte_of = |character: usize| {
+            text.char_indices()
+                .nth(character)
+                .map_or(text.len(), |(byte, _)| byte)
+        };
+        let first_byte = byte_of(characters_of_the_text.start);
+        let byte_after_the_last = byte_of(characters_of_the_text.end);
+        let left = glyphs
+            .iter()
+            .rfind(|glyph| glyph.first_byte <= first_byte)
+            .map_or(0.0, |glyph| glyph.left);
+        let right = glyphs
+            .iter()
+            .find(|glyph| glyph.first_byte >= byte_after_the_last)
+            .map_or(f32::from(shaped.width()), |glyph| glyph.left);
+        Pixels(left)..Pixels(right.max(left))
+    }
+}
+
+struct GlyphOfTheText {
+    first_byte: usize,
+    left: f32,
 }
 
 pub(crate) fn text_run(text: &str, style: TextStyle, color: Hsla) -> TextRun {

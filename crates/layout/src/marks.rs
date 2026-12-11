@@ -50,19 +50,23 @@ fn edges_in_word(
     if of_word.end <= characters.start || characters.end <= of_word.start {
         return None;
     }
-    let width_of_first = |character_count: usize| {
-        let text: String = word.text.chars().take(character_count).collect();
-        measurer.width_of(&text, word.style)
-    };
-    let left = if characters.start <= of_word.start {
+    let starts_before_the_word = characters.start <= of_word.start;
+    let ends_after_the_word = characters.end >= of_word.end;
+    if starts_before_the_word && ends_after_the_word {
+        return Some((word.left, word.left + word.width));
+    }
+    let marked_of_the_word = characters.start.0.saturating_sub(of_word.start.0)
+        ..characters.end.0.min(of_word.end.0) - of_word.start.0;
+    let edges = measurer.edges_of_characters(&word.text, word.style, marked_of_the_word);
+    let left = if starts_before_the_word {
         word.left
     } else {
-        word.left + width_of_first(characters.start.0 - of_word.start.0)
+        word.left + edges.start
     };
-    let right = if characters.end >= of_word.end {
+    let right = if ends_after_the_word {
         word.left + word.width
     } else {
-        word.left + width_of_first(characters.end.0 - of_word.start.0)
+        word.left + edges.end
     };
     Some((left, right))
 }

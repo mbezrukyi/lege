@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 mod code;
 mod direction;
 mod fixed_width_measurer;
@@ -58,4 +60,26 @@ impl TextStyle {
 
 pub trait Measurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels;
+
+    fn edges_of_characters(
+        &self,
+        text: &str,
+        style: TextStyle,
+        characters_of_the_text: Range<usize>,
+    ) -> Range<Pixels> {
+        edges_by_the_widths_of_the_text_before(self, text, style, characters_of_the_text)
+    }
+}
+
+pub fn edges_by_the_widths_of_the_text_before<M: Measurer + ?Sized>(
+    measurer: &M,
+    text: &str,
+    style: TextStyle,
+    characters_of_the_text: Range<usize>,
+) -> Range<Pixels> {
+    let width_of_first = |character_count: usize| {
+        let first_characters: String = text.chars().take(character_count).collect();
+        measurer.width_of(&first_characters, style)
+    };
+    width_of_first(characters_of_the_text.start)..width_of_first(characters_of_the_text.end)
 }
