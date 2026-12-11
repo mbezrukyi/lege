@@ -501,10 +501,10 @@ fn paint_page(
     for mark in &marks.of_the_other_matches {
         window.paint_quad(fill(bounds_of(mark), colours.other_matches));
     }
+    paint_underlines_of_the_links(page, colours, window, cx);
     for line in &page.lines {
         paint_line(line, &colour_of_the_tone, window, cx);
     }
-    paint_underlines_of_the_links(page, colours, window, cx);
     for mark in &marks.of_the_current_match {
         let bounds = bounds_of(mark);
         window.paint_quad(fill(bounds, colours.accent));
@@ -556,6 +556,7 @@ const LETTER_THAT_MEASURES_A_LINE: &str = "x";
 const UNDERLINE_BELOW_THE_BASELINE_IN_TEXT_SIZES: f32 = 0.14;
 const THICKNESS_OF_AN_UNDERLINE_IN_TEXT_SIZES: f32 = 0.055;
 const LEAST_THICKNESS_OF_AN_UNDERLINE: f32 = 1.0;
+const SHIFTS_THAT_CLEAR_AN_UNDERLINE_BESIDE_A_LETTER: [f32; 5] = [-0.1, -0.05, 0.0, 0.05, 0.1];
 
 #[derive(Clone, Copy)]
 struct Baseline {
@@ -609,6 +610,7 @@ fn paint_underlines_of_the_links(
         return;
     }
     let measurer = GpuiMeasurer::new(cx.text_system().clone());
+    let colour_of_the_ground = |_: Tone| Hsla::from(colours.ground);
     for link in &page.links {
         for mark in marks_of(page, &link.characters, &measurer) {
             let Some(baseline) = baseline_of_the_text(page, &mark, &link.characters, window) else {
@@ -625,6 +627,18 @@ fn paint_underlines_of_the_links(
                 size(px(mark.width.0), px(thickness)),
             );
             window.paint_quad(fill(bounds, colours.grey_text));
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                for line in page.lines.iter().filter(|line| line.top == mark.top) {
+                    for shift_in_text_sizes in SHIFTS_THAT_CLEAR_AN_UNDERLINE_BESIDE_A_LETTER {
+                        let shift = Pixels(baseline.text_size * shift_in_text_sizes);
+                        let mut shifted_line = line.clone();
+                        for word in &mut shifted_line.words {
+                            word.left += shift;
+                        }
+                        paint_line(&shifted_line, &colour_of_the_ground, window, cx);
+                    }
+                }
+            });
         }
     }
 }
