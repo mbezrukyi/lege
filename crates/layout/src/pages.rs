@@ -156,7 +156,7 @@ fn add_texts_of_blocks(
                 }
             }
             Block::Picture(picture) => *characters += picture_character_count(picture),
-            Block::PageBreak => {}
+            Block::BlankLine | Block::PageBreak => {}
         }
     }
 }
@@ -191,7 +191,7 @@ fn block_character_count(block: &Block) -> usize {
             .map(|cell| character_count_of(&cell.spans))
             .sum(),
         Block::Picture(picture) => picture_character_count(picture),
-        Block::PageBreak => 0,
+        Block::BlankLine | Block::PageBreak => 0,
     }
 }
 
@@ -343,7 +343,7 @@ impl<'a> Flow<'a> {
     fn add_blocks(&mut self, blocks: &[Block], frame: Frame, first_paragraph: FirstParagraph) {
         let first_block_with_content = blocks
             .iter()
-            .position(|block| !matches!(block, Block::PageBreak));
+            .position(|block| !matches!(block, Block::BlankLine | Block::PageBreak));
         for (index, block) in blocks.iter().enumerate() {
             match block {
                 Block::Heading(heading) => {
@@ -422,6 +422,7 @@ impl<'a> Flow<'a> {
                 Block::CodeBlock(code) => self.add_code(code, frame),
                 Block::Table(table) => self.add_table(table, frame),
                 Block::Picture(picture) => self.add_picture(picture, frame),
+                Block::BlankLine => self.add_gap(),
                 Block::PageBreak => self.rows.push(Row::PageBreak),
             }
         }

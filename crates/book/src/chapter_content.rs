@@ -55,6 +55,9 @@ const ATTRIBUTE_WITH_THE_TARGET_OF_A_LINK: &str = "href";
 const ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR: &str = "id";
 const OLD_ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR: &str = "name";
 const CHARACTERS_OF_A_PICTURE: usize = 1;
+const NON_BREAKING_SPACE: char = '\u{a0}';
+const ELEMENT_OF_A_LINE_BREAK: &str = "br";
+const ELEMENT_OF_A_HORIZONTAL_RULE: &str = "hr";
 
 const RELATION_OF_A_STYLESHEET: &str = "stylesheet";
 const RELATION_OF_A_STYLESHEET_NOT_IN_USE: &str = "alternate";
@@ -129,6 +132,7 @@ struct ContentBuilder<'a> {
     open_alignment: Alignment,
     open_heading: Option<HeadingLevel>,
     open_link: Option<LinkTarget>,
+    is_picture_on_open_line: bool,
     characters_of_closed_blocks: usize,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
@@ -154,6 +158,7 @@ pub(crate) fn read_chapter(
         open_alignment: Alignment::default(),
         open_heading: None,
         open_link: None,
+        is_picture_on_open_line: false,
         characters_of_closed_blocks: 0,
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
@@ -248,6 +253,7 @@ impl ContentBuilder<'_> {
                     "img" => self.visit_picture(id, "src"),
                     "image" => self.visit_picture(id, "href"),
                     ELEMENT_OF_A_LINK => self.visit_link(id),
+                    ELEMENT_OF_A_LINE_BREAK => self.visit_line_break(),
                     name if BLOCK_ELEMENTS.contains(&name) => self.visit_plain_block(id, name),
                     _ => self.visit_children(id),
                 }
@@ -327,13 +333,27 @@ impl ContentBuilder<'_> {
         }
     }
 
+    fn visit_line_break(&mut self) {
+        let is_alone_on_its_line = self.open_spans.is_empty() && !self.is_picture_on_open_line;
+        self.close_block();
+        if is_alone_on_its_line {
+            self.blocks.push(Block::BlankLine);
+        }
+    }
+
     fn visit_plain_block(&mut self, id: NodeId, name: &str) {
         let heading_outside = self.open_heading;
+        let has_height = name != ELEMENT_OF_A_HORIZONTAL_RULE && self.style_of(id).has_height;
         self.close_block();
+        let block_count_before = self.blocks.len();
         self.open_heading = heading_level(name).or(heading_outside);
         self.visit_children(id);
         self.close_block();
         self.open_heading = heading_outside;
+        let is_empty = self.blocks.len() == block_count_before;
+        if is_empty && has_height {
+            self.blocks.push(Block::BlankLine);
+        }
     }
 
     fn blocks_inside(&mut self, id: NodeId) -> Vec<Block> {
@@ -509,6 +529,7 @@ impl ContentBuilder<'_> {
             self.characters_of_closed_blocks += CHARACTERS_OF_A_PICTURE;
             self.blocks
                 .push(Block::Picture(Picture { file, description }));
+            self.is_picture_on_open_line = true;
         }
     }
 
@@ -576,6 +597,7 @@ impl ContentBuilder<'_> {
     }
 
     fn close_block(&mut self) {
+        self.is_picture_on_open_line = false;
         let mut spans = std::mem::take(&mut self.open_spans);
         if let Some(last) = spans.last_mut() {
             let trimmed_length = last.text.trim_end_matches(' ').len();
@@ -585,6 +607,15 @@ impl ContentBuilder<'_> {
             }
         }
         if spans.is_empty() {
+            return;
+        }
+        let holds_only_non_breaking_spaces = spans.iter().all(|span| {
+            span.text
+                .chars()
+                .all(|character| character == NON_BREAKING_SPACE || character == ' ')
+        });
+        if holds_only_non_breaking_spaces {
+            self.blocks.push(Block::BlankLine);
             return;
         }
         self.characters_of_closed_blocks += character_count_of(&spans);
@@ -646,7 +677,7 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
                     );
                 }
             }
-            Block::Picture(_) | Block::PageBreak => {}
+            Block::Picture(_) | Block::BlankLine | Block::PageBreak => {}
         }
     }
 }

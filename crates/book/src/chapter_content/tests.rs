@@ -57,6 +57,7 @@ const HREF_OF_CHAPTER: &str = "chapter.xhtml";
 const STYLESHEET: &str = "@import 'verse.css'; .ship { font-style: italic }
     .note, .aside > p { display: none } .veiled { visibility: hidden }
     .part { page-break-before: always } .colophon { page-break-after: always }
+    .empty-line { height: 1em; margin: 0 } .anchor { height: 0 }
     @media (max-width: 400px) { .only-wide { display: none } }";
 const IMPORTED_STYLESHEET: &str = ".verse { text-align: center }";
 const STYLESHEET_FOR_PRINT: &str = "p { font-weight: bold }";
@@ -160,6 +161,7 @@ fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
                 )),
                 picture.description
             )),
+            Block::BlankLine => outline.push_str(&format!("{indent}blank line\n")),
             Block::PageBreak => outline.push_str(&format!("{indent}page break\n")),
         }
     }
@@ -273,6 +275,45 @@ fn an_element_that_starts_or_ends_a_page_leaves_a_page_break() {
          <p>A <span class=\"part\">span</span> breaks no page.</p>\
          <div style=\"break-before: page\"></div><p>Last.</p>"
     ));
+}
+
+#[test]
+fn a_block_of_only_non_breaking_spaces_or_line_breaks_is_a_blank_line() {
+    insta::assert_snapshot!(outline_of(
+        "<p>All men are mortal.</p><p>&#160;</p><p>Socrates is a man.</p><p><br/></p>\
+         <p>Socrates is mortal.</p><p> \u{a0} <span>\u{a0}</span></p><p>So it follows.</p>\
+         <blockquote><p>Quoted.</p><p>&#160;</p><p>Quoted again.</p></blockquote>"
+    ));
+}
+
+#[test]
+fn a_line_break_with_no_text_before_it_on_its_line_is_a_blank_line() {
+    insta::assert_snapshot!(outline_of(
+        "<p>Between two blocks.</p><br/><p>A line,<br/>the next line.<br/> <br/>A line apart.<br/></p>\
+         <p><br/>After its own blank line.</p>\
+         <img src=\"lighthouse.png\" alt=\"A lighthouse\"/><br/><p>Under the picture.</p>"
+    ));
+}
+
+#[test]
+fn an_empty_block_is_a_blank_line_only_with_a_height_above_zero() {
+    insta::assert_snapshot!(outline_of(
+        "<p>All men are mortal.</p><div class=\"empty-line\"></div><p>Socrates is a man.</p>\
+         <div></div><p></p><div class=\"anchor\"></div><div style=\"height: 50%\"> </div>\
+         <p>Socrates is mortal.</p><div class=\"empty-line\"><p>Not empty.</p></div>"
+    ));
+}
+
+#[test]
+fn a_blank_line_holds_no_characters() {
+    let chapter = chapter_of(
+        "",
+        "<p>One.</p><p>&#160;</p><br/><div class=\"empty-line\"></div><p id=\"two\">Two.</p>",
+    );
+    assert_eq!(
+        chapter.anchors[0].characters_from_chapter_start,
+        content::CharacterCount("One.".len())
+    );
 }
 
 #[test]

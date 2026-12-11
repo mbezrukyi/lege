@@ -7,8 +7,9 @@ const LIGHTEST_WEIGHT: f32 = 1.0;
 const HEAVIEST_WEIGHT: f32 = 1000.0;
 const MARK_OF_IMPORTANT: char = '!';
 const WORD_OF_IMPORTANT: &str = "important";
+const UNIT_OF_A_PERCENT: &str = "%";
 
-pub(crate) const PROPERTY_COUNT: usize = 7;
+pub(crate) const PROPERTY_COUNT: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Property {
@@ -19,6 +20,7 @@ pub(crate) enum Property {
     Visibility,
     BreakBefore,
     BreakAfter,
+    Height,
 }
 
 const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
@@ -29,9 +31,10 @@ const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
     Property::Visibility,
     Property::BreakBefore,
     Property::BreakAfter,
+    Property::Height,
 ];
 
-const NAMES_ON_THE_SHORT_LIST: [&str; 11] = [
+const NAMES_ON_THE_SHORT_LIST: [&str; 12] = [
     "font-style",
     "font-weight",
     "font",
@@ -42,6 +45,7 @@ const NAMES_ON_THE_SHORT_LIST: [&str; 11] = [
     "break-before",
     "page-break-after",
     "break-after",
+    "height",
     "all",
 ];
 
@@ -57,6 +61,7 @@ pub(crate) enum Specified {
     Displayed(bool),
     Visible(bool),
     BreaksPage(bool),
+    HasHeight(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,6 +199,7 @@ fn specified_by(name: &str, value: &str) -> Vec<(Property, Specified)> {
         "break-before" => one(Property::BreakBefore, fragment_break),
         "page-break-after" => one(Property::BreakAfter, page_break),
         "break-after" => one(Property::BreakAfter, fragment_break),
+        "height" => one(Property::Height, height),
         "all" => EVERY_PROPERTY
             .into_iter()
             .filter_map(|property| {
@@ -295,6 +301,29 @@ fn fragment_break(value: &str) -> Option<Specified> {
             Some(Specified::BreaksPage(false))
         }
         _ => None,
+    }
+}
+
+fn height(value: &str) -> Option<Specified> {
+    if value == "auto" {
+        return Some(Specified::HasHeight(false));
+    }
+    let length_of_number = value
+        .find(|character: char| !(character.is_ascii_digit() || character == '.'))
+        .unwrap_or(value.len());
+    let (number, unit) = value.split_at(length_of_number);
+    let number: f32 = number.parse().ok()?;
+    let is_unit_of_length = !unit.is_empty()
+        && unit
+            .chars()
+            .all(|character| character.is_ascii_alphabetic());
+    let is_zero = number == 0.0 && unit.is_empty();
+    if is_unit_of_length {
+        Some(Specified::HasHeight(number > 0.0))
+    } else if is_zero || unit == UNIT_OF_A_PERCENT {
+        Some(Specified::HasHeight(false))
+    } else {
+        None
     }
 }
 

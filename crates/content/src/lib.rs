@@ -39,6 +39,7 @@ pub enum Block {
     CodeBlock(CodeBlock),
     Table(Table),
     Picture(Picture),
+    BlankLine,
     PageBreak,
 }
 

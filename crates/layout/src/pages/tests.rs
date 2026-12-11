@@ -510,6 +510,86 @@ fn a_page_break_starts_a_new_page() {
 }
 
 #[test]
+fn several_blank_lines_in_a_row_are_one_row() {
+    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+        paragraph("All men are mortal."),
+        Block::BlankLine,
+        Block::BlankLine,
+        Block::BlankLine,
+        paragraph("Socrates is a man."),
+        paragraph("Socrates is mortal."),
+    ]));
+}
+
+#[test]
+fn a_blank_line_beside_a_heading_a_block_quote_or_a_list_adds_nothing() {
+    let blocks_with = |blank_lines: usize| {
+        let blank = || vec![Block::BlankLine; blank_lines];
+        let mut blocks = vec![paragraph("Before the heading.")];
+        blocks.extend(blank());
+        blocks.push(heading("Gulls"));
+        blocks.extend(blank());
+        blocks.push(Block::BlockQuote(BlockQuote {
+            blocks: vec![paragraph("Quoted.")],
+        }));
+        blocks.extend(blank());
+        blocks.push(list(ListKind::Bulleted, vec![vec![paragraph("Rope")]]));
+        blocks.extend(blank());
+        blocks.push(paragraph("After the list."));
+        blocks
+    };
+    let with_blank_lines = drawn_in_a_tall_window(blocks_with(1));
+    assert_eq!(with_blank_lines, drawn_in_a_tall_window(blocks_with(0)));
+    insta::assert_snapshot!(with_blank_lines);
+}
+
+#[test]
+fn no_blank_line_shows_at_the_start_of_a_chapter() {
+    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+        Block::BlankLine,
+        Block::BlockQuote(BlockQuote {
+            blocks: vec![Block::BlankLine, paragraph("Quoted first.")],
+        }),
+        paragraph("Then the text."),
+    ]));
+}
+
+#[test]
+fn no_blank_line_shows_at_the_top_of_a_page() {
+    let rows_on_a_page = Geometry::new(&SETTINGS, &FixedWidthMeasurer).rows_on_a_page;
+    let mut blocks: Vec<Block> = (0..rows_on_a_page)
+        .map(|_| paragraph("A full row."))
+        .collect();
+    blocks.push(Block::BlankLine);
+    blocks.push(paragraph("The top of the next page."));
+    blocks.push(Block::BlankLine);
+    blocks.push(paragraph("Under a blank line."));
+    insta::assert_snapshot!(drawn(&lay_out(
+        &english(blocks),
+        &SETTINGS,
+        &FixedWidthMeasurer
+    )));
+}
+
+#[test]
+fn a_blank_line_first_in_a_list_item_leaves_the_paragraph_beside_the_marker() {
+    let left_of_first_word = |blocks_of_item: Vec<Block>| {
+        lay_out(
+            &english(vec![list(ListKind::Bulleted, vec![blocks_of_item])]),
+            &TALL_WINDOW,
+            &FixedWidthMeasurer,
+        )[0]
+        .lines[0]
+            .words[1]
+            .left
+    };
+    assert_eq!(
+        left_of_first_word(vec![Block::BlankLine, paragraph("Rope")]),
+        left_of_first_word(vec![paragraph("Rope")])
+    );
+}
+
+#[test]
 fn page_breaks_leave_no_empty_page() {
     let with_breaks = english(vec![
         Block::PageBreak,
@@ -567,6 +647,7 @@ fn the_length_of_a_chapter_is_the_count_that_the_pages_are_laid_out_by() {
         picture(40, 20),
         missing_picture(Some("a map of the harbour")),
         missing_picture(None),
+        Block::BlankLine,
         Block::PageBreak,
         paragraph(SENTENCE),
     ]);
@@ -579,7 +660,11 @@ fn the_length_of_a_chapter_is_the_count_that_the_pages_are_laid_out_by() {
 
 #[test]
 fn a_chapter_with_nothing_to_read_has_no_length() {
-    let chapter = english(vec![missing_picture(None), Block::PageBreak]);
+    let chapter = english(vec![
+        missing_picture(None),
+        Block::BlankLine,
+        Block::PageBreak,
+    ]);
     assert_eq!(length_of(&chapter), CharacterCount(0));
 }
 

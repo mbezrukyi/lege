@@ -353,6 +353,33 @@ fn a_new_page_comes_from_the_old_and_the_new_property_and_is_not_inherited() {
 }
 
 #[test]
+fn a_height_counts_only_above_zero_and_is_not_inherited() {
+    let has_height = |css_text, markup| style_of(css_text, markup).has_height;
+    let empty_line = "<div class=\"empty-line\" ask></div>";
+    assert!(has_height(
+        ".empty-line { height: 1em; margin: 0 }",
+        empty_line
+    ));
+    assert!(has_height(".empty-line { height: .5px }", empty_line));
+    assert!(has_height(
+        ".empty-line { height: 1em; height: tall }",
+        empty_line
+    ));
+    assert!(has_height("", "<div style=\"height: 12pt\" ask></div>"));
+    assert!(!has_height("", empty_line));
+    assert!(!has_height(".empty-line { height: 0 }", empty_line));
+    assert!(!has_height(".empty-line { height: 0px }", empty_line));
+    assert!(!has_height(".empty-line { height: auto }", empty_line));
+    assert!(!has_height(".empty-line { height: 50% }", empty_line));
+    assert!(!has_height(".empty-line { height: 12 }", empty_line));
+    assert!(!has_height(".empty-line { min-height: 1em }", empty_line));
+    assert!(!has_height(
+        "section { height: 2em }",
+        "<section><div ask></div></section>"
+    ));
+}
+
+#[test]
 fn all_inherit_takes_every_property_from_the_parent() {
     let css_text = "section { page-break-before: always; font-style: italic } h2 { all: inherit }";
     let style = style_of(css_text, "<section><h2 ask></h2></section>");

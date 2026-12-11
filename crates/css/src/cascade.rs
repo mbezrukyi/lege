@@ -60,6 +60,7 @@ pub struct Style {
     pub is_visible: bool,
     pub starts_new_page: bool,
     pub ends_its_page: bool,
+    pub has_height: bool,
     weight: u16,
 }
 
@@ -97,6 +98,7 @@ impl Default for Style {
             is_visible: true,
             starts_new_page: false,
             ends_its_page: false,
+            has_height: false,
             weight: NORMAL_WEIGHT,
         }
     }
@@ -178,6 +180,11 @@ impl Styles {
             ends_its_page: match winners.of(Property::BreakAfter) {
                 Some(Specified::BreaksPage(breaks_page)) => breaks_page,
                 Some(Specified::Inherit) => parent.ends_its_page,
+                _ => false,
+            },
+            has_height: match winners.of(Property::Height) {
+                Some(Specified::HasHeight(has_height)) => has_height,
+                Some(Specified::Inherit) => parent.has_height,
                 _ => false,
             },
         }
