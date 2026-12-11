@@ -70,6 +70,17 @@ fn a_click_on_a_link_follows_it() {
 }
 
 #[test]
+fn the_link_labels_grow_with_the_text_size() {
+    let mut reader = TestReader::open(BOOK);
+    reader.press("f");
+    let accent_pixels_at_the_first_text_size = reader.pixel_count_of_the_accent();
+    reader.press("escape");
+    reader.type_keys("++++");
+    reader.press("f");
+    assert!(reader.pixel_count_of_the_accent() > accent_pixels_at_the_first_text_size * 3 / 2);
+}
+
+#[test]
 fn the_link_labels_are_drawn_as_their_reference_image() {
     let mut reader = TestReader::open(BOOK);
     reader.press("f");

@@ -329,6 +329,13 @@ impl TestReader {
         self.cx.capture_screenshot(self.window.into()).unwrap()
     }
 
+    pub fn pixel_count_of_the_accent(&mut self) -> usize {
+        self.picture_of_the_window()
+            .pixels()
+            .filter(|pixel| pixel.0 == DARK_ACCENT)
+            .count()
+    }
+
     pub fn share_of_pixels_lighter_than_the_ground(&mut self) -> f32 {
         let picture = self.picture_of_the_window();
         let light = picture
@@ -380,3 +387,4 @@ const NAME_OF_THE_SPACE_KEY: &str = "space";
 const WHOLE_IN_PERCENT: f32 = 100.0;
 const DRAWS_TO_SETTLE: usize = 3;
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;
+const DARK_ACCENT: [u8; 4] = [0xd8, 0xa6, 0x57, 0xff];

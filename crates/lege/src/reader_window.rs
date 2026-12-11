@@ -543,11 +543,11 @@ fn paint_page(
 }
 
 const FIRST_FRAME: usize = 0;
-const TEXT_SIZE_OF_A_LINK_LABEL: f32 = 11.0;
-const HEIGHT_OF_A_LINK_LABEL: f32 = 15.0;
-const PADDING_AT_THE_SIDES_OF_A_LINK_LABEL: f32 = 3.0;
-const GAP_BETWEEN_A_LINK_AND_ITS_LABEL: f32 = 2.0;
-const CORNER_RADIUS_OF_A_LINK_LABEL: f32 = 2.0;
+const TEXT_SIZE_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.42;
+const HEIGHT_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.58;
+const PADDING_AT_THE_SIDES_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.2;
+const GAP_BETWEEN_A_LINK_AND_ITS_LABEL_IN_LINE_HEIGHTS: f32 = 0.08;
+const CORNER_RADIUS_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.08;
 
 fn paint_links_with_their_labels(
     page: &Page,
@@ -592,34 +592,28 @@ fn paint_link_label(
         underline: None,
         strikethrough: None,
     };
+    let line_height = last_mark_of_the_link.height.0;
+    let height = line_height * HEIGHT_OF_A_LINK_LABEL_IN_LINE_HEIGHTS;
+    let padding_at_a_side = line_height * PADDING_AT_THE_SIDES_OF_A_LINK_LABEL_IN_LINE_HEIGHTS;
     let shaped = window.text_system().shape_line(
         SharedString::new(letters),
-        px(TEXT_SIZE_OF_A_LINK_LABEL),
+        px(line_height * TEXT_SIZE_OF_A_LINK_LABEL_IN_LINE_HEIGHTS),
         &[run],
         None,
     );
     let left = last_mark_of_the_link.left.0
         + last_mark_of_the_link.width.0
-        + GAP_BETWEEN_A_LINK_AND_ITS_LABEL;
-    let top = last_mark_of_the_link.top.0
-        + (last_mark_of_the_link.height.0 - HEIGHT_OF_A_LINK_LABEL) / 2.0;
+        + line_height * GAP_BETWEEN_A_LINK_AND_ITS_LABEL_IN_LINE_HEIGHTS;
+    let top = last_mark_of_the_link.top.0 + (line_height - height) / 2.0;
     let bounds = Bounds::new(
         point(px(left), px(top)),
-        size(
-            shaped.width() + px(2.0 * PADDING_AT_THE_SIDES_OF_A_LINK_LABEL),
-            px(HEIGHT_OF_A_LINK_LABEL),
-        ),
+        size(shaped.width() + px(2.0 * padding_at_a_side), px(height)),
     );
-    window.paint_quad(fill(bounds, colours.accent).corner_radii(px(CORNER_RADIUS_OF_A_LINK_LABEL)));
-    let origin = point(px(left + PADDING_AT_THE_SIDES_OF_A_LINK_LABEL), px(top));
-    let painted = shaped.paint(
-        origin,
-        px(HEIGHT_OF_A_LINK_LABEL),
-        TextAlign::Left,
-        None,
-        window,
-        cx,
-    );
+    window.paint_quad(fill(bounds, colours.accent).corner_radii(px(
+        line_height * CORNER_RADIUS_OF_A_LINK_LABEL_IN_LINE_HEIGHTS
+    )));
+    let origin = point(px(left + padding_at_a_side), px(top));
+    let painted = shaped.paint(origin, px(height), TextAlign::Left, None, window, cx);
     if let Err(error) = painted {
         eprintln!("lege: a link label was not painted: {error}");
     }
