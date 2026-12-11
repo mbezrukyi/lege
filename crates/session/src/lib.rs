@@ -4,6 +4,7 @@ mod command;
 mod file_picker;
 mod job;
 mod jump_list;
+mod keys_box;
 mod link_labels;
 mod list_box;
 mod mark;
@@ -29,7 +30,10 @@ use layout::{Page, PageSettings, Pixels, link_at};
 use book_strip::PiecesOfTheBook;
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use chapter_lengths::{ChapterLengths, Percent};
-use command::{Bound, Command, KEY_BEFORE_THE_MARK_TO_JUMP_TO, bound_in_normal_mode};
+use command::{
+    Bound, Command, KEY_BEFORE_THE_MARK_TO_JUMP_TO, bound_in_normal_mode,
+    listed_bindings_of_normal_mode,
+};
 use file_picker::{FilePicker, folder_to_start_in};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
 use job::{
@@ -37,6 +41,8 @@ use job::{
 };
 pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
+use keys_box::ListedKeys;
+pub use keys_box::{KeysBox, KeysBoxRow, KeysOfABinding};
 pub use link_labels::LinkLabel;
 use link_labels::{AfterALetter, LinkLabels, LinkNumber};
 use list_box::{BoundInBoxMode, BoxAction, KindOfBox, ListBox, RowCounts, bound_in_box_mode};
@@ -52,7 +58,7 @@ pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
 use shown_box::{MarksOnTheStrip, entry_holding};
 use typed_command::{Meaning, Sign, TypedCommand};
 pub use visual_mode::PressCount;
-use visual_mode::{PressOfTheMouse, VisualMode};
+use visual_mode::{PressOfTheMouse, VisualMode, listed_bindings_of_visual_mode};
 
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
@@ -301,6 +307,7 @@ pub struct Session {
     message: Option<&'static str>,
     typed_command: Option<TypedCommand>,
     contents_box: Option<ListBox>,
+    keys_box: Option<ListedKeys>,
     link_labels: Option<LinkLabels>,
     visual_mode: Option<VisualMode>,
     press_of_the_mouse: Option<PressOfTheMouse>,
@@ -477,6 +484,7 @@ impl Session {
             message: None,
             typed_command: None,
             contents_box: None,
+            keys_box: None,
             link_labels: None,
             visual_mode: None,
             press_of_the_mouse: None,
@@ -682,6 +690,11 @@ impl Session {
     }
 
     fn shown_box(&self) -> Option<ShownBox<'_>> {
+        if let Some(keys_box) = &self.keys_box {
+            return Some(ShownBox::Keys(
+                keys_box.shown(self.rows_that_fit_in_a_box()),
+            ));
+        }
         if let Some(file_picker) = &self.file_picker {
             return Some(ShownBox::FilePicker(
                 file_picker.shown(self.rows_that_fit_in_a_box()),
@@ -741,8 +754,19 @@ impl Session {
         ));
     }
 
+    fn open_the_keys_box(&mut self) {
+        let rows_that_fit = self.rows_that_fit_in_a_box();
+        self.keys_box = Some(if self.visual_mode.is_some() {
+            ListedKeys::of(listed_bindings_of_visual_mode(), rows_that_fit)
+        } else {
+            ListedKeys::of(listed_bindings_of_normal_mode(), rows_that_fit)
+        });
+    }
+
     fn kind_of_the_open_box(&self) -> Option<KindOfBox> {
-        if self.file_picker.is_some() {
+        if self.keys_box.is_some() {
+            Some(KindOfBox::Keys)
+        } else if self.file_picker.is_some() {
             Some(KindOfBox::FilePicker)
         } else if self.recent_books.is_some() {
             Some(KindOfBox::RecentBooks)
@@ -754,10 +778,15 @@ impl Session {
     }
 
     fn narrowed_rows_of_the_open_box(&mut self) -> Option<&mut NarrowedRows> {
-        match (&mut self.file_picker, &mut self.recent_books) {
-            (Some(file_picker), _) => Some(&mut file_picker.rows),
-            (None, Some(recent_books)) => Some(&mut recent_books.rows),
-            (None, None) => None,
+        match (
+            &mut self.keys_box,
+            &mut self.file_picker,
+            &mut self.recent_books,
+        ) {
+            (Some(keys_box), _, _) => Some(&mut keys_box.narrowed),
+            (None, Some(file_picker), _) => Some(&mut file_picker.rows),
+            (None, None, Some(recent_books)) => Some(&mut recent_books.rows),
+            (None, None, None) => None,
         }
     }
 
@@ -771,6 +800,7 @@ impl Session {
             KindOfBox::RecentBooks if self.is_nothing_behind_recent_books() => {}
             KindOfBox::RecentBooks => self.recent_books = None,
             KindOfBox::TableOfContents => self.contents_box = None,
+            KindOfBox::Keys => self.keys_box = None,
         }
     }
 
@@ -784,6 +814,9 @@ impl Session {
             .filter(|rows| rows.is_narrowing_being_typed())
         {
             rows.press_while_narrowing(key, rows_that_fit);
+            if let Some(keys_box) = &mut self.keys_box {
+                keys_box.show_from_the_top();
+            }
             return Response::default();
         }
         if key == Key::Escape {
@@ -808,6 +841,10 @@ impl Session {
                     KindOfBox::TableOfContents => self.act_in_the_contents_box(action, count),
                     KindOfBox::RecentBooks => self.act_in_recent_books(action, count),
                     KindOfBox::FilePicker => self.act_in_the_file_picker(action, count),
+                    KindOfBox::Keys => {
+                        self.act_in_the_keys_box(action, count);
+                        Response::default()
+                    }
                 }
             }
         }
@@ -832,6 +869,24 @@ impl Session {
             &folder_to_start_in(path_of_the_open_book),
             self.rows_that_fit_in_a_box(),
         ));
+    }
+
+    fn act_in_the_keys_box(&mut self, action: BoxAction, count: Option<usize>) {
+        let rows_that_fit = self.rows_that_fit_in_a_box();
+        let Some(keys_box) = &mut self.keys_box else {
+            return;
+        };
+        match action {
+            BoxAction::Move(motion) => keys_box.scroll_by(motion, count, rows_that_fit),
+            BoxAction::Narrow => {
+                keys_box.narrowed.start_narrowing(rows_that_fit);
+                keys_box.show_from_the_top();
+            }
+            BoxAction::ChooseTheSelectedRow
+            | BoxAction::RemoveTheSelectedRow
+            | BoxAction::GoUpAFolder
+            | BoxAction::Quit => {}
+        }
     }
 
     fn act_in_recent_books(&mut self, action: BoxAction, count: Option<usize>) -> Response {
@@ -973,6 +1028,7 @@ impl Session {
         self.recent_books = None;
         self.file_picker = None;
         self.contents_box = None;
+        self.keys_box = None;
         self.link_labels = None;
         self.visual_mode = None;
         self.press_of_the_mouse = None;
@@ -1169,14 +1225,6 @@ impl Session {
     fn press_in_normal_mode(&mut self, key: Key) -> Response {
         if key == Key::Escape {
             self.drop_the_pending_key_and_the_count();
-            if let Some(search) = self
-                .open_book
-                .as_mut()
-                .and_then(|open_book| open_book.search.as_mut())
-            {
-                search.are_matches_marked = false;
-            }
-            return Response::default();
         }
         if self.takes_as_a_digit_of_the_count(key) {
             return Response::default();
@@ -1329,6 +1377,20 @@ impl Session {
             }
             Command::OpenFilePicker => {
                 self.open_the_file_picker();
+                Response::default()
+            }
+            Command::OpenKeysBox => {
+                self.open_the_keys_box();
+                Response::default()
+            }
+            Command::Clear => {
+                if let Some(search) = self
+                    .open_book
+                    .as_mut()
+                    .and_then(|open_book| open_book.search.as_mut())
+                {
+                    search.are_matches_marked = false;
+                }
                 Response::default()
             }
             Command::Open(typed_path) => self.open_the_typed_path(&typed_path)?,

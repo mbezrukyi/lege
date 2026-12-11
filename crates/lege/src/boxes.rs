@@ -1,7 +1,8 @@
 use gpui::{Div, Hsla, ParentElement, SharedString, Styled, div, px};
 use session::{
-    BookStrip, ContentsRow, FilePickerBox, FileRow, KindOfFile, Narrowing, PositionBox,
-    RecentBookRow, RecentBooksBox, ShownBox, StateMark, TableOfContents,
+    BookStrip, ContentsRow, FilePickerBox, FileRow, KeysBox, KeysBoxRow, KeysOfABinding,
+    KindOfFile, Narrowing, PositionBox, RecentBookRow, RecentBooksBox, ShownBox, StateMark,
+    TableOfContents,
 };
 
 use crate::icons::{ColoursOfAnIcon, Icon, drawn};
@@ -25,6 +26,12 @@ const HALF_THE_WIDTH_OF_A_MARK: f32 = 3.0;
 const SIGN_OF_PERCENT: char = '%';
 const GAP_BETWEEN_AN_ICON_AND_A_NAME: f32 = 10.0;
 const WHOLE_BOOK_IN_PERCENT: f32 = 100.0;
+const WIDTH_OF_THE_KEYS_OF_A_ROW: f32 = 136.0;
+const GAP_BETWEEN_TWO_KEYS: f32 = 6.0;
+const HEIGHT_OF_THE_SQUARE_OF_A_KEY: f32 = 20.0;
+const PADDING_AT_THE_SIDES_OF_A_KEY: f32 = 5.0;
+const TEXT_SIZE_OF_A_KEY: f32 = 12.0;
+const WORD_FOR_THE_LETTER_OF_A_MARK: &str = "letter";
 
 pub(crate) fn box_over_the_dimmed_page(
     shown_box: ShownBox<'_>,
@@ -44,6 +51,7 @@ pub(crate) fn box_over_the_dimmed_page(
         }
         ShownBox::RecentBooks(recent_books) => parts_of_recent_books(&recent_books, colours),
         ShownBox::FilePicker(file_picker) => parts_of_the_file_picker(&file_picker, colours),
+        ShownBox::Keys(keys_box) => parts_of_the_keys_box(&keys_box, colours),
     };
     div()
         .absolute()
@@ -220,6 +228,77 @@ fn parts_of_the_file_picker(file_picker: &FilePickerBox<'_>, colours: &Colours) 
             .shown_rows
             .iter()
             .map(|row| row_of_the_file_picker(row, colours)),
+    );
+    parts
+}
+
+fn square_of_a_key(keys: &KeysOfABinding, colours: &Colours) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(HEIGHT_OF_THE_SQUARE_OF_A_KEY))
+        .min_w(px(HEIGHT_OF_THE_SQUARE_OF_A_KEY))
+        .px(px(PADDING_AT_THE_SIDES_OF_A_KEY))
+        .border_1()
+        .border_color(colours.hairline)
+        .text_size(px(TEXT_SIZE_OF_A_KEY))
+        .child(SharedString::new(keys.in_the_square.as_str()))
+}
+
+fn row_of_the_keys_box(row: &KeysBoxRow<'_>, colours: &Colours) -> Div {
+    let row_of_the_box = div()
+        .flex()
+        .items_center()
+        .h(height_of_a_row())
+        .px(px(PADDING_AT_THE_SIDES_OF_A_BOX));
+    match row {
+        KeysBoxRow::GroupName(name) => row_of_the_box
+            .text_color(colours.grey_text)
+            .child(SharedString::new(*name)),
+        KeysBoxRow::Keys {
+            keys,
+            what_the_keys_do,
+        } => {
+            let squares_and_words = keys.iter().flat_map(|keys_of_a_binding| {
+                let word_for_the_letter = keys_of_a_binding
+                    .is_followed_by_the_letter_of_a_mark
+                    .then(|| {
+                        div()
+                            .flex_none()
+                            .text_color(colours.grey_text)
+                            .child(WORD_FOR_THE_LETTER_OF_A_MARK)
+                    });
+                std::iter::once(square_of_a_key(keys_of_a_binding, colours))
+                    .chain(word_for_the_letter)
+            });
+            row_of_the_box
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(GAP_BETWEEN_TWO_KEYS))
+                        .w(px(WIDTH_OF_THE_KEYS_OF_A_ROW))
+                        .children(squares_and_words),
+                )
+                .child(name_of_a_row(what_the_keys_do))
+        }
+    }
+}
+
+fn parts_of_the_keys_box(keys_box: &KeysBox<'_>, colours: &Colours) -> Vec<Div> {
+    let mut parts: Vec<Div> = keys_box
+        .narrowing
+        .map(|narrowing| line_of_the_narrowing(narrowing, colours))
+        .into_iter()
+        .collect();
+    parts.extend(
+        keys_box
+            .shown_rows
+            .iter()
+            .map(|row| row_of_the_keys_box(row, colours)),
     );
     parts
 }

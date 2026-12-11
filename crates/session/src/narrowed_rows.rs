@@ -129,6 +129,10 @@ impl NarrowedRows {
         }
     }
 
+    pub(crate) fn rows_left(&self) -> &[IndexInTheWholeList] {
+        &self.rows_left
+    }
+
     pub(crate) fn selected(&self) -> Option<IndexInTheWholeList> {
         self.rows_left.get(self.list_box.selected()).copied()
     }

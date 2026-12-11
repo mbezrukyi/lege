@@ -33,6 +33,7 @@ pub(crate) enum KindOfBox {
     TableOfContents,
     RecentBooks,
     FilePicker,
+    Keys,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,8 +53,18 @@ const EVERY_BOX: &[KindOfBox] = &[
     KindOfBox::TableOfContents,
     KindOfBox::RecentBooks,
     KindOfBox::FilePicker,
+    KindOfBox::Keys,
 ];
-const BOXES_THAT_NARROW: &[KindOfBox] = &[KindOfBox::RecentBooks, KindOfBox::FilePicker];
+const BOXES_WITH_ROWS_TO_CHOOSE: &[KindOfBox] = &[
+    KindOfBox::TableOfContents,
+    KindOfBox::RecentBooks,
+    KindOfBox::FilePicker,
+];
+const BOXES_THAT_NARROW: &[KindOfBox] = &[
+    KindOfBox::RecentBooks,
+    KindOfBox::FilePicker,
+    KindOfBox::Keys,
+];
 
 const BINDINGS_OF_BOX_MODE: [BoxBinding; 12] = [
     BoxBinding {
@@ -89,7 +100,7 @@ const BINDINGS_OF_BOX_MODE: [BoxBinding; 12] = [
     BoxBinding {
         keys: &[Key::Enter],
         action: BoxAction::ChooseTheSelectedRow,
-        boxes: EVERY_BOX,
+        boxes: BOXES_WITH_ROWS_TO_CHOOSE,
     },
     BoxBinding {
         keys: &[Key::Character('/')],

@@ -205,9 +205,13 @@ fn shown_rows_of_the_table_of_contents(reader: &Reader) -> Vec<String> {
                 format!("{sign_of_the_selection}{}", row.name)
             })
             .collect(),
-        Some(ShownBox::Position(_) | ShownBox::RecentBooks(_) | ShownBox::FilePicker(_)) | None => {
-            Vec::new()
-        }
+        Some(
+            ShownBox::Position(_)
+            | ShownBox::RecentBooks(_)
+            | ShownBox::FilePicker(_)
+            | ShownBox::Keys(_),
+        )
+        | None => Vec::new(),
     }
 }
 
@@ -854,7 +858,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut reader = Reader::open();
     reader.press(":");
     let mut walked = Vec::new();
-    for _ in 0..27 {
+    for _ in 0..28 {
         reader.press_key(Key::Tab);
         walked.push(reader.command_box());
     }
@@ -867,6 +871,7 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[end]",
             ":[forward]",
             ":[jump]",
+            ":[keys]",
             ":[larger]",
             ":[links]",
             ":[mark]",

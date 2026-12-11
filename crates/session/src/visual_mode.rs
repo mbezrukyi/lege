@@ -4,6 +4,7 @@ use content::{ChapterIndex, CharacterCount, Place};
 use layout::{word_at, word_nearest_to};
 
 use crate::job::{DragNumber, Job, Landing, WordUnderThePointer, Work};
+use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::search::Match;
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 use crate::typed_command::{Sign, TypedCommand};
@@ -49,40 +50,159 @@ enum ActionOfVisualMode {
     OpenSearchBox,
     NextMatch,
     PreviousMatch,
+    Leave,
+    OpenKeysBox,
 }
 
 const PRESSES_OF_A_CLICK: PressCount = PressCount(1);
 const PRESSES_OF_A_DOUBLE_CLICK: PressCount = PressCount(2);
 
-static BINDINGS_OF_VISUAL_MODE: [(char, ActionOfVisualMode); 18] = [
-    ('h', ActionOfVisualMode::Move(Motion::PreviousCharacter)),
-    ('l', ActionOfVisualMode::Move(Motion::NextCharacter)),
-    ('w', ActionOfVisualMode::Move(Motion::NextWord)),
-    ('b', ActionOfVisualMode::Move(Motion::PreviousWord)),
-    ('e', ActionOfVisualMode::Move(Motion::EndOfWord)),
-    ('j', ActionOfVisualMode::Move(Motion::NextLine)),
-    ('k', ActionOfVisualMode::Move(Motion::PreviousLine)),
-    ('0', ActionOfVisualMode::Move(Motion::StartOfLine)),
-    ('$', ActionOfVisualMode::Move(Motion::EndOfLine)),
-    ('{', ActionOfVisualMode::Move(Motion::PreviousParagraph)),
-    ('}', ActionOfVisualMode::Move(Motion::NextParagraph)),
-    ('/', ActionOfVisualMode::OpenSearchBox),
-    ('n', ActionOfVisualMode::NextMatch),
-    ('N', ActionOfVisualMode::PreviousMatch),
-    ('v', ActionOfVisualMode::Select(SelectionKind::ByCharacter)),
-    ('V', ActionOfVisualMode::Select(SelectionKind::ByLine)),
-    ('o', ActionOfVisualMode::GoToTheOtherEnd),
-    ('y', ActionOfVisualMode::CopyAndLeave),
+const fn listed(group: Group, what_the_keys_do: &'static str) -> Option<ListedAs> {
+    Some(ListedAs {
+        group,
+        what_the_keys_do,
+    })
+}
+
+const BY_CHARACTER: Option<ListedAs> = listed(Group::Cursor, "character");
+const BY_WORD: Option<ListedAs> = listed(Group::Cursor, "word");
+const BY_LINE: Option<ListedAs> = listed(Group::Cursor, "line");
+const TO_THE_ENDS_OF_THE_LINE: Option<ListedAs> = listed(Group::Cursor, "ends of the line");
+const BY_PARAGRAPH: Option<ListedAs> = listed(Group::Cursor, "paragraph");
+const SEARCH: Option<ListedAs> = listed(Group::Cursor, "search");
+const SELECT_BY_CHARACTER: Option<ListedAs> = listed(Group::Selection, "select by character");
+const SELECT_BY_LINE: Option<ListedAs> = listed(Group::Selection, "select by line");
+const OTHER_END: Option<ListedAs> = listed(Group::Selection, "other end");
+const COPY_AND_LEAVE: Option<ListedAs> = listed(Group::Selection, "copy and leave");
+const LEAVE: Option<ListedAs> = listed(Group::Selection, "leave");
+const NOT_LISTED: Option<ListedAs> = None;
+
+struct BindingOfVisualMode {
+    key: Key,
+    action: ActionOfVisualMode,
+    listed_as: Option<ListedAs>,
+}
+
+static BINDINGS_OF_VISUAL_MODE: [BindingOfVisualMode; 20] = [
+    BindingOfVisualMode {
+        key: Key::Character('h'),
+        action: ActionOfVisualMode::Move(Motion::PreviousCharacter),
+        listed_as: BY_CHARACTER,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('l'),
+        action: ActionOfVisualMode::Move(Motion::NextCharacter),
+        listed_as: BY_CHARACTER,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('w'),
+        action: ActionOfVisualMode::Move(Motion::NextWord),
+        listed_as: BY_WORD,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('b'),
+        action: ActionOfVisualMode::Move(Motion::PreviousWord),
+        listed_as: BY_WORD,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('e'),
+        action: ActionOfVisualMode::Move(Motion::EndOfWord),
+        listed_as: BY_WORD,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('j'),
+        action: ActionOfVisualMode::Move(Motion::NextLine),
+        listed_as: BY_LINE,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('k'),
+        action: ActionOfVisualMode::Move(Motion::PreviousLine),
+        listed_as: BY_LINE,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('0'),
+        action: ActionOfVisualMode::Move(Motion::StartOfLine),
+        listed_as: TO_THE_ENDS_OF_THE_LINE,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('$'),
+        action: ActionOfVisualMode::Move(Motion::EndOfLine),
+        listed_as: TO_THE_ENDS_OF_THE_LINE,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('{'),
+        action: ActionOfVisualMode::Move(Motion::PreviousParagraph),
+        listed_as: BY_PARAGRAPH,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('}'),
+        action: ActionOfVisualMode::Move(Motion::NextParagraph),
+        listed_as: BY_PARAGRAPH,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('/'),
+        action: ActionOfVisualMode::OpenSearchBox,
+        listed_as: SEARCH,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('n'),
+        action: ActionOfVisualMode::NextMatch,
+        listed_as: SEARCH,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('N'),
+        action: ActionOfVisualMode::PreviousMatch,
+        listed_as: SEARCH,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('v'),
+        action: ActionOfVisualMode::Select(SelectionKind::ByCharacter),
+        listed_as: SELECT_BY_CHARACTER,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('V'),
+        action: ActionOfVisualMode::Select(SelectionKind::ByLine),
+        listed_as: SELECT_BY_LINE,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('o'),
+        action: ActionOfVisualMode::GoToTheOtherEnd,
+        listed_as: OTHER_END,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('y'),
+        action: ActionOfVisualMode::CopyAndLeave,
+        listed_as: COPY_AND_LEAVE,
+    },
+    BindingOfVisualMode {
+        key: Key::Escape,
+        action: ActionOfVisualMode::Leave,
+        listed_as: LEAVE,
+    },
+    BindingOfVisualMode {
+        key: Key::Character('?'),
+        action: ActionOfVisualMode::OpenKeysBox,
+        listed_as: NOT_LISTED,
+    },
 ];
 
 fn bound_in_visual_mode(key: Key) -> Option<ActionOfVisualMode> {
-    let Key::Character(character) = key else {
-        return None;
-    };
     BINDINGS_OF_VISUAL_MODE
         .iter()
-        .find(|(character_of_binding, _)| *character_of_binding == character)
-        .map(|(_, action)| *action)
+        .find(|binding| binding.key == key)
+        .map(|binding| binding.action)
+}
+
+pub(crate) fn listed_bindings_of_visual_mode() -> impl Iterator<Item = ListedBinding> {
+    BINDINGS_OF_VISUAL_MODE.iter().filter_map(|binding| {
+        Some(ListedBinding {
+            keys: KeysOfABinding {
+                in_the_square: name_of(binding.key),
+                is_followed_by_the_letter_of_a_mark: false,
+            },
+            listed_as: binding.listed_as?,
+        })
+    })
 }
 
 fn one_character_at(place: Place) -> Range<CharacterCount> {
@@ -268,11 +388,6 @@ impl Session {
     }
 
     pub(crate) fn press_in_visual_mode(&mut self, key: Key) -> Response {
-        if key == Key::Escape {
-            self.visual_mode = None;
-            self.drop_the_pending_key_and_the_count();
-            return Response::default();
-        }
         if self.takes_as_a_digit_of_the_count(key) {
             return Response::default();
         }
@@ -297,6 +412,14 @@ impl Session {
             }
             ActionOfVisualMode::NextMatch => self.move_to_a_match(Direction::Forward, repeats),
             ActionOfVisualMode::PreviousMatch => self.move_to_a_match(Direction::Back, repeats),
+            ActionOfVisualMode::Leave => {
+                self.visual_mode = None;
+                Response::default()
+            }
+            ActionOfVisualMode::OpenKeysBox => {
+                self.open_the_keys_box();
+                Response::default()
+            }
         }
     }
 

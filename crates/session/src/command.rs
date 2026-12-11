@@ -1,5 +1,6 @@
 use crate::Key;
 use crate::chapter_lengths::Percent;
+use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::mark::{MarkLetter, SetOfMarkLetters};
 
 const WORDS_FOR_A_WRONG_PERCENT: &str = "a percent is a number from 0 to 100";
@@ -10,6 +11,7 @@ pub(crate) const KEY_BEFORE_THE_MARK_TO_JUMP_TO: Key = Key::Character('\'');
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
     Back,
+    Clear,
     DeleteMarks(SetOfMarkLetters),
     End,
     Forward,
@@ -21,6 +23,7 @@ pub(crate) enum Command {
     Open(String),
     OpenContents,
     OpenFilePicker,
+    OpenKeysBox,
     OpenRecentBooks,
     Percent(Percent),
     PreviousChapter,
@@ -50,7 +53,7 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 26] = [
+pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 27] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
@@ -74,6 +77,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 26] = [
     NamedCommand {
         name: "jump",
         takes: Takes::Argument(jump_to_mark),
+    },
+    NamedCommand {
+        name: "keys",
+        takes: Takes::NoArgument(Command::OpenKeysBox),
     },
     NamedCommand {
         name: "larger",
@@ -222,7 +229,40 @@ enum Runs {
 struct Binding {
     keys: &'static [KeyOfBinding],
     runs: Runs,
+    listed_as: ListedAs,
 }
+
+const fn listed(group: Group, what_the_keys_do: &'static str) -> ListedAs {
+    ListedAs {
+        group,
+        what_the_keys_do,
+    }
+}
+
+const SIGN_OF_A_COUNT: char = 'N';
+const NEXT_AND_PREVIOUS_PAGE: ListedAs = listed(Group::Pages, "next, previous page");
+const START_AND_END_OF_THE_BOOK: ListedAs = listed(Group::Pages, "start, end of the book");
+const NEXT_AND_PREVIOUS_CHAPTER: ListedAs = listed(Group::Pages, "next, previous chapter");
+const PERCENT_OF_THE_BOOK: ListedAs = listed(Group::Pages, "percent of the book");
+const SEARCH: ListedAs = listed(Group::Search, "search");
+const NEXT_AND_PREVIOUS_MATCH: ListedAs = listed(Group::Search, "next, previous match");
+const FOLLOW_A_LINK: ListedAs = listed(Group::Jumps, "follow a link");
+const BACK_AND_FORWARD: ListedAs = listed(Group::Jumps, "back, forward");
+const SET_A_MARK: ListedAs = listed(Group::Jumps, "set a mark");
+const JUMP_TO_A_MARK: ListedAs = listed(Group::Jumps, "jump to a mark");
+const BACK_TO_THE_PLACE_BEFORE_THE_JUMP: ListedAs =
+    listed(Group::Jumps, "back to the place before the jump");
+const TABLE_OF_CONTENTS: ListedAs = listed(Group::Boxes, "table of contents");
+const RECENT_BOOKS: ListedAs = listed(Group::Boxes, "recent books");
+const OPEN_A_FILE: ListedAs = listed(Group::Boxes, "open a file");
+const POSITION: ListedAs = listed(Group::Boxes, "position");
+const COMMAND: ListedAs = listed(Group::Boxes, "command");
+const KEYS: ListedAs = listed(Group::Boxes, "keys");
+const LARGER_AND_SMALLER_TEXT: ListedAs = listed(Group::Look, "larger, smaller text");
+const SWITCH_THE_THEME: ListedAs = listed(Group::Look, "switch the theme");
+const VISUAL_MODE: ListedAs = listed(Group::Other, "visual mode");
+const CLEAR: ListedAs = listed(Group::Other, "clear");
+const QUIT: ListedAs = listed(Group::Other, "quit");
 
 const fn character(character: char) -> KeyOfBinding {
     KeyOfBinding::Exactly(Key::Character(character))
@@ -232,62 +272,76 @@ const fn control(character: char) -> KeyOfBinding {
     KeyOfBinding::Exactly(Key::Control(character))
 }
 
-static BINDINGS_OF_NORMAL_MODE: [Binding; 26] = [
+static BINDINGS_OF_NORMAL_MODE: [Binding; 28] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
+        listed_as: NEXT_AND_PREVIOUS_PAGE,
     },
     Binding {
         keys: &[character('k')],
         runs: Runs::Command(Command::PreviousPage),
+        listed_as: NEXT_AND_PREVIOUS_PAGE,
     },
     Binding {
         keys: &[character('g'), character('g')],
         runs: Runs::Command(Command::Start),
+        listed_as: START_AND_END_OF_THE_BOOK,
     },
     Binding {
         keys: &[character('G')],
         runs: Runs::Command(Command::End),
+        listed_as: START_AND_END_OF_THE_BOOK,
     },
     Binding {
         keys: &[character(']'), character(']')],
         runs: Runs::Command(Command::NextChapter),
+        listed_as: NEXT_AND_PREVIOUS_CHAPTER,
     },
     Binding {
         keys: &[character('['), character('[')],
         runs: Runs::Command(Command::PreviousChapter),
+        listed_as: NEXT_AND_PREVIOUS_CHAPTER,
     },
     Binding {
         keys: &[character('%')],
         runs: Runs::PercentOfTheCount,
+        listed_as: PERCENT_OF_THE_BOOK,
     },
     Binding {
         keys: &[character('/')],
         runs: Runs::Command(Command::OpenSearchBox),
+        listed_as: SEARCH,
     },
     Binding {
         keys: &[character('n')],
         runs: Runs::Command(Command::NextMatch),
+        listed_as: NEXT_AND_PREVIOUS_MATCH,
     },
     Binding {
         keys: &[character('N')],
         runs: Runs::Command(Command::PreviousMatch),
+        listed_as: NEXT_AND_PREVIOUS_MATCH,
     },
     Binding {
         keys: &[character('f')],
         runs: Runs::Command(Command::ShowLinkLabels),
+        listed_as: FOLLOW_A_LINK,
     },
     Binding {
         keys: &[control('o')],
         runs: Runs::Command(Command::Back),
+        listed_as: BACK_AND_FORWARD,
     },
     Binding {
         keys: &[control('i')],
         runs: Runs::Command(Command::Forward),
+        listed_as: BACK_AND_FORWARD,
     },
     Binding {
         keys: &[character('m'), KeyOfBinding::LetterOfAMark],
         runs: Runs::CommandOfTheLetter(Command::SetMark),
+        listed_as: SET_A_MARK,
     },
     Binding {
         keys: &[
@@ -295,50 +349,72 @@ static BINDINGS_OF_NORMAL_MODE: [Binding; 26] = [
             KeyOfBinding::LetterOfAMark,
         ],
         runs: Runs::CommandOfTheLetter(Command::JumpToMark),
+        listed_as: JUMP_TO_A_MARK,
     },
     Binding {
         keys: &[character('\''), character('\'')],
         runs: Runs::Command(Command::Return),
+        listed_as: BACK_TO_THE_PLACE_BEFORE_THE_JUMP,
     },
     Binding {
         keys: &[character('t')],
         runs: Runs::Command(Command::OpenContents),
+        listed_as: TABLE_OF_CONTENTS,
     },
     Binding {
         keys: &[character('b')],
         runs: Runs::Command(Command::OpenRecentBooks),
+        listed_as: RECENT_BOOKS,
     },
     Binding {
         keys: &[character('o')],
         runs: Runs::Command(Command::OpenFilePicker),
+        listed_as: OPEN_A_FILE,
     },
     Binding {
         keys: &[control('g')],
         runs: Runs::Command(Command::ShowPosition),
+        listed_as: POSITION,
     },
     Binding {
         keys: &[character(':')],
         runs: Runs::Command(Command::OpenCommandBox),
+        listed_as: COMMAND,
+    },
+    Binding {
+        keys: &[character('?')],
+        runs: Runs::Command(Command::OpenKeysBox),
+        listed_as: KEYS,
     },
     Binding {
         keys: &[character('+')],
         runs: Runs::Command(Command::Larger),
+        listed_as: LARGER_AND_SMALLER_TEXT,
     },
     Binding {
         keys: &[character('-')],
         runs: Runs::Command(Command::Smaller),
+        listed_as: LARGER_AND_SMALLER_TEXT,
     },
     Binding {
         keys: &[control('r')],
         runs: Runs::Command(Command::SwitchTheme),
+        listed_as: SWITCH_THE_THEME,
     },
     Binding {
         keys: &[character('v')],
         runs: Runs::Command(Command::Visual),
+        listed_as: VISUAL_MODE,
+    },
+    Binding {
+        keys: &[KeyOfBinding::Exactly(Key::Escape)],
+        runs: Runs::Command(Command::Clear),
+        listed_as: CLEAR,
     },
     Binding {
         keys: &[character('q')],
         runs: Runs::Command(Command::Quit),
+        listed_as: QUIT,
     },
 ];
 
@@ -387,6 +463,33 @@ impl Binding {
             Runs::PercentOfTheCount => count.and_then(Percent::of).map(Command::Percent),
         }
     }
+}
+
+impl Binding {
+    fn listed(&self) -> ListedBinding {
+        let mut in_the_square = String::new();
+        if matches!(self.runs, Runs::PercentOfTheCount) {
+            in_the_square.push(SIGN_OF_A_COUNT);
+        }
+        let mut is_followed_by_the_letter_of_a_mark = false;
+        for key_of_binding in self.keys {
+            match key_of_binding {
+                KeyOfBinding::Exactly(key) => in_the_square.push_str(&name_of(*key)),
+                KeyOfBinding::LetterOfAMark => is_followed_by_the_letter_of_a_mark = true,
+            }
+        }
+        ListedBinding {
+            keys: KeysOfABinding {
+                in_the_square,
+                is_followed_by_the_letter_of_a_mark,
+            },
+            listed_as: self.listed_as,
+        }
+    }
+}
+
+pub(crate) fn listed_bindings_of_normal_mode() -> impl Iterator<Item = ListedBinding> {
+    BINDINGS_OF_NORMAL_MODE.iter().map(Binding::listed)
 }
 
 pub(crate) fn bound_in_normal_mode(keys: &[Key], count: Option<usize>) -> Bound {

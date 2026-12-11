@@ -4,6 +4,7 @@ use content::{ChapterIndex, CharacterCount, Place};
 use crate::OpenBook;
 use crate::book_strip::{BookStrip, PieceIndex};
 use crate::file_picker::FilePickerBox;
+use crate::keys_box::KeysBox;
 use crate::list_box::{ListBox, RowCounts};
 use crate::recent_books::RecentBooksBox;
 
@@ -15,6 +16,7 @@ pub enum ShownBox<'a> {
     Position(PositionBox<'a>),
     RecentBooks(RecentBooksBox<'a>),
     FilePicker(FilePickerBox<'a>),
+    Keys(KeysBox<'a>),
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -11,7 +11,8 @@ use gpui::{
 use image::RgbaImage;
 use lege::ReaderWindow;
 use session::{
-    BookStrip, CommandBox, KindOfFile, Narrowing, Session, ShownBox, Start, StateMark, Theme, Time,
+    BookStrip, CommandBox, KeysBoxRow, KindOfFile, Narrowing, Session, ShownBox, Start, StateMark,
+    Theme, Time,
 };
 
 use crate::{test_book, test_folder};
@@ -363,6 +364,42 @@ impl TestReader {
                                     KindOfFile::Book => "",
                                 }
                             ));
+                        }
+                    }
+                    Some(ShownBox::Keys(keys_box)) => {
+                        words.push_str("keys box\n");
+                        words.push_str(&words_of_the_narrowing(keys_box.narrowing));
+                        for row in &keys_box.shown_rows {
+                            match row {
+                                KeysBoxRow::GroupName(name) => {
+                                    words.push_str(&format!("{name}\n"));
+                                }
+                                KeysBoxRow::Keys {
+                                    keys,
+                                    what_the_keys_do,
+                                } => {
+                                    let squares: Vec<String> = keys
+                                        .iter()
+                                        .map(|keys_of_a_binding| {
+                                            format!(
+                                                "[{}]{}",
+                                                keys_of_a_binding.in_the_square,
+                                                if keys_of_a_binding
+                                                    .is_followed_by_the_letter_of_a_mark
+                                                {
+                                                    " letter"
+                                                } else {
+                                                    ""
+                                                }
+                                            )
+                                        })
+                                        .collect();
+                                    words.push_str(&format!(
+                                        "  {}  {what_the_keys_do}\n",
+                                        squares.join(" ")
+                                    ));
+                                }
+                            }
                         }
                     }
                     None => {}
