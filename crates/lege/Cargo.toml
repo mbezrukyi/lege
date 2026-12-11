@@ -18,6 +18,7 @@ gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_wgpu = { workspace = true, features = ["test-support"] }
 image.workspace = true
 insta.workspace = true
+x11rb.workspace = true
 zip.workspace = true
 
 [lints]

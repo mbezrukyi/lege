@@ -3007,6 +3007,7 @@ dependencies = [
  "insta",
  "layout",
  "session",
+ "x11rb",
  "zip",
 ]
 
