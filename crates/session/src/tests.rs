@@ -10,8 +10,8 @@ use layout::{FixedWidthMeasurer, Pixels};
 
 use crate::saved_state::SavedState;
 use crate::{
-    CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, Response, Session, ShownBox, Start,
-    Theme, Time, WindowSize,
+    CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel, NotchCount,
+    Response, Session, ShownBox, Start, Theme, Time, WheelDirection, WindowSize,
 };
 
 const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
@@ -137,6 +137,14 @@ impl Reader {
 
     fn text_size(&self) -> Pixels {
         self.session.text_size
+    }
+
+    fn turn_the_wheel(&mut self, direction: WheelDirection, held_key: KeyHeldWithTheWheel) {
+        self.send(Event::WheelTurned {
+            direction,
+            notches: NotchCount(1),
+            held_key,
+        });
     }
 
     fn press_key(&mut self, key: Key) -> Response {
@@ -2804,4 +2812,54 @@ fn a_font_of_the_system_is_taken_and_a_font_it_lacks_falls_back_to_the_shipped_f
         error_in_the_command_box(&session),
         Some("config.toml line 2: the system has no font No Such Font")
     );
+}
+
+#[test]
+fn one_notch_of_the_wheel_turns_one_page() {
+    let mut reader = Reader::open();
+    let first_page = reader.lines();
+    reader.press("j");
+    let second_page = reader.lines();
+    reader.press("k");
+    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    assert_eq!(reader.lines(), second_page);
+    reader.turn_the_wheel(WheelDirection::AwayFromTheUser, KeyHeldWithTheWheel::None);
+    assert_eq!(reader.lines(), first_page);
+}
+
+#[test]
+fn several_notches_of_the_wheel_turn_as_many_pages() {
+    let mut reader = Reader::open();
+    reader.press("jj");
+    let third_page = reader.lines();
+    reader.press("kk");
+    reader.send(Event::WheelTurned {
+        direction: WheelDirection::TowardsTheUser,
+        notches: NotchCount(2),
+        held_key: KeyHeldWithTheWheel::None,
+    });
+    assert_eq!(reader.lines(), third_page);
+}
+
+#[test]
+fn the_wheel_with_control_changes_the_text_size_as_plus_and_minus_do() {
+    let mut reader = Reader::open();
+    reader.turn_the_wheel(
+        WheelDirection::AwayFromTheUser,
+        KeyHeldWithTheWheel::Control,
+    );
+    assert_eq!(reader.text_size(), Pixels(20.0));
+    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::Control);
+    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::Control);
+    assert_eq!(reader.text_size(), Pixels(16.0));
+}
+
+#[test]
+fn the_wheel_turns_no_page_under_a_box() {
+    let mut reader = Reader::open_book("nested-contents");
+    let page = reader.lines();
+    reader.press("t");
+    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    reader.press_key(Key::Escape);
+    assert_eq!(reader.lines(), page);
 }

@@ -186,8 +186,28 @@ pub struct PointInTheWindow {
     pub top: Pixels,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WheelDirection {
+    TowardsTheUser,
+    AwayFromTheUser,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyHeldWithTheWheel {
+    None,
+    Control,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotchCount(pub usize);
+
 pub enum Event {
     Key(Key),
+    WheelTurned {
+        direction: WheelDirection,
+        notches: NotchCount,
+        held_key: KeyHeldWithTheWheel,
+    },
     MousePressed {
         point: PointInTheWindow,
         press_count: PressCount,
@@ -640,6 +660,11 @@ impl Session {
             Event::MousePressed { point, press_count } => self.press_the_mouse(point, press_count),
             Event::MouseMovedWhilePressed(point) => self.move_the_pressed_mouse(point),
             Event::MouseReleased(point) => self.release_the_mouse(point),
+            Event::WheelTurned {
+                direction,
+                notches,
+                held_key,
+            } => self.turn_the_wheel(direction, notches, held_key),
             Event::CloseRequested => Response {
                 should_quit: true,
                 ..Response::default()
@@ -1787,6 +1812,36 @@ impl Session {
             None => &self.open_book.as_ref()?.book,
         };
         Some(Pictures { book: book.clone() })
+    }
+
+    fn turn_the_wheel(
+        &mut self,
+        direction: WheelDirection,
+        NotchCount(notches): NotchCount,
+        held_key: KeyHeldWithTheWheel,
+    ) -> Response {
+        let is_normal_mode = self.typed_command.is_none()
+            && self.kind_of_the_open_box().is_none()
+            && self.link_labels.is_none()
+            && self.visual_mode.is_none();
+        if !is_normal_mode {
+            return Response::default();
+        }
+        let change_of_the_text_size = TEXT_SIZE_STEP.0 * notches as f32;
+        match (held_key, direction) {
+            (KeyHeldWithTheWheel::None, WheelDirection::TowardsTheUser) => {
+                self.turn_forward(PageCount(notches))
+            }
+            (KeyHeldWithTheWheel::None, WheelDirection::AwayFromTheUser) => {
+                self.turn_back(PageCount(notches))
+            }
+            (KeyHeldWithTheWheel::Control, WheelDirection::AwayFromTheUser) => {
+                self.change_text_size(Pixels(self.text_size.0 + change_of_the_text_size))
+            }
+            (KeyHeldWithTheWheel::Control, WheelDirection::TowardsTheUser) => {
+                self.change_text_size(Pixels(self.text_size.0 - change_of_the_text_size))
+            }
+        }
     }
 
     fn turn_forward(&mut self, PageCount(pages): PageCount) -> Response {

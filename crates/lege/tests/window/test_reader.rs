@@ -7,7 +7,8 @@ use std::time::{Duration, Instant, SystemTime};
 use content::CharacterCount;
 use gpui::{
     AppContext, HeadlessAppContext, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, WindowHandle, point, px, size,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
+    WindowHandle, point, px, size,
 };
 use image::RgbaImage;
 use lege::ReaderWindow;
@@ -20,6 +21,7 @@ use crate::{test_book, test_folder};
 
 const WINDOW_WIDTH: f32 = 900.0;
 const WINDOW_HEIGHT: f32 = 700.0;
+const LINES_OF_A_NOTCH_OF_THE_WHEEL: f32 = 3.0;
 const FALLBACK_FONT_FAMILY: &str = "Literata";
 const NAME_OF_THE_CONFIG_FILE: &str = "config.toml";
 
@@ -286,6 +288,31 @@ impl TestReader {
         self.cx
             .read_window(&self.window, |reader, cx| {
                 reader.read(cx).view().title.to_string()
+            })
+            .unwrap()
+    }
+
+    pub fn turn_the_wheel(&mut self, notches_away_from_the_user: f32, modifiers: Modifiers) {
+        let turned = PlatformInput::Scroll(ScrollEvent {
+            position: point(px(WINDOW_WIDTH / 2.0), px(WINDOW_HEIGHT / 2.0)),
+            delta: ScrollDelta::Lines(point(
+                0.0,
+                notches_away_from_the_user * LINES_OF_A_NOTCH_OF_THE_WHEEL,
+            )),
+            modifiers,
+            ..ScrollEvent::default()
+        });
+        self.send_mouse_events(vec![turned]);
+    }
+
+    pub fn height_of_the_tallest_line(&mut self) -> f32 {
+        self.cx
+            .read_window(&self.window, |reader, cx| {
+                let page = reader.read(cx).view().page.unwrap();
+                page.lines
+                    .iter()
+                    .map(|line| line.height.0)
+                    .fold(0.0, f32::max)
             })
             .unwrap()
     }

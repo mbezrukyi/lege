@@ -21,4 +21,5 @@ mod search;
 mod starts;
 mod test_reader;
 mod visual_mode;
+mod wheel;
 mod window_title;

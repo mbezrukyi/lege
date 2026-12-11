@@ -6,13 +6,13 @@ use content::{CharacterCount, PictureHref};
 use gpui::{
     AppContext, Bounds, ClipboardItem, ContentMask, Context, Corners, Div, FocusHandle, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Render, SharedString, Size, Styled, Task, TextAlign, TextRun,
-    Window, canvas, div, fill, font, point, px, rems, size,
+    MouseUpEvent, ParentElement, Render, ScrollDelta, ScrollEvent, SharedString, Size, Styled,
+    Task, TextAlign, TextRun, Window, canvas, div, fill, font, point, px, rems, size,
 };
 use layout::{Line, Mark, Page, Pixels, Tone, Word, marks_of};
 use session::{
-    CommandBox, Event, Key, KeyHint, LinkLabel, Match, Pictures, PointInTheWindow, PressCount,
-    Session, Time, View, WindowSize,
+    CommandBox, Event, Key, KeyHeldWithTheWheel, KeyHint, LinkLabel, Match, NotchCount, Pictures,
+    PointInTheWindow, PressCount, Session, Time, View, WheelDirection, WindowSize,
 };
 
 use crate::boxes::box_over_the_dimmed_page;
@@ -30,6 +30,7 @@ pub struct ReaderWindow {
     shown_title: String,
     clock: Clock,
     wake: Option<Task<()>>,
+    notches_of_the_wheel_not_yet_whole: f32,
 }
 
 struct Clock {
@@ -75,6 +76,7 @@ impl ReaderWindow {
                 wall_clock_at_start: SystemTime::now(),
             },
             wake: None,
+            notches_of_the_wheel_not_yet_whole: 0.0,
         }
     }
 
@@ -188,6 +190,38 @@ impl ReaderWindow {
         self.handle(released, window, cx);
     }
 
+    fn on_scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let notches_turned_away_from_the_user = match event.delta {
+            ScrollDelta::Lines(lines) => lines.y / LINES_OF_A_NOTCH,
+            ScrollDelta::Pixels(pixels) => f32::from(pixels.y) / PIXELS_OF_A_NOTCH,
+        };
+        let is_the_direction_kept =
+            notches_turned_away_from_the_user * self.notches_of_the_wheel_not_yet_whole >= 0.0;
+        if !is_the_direction_kept {
+            self.notches_of_the_wheel_not_yet_whole = 0.0;
+        }
+        self.notches_of_the_wheel_not_yet_whole += notches_turned_away_from_the_user;
+        let whole_notches = self.notches_of_the_wheel_not_yet_whole.trunc();
+        if whole_notches == 0.0 {
+            return;
+        }
+        self.notches_of_the_wheel_not_yet_whole -= whole_notches;
+        let turned = Event::WheelTurned {
+            direction: if whole_notches > 0.0 {
+                WheelDirection::AwayFromTheUser
+            } else {
+                WheelDirection::TowardsTheUser
+            },
+            notches: NotchCount(whole_notches.abs() as usize),
+            held_key: if event.modifiers.control {
+                KeyHeldWithTheWheel::Control
+            } else {
+                KeyHeldWithTheWheel::None
+            },
+        };
+        self.handle(turned, window, cx);
+    }
+
     fn follow_window_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let viewport_size = window.viewport_size();
         if self.viewport_size == Some(viewport_size) {
@@ -209,6 +243,8 @@ fn point_in_the_window(position: gpui::Point<gpui::Pixels>) -> PointInTheWindow 
     }
 }
 
+const LINES_OF_A_NOTCH: f32 = 3.0;
+const PIXELS_OF_A_NOTCH: f32 = 60.0;
 const NAME_OF_THE_ENTER_KEY: &str = "enter";
 const NAME_OF_THE_TAB_KEY: &str = "tab";
 const NAME_OF_THE_BACKSPACE_KEY: &str = "backspace";
@@ -327,6 +363,7 @@ impl Render for ReaderWindow {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_scroll(cx.listener(Self::on_scroll))
             .child(
                 canvas(
                     |_, _, _| {},
