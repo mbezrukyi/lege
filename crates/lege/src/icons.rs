@@ -7,6 +7,7 @@ use gpui::{
 
 const SIDE_OF_THE_GRID: f32 = 24.0;
 const SIDE_OF_AN_ICON: f32 = 16.0;
+const SIDE_OF_A_STATE_MARK: f32 = 14.0;
 const STROKE_OF_A_DRAWING: f32 = 1.8;
 const STROKE_OF_THE_CHECK: f32 = 2.4;
 const STROKE_OF_A_RING: f32 = 3.0;
@@ -261,10 +262,16 @@ fn paint_icon(icon: Icon, colours: ColoursOfAnIcon, bounds: Bounds<Pixels>, wind
 }
 
 pub(crate) fn drawn(icon: Icon, colours: ColoursOfAnIcon) -> Canvas<()> {
+    let side = match icon {
+        Icon::Book | Icon::Folder | Icon::Search => SIDE_OF_AN_ICON,
+        Icon::EmptyRing | Icon::RingFilledTo { .. } | Icon::Check | Icon::DashedRing => {
+            SIDE_OF_A_STATE_MARK
+        }
+    };
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| paint_icon(icon, colours, bounds, window),
     )
     .flex_none()
-    .size(px(SIDE_OF_AN_ICON))
+    .size(px(side))
 }

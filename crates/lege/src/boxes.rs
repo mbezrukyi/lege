@@ -161,14 +161,14 @@ fn line_of_the_narrowing(narrowing: Narrowing<'_>, colours: &Colours) -> Div {
 
 fn row_of_recent_books(row: &RecentBookRow<'_>, colours: &Colours) -> Div {
     let (icon, colour) = match row.state_mark {
-        StateMark::NotStarted => (Icon::EmptyRing, colours.text),
+        StateMark::NotStarted => (Icon::EmptyRing, colours.grey_text),
         StateMark::ReadTo { percent } => (
             Icon::RingFilledTo {
                 share: percent as f32 / WHOLE_BOOK_IN_PERCENT,
             },
-            colours.text,
+            colours.grey_text,
         ),
-        StateMark::Finished => (Icon::Check, colours.text),
+        StateMark::Finished => (Icon::Check, colours.grey_text),
         StateMark::Moved => (Icon::DashedRing, colours.grey_text),
     };
     row_of_a_list(row.is_selected, colours)

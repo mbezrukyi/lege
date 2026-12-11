@@ -390,3 +390,18 @@ fn the_typed_text_that_narrows_recent_books_is_drawn_as_its_reference_image() {
         &reader.picture_of_the_window(),
     );
 }
+#[test]
+fn a_book_opened_after_the_moved_last_book_was_removed_is_the_last_book_at_the_next_start() {
+    let (mut reader, shelf) = reader_of_three_books();
+    reader.press("q");
+    fs::remove_file(&shelf.no_contents).unwrap();
+    let mut started_again = reader.start_again_with(Start::LastBook);
+    started_again.type_keys("kdd");
+    started_again.press("enter");
+    assert_eq!(started_again.words_of_the_window(), "a page\n");
+    let title = started_again.title();
+    started_again.press("q");
+    let mut started_once_more = reader.start_again_with(Start::LastBook);
+    assert_eq!(started_once_more.words_of_the_window(), "a page\n");
+    assert_eq!(started_once_more.title(), title);
+}
