@@ -59,6 +59,7 @@ fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
                 height: Pixels(LINE_HEIGHT),
                 start,
                 starts_a_block,
+                height_of_a_mark: Pixels(LINE_HEIGHT),
                 words,
             });
         }

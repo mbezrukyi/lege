@@ -33,9 +33,9 @@ pub fn marks_of(
             }
             edges.map(|(left, right)| Mark {
                 left,
-                top: line.top,
+                top: line.top + (line.height - line.height_of_a_mark) / 2.0,
                 width: right - left,
-                height: line.height,
+                height: line.height_of_a_mark,
             })
         })
         .collect()

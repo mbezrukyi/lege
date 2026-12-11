@@ -26,6 +26,7 @@ fn page() -> Page {
                 height: Pixels(20.0),
                 start: CharacterCount(0),
                 starts_a_block: true,
+                height_of_a_mark: Pixels(20.0),
                 words: vec![word(100.0, "The", 0), word(120.0, "gulls", 4)],
             },
             Line {
@@ -33,6 +34,7 @@ fn page() -> Page {
                 height: Pixels(20.0),
                 start: CharacterCount(10),
                 starts_a_block: false,
+                height_of_a_mark: Pixels(20.0),
                 words: vec![word(100.0, "walked", 10)],
             },
         ],

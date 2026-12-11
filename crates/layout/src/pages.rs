@@ -58,6 +58,7 @@ pub struct Line {
     pub height: Pixels,
     pub start: CharacterCount,
     pub starts_a_block: bool,
+    pub height_of_a_mark: Pixels,
     pub words: Vec<Word>,
 }
 
@@ -99,6 +100,7 @@ struct Geometry {
     column_left: Pixels,
     column_width: Pixels,
     row_height: Pixels,
+    line_spacing: f32,
     rows_on_a_page: usize,
     first_row_top: Pixels,
 }
@@ -250,6 +252,7 @@ impl Geometry {
             column_left: (settings.window_width - column_width) / 2.0,
             column_width,
             row_height,
+            line_spacing: settings.line_spacing,
             rows_on_a_page,
             first_row_top: (settings.window_height - row_height * rows_on_a_page as f32) / 2.0,
         }
@@ -628,6 +631,7 @@ impl<'a> Flow<'a> {
             height: self.geometry.row_height,
             start,
             starts_a_block: true,
+            height_of_a_mark: self.geometry.row_height,
             words,
         }
     }
@@ -815,6 +819,11 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
                 height,
                 start,
                 starts_a_block,
+                height_of_a_mark: words
+                    .iter()
+                    .map(|word| word.style.size * geometry.line_spacing)
+                    .fold(geometry.row_height, Pixels::max)
+                    .min(height),
                 words,
             }),
             Row::Picture { picture, .. } => page.pictures.push(PlacedPicture {

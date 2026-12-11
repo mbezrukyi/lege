@@ -526,6 +526,11 @@ impl MarksOnThePage {
     }
 }
 
+fn holds(line: &Line, mark: &Mark) -> bool {
+    let middle_of_the_mark = mark.top + mark.height / 2.0;
+    line.top <= middle_of_the_mark && middle_of_the_mark < line.top + line.height
+}
+
 fn bounds_of(mark: &Mark) -> Bounds<gpui::Pixels> {
     Bounds::new(
         point(px(mark.left.0), px(mark.top.0)),
@@ -565,7 +570,7 @@ fn paint_page(
             let bounds = bounds_of(mark);
             window.paint_quad(fill(bounds, colour));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                for line in page.lines.iter().filter(|line| line.top == mark.top) {
+                for line in page.lines.iter().filter(|line| holds(line, mark)) {
                     paint_line(line, &colour_of_the_ground, window, cx);
                 }
             });
@@ -628,7 +633,7 @@ fn baseline_of_the_text(
     characters: &Range<CharacterCount>,
     window: &Window,
 ) -> Option<Baseline> {
-    let line = page.lines.iter().find(|line| line.top == mark.top)?;
+    let line = page.lines.iter().find(|line| holds(line, mark))?;
     let style = line
         .words
         .iter()
@@ -686,7 +691,7 @@ fn paint_underlines_of_the_links(
             );
             window.paint_quad(fill(bounds, colours.grey_text));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                for line in page.lines.iter().filter(|line| line.top == mark.top) {
+                for line in page.lines.iter().filter(|line| holds(line, &mark)) {
                     let words_of_the_link: Vec<Word> = line
                         .words
                         .iter()
@@ -736,7 +741,7 @@ fn paint_links_with_their_labels(
     for mark in marks_of_each_link.iter().flatten() {
         let bounds = bounds_of(mark);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for line in page.lines.iter().filter(|line| line.top == mark.top) {
+            for line in page.lines.iter().filter(|line| holds(line, mark)) {
                 paint_line(line, &colour_of_the_tone, window, cx);
             }
         });

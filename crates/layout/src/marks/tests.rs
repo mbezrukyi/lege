@@ -131,3 +131,45 @@ fn the_text_of_a_chapter_starts_where_the_layout_counts_it() {
     let starts: Vec<usize> = pages[0].lines.iter().map(|line| line.start.0).collect();
     assert_eq!(starts, [0, 7]);
 }
+
+#[test]
+fn a_mark_in_a_heading_is_as_tall_as_a_line_of_its_own_text_would_be() {
+    let chapter = Chapter {
+        anchors: Vec::new(),
+        language: None,
+        blocks: vec![
+            Block::Heading(content::Heading {
+                level: content::HeadingLevel::One,
+                alignment: Alignment::Start,
+                spans: vec![Span {
+                    text: "Gulls".to_string(),
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                }],
+            }),
+            Block::Paragraph(Paragraph {
+                alignment: Alignment::Start,
+                spans: vec![Span {
+                    text: "walked".to_string(),
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                }],
+            }),
+        ],
+    };
+    let page = lay_out(&chapter, &SETTINGS, &FixedWidthMeasurer).remove(0);
+    let mark_of = |characters: std::ops::Range<usize>| {
+        let characters = CharacterCount(characters.start)..CharacterCount(characters.end);
+        marks_of(&page, &characters, &FixedWidthMeasurer)[0]
+    };
+    let in_the_heading = mark_of(0..5);
+    let line_of_the_heading = &page.lines[0];
+    assert_eq!(line_of_the_heading.height, Pixels(40.0));
+    assert_eq!(in_the_heading.height, Pixels(32.0));
+    assert_eq!(in_the_heading.top, line_of_the_heading.top + Pixels(4.0));
+    let in_the_paragraph = mark_of(5..11);
+    assert_eq!(in_the_paragraph.height, page.lines[1].height);
+    assert_eq!(in_the_paragraph.top, page.lines[1].top);
+}
