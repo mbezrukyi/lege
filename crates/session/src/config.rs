@@ -81,16 +81,12 @@ const COLOURS_OF_A_THEME: [(&str, ColourOfATheme); 10] = [
     ("accent", |colours| &mut colours.accent),
     ("other_matches", |colours| &mut colours.other_matches),
     ("error", |colours| &mut colours.error),
-    ("epub_icon", |colours| &mut colours.book_icon),
+    ("book_icon", |colours| &mut colours.book_icon),
 ];
 const SIGN_BEFORE_A_COLOUR: char = '#';
 const DIGITS_OF_A_COLOUR: usize = 6;
 const BASE_OF_THE_DIGITS_OF_A_COLOUR: u32 = 16;
 const BASE_OF_A_DECIMAL_NUMBER: u32 = 10;
-const WIDTH_OF_AN_ENTRY_BEFORE_ITS_COMMENT: usize = 30;
-const COMMENT_OF_THE_INTERFACE_TEXT_SIZE: &str = "px, before the display's scale";
-const COMMENT_OF_THE_COLUMN_WIDTH: &str = "characters";
-const COMMENT_OF_THE_VERTICAL_MARGIN: &str = "lines";
 const WORDS_FOR_A_FILE_THAT_IS_NOT_TOML: &str = "the file is not valid TOML";
 const WORDS_FOR_A_CONFIG_FILE_THAT_CANNOT_BE_READ: &str = "cannot be read";
 
@@ -257,9 +253,6 @@ impl fmt::Display for Mistake {
 
 pub fn default_config_file() -> String {
     let settings = Settings::default();
-    let with_comment = |entry: String, comment: &str| {
-        format!("{entry:<WIDTH_OF_AN_ENTRY_BEFORE_ITS_COMMENT$}# {comment}")
-    };
     let mut lines = vec![
         format!(
             "{NAME_OF_THE_READING_FONT} = \"{}\"",
@@ -270,27 +263,18 @@ pub fn default_config_file() -> String {
             settings.interface_font.0
         ),
         format!("{NAME_OF_THE_CODE_FONT} = \"{}\"", settings.code_font.0),
-        with_comment(
-            format!(
-                "{NAME_OF_THE_INTERFACE_TEXT_SIZE} = {}",
-                settings.interface_text_size.0
-            ),
-            COMMENT_OF_THE_INTERFACE_TEXT_SIZE,
+        format!(
+            "{NAME_OF_THE_INTERFACE_TEXT_SIZE} = {}",
+            settings.interface_text_size.0
         ),
         format!("{NAME_OF_THE_LINE_SPACING} = {}", settings.line_spacing),
-        with_comment(
-            format!(
-                "{NAME_OF_THE_COLUMN_WIDTH} = {}",
-                settings.column_width_in_characters
-            ),
-            COMMENT_OF_THE_COLUMN_WIDTH,
+        format!(
+            "{NAME_OF_THE_COLUMN_WIDTH} = {}",
+            settings.column_width_in_characters
         ),
-        with_comment(
-            format!(
-                "{NAME_OF_THE_VERTICAL_MARGIN} = {}",
-                settings.vertical_margin_in_lines
-            ),
-            COMMENT_OF_THE_VERTICAL_MARGIN,
+        format!(
+            "{NAME_OF_THE_VERTICAL_MARGIN} = {}",
+            settings.vertical_margin_in_lines
         ),
     ];
     let themes = [

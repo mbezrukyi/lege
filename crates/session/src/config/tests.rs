@@ -8,10 +8,10 @@ use crate::Theme;
 const DEFAULT_CONFIG_FILE: &str = r##"reading_font = "Literata"
 interface_font = "Inter"
 code_font = "JetBrains Mono"
-interface_text_size = 14      # px, before the display's scale
+interface_text_size = 14
 line_spacing = 1.45
-column_width = 66             # characters
-vertical_margin = 2           # lines
+column_width = 66
+vertical_margin = 2
 
 [theme.dark]
 ground = "#16181c"
@@ -23,7 +23,7 @@ selected_row = "#262a32"
 accent = "#e0a458"
 other_matches = "#5c4826"
 error = "#e27d60"
-epub_icon = "#7fb0e0"
+book_icon = "#7fb0e0"
 
 [theme.light]
 ground = "#d3ccbc"
@@ -35,7 +35,7 @@ selected_row = "#b8af9b"
 accent = "#a8690a"
 other_matches = "#c9b27a"
 error = "#a23b1f"
-epub_icon = "#2f6ea8"
+book_icon = "#2f6ea8"
 "##;
 
 fn read_with_no_font_of_the_system(text: &str) -> ReadConfig {
@@ -72,7 +72,7 @@ fn every_line_of_the_default_config_file_is_read() {
         .replace("= 14", "= 16")
         .replace("1.45", "1.5")
         .replace("66", "50")
-        .replace("= 2 ", "= 3 ")
+        .replace("vertical_margin = 2", "vertical_margin = 3")
         .replace("\"#", "\"#0");
     let changed: String = changed
         .lines()
