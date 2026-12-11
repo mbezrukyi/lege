@@ -10,6 +10,7 @@ use gpui::{
 use layout::{Line, Page, Pixels};
 use session::{CommandBox, Event, Key, KeyHint, Session, Time, View, WindowSize};
 
+use crate::boxes::box_over_the_dimmed_page;
 use crate::fonts::INTERFACE_FONT_FAMILY;
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
 use crate::pictures::{LoadedPicture, decode};
@@ -230,6 +231,10 @@ impl Render for ReaderWindow {
         let command_box = view
             .command_box
             .map(|command_box| command_box_at_the_bottom_centre(command_box, &colours));
+        let window_width = window.viewport_size().width;
+        let shown_box = view
+            .shown_box
+            .map(|shown_box| box_over_the_dimmed_page(shown_box, &colours, window_width));
         let pending_key_and_count = view
             .pending_key_and_count
             .map(|shown| pending_key_in_the_bottom_right_corner(shown, &colours));
@@ -254,6 +259,7 @@ impl Render for ReaderWindow {
                 .size_full(),
             )
             .children(empty_window)
+            .children(shown_box)
             .children(command_box)
             .children(pending_key_and_count)
     }
@@ -270,7 +276,7 @@ const WIDTH_OF_THE_TEXT_CURSOR: f32 = 1.0;
 const PENDING_KEY_FROM_THE_RIGHT_EDGE: f32 = 24.0;
 const PADDING_AT_THE_SIDES_OF_THE_PENDING_KEY: f32 = 8.0;
 
-fn height_of_a_row() -> gpui::Pixels {
+pub(crate) fn height_of_a_row() -> gpui::Pixels {
     px(INTERFACE_TEXT_SIZE * HEIGHT_OF_A_ROW_IN_TEXT_SIZES)
 }
 
@@ -321,6 +327,9 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colou
                     .text_color(colours.grey_text)
                     .child(SharedString::new(rest_of_the_name)),
             ),
+        CommandBox::Message { words } => div()
+            .text_color(colours.text)
+            .child(SharedString::new(words)),
         CommandBox::Error { typed, reason } => div()
             .flex()
             .flex_1()

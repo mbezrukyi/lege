@@ -4,6 +4,7 @@ use crate::mark::{MarkLetter, SetOfMarkLetters};
 
 const WORDS_FOR_A_WRONG_PERCENT: &str = "a percent is a number from 0 to 100";
 const WORDS_FOR_A_WRONG_MARK: &str = "a mark is a letter from a to z";
+pub(crate) const KEY_BEFORE_THE_MARK_TO_JUMP_TO: Key = Key::Character('\'');
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -15,12 +16,14 @@ pub(crate) enum Command {
     Larger,
     NextChapter,
     NextPage,
+    OpenContents,
     Percent(Percent),
     PreviousChapter,
     PreviousPage,
     Quit,
     Return,
     SetMark(MarkLetter),
+    ShowPosition,
     Smaller,
     Start,
     SwitchTheme,
@@ -37,10 +40,14 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) const COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 17] = [
+pub(crate) const COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 19] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
+    },
+    NamedCommand {
+        name: "contents",
+        takes: Takes::NoArgument(Command::OpenContents),
     },
     NamedCommand {
         name: "delmarks",
@@ -77,6 +84,10 @@ pub(crate) const COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 17] = [
     NamedCommand {
         name: "percent",
         takes: Takes::Argument(percent),
+    },
+    NamedCommand {
+        name: "position",
+        takes: Takes::NoArgument(Command::ShowPosition),
     },
     NamedCommand {
         name: "previous-chapter",
@@ -169,7 +180,7 @@ const fn control(character: char) -> KeyOfBinding {
     KeyOfBinding::Exactly(Key::Control(character))
 }
 
-const BINDINGS_OF_NORMAL_MODE: [Binding; 17] = [
+const BINDINGS_OF_NORMAL_MODE: [Binding; 19] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
@@ -211,12 +222,23 @@ const BINDINGS_OF_NORMAL_MODE: [Binding; 17] = [
         runs: Runs::CommandOfTheLetter(Command::SetMark),
     },
     Binding {
-        keys: &[character('\''), KeyOfBinding::LetterOfAMark],
+        keys: &[
+            KeyOfBinding::Exactly(KEY_BEFORE_THE_MARK_TO_JUMP_TO),
+            KeyOfBinding::LetterOfAMark,
+        ],
         runs: Runs::CommandOfTheLetter(Command::JumpToMark),
     },
     Binding {
         keys: &[character('\''), character('\'')],
         runs: Runs::Command(Command::Return),
+    },
+    Binding {
+        keys: &[character('t')],
+        runs: Runs::Command(Command::OpenContents),
+    },
+    Binding {
+        keys: &[control('g')],
+        runs: Runs::Command(Command::ShowPosition),
     },
     Binding {
         keys: &[character(':')],

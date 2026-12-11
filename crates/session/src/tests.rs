@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use layout::{FixedWidthMeasurer, Pixels};
 
 use crate::saved_state::SavedState;
-use crate::{CommandBox, Event, Key, Response, Session, Start, Theme, Time, WindowSize};
+use crate::{CommandBox, Event, Key, Response, Session, ShownBox, Start, Theme, Time, WindowSize};
 
 const WINDOW: WindowSize = WindowSize {
     width: Pixels(900.0),
@@ -126,6 +126,7 @@ impl Reader {
                 typed: None,
                 reason,
             }) => format!("error: {reason}"),
+            Some(CommandBox::Message { words }) => format!("message: {words}"),
             None => "closed".to_string(),
         }
     }
@@ -182,6 +183,73 @@ impl Reader {
             assert!(turned_pages < 50, "no page starts with {first_line}");
         }
     }
+}
+
+fn shown_rows_of_the_table_of_contents(reader: &Reader) -> Vec<String> {
+    match reader.session.view().shown_box {
+        Some(ShownBox::TableOfContents(table_of_contents)) => table_of_contents
+            .shown_rows
+            .iter()
+            .map(|row| {
+                let sign_of_the_selection = if row.is_selected { "> " } else { "" };
+                format!("{sign_of_the_selection}{}", row.name)
+            })
+            .collect(),
+        Some(ShownBox::Position(_)) | None => Vec::new(),
+    }
+}
+
+#[test]
+fn the_table_of_contents_shows_only_the_rows_that_fit_in_the_window() {
+    let mut reader = Reader::open_book("nested-contents");
+    reader.send(Event::Resized(WindowSize {
+        width: Pixels(900.0),
+        height: Pixels(150.0),
+    }));
+    reader.press("t");
+    assert_eq!(
+        shown_rows_of_the_table_of_contents(&reader),
+        ["> Part One: Winter", "The Harbour", "The Crossing"]
+    );
+    reader.press("3j");
+    assert_eq!(
+        shown_rows_of_the_table_of_contents(&reader),
+        ["The Harbour", "The Crossing", "> The Tide"]
+    );
+    reader.send(Event::Resized(WindowSize {
+        width: Pixels(900.0),
+        height: Pixels(50.0),
+    }));
+    assert_eq!(shown_rows_of_the_table_of_contents(&reader), ["> The Tide"]);
+}
+
+#[test]
+fn the_position_box_has_no_percent_until_every_chapter_is_measured() {
+    let mut session = session_with_no_window("nested-contents");
+    let now = time_of_the_test();
+    session.handle(Event::Resized(WINDOW), now);
+    session.handle(Event::Key(Key::Control('g')), now);
+    let Some(ShownBox::Position(position_box)) = session.view().shown_box else {
+        panic!("the position box does not show");
+    };
+    assert_eq!(position_box.percent, None);
+    let shares: Vec<f32> = position_box
+        .book_strip
+        .pieces
+        .iter()
+        .map(|piece| piece.share_of_the_book)
+        .collect();
+    assert_eq!(shares, [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]);
+}
+
+#[test]
+fn a_chosen_entry_of_the_table_of_contents_is_a_jump() {
+    let mut reader = Reader::open_book("nested-contents");
+    reader.press("t2j");
+    reader.press_key(Key::Enter);
+    assert_eq!(reader.chapter(), 3);
+    reader.press_control('o');
+    assert_eq!(reader.chapter(), 0);
 }
 
 #[test]
@@ -769,7 +837,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut reader = Reader::open();
     reader.press(":");
     let mut walked = Vec::new();
-    for _ in 0..18 {
+    for _ in 0..20 {
         reader.press_key(Key::Tab);
         walked.push(reader.command_box());
     }
@@ -777,6 +845,7 @@ fn tab_with_nothing_typed_walks_every_command() {
         walked,
         [
             ":[back]",
+            ":[contents]",
             ":[delmarks]",
             ":[end]",
             ":[forward]",
@@ -786,6 +855,7 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[next-chapter]",
             ":[next-page]",
             ":[percent]",
+            ":[position]",
             ":[previous-chapter]",
             ":[previous-page]",
             ":[quit]",

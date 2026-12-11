@@ -4,6 +4,7 @@ mod fingerprint;
 mod open_error;
 mod tree;
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
 
@@ -30,6 +31,7 @@ const PICTURE_TYPES_THAT_CAN_BE_SHOWN: [ImageType; 5] = [
 const CHARACTER_THAT_NO_TEXT_HOLDS: char = '\0';
 const START_OF_THE_MEDIA_TYPE_OF_A_PICTURE: &str = "image/";
 const ENCRYPTION_FILE: &str = "/META-INF/encryption.xml";
+const DEPTH_OF_THE_TOP_LEVEL: usize = 1;
 
 enum ChapterSource {
     Picture(PictureFile),
@@ -44,6 +46,20 @@ struct FilesBesideChapter<'a> {
 pub struct Book {
     epub: Epub,
     fingerprint: Fingerprint,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentsEntry {
+    pub name: String,
+    pub level: ContentsLevel,
+    pub chapter: ChapterIndex,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ContentsLevel(pub usize);
+
+impl ContentsLevel {
+    pub const TOP: ContentsLevel = ContentsLevel(0);
 }
 
 #[derive(Debug)]
@@ -105,6 +121,51 @@ impl Book {
 
     pub fn chapter_count(&self) -> usize {
         self.epub.spine().len()
+    }
+
+    pub fn table_of_contents(&self) -> Vec<ContentsEntry> {
+        let Some(root) = self.epub.toc().contents() else {
+            return Vec::new();
+        };
+        let chapter_of_each_href: HashMap<String, ChapterIndex> = (0..self.chapter_count())
+            .rev()
+            .filter_map(|index| {
+                let entry = self.epub.spine().get(index)?.manifest_entry()?;
+                Some((entry.href().as_str().to_string(), ChapterIndex(index)))
+            })
+            .collect();
+        let mut names_levels_and_chapters: Vec<(String, ContentsLevel, Option<ChapterIndex>)> =
+            root.flatten()
+                .map(|entry| {
+                    let name = entry
+                        .label()
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let level = ContentsLevel(entry.depth().saturating_sub(DEPTH_OF_THE_TOP_LEVEL));
+                    let chapter = entry
+                        .manifest_entry()
+                        .and_then(|file| chapter_of_each_href.get(file.href().as_str()).copied());
+                    (name, level, chapter)
+                })
+                .collect();
+        let mut chapter_of_the_next_entry = None;
+        for (_, _, chapter) in names_levels_and_chapters.iter_mut().rev() {
+            *chapter = chapter.or(chapter_of_the_next_entry);
+            chapter_of_the_next_entry = *chapter;
+        }
+        let mut chapter_of_the_previous_entry = None;
+        names_levels_and_chapters
+            .into_iter()
+            .filter_map(|(name, level, chapter)| {
+                chapter_of_the_previous_entry = chapter.or(chapter_of_the_previous_entry);
+                Some(ContentsEntry {
+                    name,
+                    level,
+                    chapter: chapter_of_the_previous_entry?,
+                })
+            })
+            .collect()
     }
 
     pub fn chapter(&self, index: ChapterIndex, column: Column) -> Result<Chapter, ChapterError> {

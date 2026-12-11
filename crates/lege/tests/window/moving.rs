@@ -83,7 +83,7 @@ fn two_quotes_go_back_to_the_place_before_the_last_jump() {
     reader.press("shift-g");
     let last_page = reader.lines_of_the_page();
     reader.type_keys("'");
-    assert_eq!(reader.words_of_the_window(), "a page\npending key: '\n");
+    assert!(reader.words_of_the_window().ends_with("pending key: '\n"));
     reader.type_keys("'");
     assert_eq!(reader.lines_of_the_page(), second_page);
     reader.type_keys("''");

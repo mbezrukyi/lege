@@ -15,6 +15,26 @@ impl Percent {
 }
 
 impl ChapterLengths {
+    pub(crate) fn percent_at(&self, place: Place) -> usize {
+        let length_of_the_book: usize = self.0.iter().map(|length| length.0).sum();
+        if length_of_the_book == 0 {
+            return 0;
+        }
+        let characters_in_earlier_chapters: usize = self
+            .0
+            .iter()
+            .take(place.chapter.0)
+            .map(|length| length.0)
+            .sum();
+        let length_of_the_chapter = self.0.get(place.chapter.0).map_or(0, |length| length.0);
+        let characters_before_the_place = characters_in_earlier_chapters
+            + place
+                .characters_from_chapter_start
+                .0
+                .min(length_of_the_chapter);
+        characters_before_the_place * WHOLE_BOOK_IN_PERCENT / length_of_the_book
+    }
+
     pub(crate) fn place_at(&self, Percent(percent): Percent) -> Place {
         let length_of_the_book: usize = self.0.iter().map(|length| length.0).sum();
         let characters_before_the_place = length_of_the_book * percent / WHOLE_BOOK_IN_PERCENT;

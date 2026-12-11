@@ -1,3 +1,4 @@
+mod boxes;
 pub mod command_line;
 mod fonts;
 mod gpui_measurer;

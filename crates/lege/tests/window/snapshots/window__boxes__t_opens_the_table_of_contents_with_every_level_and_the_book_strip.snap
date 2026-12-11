@@ -1,0 +1,14 @@
+---
+source: crates/lege/tests/window/boxes.rs
+expression: reader.words_of_the_window()
+---
+a page
+table of contents
+book strip: 73% place selected | 27% | 1%
+> Part One: Winter
+    The Harbour
+    The Crossing
+      The Tide
+  Part Two: Summer
+    The Island
+  Afterword

@@ -1,26 +1,34 @@
+mod book_strip;
 mod chapter_lengths;
 mod command;
 mod job;
 mod jump_list;
+mod list_box;
 mod mark;
 mod saved_state;
+mod shown_box;
 mod typed_command;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use book::{Book, OpenFailure};
+use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
 use content::{ChapterIndex, CharacterCount, PictureHref, Place};
 use layout::{Page, PageSettings, Pixels};
 
+use book_strip::PiecesOfTheBook;
+pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use chapter_lengths::{ChapterLengths, Percent};
-use command::{Bound, Command, bound_in_normal_mode};
+use command::{Bound, Command, KEY_BEFORE_THE_MARK_TO_JUMP_TO, bound_in_normal_mode};
 use job::{Finished, LaidOutChapter, Landing, LayoutGeneration, PageCount, Work};
 pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
+use list_box::{BoundInBoxMode, BoxAction, ListBox, RowCounts, bound_in_box_mode};
 use saved_state::{ForAllBooks, SavedBook, SavedState};
 use serde::{Deserialize, Serialize};
+pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
+use shown_box::{MarksOnTheStrip, entry_holding};
 use typed_command::{Meaning, TypedCommand};
 
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
@@ -41,6 +49,9 @@ const WORDS_FOR_A_DAMAGED_BOOK: &str = "the book is damaged";
 const WORDS_FOR_A_BOOK_LOCKED_BY_DRM: &str = "the book is locked by DRM";
 const WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ: &str = "the file cannot be read";
 const WORDS_FOR_A_MARK_THAT_IS_NOT_SET: &str = "mark not set";
+const WORDS_FOR_A_BOOK_WITH_NO_TABLE_OF_CONTENTS: &str = "this book has no table of contents";
+const SHARE_OF_THE_WINDOW_HEIGHT_FOR_THE_ROWS_OF_A_BOX: f32 = 0.6;
+const HEIGHT_OF_A_ROW_OF_A_BOX: Pixels = Pixels(28.0);
 const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
     KeyHint {
         key: "o",
@@ -81,6 +92,9 @@ pub enum CommandBox<'a> {
     Error {
         typed: Option<&'a str>,
         reason: &'a str,
+    },
+    Message {
+        words: &'a str,
     },
 }
 
@@ -135,6 +149,7 @@ pub struct View<'a> {
     pub theme: Theme,
     pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
     pub command_box: Option<CommandBox<'a>>,
+    pub shown_box: Option<ShownBox<'a>>,
     pub pending_key_and_count: Option<&'a str>,
 }
 
@@ -158,6 +173,8 @@ struct ShownChapter {
 struct OpenBook {
     book: Arc<Book>,
     title: String,
+    contents: Vec<ContentsEntry>,
+    pieces: PiecesOfTheBook,
     shown: Option<ShownChapter>,
     place: Place,
     jump_list: JumpList,
@@ -185,7 +202,10 @@ struct ShownError {
 pub struct Session {
     open_book: Option<OpenBook>,
     error: Option<ShownError>,
+    message: Option<&'static str>,
     typed_command: Option<TypedCommand>,
+    contents_box: Option<ListBox>,
+    is_position_box_shown: bool,
     digits_of_the_count: String,
     pending_keys: Vec<Key>,
     pending_key_and_count: String,
@@ -233,8 +253,24 @@ impl OpenBook {
             .title()
             .unwrap_or_else(|| TITLE_OF_A_BOOK_WITH_NO_TITLE.to_string());
         let saved_book = saved_state.book(&real_path, book.fingerprint(), &title);
+        let contents = book.table_of_contents();
+        let first_chapter_of_each_top_level_entry: Vec<ChapterIndex> = contents
+            .iter()
+            .filter(|entry| entry.level == ContentsLevel::TOP)
+            .map(|entry| entry.chapter)
+            .collect();
+        let pieces = if first_chapter_of_each_top_level_entry.is_empty() {
+            PiecesOfTheBook::one_for_each_chapter(book.chapter_count())
+        } else {
+            PiecesOfTheBook::starting_at(
+                &first_chapter_of_each_top_level_entry,
+                book.chapter_count(),
+            )
+        };
         Opening::Book(Box::new(OpenBook {
             title,
+            contents,
+            pieces,
             book: Arc::new(book),
             shown: None,
             place: saved_book.place,
@@ -243,6 +279,12 @@ impl OpenBook {
             saved_book,
             is_place_or_a_mark_unsaved: false,
         }))
+    }
+
+    fn chapter_lengths(&self) -> Option<&ChapterLengths> {
+        self.measured
+            .as_ref()
+            .map(|measured| &measured.chapter_lengths)
     }
 
     fn rest_on_the_shown_page(&mut self) {
@@ -282,7 +324,10 @@ impl Session {
         let mut session = Session {
             open_book,
             error,
+            message: None,
             typed_command: None,
+            contents_box: None,
+            is_position_box_shown: false,
             digits_of_the_count: String::new(),
             pending_keys: Vec::new(),
             pending_key_and_count: String::new(),
@@ -310,9 +355,12 @@ impl Session {
         let is_key = matches!(event, Event::Key(_));
         if is_key {
             self.error = None;
+            self.message = None;
+            self.is_position_box_shown = false;
         }
         let mut response = match event {
             Event::Key(key) if self.typed_command.is_some() => self.press_in_command_mode(key),
+            Event::Key(key) if self.contents_box.is_some() => self.press_in_box_mode(key),
             Event::Key(key) => self.press_in_normal_mode(key),
             Event::CloseRequested => Response {
                 should_quit: true,
@@ -360,6 +408,7 @@ impl Session {
                 .is_none()
                 .then_some(&HINTS_OF_THE_EMPTY_WINDOW),
             command_box: self.command_box(),
+            shown_box: self.shown_box(),
             pending_key_and_count: Some(self.pending_key_and_count.as_str())
                 .filter(|shown| !shown.is_empty()),
         }
@@ -372,28 +421,132 @@ impl Session {
                 rest_of_the_name: typed_command.rest_of_the_name(),
             });
         }
-        self.error.as_ref().map(|error| CommandBox::Error {
-            typed: error.typed.as_deref(),
-            reason: error.reason,
-        })
+        if let Some(error) = &self.error {
+            return Some(CommandBox::Error {
+                typed: error.typed.as_deref(),
+                reason: error.reason,
+            });
+        }
+        self.message.map(|words| CommandBox::Message { words })
     }
 
-    fn press_in_normal_mode(&mut self, key: Key) -> Response {
+    fn shown_box(&self) -> Option<ShownBox<'_>> {
+        let open_book = self.open_book.as_ref()?;
+        if let Some(list_box) = &self.contents_box {
+            return Some(ShownBox::TableOfContents(
+                open_book.table_of_contents(list_box, self.rows_that_fit_in_a_box()),
+            ));
+        }
+        let is_a_mark_to_jump_to_awaited = self.pending_keys == [KEY_BEFORE_THE_MARK_TO_JUMP_TO];
+        if is_a_mark_to_jump_to_awaited {
+            return Some(ShownBox::Position(
+                open_book.position_box(MarksOnTheStrip::Shown),
+            ));
+        }
+        self.is_position_box_shown
+            .then(|| ShownBox::Position(open_book.position_box(MarksOnTheStrip::Hidden)))
+    }
+
+    fn rows_that_fit_in_a_box(&self) -> usize {
+        let height_for_the_rows = self.window_size.map_or(0.0, |window_size| {
+            window_size.height.0 * SHARE_OF_THE_WINDOW_HEIGHT_FOR_THE_ROWS_OF_A_BOX
+        });
+        ((height_for_the_rows / HEIGHT_OF_A_ROW_OF_A_BOX.0) as usize).max(1)
+    }
+
+    fn rows_of_the_contents_box(&self) -> RowCounts {
+        RowCounts {
+            in_the_list: self
+                .open_book
+                .as_ref()
+                .map_or(0, |open_book| open_book.contents.len()),
+            that_fit_in_the_box: self.rows_that_fit_in_a_box(),
+        }
+    }
+
+    fn open_the_contents_box(&mut self) {
+        let Some(open_book) = &self.open_book else {
+            return;
+        };
+        if open_book.contents.is_empty() {
+            self.message = Some(WORDS_FOR_A_BOOK_WITH_NO_TABLE_OF_CONTENTS);
+            return;
+        }
+        let entry_of_the_place =
+            entry_holding(&open_book.contents, open_book.place.chapter).unwrap_or(0);
+        self.contents_box = Some(ListBox::open_on(
+            entry_of_the_place,
+            self.rows_of_the_contents_box(),
+        ));
+    }
+
+    fn press_in_box_mode(&mut self, key: Key) -> Response {
         if key == Key::Escape {
+            self.contents_box = None;
             self.drop_the_pending_key_and_the_count();
             return Response::default();
         }
-        if let Key::Character(digit) = key
-            && self.pending_keys.is_empty()
-            && digit.is_ascii_digit()
-            && (digit != '0' || !self.digits_of_the_count.is_empty())
-        {
-            if self.digits_of_the_count.len() < MOST_DIGITS_OF_A_COUNT {
-                self.digits_of_the_count.push(digit);
-                self.pending_key_and_count.push(digit);
-            }
+        if self.takes_as_a_digit_of_the_count(key) {
             return Response::default();
         }
+        self.add_to_the_pending_keys(key);
+        let count = self.digits_of_the_count.parse().ok();
+        match bound_in_box_mode(&self.pending_keys) {
+            BoundInBoxMode::MoreKeysToCome => Response::default(),
+            BoundInBoxMode::Nothing => {
+                self.drop_the_pending_key_and_the_count();
+                Response::default()
+            }
+            BoundInBoxMode::Action(action) => {
+                self.drop_the_pending_key_and_the_count();
+                self.act_in_the_contents_box(action, count)
+            }
+        }
+    }
+
+    fn act_in_the_contents_box(&mut self, action: BoxAction, count: Option<usize>) -> Response {
+        let rows = self.rows_of_the_contents_box();
+        let Some(list_box) = &mut self.contents_box else {
+            return Response::default();
+        };
+        match action {
+            BoxAction::Move(motion) => {
+                list_box.move_by(motion, count, rows);
+                Response::default()
+            }
+            BoxAction::ChooseTheSelectedRow => {
+                let selected = list_box.selected();
+                self.contents_box = None;
+                let chapter = self
+                    .open_book
+                    .as_ref()
+                    .and_then(|open_book| open_book.contents.get(selected))
+                    .map(|entry| entry.chapter);
+                match chapter {
+                    Some(chapter) => self.jump_to(chapter, Landing::FIRST_PAGE),
+                    None => Response::default(),
+                }
+            }
+        }
+    }
+
+    fn takes_as_a_digit_of_the_count(&mut self, key: Key) -> bool {
+        let Key::Character(digit) = key else {
+            return false;
+        };
+        let starts_or_continues_a_count =
+            digit.is_ascii_digit() && (digit != '0' || !self.digits_of_the_count.is_empty());
+        if !self.pending_keys.is_empty() || !starts_or_continues_a_count {
+            return false;
+        }
+        if self.digits_of_the_count.len() < MOST_DIGITS_OF_A_COUNT {
+            self.digits_of_the_count.push(digit);
+            self.pending_key_and_count.push(digit);
+        }
+        true
+    }
+
+    fn add_to_the_pending_keys(&mut self, key: Key) {
         self.pending_keys.push(key);
         match key {
             Key::Character(character) => self.pending_key_and_count.push(character),
@@ -403,6 +556,17 @@ impl Session {
             }
             Key::Enter | Key::Tab | Key::Backspace | Key::Escape => {}
         }
+    }
+
+    fn press_in_normal_mode(&mut self, key: Key) -> Response {
+        if key == Key::Escape {
+            self.drop_the_pending_key_and_the_count();
+            return Response::default();
+        }
+        if self.takes_as_a_digit_of_the_count(key) {
+            return Response::default();
+        }
+        self.add_to_the_pending_keys(key);
         let count = self.digits_of_the_count.parse().ok();
         match bound_in_normal_mode(&self.pending_keys, count) {
             Bound::MoreKeysToCome => Response::default(),
@@ -533,6 +697,14 @@ impl Session {
                         .retain(|letter, _| !letters.contains(*letter));
                     open_book.is_place_or_a_mark_unsaved = true;
                 }
+                Response::default()
+            }
+            Command::OpenContents => {
+                self.open_the_contents_box();
+                Response::default()
+            }
+            Command::ShowPosition => {
+                self.is_position_box_shown = self.open_book.is_some();
                 Response::default()
             }
             Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
@@ -718,6 +890,10 @@ impl Session {
             return Response::default();
         }
         self.window_size = Some(window_size);
+        let rows = self.rows_of_the_contents_box();
+        if let Some(list_box) = &mut self.contents_box {
+            list_box.keep_the_selection_shown(rows);
+        }
         self.lay_out_again()
     }
 

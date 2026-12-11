@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui::{AppContext, HeadlessAppContext, Keystroke, WindowHandle, px, size};
 use image::RgbaImage;
 use lege::ReaderWindow;
-use session::{CommandBox, Session, Start, Theme, Time};
+use session::{BookStrip, CommandBox, Session, ShownBox, Start, Theme, Time};
 
 use crate::{test_book, test_folder};
 
@@ -134,6 +134,34 @@ impl TestReader {
                     }) => {
                         words.push_str(&format!("command box, error: {reason}\n"));
                     }
+                    Some(CommandBox::Message { words: message }) => {
+                        words.push_str(&format!("command box, message: {message}\n"));
+                    }
+                    None => {}
+                }
+                match view.shown_box {
+                    Some(ShownBox::TableOfContents(table_of_contents)) => {
+                        words.push_str("table of contents\n");
+                        words.push_str(&words_of_the_book_strip(&table_of_contents.book_strip));
+                        for row in &table_of_contents.shown_rows {
+                            words.push_str(&format!(
+                                "{} {}{}\n",
+                                if row.is_selected { ">" } else { " " },
+                                "  ".repeat(row.level.0),
+                                row.name
+                            ));
+                        }
+                    }
+                    Some(ShownBox::Position(position_box)) => {
+                        words.push_str(&format!(
+                            "position box: {}, {}\n",
+                            position_box.chapter_name,
+                            position_box
+                                .percent
+                                .map_or("no percent".to_string(), |percent| format!("{percent}%"))
+                        ));
+                        words.push_str(&words_of_the_book_strip(&position_box.book_strip));
+                    }
                     None => {}
                 }
                 if let Some(pending_key_and_count) = view.pending_key_and_count {
@@ -213,5 +241,31 @@ impl TestReader {
     }
 }
 
+fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
+    let pieces: Vec<String> = book_strip
+        .pieces
+        .iter()
+        .map(|piece| {
+            format!(
+                "{:.0}%{}{}",
+                piece.share_of_the_book * WHOLE_IN_PERCENT,
+                if piece.holds_the_place { " place" } else { "" },
+                if piece.is_selected { " selected" } else { "" }
+            )
+        })
+        .collect();
+    let mut words = format!("book strip: {}\n", pieces.join(" | "));
+    for mark in &book_strip.marks {
+        words.push_str(&format!(
+            "mark {} in piece {} at {:.0}%\n",
+            mark.letter,
+            mark.piece.0 + 1,
+            mark.share_of_the_piece * WHOLE_IN_PERCENT
+        ));
+    }
+    words
+}
+
+const WHOLE_IN_PERCENT: f32 = 100.0;
 const DRAWS_TO_SETTLE: usize = 3;
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;

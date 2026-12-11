@@ -20,6 +20,41 @@ fn a_test_book_opens_with_its_title_and_chapters() {
 }
 
 #[test]
+fn the_table_of_contents_keeps_every_level_with_the_chapter_of_each_entry() {
+    let book = Book::open(&test_book::zipped("nested-contents")).unwrap();
+    let entries: Vec<String> = book
+        .table_of_contents()
+        .iter()
+        .map(|entry| {
+            format!(
+                "{}{} in chapter {}",
+                "  ".repeat(entry.level.0),
+                entry.name,
+                entry.chapter.0
+            )
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            "Part One: Winter in chapter 1",
+            "  The Harbour in chapter 2",
+            "  The Crossing in chapter 3",
+            "    The Tide in chapter 3",
+            "Part Two: Summer in chapter 4",
+            "  The Island in chapter 5",
+            "Afterword in chapter 6",
+        ]
+    );
+}
+
+#[test]
+fn a_book_with_no_table_of_contents_gives_no_entries() {
+    let book = Book::open(&test_book::zipped("no-contents")).unwrap();
+    assert_eq!(book.table_of_contents(), []);
+}
+
+#[test]
 fn a_chapter_leaves_the_book_as_content() {
     let book = Book::open(&test_book::zipped("three-chapters")).unwrap();
     let chapter = book.chapter(ChapterIndex(2), COLUMN).unwrap();
