@@ -2,7 +2,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use gpui::{AppContext, HeadlessAppContext, Keystroke, WindowHandle, px, size};
+use gpui::{
+    AppContext, HeadlessAppContext, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    MouseUpEvent, PlatformInput, WindowHandle, point, px, size,
+};
 use image::RgbaImage;
 use lege::ReaderWindow;
 use session::{BookStrip, CommandBox, Session, ShownBox, Start, Theme, Time};
@@ -81,6 +84,64 @@ impl TestReader {
                 key
             });
         }
+    }
+
+    pub fn click_on_the_word(&mut self, text: &str) {
+        let position = self
+            .cx
+            .read_window(&self.window, |reader, cx| {
+                let page = reader.read(cx).view().page.unwrap();
+                page.lines
+                    .iter()
+                    .find_map(|line| {
+                        let word = line.words.iter().find(|word| word.text == text)?;
+                        Some(point(
+                            px((word.left + word.width / 2.0).0),
+                            px((line.top + line.height / 2.0).0),
+                        ))
+                    })
+                    .unwrap()
+            })
+            .unwrap();
+        self.cx
+            .update_window(self.window.into(), |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Left,
+                        position,
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                        first_mouse: false,
+                    }),
+                    cx,
+                );
+                window.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Left,
+                        position,
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                    }),
+                    cx,
+                );
+            })
+            .ok();
+        self.settle();
+    }
+
+    pub fn link_labels(&mut self) -> Vec<String> {
+        self.cx
+            .read_window(&self.window, |reader, cx| {
+                reader
+                    .read(cx)
+                    .view()
+                    .link_labels
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|link_label| link_label.letters.clone())
+                    .collect()
+            })
+            .unwrap()
     }
 
     pub fn wait(&mut self, duration: Duration) {

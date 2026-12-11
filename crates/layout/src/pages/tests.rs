@@ -31,6 +31,7 @@ fn plain(text: &str) -> Vec<Span> {
         text: text.to_string(),
         is_italic: false,
         is_bold: false,
+        link: None,
     }]
 }
 
@@ -65,6 +66,7 @@ fn list(kind: ListKind, items: Vec<Vec<Block>>) -> Block {
 
 fn english(blocks: Vec<Block>) -> Chapter {
     Chapter {
+        anchors: Vec::new(),
         language: Some(LanguageTag("en".to_string())),
         blocks,
     }
@@ -169,6 +171,7 @@ fn a_paragraph_is_hyphenated_in_the_language_of_the_chapter() {
 #[test]
 fn a_chapter_with_no_language_is_justified_without_hyphens() {
     let chapter = Chapter {
+        anchors: Vec::new(),
         language: None,
         blocks: vec![paragraph(SENTENCE_OF_LONG_WORDS)],
     };

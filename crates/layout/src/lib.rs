@@ -4,12 +4,14 @@ mod fixed_width_measurer;
 mod hyphenation;
 mod justification;
 mod line_breaking;
+mod links;
 mod marks;
 mod pages;
 mod pixels;
 mod table;
 
 pub use fixed_width_measurer::FixedWidthMeasurer;
+pub use links::{LinkOfThePage, link_at};
 pub use marks::{Mark, marks_of};
 pub use pages::{
     Line, Page, PageSettings, PlacedPicture, TextOfTheChapter, Word, column_width, lay_out,

@@ -1,4 +1,7 @@
-use content::{Block, Chapter, LanguageTag, PictureFile, PictureHref, PictureSize};
+use content::{
+    AnchorName, Block, Chapter, ChapterIndex, LanguageTag, LinkTarget, PictureFile, PictureHref,
+    PictureSize, WebAddress,
+};
 use css::{Column, Stylesheet};
 
 use super::{FilesOfBook, read_chapter};
@@ -22,6 +25,21 @@ impl FilesOfBook for TestFiles {
             css_text: css_text.to_string(),
             media: String::new(),
         })
+    }
+
+    fn link_target(&self, href: &str) -> LinkTarget {
+        match href {
+            "https://example.org/tides" => LinkTarget::Web(WebAddress(href.to_string())),
+            "#lamp" => LinkTarget::InBook {
+                chapter: ChapterIndex(0),
+                anchor: Some(AnchorName("lamp".to_string())),
+            },
+            "crossing.xhtml" => LinkTarget::InBook {
+                chapter: ChapterIndex(1),
+                anchor: None,
+            },
+            _ => LinkTarget::Missing,
+        }
     }
 
     fn picture(&self, href: &str) -> Option<PictureFile> {
@@ -267,5 +285,113 @@ fn a_rule_for_a_narrow_column_holds_only_in_a_narrow_column() {
     assert_eq!(
         outline_in(NARROW_COLUMN, body),
         "paragraph Start: The short table.\n"
+    );
+}
+
+fn links_of(body: &str) -> Vec<(String, LinkTarget)> {
+    let mut links = Vec::new();
+    for block in chapter_of("", body).blocks {
+        let (Block::Paragraph(content::Paragraph { spans, .. })
+        | Block::Heading(content::Heading { spans, .. })) = block
+        else {
+            continue;
+        };
+        links.extend(
+            spans
+                .into_iter()
+                .filter_map(|span| Some((span.text, span.link?))),
+        );
+    }
+    links
+}
+
+fn anchors_of(body: &str) -> Vec<(String, usize)> {
+    chapter_of("", body)
+        .anchors
+        .into_iter()
+        .map(|anchor| (anchor.name.0, anchor.characters_from_chapter_start.0))
+        .collect()
+}
+
+#[test]
+fn a_link_is_a_span_with_its_target() {
+    assert_eq!(
+        links_of(
+            "<p>See <a href=\"https://example.org/tides\">the tides</a>, \
+             <a href=\"#lamp\">the <i>lamp</i></a>, <a href=\"crossing.xhtml\">the crossing</a> \
+             and <a href=\"lost.xhtml\">the lost chart</a>.</p>"
+        ),
+        [
+            (
+                "the tides".to_string(),
+                LinkTarget::Web(WebAddress("https://example.org/tides".to_string()))
+            ),
+            (
+                "the ".to_string(),
+                LinkTarget::InBook {
+                    chapter: ChapterIndex(0),
+                    anchor: Some(AnchorName("lamp".to_string())),
+                }
+            ),
+            (
+                "lamp".to_string(),
+                LinkTarget::InBook {
+                    chapter: ChapterIndex(0),
+                    anchor: Some(AnchorName("lamp".to_string())),
+                }
+            ),
+            (
+                "the crossing".to_string(),
+                LinkTarget::InBook {
+                    chapter: ChapterIndex(1),
+                    anchor: None,
+                }
+            ),
+            ("the lost chart".to_string(), LinkTarget::Missing),
+        ]
+    );
+}
+
+#[test]
+fn an_a_element_with_no_href_is_no_link() {
+    assert_eq!(
+        links_of("<p>The <a id=\"quay\">quay</a> was empty.</p>"),
+        []
+    );
+}
+
+#[test]
+fn an_anchor_is_the_count_of_characters_before_the_text_that_follows_it() {
+    assert_eq!(
+        anchors_of(
+            "<h1 id=\"title\">Quay</h1><p>The <span id=\"lamp\">lamp</span> \
+             <a name=\"old\"></a> burned.</p><p id=\"empty\"></p><p id=\"next\">Rain.</p>\
+             <div id=\"end\"></div>"
+        ),
+        [
+            ("title".to_string(), 0),
+            ("lamp".to_string(), 8),
+            ("old".to_string(), 13),
+            ("empty".to_string(), 20),
+            ("next".to_string(), 20),
+            ("end".to_string(), 25),
+        ]
+    );
+}
+
+#[test]
+fn an_anchor_counts_code_pictures_and_the_cells_of_a_table() {
+    let body = "<pre>one\ntwo</pre><p id=\"after-code\">A</p>\
+                <img src=\"lighthouse.png\" alt=\"\"/><p id=\"after-picture\">B</p>\
+                <table><tr><td><p>ab</p><p>cd</p></td><td><b id=\"in-cell\">ef</b>gh</td></tr></table>\
+                <p id=\"after-table\">C</p>";
+    assert_eq!(
+        anchors_of(body),
+        [
+            ("after-code".to_string(), 7),
+            ("after-picture".to_string(), 9),
+            ("in-cell".to_string(), 15),
+            ("after-table".to_string(), 19),
+        ]
     );
 }

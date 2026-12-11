@@ -9,7 +9,8 @@ use std::fmt;
 use std::path::Path;
 
 use content::{
-    Block, Chapter, ChapterIndex, LanguageTag, Picture, PictureFile, PictureHref, PictureSize,
+    AnchorName, Block, Chapter, ChapterIndex, LanguageTag, LinkTarget, Picture, PictureFile,
+    PictureHref, PictureSize, WebAddress,
 };
 pub use css::Column;
 use css::Stylesheet;
@@ -32,6 +33,13 @@ const CHARACTER_THAT_NO_TEXT_HOLDS: char = '\0';
 const START_OF_THE_MEDIA_TYPE_OF_A_PICTURE: &str = "image/";
 const ENCRYPTION_FILE: &str = "/META-INF/encryption.xml";
 const DEPTH_OF_THE_TOP_LEVEL: usize = 1;
+const SCHEMES_OF_A_WEB_ADDRESS: [&str; 2] = ["http", "https"];
+const SIGN_BEFORE_AN_ANCHOR: char = '#';
+const SIGN_BEFORE_A_QUERY: char = '?';
+const SIGN_AFTER_A_SCHEME: char = ':';
+const SIGN_OF_AN_ENCODED_BYTE: u8 = b'%';
+const DIGITS_OF_AN_ENCODED_BYTE: usize = 2;
+const BASE_OF_AN_ENCODED_BYTE: u32 = 16;
 
 enum ChapterSource {
     Picture(PictureFile),
@@ -177,6 +185,7 @@ impl Book {
                     file: Some(file),
                     description: None,
                 })],
+                anchors: Vec::new(),
             },
             ChapterSource::Markup(markup) => {
                 chapter_content::read_chapter(&markup, self.language(), column, &files)
@@ -251,6 +260,94 @@ impl FilesOfBook for FilesBesideChapter<'_> {
         };
         (size.width > 0 && size.height > 0).then_some(PictureFile { href, size })
     }
+
+    fn link_target(&self, href: &str) -> LinkTarget {
+        let href = href.trim();
+        if let Some(scheme) = scheme_of(href) {
+            let is_web_address = SCHEMES_OF_A_WEB_ADDRESS
+                .iter()
+                .any(|scheme_of_the_web| scheme.eq_ignore_ascii_case(scheme_of_the_web));
+            return if is_web_address {
+                LinkTarget::Web(WebAddress(href.to_string()))
+            } else {
+                LinkTarget::Missing
+            };
+        }
+        let (file_and_query, anchor) = href.split_once(SIGN_BEFORE_AN_ANCHOR).unwrap_or((href, ""));
+        let file = file_and_query
+            .split_once(SIGN_BEFORE_A_QUERY)
+            .map_or(file_and_query, |(file, _)| file);
+        let chapter = if file.is_empty() {
+            self.chapter_with_href(&self.chapter_href)
+        } else {
+            self.chapter_with_href(&resolve_href(&self.chapter_href, file))
+                .or_else(|| {
+                    self.chapter_with_href(&resolve_href(
+                        &self.chapter_href,
+                        &percent_decoded(file),
+                    ))
+                })
+        };
+        match chapter {
+            Some(chapter) => LinkTarget::InBook {
+                chapter,
+                anchor: Some(percent_decoded(anchor))
+                    .filter(|anchor| !anchor.is_empty())
+                    .map(AnchorName),
+            },
+            None => LinkTarget::Missing,
+        }
+    }
+}
+
+impl FilesBesideChapter<'_> {
+    fn chapter_with_href(&self, href: &str) -> Option<ChapterIndex> {
+        (0..self.epub.spine().len())
+            .find(|index| {
+                self.epub
+                    .spine()
+                    .get(*index)
+                    .and_then(|spine_entry| spine_entry.manifest_entry())
+                    .is_some_and(|entry| {
+                        let href_of_entry = entry.href();
+                        href_of_entry.as_str() == href
+                            || percent_decoded(href_of_entry.as_str()) == href
+                    })
+            })
+            .map(ChapterIndex)
+    }
+}
+
+fn scheme_of(href: &str) -> Option<&str> {
+    let (scheme, _) = href.split_once(SIGN_AFTER_A_SCHEME)?;
+    let starts_with_a_letter = scheme.starts_with(|first: char| first.is_ascii_alphabetic());
+    let holds_only_characters_of_a_scheme = scheme
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || "+.-".contains(character));
+    (starts_with_a_letter && holds_only_characters_of_a_scheme).then_some(scheme)
+}
+
+fn percent_decoded(encoded: &str) -> String {
+    let bytes = encoded.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let encoded_byte = (bytes[index] == SIGN_OF_AN_ENCODED_BYTE)
+            .then(|| encoded.get(index + 1..index + 1 + DIGITS_OF_AN_ENCODED_BYTE))
+            .flatten()
+            .and_then(|digits| u8::from_str_radix(digits, BASE_OF_AN_ENCODED_BYTE).ok());
+        match encoded_byte {
+            Some(byte) => {
+                decoded.push(byte);
+                index += 1 + DIGITS_OF_AN_ENCODED_BYTE;
+            }
+            None => {
+                decoded.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 fn resolve_href(base_href: &str, href: &str) -> String {

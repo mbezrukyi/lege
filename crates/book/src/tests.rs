@@ -3,9 +3,9 @@ mod test_book;
 #[path = "../../../tests/test_folder.rs"]
 mod test_folder;
 
-use content::{Block, ChapterIndex, PictureHref};
+use content::{AnchorName, Block, ChapterIndex, LinkTarget, PictureHref, WebAddress};
 
-use crate::{Book, Column, OpenFailure, resolve_href};
+use crate::{Book, Column, OpenFailure, percent_decoded, resolve_href, scheme_of};
 
 const COLUMN: Column = Column {
     width_in_pixels: 600.0,
@@ -236,4 +236,79 @@ fn a_picture_in_the_reading_order_is_a_chapter_of_that_picture() {
             .as_ref()
             .is_some_and(|file| file.href.0.ends_with("pictures/harbour.jpg"))
     );
+}
+
+const BOOK_OF_LINKS: &str = "links";
+const CHAPTER_OF_THE_INDEX: ChapterIndex = ChapterIndex(0);
+const CHAPTER_OF_THE_COAST: ChapterIndex = ChapterIndex(1);
+const CHAPTER_OF_THE_GAZETTEER: ChapterIndex = ChapterIndex(2);
+
+#[test]
+fn a_link_leaves_the_book_with_the_chapter_or_the_web_address_it_leads_to() {
+    let book = Book::open(&test_book::zipped(BOOK_OF_LINKS)).unwrap();
+    let chapter = book.chapter(CHAPTER_OF_THE_INDEX, COLUMN).unwrap();
+    let mut links = Vec::new();
+    for block in chapter.blocks {
+        if let Block::Paragraph(paragraph) = block {
+            links.extend(
+                paragraph
+                    .spans
+                    .into_iter()
+                    .filter_map(|span| Some((span.text, span.link?))),
+            );
+        }
+    }
+    let in_book = |chapter: ChapterIndex, anchor: Option<&str>| LinkTarget::InBook {
+        chapter,
+        anchor: anchor.map(|name| AnchorName(name.to_string())),
+    };
+    assert_eq!(
+        links,
+        [
+            (
+                "the lighthouse".to_string(),
+                in_book(CHAPTER_OF_THE_COAST, Some("lighthouse"))
+            ),
+            (
+                "tide tables".to_string(),
+                LinkTarget::Web(WebAddress("https://example.org/tides".to_string()))
+            ),
+            ("the lost chart".to_string(), LinkTarget::Missing),
+            (
+                "torn note".to_string(),
+                in_book(CHAPTER_OF_THE_COAST, Some("torn-note"))
+            ),
+            (
+                "the gazetteer".to_string(),
+                in_book(CHAPTER_OF_THE_GAZETTEER, None)
+            ),
+            (
+                "the last entry".to_string(),
+                in_book(CHAPTER_OF_THE_INDEX, Some("last-entry"))
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_anchors_of_a_chapter_leave_the_book_with_their_character_counts() {
+    let book = Book::open(&test_book::zipped(BOOK_OF_LINKS)).unwrap();
+    let chapter = book.chapter(CHAPTER_OF_THE_INDEX, COLUMN).unwrap();
+    let names: Vec<&str> = chapter
+        .anchors
+        .iter()
+        .map(|anchor| anchor.name.0.as_str())
+        .collect();
+    assert_eq!(names, ["last-entry"]);
+    assert!(chapter.anchors[0].characters_from_chapter_start.0 > 0);
+}
+
+#[test]
+fn a_link_with_encoded_characters_or_another_scheme_is_read_as_what_it_names() {
+    assert_eq!(percent_decoded("chapter%202.xhtml"), "chapter 2.xhtml");
+    assert_eq!(percent_decoded("100%"), "100%");
+    assert_eq!(scheme_of("https://example.org"), Some("https"));
+    assert_eq!(scheme_of("mailto:pilot@example.org"), Some("mailto"));
+    assert_eq!(scheme_of("chapter-2.xhtml#note:1"), None);
+    assert_eq!(scheme_of("text/chapter-2.xhtml"), None);
 }

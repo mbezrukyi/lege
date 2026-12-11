@@ -844,7 +844,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut reader = Reader::open();
     reader.press(":");
     let mut walked = Vec::new();
-    for _ in 0..23 {
+    for _ in 0..24 {
         reader.press_key(Key::Tab);
         walked.push(reader.command_box());
     }
@@ -858,6 +858,7 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[forward]",
             ":[jump]",
             ":[larger]",
+            ":[links]",
             ":[mark]",
             ":[next-chapter]",
             ":[next-match]",
@@ -1923,4 +1924,273 @@ fn n_pressed_again_before_the_page_of_its_match_shows_counts_from_that_match() {
         "message: search continued from the start"
     );
     assert_eq!(reader.chapter(), 0);
+}
+
+const BOOK_OF_LINKS: &str = "links";
+const CHAPTER_OF_THE_INDEX: usize = 0;
+const CHAPTER_OF_THE_COAST: usize = 1;
+const CHAPTER_OF_THE_GAZETTEER: usize = 2;
+const LABEL_OF_THE_LINK_TO_THE_LIGHTHOUSE: &str = "a";
+const LABEL_OF_THE_WEB_LINK: &str = "b";
+const LABEL_OF_THE_LINK_TO_A_MISSING_CHAPTER: &str = "c";
+const LABEL_OF_THE_LINK_TO_A_MISSING_ANCHOR: &str = "d";
+const LABEL_OF_THE_LINK_TO_THE_GAZETTEER: &str = "e";
+const LABEL_OF_THE_LINK_TO_THE_LAST_ENTRY: &str = "f";
+const ERROR_OF_A_LINK_WITH_NO_TARGET: &str = "error: the link's target is not in the book";
+
+impl Reader {
+    fn link_labels(&self) -> Option<Vec<String>> {
+        let view = self.session.view();
+        let page = view.page?;
+        let labels = view.link_labels?;
+        Some(
+            labels
+                .iter()
+                .map(|label| {
+                    let words: Vec<&str> = page
+                        .lines
+                        .iter()
+                        .flat_map(|line| &line.words)
+                        .filter(|word| {
+                            word.characters_of_the_chapter
+                                .as_ref()
+                                .is_some_and(|of_word| {
+                                    of_word.start < label.characters.end
+                                        && label.characters.start < of_word.end
+                                })
+                        })
+                        .map(|word| word.text.as_str())
+                        .collect();
+                    format!("{} {}", label.letters, words.join(" "))
+                })
+                .collect(),
+        )
+    }
+
+    fn point_on_the_word(&self, text: &str) -> crate::PointInTheWindow {
+        let page = self.session.view().page.unwrap();
+        page.lines
+            .iter()
+            .find_map(|line| {
+                let word = line.words.iter().find(|word| word.text == text)?;
+                Some(crate::PointInTheWindow {
+                    left: word.left + word.width / 2.0,
+                    top: line.top + line.height / 2.0,
+                })
+            })
+            .unwrap()
+    }
+
+    fn click_on_the_word(&mut self, text: &str) -> Response {
+        let point = self.point_on_the_word(text);
+        self.send(Event::Click(point))
+    }
+
+    fn follow(&mut self, label: &str) -> Response {
+        self.press("f");
+        let mut response = Response::default();
+        for letter in label.chars() {
+            response = self.send(Event::Key(Key::Character(letter)));
+        }
+        response
+    }
+}
+
+#[test]
+fn f_shows_a_link_label_of_one_letter_for_each_link_of_the_page() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    assert_eq!(reader.link_labels(), None);
+    reader.press("f");
+    assert_eq!(
+        reader.link_labels().unwrap(),
+        [
+            "a the lighthouse",
+            "b tide tables",
+            "c the lost chart",
+            "d torn note",
+            "e the gazetteer",
+            "f the last entry",
+        ]
+    );
+}
+
+#[test]
+fn escape_or_a_key_that_fits_no_link_label_leaves_link_mode_and_does_nothing_else() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    let place = reader.place();
+    reader.press("f");
+    reader.press_key(Key::Escape);
+    assert_eq!(reader.link_labels(), None);
+    reader.press("fj");
+    assert_eq!(reader.link_labels(), None);
+    reader.press("f");
+    reader.press_key(Key::Enter);
+    assert_eq!(reader.link_labels(), None);
+    assert_eq!(reader.place(), place);
+    assert_eq!(reader.command_box(), "closed");
+}
+
+#[test]
+fn the_letter_of_a_link_label_follows_the_link_to_its_anchor_as_a_jump() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    let place_of_the_index = reader.place();
+    reader.follow(LABEL_OF_THE_LINK_TO_THE_LIGHTHOUSE);
+    assert_eq!(reader.link_labels(), None);
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_COAST);
+    assert_ne!(reader.first_line(), "The Coast");
+    assert!(reader.lines().contains(&"The Lighthouse".to_string()));
+    reader.press_control('o');
+    assert_eq!(reader.place(), place_of_the_index);
+}
+
+#[test]
+fn a_link_to_a_chapter_goes_to_its_first_page() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    reader.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    assert_eq!(reader.first_line(), "The Gazetteer");
+}
+
+#[test]
+fn a_link_to_an_anchor_of_the_shown_chapter_is_a_jump_too() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    reader.follow(LABEL_OF_THE_LINK_TO_THE_LAST_ENTRY);
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
+    assert_eq!(reader.command_box(), "closed");
+    reader.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
+    reader.press_control('o');
+    reader.press_control('o');
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
+}
+
+#[test]
+fn a_web_link_asks_for_its_address_to_be_opened_and_keeps_the_place() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    let place = reader.place();
+    let response = reader.follow(LABEL_OF_THE_WEB_LINK);
+    assert_eq!(
+        response.web_address_to_open,
+        Some(crate::WebAddress("https://example.org/tides".to_string()))
+    );
+    assert_eq!(reader.place(), place);
+    assert_eq!(reader.link_labels(), None);
+    assert_eq!(reader.press_key(Key::Escape).web_address_to_open, None);
+}
+
+#[test]
+fn a_link_whose_target_is_missing_shows_an_error_and_keeps_the_place() {
+    for label in [
+        LABEL_OF_THE_LINK_TO_A_MISSING_CHAPTER,
+        LABEL_OF_THE_LINK_TO_A_MISSING_ANCHOR,
+    ] {
+        let mut reader = Reader::open_book(BOOK_OF_LINKS);
+        let place = reader.place();
+        let first_line = reader.first_line();
+        reader.follow(label);
+        assert_eq!(reader.command_box(), ERROR_OF_A_LINK_WITH_NO_TARGET);
+        assert_eq!(reader.place(), place);
+        assert_eq!(reader.first_line(), first_line);
+        reader.press_control('o');
+        assert_eq!(reader.place(), place);
+        assert_eq!(reader.command_box(), "closed");
+    }
+}
+
+#[test]
+fn past_26_links_every_link_label_has_two_letters_and_the_last_letter_follows() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    reader.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
+    reader.press("f");
+    let labels = reader.link_labels().unwrap();
+    assert_eq!(labels.len(), 27);
+    assert_eq!(labels[0], "aa Aldport");
+    assert_eq!(labels[25], "az Ashby");
+    assert_eq!(labels[26], "ba Byre");
+    reader.press("b");
+    assert_eq!(reader.link_labels().unwrap(), ["ba Byre"]);
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    reader.press("a");
+    assert_eq!(reader.link_labels(), None);
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
+}
+
+#[test]
+fn a_click_on_a_link_follows_it_and_a_click_beside_it_does_nothing() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    let place = reader.place();
+    reader.click_on_the_word("pilot");
+    assert_eq!(reader.place(), place);
+    reader.click_on_the_word("gazetteer");
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    reader.press_control('o');
+    assert_eq!(reader.place(), place);
+    let response = reader.click_on_the_word("tide");
+    assert_eq!(
+        response.web_address_to_open,
+        Some(crate::WebAddress("https://example.org/tides".to_string()))
+    );
+    reader.click_on_the_word("lost");
+    assert_eq!(reader.command_box(), ERROR_OF_A_LINK_WITH_NO_TARGET);
+}
+
+#[test]
+fn a_click_on_a_link_under_the_command_box_or_a_box_does_nothing() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    let place = reader.place();
+    reader.press(":");
+    reader.click_on_the_word("gazetteer");
+    assert_eq!(reader.command_box(), ":[]");
+    reader.press_key(Key::Escape);
+    reader.press("t");
+    reader.click_on_the_word("gazetteer");
+    assert!(reader.session.view().shown_box.is_some());
+    assert_eq!(reader.place(), place);
+}
+
+#[test]
+fn a_click_on_a_link_while_link_labels_show_follows_it_and_leaves_link_mode() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    reader.press("f");
+    reader.click_on_the_word("gazetteer");
+    assert_eq!(reader.link_labels(), None);
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_GAZETTEER);
+}
+
+#[test]
+fn a_key_pressed_before_the_anchor_of_a_link_is_found_drops_the_link() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    let response = reader.press_without_running_jobs("fa");
+    assert_eq!(response.jobs.len(), 1);
+    reader.press_key(Key::Escape);
+    let place = reader.place();
+    reader.run_in_the_background(response);
+    assert_eq!(reader.place(), place);
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
+}
+
+#[test]
+fn links_runs_by_its_name() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    reader.run("links");
+    assert_eq!(reader.link_labels().unwrap().len(), 6);
+}
+
+#[test]
+fn f_on_a_page_with_no_link_or_in_the_empty_window_does_nothing() {
+    let mut reader = Reader::open();
+    reader.press("f");
+    assert_eq!(reader.link_labels(), None);
+    reader.press("j");
+    assert_ne!(reader.first_line(), "The Harbour");
+    let mut session = session_started_with(Start::LastBook, &test_folder::empty());
+    session.handle(Event::Key(Key::Character('f')), time_of_the_test());
+    assert!(session.view().link_labels.is_none());
+}
+
+#[test]
+fn the_link_labels_go_away_when_the_page_is_laid_out_again() {
+    let mut reader = Reader::open_book(BOOK_OF_LINKS);
+    reader.press("f");
+    reader.send(Event::Resized(NARROW_WINDOW));
+    assert_eq!(reader.link_labels(), None);
 }

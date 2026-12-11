@@ -4,11 +4,14 @@ use std::time::{Instant, SystemTime};
 use content::PictureHref;
 use gpui::{
     AppContext, Bounds, ContentMask, Context, Corners, Div, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Render, SharedString, Size, Styled, Task, TextAlign,
-    Window, canvas, div, fill, point, px, size,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, SharedString,
+    Size, Styled, Task, TextAlign, TextRun, Window, canvas, div, fill, font, point, px, size,
 };
 use layout::{Line, Mark, Page, Pixels, Tone, marks_of};
-use session::{CommandBox, Event, Key, KeyHint, Match, Session, Time, View, WindowSize};
+use session::{
+    CommandBox, Event, Key, KeyHint, LinkLabel, Match, PointInTheWindow, Session, Time, View,
+    WindowSize,
+};
 
 use crate::boxes::box_over_the_dimmed_page;
 use crate::fonts::INTERFACE_FONT_FAMILY;
@@ -100,6 +103,9 @@ impl ReaderWindow {
                     .ok();
             }));
         }
+        if let Some(web_address) = response.web_address_to_open {
+            cx.open_url(&web_address.0);
+        }
         if response.should_quit {
             window.remove_window();
         }
@@ -132,6 +138,19 @@ impl ReaderWindow {
         if let Some(key) = key {
             self.handle(Event::Key(key), window, cx);
         }
+    }
+
+    fn on_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let point_of_the_click = PointInTheWindow {
+            left: Pixels(f32::from(event.position.x)),
+            top: Pixels(f32::from(event.position.y)),
+        };
+        self.handle(Event::Click(point_of_the_click), window, cx);
     }
 
     fn follow_window_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -227,6 +246,7 @@ impl Render for ReaderWindow {
         let page = view.page.cloned();
         let matches_on_the_page = view.matches_on_the_page.to_vec();
         let current_match = view.current_match.cloned();
+        let link_labels = view.link_labels.map(<[LinkLabel]>::to_vec);
         let empty_window = view
             .hints_of_the_empty_window
             .map(|hints| empty_window(hints, &colours));
@@ -249,10 +269,11 @@ impl Render for ReaderWindow {
             .text_size(px(INTERFACE_TEXT_SIZE))
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .child(
                 canvas(
                     |_, _, _| {},
-                    move |_, _, window, cx| {
+                    move |bounds_of_the_window, _, window, cx| {
                         if let Some(page) = &page {
                             let marks = MarksOnThePage::of(
                                 page,
@@ -261,6 +282,19 @@ impl Render for ReaderWindow {
                                 cx,
                             );
                             paint_page(page, &marks, &pictures, &colours, window, cx);
+                            if let Some(link_labels) = &link_labels {
+                                window.paint_quad(fill(
+                                    bounds_of_the_window,
+                                    colours.dimming_of_the_page_under_a_box(),
+                                ));
+                                paint_links_with_their_labels(
+                                    page,
+                                    link_labels,
+                                    &colours,
+                                    window,
+                                    cx,
+                                );
+                            }
                         }
                     },
                 )
@@ -509,6 +543,87 @@ fn paint_page(
 }
 
 const FIRST_FRAME: usize = 0;
+const TEXT_SIZE_OF_A_LINK_LABEL: f32 = 11.0;
+const HEIGHT_OF_A_LINK_LABEL: f32 = 15.0;
+const PADDING_AT_THE_SIDES_OF_A_LINK_LABEL: f32 = 3.0;
+const GAP_BETWEEN_A_LINK_AND_ITS_LABEL: f32 = 2.0;
+const CORNER_RADIUS_OF_A_LINK_LABEL: f32 = 2.0;
+
+fn paint_links_with_their_labels(
+    page: &Page,
+    link_labels: &[LinkLabel],
+    colours: &Colours,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    let measurer = GpuiMeasurer::new(cx.text_system().clone());
+    let colour_of_the_tone = |tone: Tone| colours.color_of(tone);
+    let marks_of_each_link: Vec<Vec<Mark>> = link_labels
+        .iter()
+        .map(|link_label| marks_of(page, &link_label.characters, &measurer))
+        .collect();
+    for mark in marks_of_each_link.iter().flatten() {
+        let bounds = bounds_of(mark);
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for line in page.lines.iter().filter(|line| line.top == mark.top) {
+                paint_line(line, &colour_of_the_tone, window, cx);
+            }
+        });
+    }
+    for (link_label, marks_of_the_link) in link_labels.iter().zip(&marks_of_each_link) {
+        if let Some(last_mark) = marks_of_the_link.last() {
+            paint_link_label(&link_label.letters, last_mark, colours, window, cx);
+        }
+    }
+}
+
+fn paint_link_label(
+    letters: &str,
+    last_mark_of_the_link: &Mark,
+    colours: &Colours,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    let run = TextRun {
+        len: letters.len(),
+        font: font(INTERFACE_FONT_FAMILY),
+        color: Hsla::from(colours.ground),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let shaped = window.text_system().shape_line(
+        SharedString::new(letters),
+        px(TEXT_SIZE_OF_A_LINK_LABEL),
+        &[run],
+        None,
+    );
+    let left = last_mark_of_the_link.left.0
+        + last_mark_of_the_link.width.0
+        + GAP_BETWEEN_A_LINK_AND_ITS_LABEL;
+    let top = last_mark_of_the_link.top.0
+        + (last_mark_of_the_link.height.0 - HEIGHT_OF_A_LINK_LABEL) / 2.0;
+    let bounds = Bounds::new(
+        point(px(left), px(top)),
+        size(
+            shaped.width() + px(2.0 * PADDING_AT_THE_SIDES_OF_A_LINK_LABEL),
+            px(HEIGHT_OF_A_LINK_LABEL),
+        ),
+    );
+    window.paint_quad(fill(bounds, colours.accent).corner_radii(px(CORNER_RADIUS_OF_A_LINK_LABEL)));
+    let origin = point(px(left + PADDING_AT_THE_SIDES_OF_A_LINK_LABEL), px(top));
+    let painted = shaped.paint(
+        origin,
+        px(HEIGHT_OF_A_LINK_LABEL),
+        TextAlign::Left,
+        None,
+        window,
+        cx,
+    );
+    if let Err(error) = painted {
+        eprintln!("lege: a link label was not painted: {error}");
+    }
+}
 
 fn paint_line(
     line: &Line,

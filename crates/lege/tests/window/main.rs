@@ -7,6 +7,7 @@ mod test_folder;
 
 mod boxes;
 mod command_box;
+mod links;
 mod moving;
 mod page;
 mod page_turns;

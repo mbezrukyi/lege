@@ -1,6 +1,7 @@
 use content::{
-    Alignment, Block, BlockQuote, Chapter, CodeBlock, Heading, HeadingLevel, LanguageTag, List,
-    ListItem, ListKind, Paragraph, Picture, PictureFile, Span, Table, TableCell, TableRow,
+    Alignment, Anchor, AnchorName, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading,
+    HeadingLevel, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
+    PictureFile, Span, Table, TableCell, TableRow,
 };
 use std::collections::HashMap;
 
@@ -49,6 +50,11 @@ const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template
 const TABLE_CELL_ELEMENTS: &[&str] = &["td", "th"];
 const SPACES_OF_A_TAB: &str = "    ";
 const LINE_BREAK: char = '\n';
+const ELEMENT_OF_A_LINK: &str = "a";
+const ATTRIBUTE_WITH_THE_TARGET_OF_A_LINK: &str = "href";
+const ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR: &str = "id";
+const OLD_ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR: &str = "name";
+const CHARACTERS_OF_A_PICTURE: usize = 1;
 
 const RELATION_OF_A_STYLESHEET: &str = "stylesheet";
 const RELATION_OF_A_STYLESHEET_NOT_IN_USE: &str = "alternate";
@@ -57,6 +63,7 @@ pub(crate) trait FilesOfBook {
     fn href_of_chapter(&self) -> &str;
     fn stylesheet(&self, href_of_referrer: &str, url: &str) -> Option<Stylesheet>;
     fn picture(&self, href: &str) -> Option<PictureFile>;
+    fn link_target(&self, href: &str) -> LinkTarget;
 }
 
 struct ImportsFrom<'a> {
@@ -121,6 +128,10 @@ struct ContentBuilder<'a> {
     open_spans: Vec<Span>,
     open_alignment: Alignment,
     open_heading: Option<HeadingLevel>,
+    open_link: Option<LinkTarget>,
+    characters_of_closed_blocks: usize,
+    anchors: Vec<Anchor>,
+    anchors_waiting_for_content: Vec<AnchorName>,
 }
 
 pub(crate) fn read_chapter(
@@ -142,12 +153,18 @@ pub(crate) fn read_chapter(
         open_spans: Vec::new(),
         open_alignment: Alignment::default(),
         open_heading: None,
+        open_link: None,
+        characters_of_closed_blocks: 0,
+        anchors: Vec::new(),
+        anchors_waiting_for_content: Vec::new(),
     };
     builder.visit(tree.root());
     builder.close_block();
+    builder.place_the_waiting_anchors_at(builder.characters_of_closed_blocks);
     Chapter {
         language: language_of_chapter(&tree).or(language_of_book),
         blocks: builder.blocks,
+        anchors: builder.anchors,
     }
 }
 
@@ -212,6 +229,7 @@ impl ContentBuilder<'_> {
                 if ELEMENTS_WITH_NO_CONTENT.contains(&name.as_str()) {
                     return;
                 }
+                self.note_the_anchors_of(id, name);
                 let style = self.style_of(id);
                 if !style.is_displayed {
                     return;
@@ -229,6 +247,7 @@ impl ContentBuilder<'_> {
                     "table" => self.visit_table(id),
                     "img" => self.visit_picture(id, "src"),
                     "image" => self.visit_picture(id, "href"),
+                    ELEMENT_OF_A_LINK => self.visit_link(id),
                     name if BLOCK_ELEMENTS.contains(&name) => self.visit_plain_block(id, name),
                     _ => self.visit_children(id),
                 }
@@ -254,6 +273,47 @@ impl ContentBuilder<'_> {
         let style = self.styles.style_of(&element, &style_of_parent);
         self.styles_of_elements.insert(id, style);
         style
+    }
+
+    fn note_the_anchors_of(&mut self, id: NodeId, name_of_element: &str) {
+        let tree = self.tree;
+        let old_name = (name_of_element == ELEMENT_OF_A_LINK)
+            .then(|| tree.attribute(id, OLD_ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR))
+            .flatten();
+        let names = [
+            tree.attribute(id, ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR),
+            old_name,
+        ];
+        for name in names.into_iter().flatten() {
+            if !name.is_empty() {
+                self.anchors_waiting_for_content
+                    .push(AnchorName(name.to_string()));
+            }
+        }
+    }
+
+    fn place_the_waiting_anchors_at(&mut self, characters_from_chapter_start: usize) {
+        for name in self.anchors_waiting_for_content.drain(..) {
+            self.anchors.push(Anchor {
+                name,
+                characters_from_chapter_start: CharacterCount(characters_from_chapter_start),
+            });
+        }
+    }
+
+    fn visit_link(&mut self, id: NodeId) {
+        let files = self.files;
+        let target = self
+            .tree
+            .attribute(id, ATTRIBUTE_WITH_THE_TARGET_OF_A_LINK)
+            .map(|href| files.link_target(href));
+        if target.is_none() {
+            self.visit_children(id);
+            return;
+        }
+        let link_outside = std::mem::replace(&mut self.open_link, target);
+        self.visit_children(id);
+        self.open_link = link_outside;
     }
 
     fn break_page(&mut self) {
@@ -332,6 +392,8 @@ impl ContentBuilder<'_> {
             .replace('\t', SPACES_OF_A_TAB)
             .replace('\r', "");
         if !text.trim().is_empty() {
+            self.place_the_waiting_anchors_at(self.characters_of_closed_blocks);
+            self.characters_of_closed_blocks += text.chars().count();
             self.blocks.push(Block::CodeBlock(CodeBlock { text }));
         }
     }
@@ -389,11 +451,7 @@ impl ContentBuilder<'_> {
                         .collect();
                     let cells: Vec<TableCell> = shown_cells
                         .iter()
-                        .map(|cell| {
-                            let mut flattened = TableCell::default();
-                            flatten_into_cell(self.blocks_inside(*cell), &mut flattened);
-                            flattened
-                        })
+                        .map(|cell| self.flattened_cell(*cell))
                         .collect();
                     if !cells.is_empty() {
                         rows.push(TableRow { cells });
@@ -404,6 +462,19 @@ impl ContentBuilder<'_> {
                 None => {}
             }
         }
+    }
+
+    fn flattened_cell(&mut self, cell: NodeId) -> TableCell {
+        let characters_before_the_cell = self.characters_of_closed_blocks;
+        let anchors_before_the_cell = self.anchors.len();
+        let mut flattened = TableCell::default();
+        flatten_into_cell(self.blocks_inside(cell), &mut flattened);
+        for anchor in &mut self.anchors[anchors_before_the_cell..] {
+            anchor.characters_from_chapter_start = CharacterCount(characters_before_the_cell);
+        }
+        self.characters_of_closed_blocks =
+            characters_before_the_cell + character_count_of(&flattened.spans);
+        flattened
     }
 
     fn shows_text_of(&mut self, text_id: NodeId) -> bool {
@@ -434,6 +505,8 @@ impl ContentBuilder<'_> {
             })
             .filter(|description| !description.is_empty());
         if file.is_some() || description.is_some() {
+            self.place_the_waiting_anchors_at(self.characters_of_closed_blocks);
+            self.characters_of_closed_blocks += CHARACTERS_OF_A_PICTURE;
             self.blocks
                 .push(Block::Picture(Picture { file, description }));
         }
@@ -470,6 +543,14 @@ impl ContentBuilder<'_> {
         if collapsed.is_empty() {
             return;
         }
+        if collapsed != " " {
+            let spaces_before_the_text = usize::from(collapsed.starts_with(' '));
+            self.place_the_waiting_anchors_at(
+                self.characters_of_closed_blocks
+                    + character_count_of(&self.open_spans)
+                    + spaces_before_the_text,
+            );
+        }
         if self.open_spans.is_empty() {
             self.open_alignment = match style.text_align {
                 TextAlign::Start => Alignment::Start,
@@ -478,13 +559,18 @@ impl ContentBuilder<'_> {
             };
         }
         match self.open_spans.last_mut() {
-            Some(last) if last.is_italic == style.is_italic && last.is_bold == style.is_bold() => {
+            Some(last)
+                if last.is_italic == style.is_italic
+                    && last.is_bold == style.is_bold()
+                    && last.link == self.open_link =>
+            {
                 last.text.push_str(&collapsed);
             }
             _ => self.open_spans.push(Span {
                 text: collapsed,
                 is_italic: style.is_italic,
                 is_bold: style.is_bold(),
+                link: self.open_link.clone(),
             }),
         }
     }
@@ -501,6 +587,7 @@ impl ContentBuilder<'_> {
         if spans.is_empty() {
             return;
         }
+        self.characters_of_closed_blocks += character_count_of(&spans);
         let alignment = self.open_alignment;
         self.blocks.push(match self.open_heading {
             Some(level) => Block::Heading(Heading {
@@ -543,6 +630,7 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
                             .join(" "),
                         is_italic: false,
                         is_bold: false,
+                        link: None,
                     }],
                 })],
                 cell,
@@ -561,6 +649,10 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
             Block::Picture(_) | Block::PageBreak => {}
         }
     }
+}
+
+fn character_count_of(spans: &[Span]) -> usize {
+    spans.iter().map(|span| span.text.chars().count()).sum()
 }
 
 fn heading_level(name: &str) -> Option<HeadingLevel> {

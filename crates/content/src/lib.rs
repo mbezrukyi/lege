@@ -2,6 +2,29 @@
 pub struct Chapter {
     pub language: Option<LanguageTag>,
     pub blocks: Vec<Block>,
+    pub anchors: Vec<Anchor>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Anchor {
+    pub name: AnchorName,
+    pub characters_from_chapter_start: CharacterCount,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnchorName(pub String);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebAddress(pub String);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkTarget {
+    Web(WebAddress),
+    InBook {
+        chapter: ChapterIndex,
+        anchor: Option<AnchorName>,
+    },
+    Missing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +142,7 @@ pub struct Span {
     pub text: String,
     pub is_italic: bool,
     pub is_bold: bool,
+    pub link: Option<LinkTarget>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]

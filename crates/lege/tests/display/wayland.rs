@@ -6,7 +6,8 @@ use std::process::{Command, Stdio};
 use crate::test_folder;
 use crate::{
     Display, KilledOnDrop, a_book_opens_a_page_turns_and_the_quit_command_quits,
-    a_missing_book_opens_the_empty_window_and_lege_quits, output_of, wait_for,
+    a_missing_book_opens_the_empty_window_and_lege_quits,
+    a_web_link_opens_in_the_program_of_the_system, output_of, wait_for,
 };
 
 const SWAY_CONFIG: &str = "xwayland disable\noutput HEADLESS-1 resolution 1280x800\n";
@@ -109,4 +110,9 @@ fn on_wayland_a_book_opens_a_page_turns_and_the_quit_command_quits() {
 #[test]
 fn on_wayland_a_missing_book_opens_the_empty_window_and_lege_quits() {
     a_missing_book_opens_the_empty_window_and_lege_quits(&HeadlessWayland::start());
+}
+
+#[test]
+fn on_wayland_a_web_link_opens_in_the_program_of_the_system() {
+    a_web_link_opens_in_the_program_of_the_system(&HeadlessWayland::start());
 }

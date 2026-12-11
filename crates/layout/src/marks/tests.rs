@@ -16,6 +16,7 @@ const SENTENCE_OF_LONG_WORDS: &str =
 
 fn page_of(text: &str) -> Page {
     let chapter = Chapter {
+        anchors: Vec::new(),
         language: Some(LanguageTag("en".to_string())),
         blocks: vec![Block::Paragraph(Paragraph {
             alignment: Alignment::Start,
@@ -23,6 +24,7 @@ fn page_of(text: &str) -> Page {
                 text: text.to_string(),
                 is_italic: false,
                 is_bold: false,
+                link: None,
             }],
         })],
     };
@@ -86,6 +88,7 @@ fn words_across_a_line_break_are_marked_with_the_gap_between_them() {
 #[test]
 fn the_text_of_a_chapter_starts_where_the_layout_counts_it() {
     let chapter = Chapter {
+        anchors: Vec::new(),
         language: None,
         blocks: vec![
             Block::Paragraph(Paragraph {
@@ -95,11 +98,13 @@ fn the_text_of_a_chapter_starts_where_the_layout_counts_it() {
                         text: "one ".to_string(),
                         is_italic: false,
                         is_bold: false,
+                        link: None,
                     },
                     Span {
                         text: "two".to_string(),
                         is_italic: true,
                         is_bold: false,
+                        link: None,
                     },
                 ],
             }),
@@ -109,6 +114,7 @@ fn the_text_of_a_chapter_starts_where_the_layout_counts_it() {
                     text: "three".to_string(),
                     is_italic: false,
                     is_bold: false,
+                    link: None,
                 }],
             }),
         ],

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:2b9d6c0e-7a41-4f0b-8d5e-5c1e3a9f6b11</dc:identifier>
+    <dc:title>Links</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-11T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="style" href="css/style.css" media-type="text/css"/>
+    <item id="chapter-1" href="text/chapter-1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="chapter-2" href="text/chapter-2.xhtml" media-type="application/xhtml+xml"/>
+    <item id="chapter-3" href="text/chapter-3.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="chapter-1"/>
+    <itemref idref="chapter-2"/>
+    <itemref idref="chapter-3"/>
+  </spine>
+</package>

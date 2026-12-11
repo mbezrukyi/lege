@@ -3,7 +3,8 @@ use std::process::{Command, Stdio};
 
 use crate::{
     Display, KilledOnDrop, a_book_opens_a_page_turns_and_the_quit_command_quits,
-    a_missing_book_opens_the_empty_window_and_lege_quits, output_of,
+    a_missing_book_opens_the_empty_window_and_lege_quits,
+    a_web_link_opens_in_the_program_of_the_system, output_of,
 };
 
 const NAME_OF_THE_ENTER_KEY: &str = "Return";
@@ -83,4 +84,9 @@ fn on_x11_a_book_opens_a_page_turns_and_the_quit_command_quits() {
 #[test]
 fn on_x11_a_missing_book_opens_the_empty_window_and_lege_quits() {
     a_missing_book_opens_the_empty_window_and_lege_quits(&HeadlessX11::start());
+}
+
+#[test]
+fn on_x11_a_web_link_opens_in_the_program_of_the_system() {
+    a_web_link_opens_in_the_program_of_the_system(&HeadlessX11::start());
 }

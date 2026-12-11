@@ -27,6 +27,7 @@ pub(crate) enum Command {
     Return,
     Search(String),
     SetMark(MarkLetter),
+    ShowLinkLabels,
     ShowPosition,
     Smaller,
     Start,
@@ -45,7 +46,7 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 22] = [
+pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 23] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
@@ -73,6 +74,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 22] = [
     NamedCommand {
         name: "larger",
         takes: Takes::NoArgument(Command::Larger),
+    },
+    NamedCommand {
+        name: "links",
+        takes: Takes::NoArgument(Command::ShowLinkLabels),
     },
     NamedCommand {
         name: "mark",
@@ -203,7 +208,7 @@ const fn control(character: char) -> KeyOfBinding {
     KeyOfBinding::Exactly(Key::Control(character))
 }
 
-static BINDINGS_OF_NORMAL_MODE: [Binding; 22] = [
+static BINDINGS_OF_NORMAL_MODE: [Binding; 23] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
@@ -243,6 +248,10 @@ static BINDINGS_OF_NORMAL_MODE: [Binding; 22] = [
     Binding {
         keys: &[character('N')],
         runs: Runs::Command(Command::PreviousMatch),
+    },
+    Binding {
+        keys: &[character('f')],
+        runs: Runs::Command(Command::ShowLinkLabels),
     },
     Binding {
         keys: &[control('o')],

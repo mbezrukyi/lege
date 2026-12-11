@@ -10,6 +10,7 @@ use crate::direction::{Direction, direction_of_block};
 use crate::hyphenation::Hyphenator;
 use crate::justification::{LineAlignment, LineFrame, place_words};
 use crate::line_breaking::{BrokenLine, LineBreaker, LineWidths};
+use crate::links::{LinkOfThePage, add_links_of, put_links_on_their_pages};
 use crate::table::column_widths;
 use crate::{Measurer, Pixels, TextStyle, Tone, Typeface};
 
@@ -74,6 +75,7 @@ pub struct Page {
     pub start: CharacterCount,
     pub lines: Vec<Line>,
     pub pictures: Vec<PlacedPicture>,
+    pub links: Vec<LinkOfThePage>,
 }
 
 enum Row {
@@ -104,6 +106,7 @@ pub fn lay_out(chapter: &Chapter, settings: &PageSettings, measurer: &dyn Measur
     let mut flow = Flow::new(settings, &geometry, measurer, chapter.language.as_ref());
     flow.add_blocks(&chapter.blocks, geometry.column(), FirstParagraph::Indented);
     let mut pages = pages_of(flow.rows, &geometry);
+    put_links_on_their_pages(&mut pages, &flow.links);
     if pages.is_empty() {
         pages.push(Page::default());
     }
@@ -297,6 +300,7 @@ struct Flow<'a> {
     geometry: &'a Geometry,
     line_breaker: LineBreaker<'a>,
     rows: Vec<Row>,
+    links: Vec<LinkOfThePage>,
     characters: CharacterCount,
     open_lists: usize,
 }
@@ -325,6 +329,7 @@ impl<'a> Flow<'a> {
                 hyphenator: Hyphenator::for_language(language),
             },
             rows: Vec::new(),
+            links: Vec::new(),
             characters: CharacterCount(0),
             open_lists: 0,
         }
@@ -469,6 +474,7 @@ impl<'a> Flow<'a> {
                 let words = self
                     .line_breaker
                     .words_of(&cell.spans, style, self.characters);
+                add_links_of(&cell.spans, self.characters, &mut self.links);
                 self.characters.0 += character_count_of(&cell.spans);
                 let mut natural_width = space_width * words.len().saturating_sub(1) as f32;
                 for word in &words {
@@ -590,6 +596,7 @@ impl<'a> Flow<'a> {
             text: text.to_string(),
             is_italic: false,
             is_bold: false,
+            link: None,
         }];
         let line = BrokenLine {
             words: self.line_breaker.words_of(&spans, style, start),
@@ -622,6 +629,7 @@ impl<'a> Flow<'a> {
             text: text.to_string(),
             is_italic: false,
             is_bold: false,
+            link: None,
         }];
         let row_count_before = self.rows.len();
         self.add_text(
@@ -731,6 +739,7 @@ impl<'a> Flow<'a> {
                 words: place_words(line, line_frame, block.alignment, space_width, direction),
             });
         }
+        add_links_of(block.spans, self.characters, &mut self.links);
         self.characters.0 += character_count_of(block.spans);
     }
 }

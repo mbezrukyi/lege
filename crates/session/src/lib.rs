@@ -3,6 +3,7 @@ mod chapter_lengths;
 mod command;
 mod job;
 mod jump_list;
+mod link_labels;
 mod list_box;
 mod mark;
 mod saved_state;
@@ -16,8 +17,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
-use content::{ChapterIndex, CharacterCount, PictureHref, Place};
-use layout::{Page, PageSettings, Pixels};
+pub use content::WebAddress;
+use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, PictureHref, Place};
+use layout::{Page, PageSettings, Pixels, link_at};
 
 use book_strip::PiecesOfTheBook;
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
@@ -26,6 +28,8 @@ use command::{Bound, Command, KEY_BEFORE_THE_MARK_TO_JUMP_TO, bound_in_normal_mo
 use job::{Finished, LaidOutChapter, Landing, LayoutGeneration, PageCount, StopOfSearch, Work};
 pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
+pub use link_labels::LinkLabel;
+use link_labels::{AfterALetter, LinkLabels, LinkNumber};
 use list_box::{BoundInBoxMode, BoxAction, ListBox, RowCounts, bound_in_box_mode};
 use saved_state::{ForAllBooks, SavedBook, SavedState};
 pub use search::Match;
@@ -55,6 +59,7 @@ const WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ: &str = "the file cannot be read";
 const WORDS_FOR_A_MARK_THAT_IS_NOT_SET: &str = "mark not set";
 const WORDS_FOR_A_BOOK_WITH_NO_TABLE_OF_CONTENTS: &str = "this book has no table of contents";
 const WORDS_FOR_A_SEARCH_WITH_NO_MATCH: &str = "not found";
+const WORDS_FOR_A_LINK_WITH_NO_TARGET: &str = "the link's target is not in the book";
 const WORDS_FOR_A_SEARCH_CONTINUED_FROM_THE_START: &str = "search continued from the start";
 const WORDS_FOR_A_SEARCH_CONTINUED_FROM_THE_END: &str = "search continued from the end";
 const SHARE_OF_THE_WINDOW_HEIGHT_FOR_THE_ROWS_OF_A_BOX: f32 = 0.6;
@@ -140,8 +145,15 @@ pub struct WindowSize {
     pub height: Pixels,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointInTheWindow {
+    pub left: Pixels,
+    pub top: Pixels,
+}
+
 pub enum Event {
     Key(Key),
+    Click(PointInTheWindow),
     Resized(WindowSize),
     WorkFinished(WorkResult),
     Wake,
@@ -153,6 +165,7 @@ pub struct Response {
     pub should_quit: bool,
     pub jobs: Vec<Job>,
     pub wake_at: Option<Instant>,
+    pub web_address_to_open: Option<WebAddress>,
 }
 
 pub struct View<'a> {
@@ -160,6 +173,7 @@ pub struct View<'a> {
     pub page: Option<&'a Page>,
     pub matches_on_the_page: &'a [Match],
     pub current_match: Option<&'a Match>,
+    pub link_labels: Option<&'a [LinkLabel]>,
     pub theme: Theme,
     pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
     pub command_box: Option<CommandBox<'a>>,
@@ -244,6 +258,9 @@ pub struct Session {
     message: Option<&'static str>,
     typed_command: Option<TypedCommand>,
     contents_box: Option<ListBox>,
+    link_labels: Option<LinkLabels>,
+    latest_link: LinkNumber,
+    link_whose_anchor_is_awaited: Option<LinkNumber>,
     is_position_box_shown: bool,
     is_match_count_shown: bool,
     latest_search: SearchNumber,
@@ -406,6 +423,9 @@ impl Session {
             message: None,
             typed_command: None,
             contents_box: None,
+            link_labels: None,
+            latest_link: LinkNumber::default(),
+            link_whose_anchor_is_awaited: None,
             is_position_box_shown: false,
             is_match_count_shown: false,
             latest_search: SearchNumber::default(),
@@ -439,11 +459,14 @@ impl Session {
             self.message = None;
             self.is_position_box_shown = false;
             self.is_match_count_shown = false;
+            self.link_whose_anchor_is_awaited = None;
         }
         let mut response = match event {
             Event::Key(key) if self.typed_command.is_some() => self.press_in_command_mode(key),
             Event::Key(key) if self.contents_box.is_some() => self.press_in_box_mode(key),
+            Event::Key(key) if self.link_labels.is_some() => self.press_in_link_mode(key),
             Event::Key(key) => self.press_in_normal_mode(key),
+            Event::Click(point) => self.click(point),
             Event::CloseRequested => Response {
                 should_quit: true,
                 ..Response::default()
@@ -485,6 +508,7 @@ impl Session {
         View {
             matches_on_the_page,
             current_match,
+            link_labels: self.link_labels.as_ref().map(LinkLabels::that_still_fit),
             title: self
                 .open_book
                 .as_ref()
@@ -655,6 +679,125 @@ impl Session {
         }
     }
 
+    fn press_in_link_mode(&mut self, key: Key) -> Response {
+        let Some(mut link_labels) = self.link_labels.take() else {
+            return Response::default();
+        };
+        let Key::Character(letter) = key else {
+            return Response::default();
+        };
+        match link_labels.type_letter(letter) {
+            AfterALetter::Follow(target) => self.follow(target),
+            AfterALetter::MoreLettersToCome => {
+                self.link_labels = Some(link_labels);
+                Response::default()
+            }
+            AfterALetter::NoLabelFits => Response::default(),
+        }
+    }
+
+    fn show_link_labels(&mut self) {
+        let links_of_the_shown_page = self
+            .open_book
+            .as_ref()
+            .and_then(|open_book| open_book.shown.as_ref())
+            .and_then(|shown| shown.pages.get(shown.page))
+            .map_or(&[][..], |page| &page.links);
+        self.link_labels = LinkLabels::of(links_of_the_shown_page);
+    }
+
+    fn click(&mut self, point: PointInTheWindow) -> Response {
+        let is_the_page_under_a_box = self.typed_command.is_some() || self.contents_box.is_some();
+        if is_the_page_under_a_box {
+            return Response::default();
+        }
+        let target = self
+            .open_book
+            .as_ref()
+            .and_then(|open_book| open_book.shown.as_ref())
+            .and_then(|shown| shown.pages.get(shown.page))
+            .and_then(|page| link_at(page, point.left, point.top))
+            .map(|link| link.target.clone());
+        let Some(target) = target else {
+            return Response::default();
+        };
+        self.error = None;
+        self.message = None;
+        self.link_labels = None;
+        self.drop_the_pending_key_and_the_count();
+        self.follow(target)
+    }
+
+    fn follow(&mut self, target: LinkTarget) -> Response {
+        self.link_whose_anchor_is_awaited = None;
+        match target {
+            LinkTarget::Web(web_address) => Response {
+                web_address_to_open: Some(web_address),
+                ..Response::default()
+            },
+            LinkTarget::InBook {
+                chapter,
+                anchor: None,
+            } => self.jump_to(chapter, Landing::FIRST_PAGE),
+            LinkTarget::InBook {
+                chapter,
+                anchor: Some(anchor),
+            } => self.look_for_the_anchor(chapter, anchor),
+            LinkTarget::Missing => {
+                self.show_that_the_link_has_no_target();
+                Response::default()
+            }
+        }
+    }
+
+    fn show_that_the_link_has_no_target(&mut self) {
+        self.error = Some(ShownError {
+            typed: None,
+            reason: WORDS_FOR_A_LINK_WITH_NO_TARGET,
+        });
+    }
+
+    fn look_for_the_anchor(&mut self, chapter: ChapterIndex, anchor: AnchorName) -> Response {
+        let Some(settings) = self.page_settings() else {
+            return Response::default();
+        };
+        let Some(open_book) = &self.open_book else {
+            return Response::default();
+        };
+        self.latest_link = self.latest_link.next();
+        self.link_whose_anchor_is_awaited = Some(self.latest_link);
+        Response {
+            jobs: vec![Job {
+                book: open_book.book.clone(),
+                settings,
+                work: Work::FindAnchor {
+                    number: self.latest_link,
+                    chapter,
+                    anchor,
+                },
+            }],
+            ..Response::default()
+        }
+    }
+
+    fn take_the_place_of_an_anchor(
+        &mut self,
+        number: LinkNumber,
+        place: Option<Place>,
+    ) -> Response {
+        if self.link_whose_anchor_is_awaited != Some(number) {
+            return Response::default();
+        }
+        self.link_whose_anchor_is_awaited = None;
+        match place {
+            Some(place) => self.jump_to_place(place),
+            None => {
+                self.show_that_the_link_has_no_target();
+                Response::default()
+            }
+        }
+    }
+
     fn press_in_normal_mode(&mut self, key: Key) -> Response {
         if key == Key::Escape {
             self.drop_the_pending_key_and_the_count();
@@ -810,6 +953,10 @@ impl Session {
             }
             Command::OpenContents => {
                 self.open_the_contents_box();
+                Response::default()
+            }
+            Command::ShowLinkLabels => {
+                self.show_link_labels();
                 Response::default()
             }
             Command::ShowPosition => {
@@ -1343,6 +1490,9 @@ impl Session {
                 matches,
                 searched_chapters,
             } => self.take_matches(number, matches, searched_chapters),
+            Finished::LookedForAnchor { number, place } => {
+                self.take_the_place_of_an_anchor(number, place)
+            }
         }
     }
 
@@ -1362,6 +1512,7 @@ impl Session {
         {
             return self.start_layout(chapter, landing);
         }
+        self.link_labels = None;
         let page = result.landing.page_among(&result.pages);
         let is_place_kept = matches!(result.landing, Landing::PageHoldingThePlaceToKeep(_));
         open_book.shown = Some(ShownChapter {

@@ -12,6 +12,7 @@ fn plain(text: &str) -> Span {
         text: text.to_string(),
         is_italic: false,
         is_bold: false,
+        link: None,
     }
 }
 

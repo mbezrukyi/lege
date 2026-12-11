@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use book::{Book, Column};
-use content::{ChapterIndex, CharacterCount, Place};
+use content::{AnchorName, ChapterIndex, CharacterCount, Place};
 use layout::{
     Measurer, Page, PageSettings, column_width, lay_out, lay_out_notice, length_of, page_holding,
     texts_of,
 };
 
 use crate::chapter_lengths::ChapterLengths;
+use crate::link_labels::LinkNumber;
 use crate::search::{Match, SearchNumber, SearchedText};
 
 const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
@@ -92,6 +93,11 @@ pub(crate) enum Work {
         chapters_to_search: usize,
         stop: StopOfSearch,
     },
+    FindAnchor {
+        number: LinkNumber,
+        chapter: ChapterIndex,
+        anchor: AnchorName,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +120,10 @@ pub(crate) enum Finished {
         number: SearchNumber,
         matches: Vec<Match>,
         searched_chapters: usize,
+    },
+    LookedForAnchor {
+        number: LinkNumber,
+        place: Option<Place>,
     },
 }
 
@@ -201,6 +211,28 @@ impl Job {
                     searched_chapters,
                 }
             }
+            Work::FindAnchor {
+                number,
+                chapter,
+                anchor,
+            } => Finished::LookedForAnchor {
+                number,
+                place: match self.book.chapter(chapter, column) {
+                    Ok(content) => content
+                        .anchors
+                        .into_iter()
+                        .find(|anchor_of_chapter| anchor_of_chapter.name == anchor)
+                        .map(|anchor_of_chapter| Place {
+                            chapter,
+                            characters_from_chapter_start: anchor_of_chapter
+                                .characters_from_chapter_start,
+                        }),
+                    Err(_) => Some(Place {
+                        chapter,
+                        characters_from_chapter_start: CharacterCount(0),
+                    }),
+                },
+            },
         };
         WorkResult { finished }
     }
