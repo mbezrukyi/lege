@@ -330,9 +330,17 @@ impl TestReader {
     }
 
     pub fn pixel_count_of_the_accent(&mut self) -> usize {
+        self.pixel_count_of(DARK_ACCENT)
+    }
+
+    pub fn pixel_count_of_the_grey_text(&mut self) -> usize {
+        self.pixel_count_of(DARK_GREY_TEXT)
+    }
+
+    fn pixel_count_of(&mut self, colour: [u8; 4]) -> usize {
         self.picture_of_the_window()
             .pixels()
-            .filter(|pixel| pixel.0 == DARK_ACCENT)
+            .filter(|pixel| pixel.0 == colour)
             .count()
     }
 
@@ -388,3 +396,4 @@ const WHOLE_IN_PERCENT: f32 = 100.0;
 const DRAWS_TO_SETTLE: usize = 3;
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;
 const DARK_ACCENT: [u8; 4] = [0xd8, 0xa6, 0x57, 0xff];
+const DARK_GREY_TEXT: [u8; 4] = [0x7c, 0x81, 0x87, 0xff];

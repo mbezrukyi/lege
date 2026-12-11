@@ -6,6 +6,8 @@ const LABEL_OF_THE_LINK_TO_THE_LIGHTHOUSE: &str = "a";
 const LABEL_OF_THE_LINK_TO_A_MISSING_CHAPTER: &str = "c";
 const LABEL_OF_THE_LINK_TO_THE_GAZETTEER: &str = "e";
 const LINKS_OF_THE_GAZETTEER: usize = 27;
+const BOOK_WITH_NO_LINK: &str = "three-chapters";
+const LEAST_PIXELS_OF_THE_UNDERLINES_OF_SIX_LINKS: usize = 1000;
 
 #[test]
 fn f_shows_a_link_label_of_one_letter_after_each_link() {
@@ -67,6 +69,26 @@ fn a_click_on_a_link_follows_it() {
     assert!(reader.lines_of_the_page().contains("The Index\n"));
     reader.click_on_the_word("gazetteer");
     assert!(reader.lines_of_the_page().contains("The Gazetteer\n"));
+}
+
+#[test]
+fn a_link_is_underlined_in_grey_while_reading() {
+    let mut reader = TestReader::open(BOOK);
+    let mut reader_of_a_book_with_no_link = TestReader::open(BOOK_WITH_NO_LINK);
+    let grey_pixels_of_a_page_with_links = reader.pixel_count_of_the_grey_text();
+    let grey_pixels_of_a_page_with_no_link =
+        reader_of_a_book_with_no_link.pixel_count_of_the_grey_text();
+    assert!(
+        grey_pixels_of_a_page_with_links
+            > grey_pixels_of_a_page_with_no_link + LEAST_PIXELS_OF_THE_UNDERLINES_OF_SIX_LINKS,
+        "{grey_pixels_of_a_page_with_links} and {grey_pixels_of_a_page_with_no_link}"
+    );
+}
+
+#[test]
+fn the_links_of_a_page_are_drawn_as_their_reference_image() {
+    let mut reader = TestReader::open(BOOK);
+    assert_matches_reference("the-links-of-a-page", &reader.picture_of_the_window());
 }
 
 #[test]

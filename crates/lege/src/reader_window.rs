@@ -1,7 +1,8 @@
 use std::collections::HashMap;
+use std::ops::Range;
 use std::time::{Instant, SystemTime};
 
-use content::PictureHref;
+use content::{CharacterCount, PictureHref};
 use gpui::{
     AppContext, Bounds, ContentMask, Context, Corners, Div, FocusHandle, Hsla, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, SharedString,
@@ -503,6 +504,7 @@ fn paint_page(
     for line in &page.lines {
         paint_line(line, &colour_of_the_tone, window, cx);
     }
+    paint_underlines_of_the_links(page, colours, window, cx);
     for mark in &marks.of_the_current_match {
         let bounds = bounds_of(mark);
         window.paint_quad(fill(bounds, colours.accent));
@@ -549,6 +551,83 @@ const PADDING_AT_THE_SIDES_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.2;
 const GAP_BETWEEN_A_LINK_AND_ITS_LABEL_IN_LINE_HEIGHTS: f32 = 0.08;
 const CORNER_RADIUS_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.08;
 
+const LETTER_THAT_MEASURES_A_LINE: &str = "x";
+const UNDERLINE_BELOW_THE_BASELINE_IN_TEXT_SIZES: f32 = 0.14;
+const THICKNESS_OF_AN_UNDERLINE_IN_TEXT_SIZES: f32 = 0.055;
+const LEAST_THICKNESS_OF_AN_UNDERLINE: f32 = 1.0;
+
+#[derive(Clone, Copy)]
+struct Baseline {
+    from_the_top_of_the_window: f32,
+    text_size: f32,
+}
+
+fn baseline_of_the_text(
+    page: &Page,
+    mark: &Mark,
+    characters: &Range<CharacterCount>,
+    window: &Window,
+) -> Option<Baseline> {
+    let line = page.lines.iter().find(|line| line.top == mark.top)?;
+    let style = line
+        .words
+        .iter()
+        .find(|word| {
+            word.characters_of_the_chapter
+                .as_ref()
+                .is_some_and(|of_word| {
+                    of_word.start < characters.end && characters.start < of_word.end
+                })
+        })?
+        .style;
+    let shaped = window.text_system().shape_line(
+        SharedString::new(LETTER_THAT_MEASURES_A_LINE),
+        px(style.size.0),
+        &[text_run(
+            LETTER_THAT_MEASURES_A_LINE,
+            style,
+            Hsla::default(),
+        )],
+        None,
+    );
+    let ascent = f32::from(shaped.ascent);
+    let descent = f32::from(shaped.descent);
+    Some(Baseline {
+        from_the_top_of_the_window: line.top.0 + (line.height.0 - ascent - descent) / 2.0 + ascent,
+        text_size: style.size.0,
+    })
+}
+
+fn paint_underlines_of_the_links(
+    page: &Page,
+    colours: &Colours,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    if page.links.is_empty() {
+        return;
+    }
+    let measurer = GpuiMeasurer::new(cx.text_system().clone());
+    for link in &page.links {
+        for mark in marks_of(page, &link.characters, &measurer) {
+            let Some(baseline) = baseline_of_the_text(page, &mark, &link.characters, window) else {
+                continue;
+            };
+            let top = (baseline.from_the_top_of_the_window
+                + baseline.text_size * UNDERLINE_BELOW_THE_BASELINE_IN_TEXT_SIZES)
+                .round();
+            let thickness = (baseline.text_size * THICKNESS_OF_AN_UNDERLINE_IN_TEXT_SIZES)
+                .round()
+                .max(LEAST_THICKNESS_OF_AN_UNDERLINE);
+            let bounds = Bounds::new(
+                point(px(mark.left.0), px(top)),
+                size(px(mark.width.0), px(thickness)),
+            );
+            window.paint_quad(fill(bounds, colours.grey_text));
+        }
+    }
+}
+
 fn paint_links_with_their_labels(
     page: &Page,
     link_labels: &[LinkLabel],
@@ -572,7 +651,15 @@ fn paint_links_with_their_labels(
     }
     for (link_label, marks_of_the_link) in link_labels.iter().zip(&marks_of_each_link) {
         if let Some(last_mark) = marks_of_the_link.last() {
-            paint_link_label(&link_label.letters, last_mark, colours, window, cx);
+            let baseline = baseline_of_the_text(page, last_mark, &link_label.characters, window);
+            paint_link_label(
+                &link_label.letters,
+                last_mark,
+                baseline,
+                colours,
+                window,
+                cx,
+            );
         }
     }
 }
@@ -580,6 +667,7 @@ fn paint_links_with_their_labels(
 fn paint_link_label(
     letters: &str,
     last_mark_of_the_link: &Mark,
+    baseline_of_the_link: Option<Baseline>,
     colours: &Colours,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -604,7 +692,13 @@ fn paint_link_label(
     let left = last_mark_of_the_link.left.0
         + last_mark_of_the_link.width.0
         + line_height * GAP_BETWEEN_A_LINK_AND_ITS_LABEL_IN_LINE_HEIGHTS;
-    let top = last_mark_of_the_link.top.0 + (line_height - height) / 2.0;
+    let baseline_inside_the_label = (height - f32::from(shaped.ascent) - f32::from(shaped.descent))
+        / 2.0
+        + f32::from(shaped.ascent);
+    let top = match baseline_of_the_link {
+        Some(baseline) => baseline.from_the_top_of_the_window - baseline_inside_the_label,
+        None => last_mark_of_the_link.top.0 + (line_height - height) / 2.0,
+    };
     let bounds = Bounds::new(
         point(px(left), px(top)),
         size(shaped.width() + px(2.0 * padding_at_a_side), px(height)),
