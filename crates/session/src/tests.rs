@@ -85,6 +85,9 @@ impl Reader {
             let response_to_result = self.session.handle(Event::WorkFinished(result), self.now);
             self.wake_at = response_to_result.wake_at;
             jobs.extend(response_to_result.jobs);
+            if response_to_result.text_to_copy.is_some() {
+                response.text_to_copy = response_to_result.text_to_copy;
+            }
         }
         response
     }
@@ -844,7 +847,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut reader = Reader::open();
     reader.press(":");
     let mut walked = Vec::new();
-    for _ in 0..24 {
+    for _ in 0..25 {
         reader.press_key(Key::Tab);
         walked.push(reader.command_box());
     }
@@ -874,6 +877,7 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[smaller]",
             ":[start]",
             ":[theme]",
+            ":[visual]",
             ":[back]",
         ]
     );
@@ -1983,7 +1987,11 @@ impl Reader {
 
     fn click_on_the_word(&mut self, text: &str) -> Response {
         let point = self.point_on_the_word(text);
-        self.send(Event::Click(point))
+        self.send(Event::MousePressed {
+            point,
+            press_count: crate::PressCount(1),
+        });
+        self.send(Event::MouseReleased(point))
     }
 
     fn follow(&mut self, label: &str) -> Response {
@@ -2193,4 +2201,415 @@ fn the_link_labels_go_away_when_the_page_is_laid_out_again() {
     reader.press("f");
     reader.send(Event::Resized(NARROW_WINDOW));
     assert_eq!(reader.link_labels(), None);
+}
+
+impl Reader {
+    fn characters_shown_among(
+        &self,
+        characters: &std::ops::Range<content::CharacterCount>,
+    ) -> String {
+        let page = self.session.view().page.unwrap();
+        let pieces: Vec<String> = page
+            .lines
+            .iter()
+            .flat_map(|line| &line.words)
+            .filter_map(|word| {
+                let of_word = word.characters_of_the_chapter.as_ref()?;
+                let piece: String = word
+                    .text
+                    .chars()
+                    .take(of_word.end.0 - of_word.start.0)
+                    .enumerate()
+                    .filter(|(index, _)| {
+                        characters.contains(&content::CharacterCount(of_word.start.0 + index))
+                    })
+                    .map(|(_, character)| character)
+                    .collect();
+                Some(piece).filter(|piece| !piece.is_empty())
+            })
+            .collect();
+        pieces.join(" ")
+    }
+
+    fn word_under_the_cursor(&self) -> Option<String> {
+        let cursor = self.session.view().cursor?;
+        let page = self.session.view().page.unwrap();
+        page.lines
+            .iter()
+            .flat_map(|line| &line.words)
+            .find(|word| {
+                word.characters_of_the_chapter
+                    .as_ref()
+                    .is_some_and(|of_word| of_word.contains(&cursor.start))
+            })
+            .map(|word| word.text.clone())
+    }
+
+    fn character_under_the_cursor(&self) -> Option<String> {
+        let cursor = self.session.view().cursor?;
+        Some(self.characters_shown_among(&cursor))
+    }
+
+    fn selected_on_the_page(&self) -> Option<String> {
+        let selection = self.session.view().selection?;
+        Some(self.characters_shown_among(&selection))
+    }
+
+    fn copy(&mut self) -> Option<String> {
+        self.send(Event::Key(Key::Character('y'))).text_to_copy
+    }
+
+    fn double_click_on_the_word(&mut self, text: &str) {
+        let point = self.point_on_the_word(text);
+        for press_count in [1, 2] {
+            self.send(Event::MousePressed {
+                point,
+                press_count: crate::PressCount(press_count),
+            });
+            self.send(Event::MouseReleased(point));
+        }
+    }
+
+    fn drag_from_the_word_to_the_word(&mut self, pressed: &str, released: &str) {
+        let point_of_the_press = self.point_on_the_word(pressed);
+        let point_of_the_release = self.point_on_the_word(released);
+        self.send(Event::MousePressed {
+            point: point_of_the_press,
+            press_count: crate::PressCount(1),
+        });
+        self.send(Event::MouseMovedWhilePressed(point_of_the_release));
+        self.send(Event::MouseReleased(point_of_the_release));
+    }
+}
+
+#[test]
+fn v_shows_the_cursor_on_the_first_word_of_the_page() {
+    let mut reader = Reader::open();
+    assert_eq!(reader.word_under_the_cursor(), None);
+    reader.press("jv");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("again,"));
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("a"));
+    assert_eq!(reader.selected_on_the_page(), None);
+}
+
+#[test]
+fn v_shows_the_cursor_on_the_search_match_when_there_is_one() {
+    let mut reader = Reader::open();
+    reader.search("quay");
+    reader.press("v");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("quay,"));
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("q"));
+}
+
+#[test]
+fn the_visual_command_runs_by_its_name() {
+    let mut reader = Reader::open();
+    reader.run("visual");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+}
+
+#[test]
+fn every_motion_of_visual_mode_moves_the_cursor() {
+    let mut reader = Reader::open();
+    reader.press("v");
+    let mut after = |keys: &str| {
+        reader.press(keys);
+        (
+            reader.word_under_the_cursor().unwrap(),
+            reader.character_under_the_cursor().unwrap(),
+        )
+    };
+    let on = |word: &str, character: &str| (word.to_string(), character.to_string());
+    assert_eq!(after("w"), on("Harbour", "H"));
+    assert_eq!(after("e"), on("Harbour", "r"));
+    assert_eq!(after("b"), on("Harbour", "H"));
+    assert_eq!(after("2l"), on("Harbour", "r"));
+    assert_eq!(after("h"), on("Harbour", "a"));
+    assert_eq!(after("0"), on("The", "T"));
+    assert_eq!(after("j"), on("Paragraph", "P"));
+    assert_eq!(after("$"), on("and", "d"));
+    assert_eq!(after("3j"), on("it.", "."));
+    assert_eq!(after("}"), on("Paragraph", "P"));
+    assert_eq!(after("3w"), on("the", "t"));
+    assert_eq!(after("{"), on("Paragraph", "P"));
+    assert_eq!(after("2{"), on("The", "T"));
+    assert_eq!(after("k"), on("The", "T"));
+}
+
+#[test]
+fn a_motion_past_the_last_line_turns_the_page_and_lands_on_its_first_line() {
+    let mut reader = Reader::open();
+    reader.press("v19j");
+    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("it."));
+    reader.press("j");
+    assert_eq!(
+        reader.first_line(),
+        "again, though everyone had an opinion."
+    );
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("again,"));
+    reader.press("k");
+    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("it."));
+}
+
+#[test]
+fn a_motion_past_the_end_of_a_chapter_lands_in_the_next_chapter() {
+    let mut reader = Reader::open();
+    reader.press("v999j");
+    assert_eq!(reader.chapter(), 1);
+    assert_eq!(reader.first_line(), "The Crossing");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+    reader.press("h");
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("."));
+    reader.press("lk");
+    assert_eq!(reader.chapter(), 0);
+    assert_ne!(reader.word_under_the_cursor(), None);
+}
+
+#[test]
+fn no_motion_leaves_the_book_at_its_ends() {
+    let mut reader = Reader::open();
+    reader.press("vk");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+    reader.press("h{b");
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
+}
+
+#[test]
+fn v_selects_by_character_and_y_copies_and_leaves() {
+    let mut reader = Reader::open();
+    reader.press("vv");
+    assert_eq!(reader.selected_on_the_page().as_deref(), Some("T"));
+    reader.press("2e");
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("The Harbour")
+    );
+    assert_eq!(reader.copy().as_deref(), Some("The Harbour"));
+    assert_eq!(reader.word_under_the_cursor(), None);
+    assert_eq!(reader.selected_on_the_page(), None);
+}
+
+#[test]
+fn y_with_no_selection_copies_nothing_and_leaves() {
+    let mut reader = Reader::open();
+    reader.press("v");
+    assert_eq!(reader.copy(), None);
+    assert_eq!(reader.word_under_the_cursor(), None);
+}
+
+#[test]
+fn copied_lines_are_running_text_with_no_hyphen_that_the_layout_added() {
+    let mut reader = Reader::open();
+    reader.search("west be");
+    reader.press("n");
+    assert!(
+        reader.lines().contains(
+            &"Paragraph 3 of the harbour. The wind came round to the west be-".to_string()
+        )
+    );
+    reader.press("vv2ew");
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("west be fore n")
+    );
+    assert_eq!(reader.copy().as_deref(), Some("west before n"));
+}
+
+#[test]
+fn capital_v_selects_whole_lines_and_copies_them_as_running_text() {
+    let mut reader = Reader::open();
+    reader.press("vj3wV");
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("Paragraph 1 of the harbour. A boy sat on a coil of rope and")
+    );
+    reader.press("j");
+    assert_eq!(
+        reader.copy().as_deref(),
+        Some(
+            "Paragraph 1 of the harbour. A boy sat on a coil of rope and \
+             counted the masts, as he had done every day since the spring. The"
+        )
+    );
+}
+
+#[test]
+fn two_copied_blocks_are_set_apart_by_a_line_break() {
+    let mut reader = Reader::open();
+    reader.press("vVj");
+    assert_eq!(
+        reader.copy().as_deref(),
+        Some("The Harbour\nParagraph 1 of the harbour. A boy sat on a coil of rope and")
+    );
+}
+
+#[test]
+fn the_key_of_the_selection_drops_it_and_the_other_key_switches_its_kind() {
+    let mut reader = Reader::open();
+    reader.press("vjvw");
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("Paragraph 1")
+    );
+    reader.press("V");
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("Paragraph 1 of the harbour. A boy sat on a coil of rope and")
+    );
+    reader.press("v");
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("Paragraph 1")
+    );
+    reader.press("v");
+    assert_eq!(reader.selected_on_the_page(), None);
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("1"));
+}
+
+#[test]
+fn o_moves_the_cursor_to_the_other_end_of_the_selection() {
+    let mut reader = Reader::open();
+    reader.press("vwvw");
+    assert_eq!(reader.selected_on_the_page().as_deref(), Some("Harbour P"));
+    reader.press("o");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("Harbour"));
+    reader.press("b");
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("The Harbour P")
+    );
+}
+
+#[test]
+fn a_selection_runs_across_pages_and_chapters() {
+    let mut reader = Reader::open();
+    reader.press("vwv999j");
+    assert_eq!(reader.chapter(), 1);
+    assert_eq!(reader.selected_on_the_page().as_deref(), Some("T"));
+    reader.press("e");
+    let copied = reader.copy().unwrap();
+    assert!(
+        copied.starts_with("Harbour\nParagraph 1 of the harbour. A boy"),
+        "{copied}"
+    );
+    assert!(copied.ends_with(".\nThe"), "{copied}");
+}
+
+#[test]
+fn o_goes_to_the_other_end_in_another_chapter() {
+    let mut reader = Reader::open();
+    reader.press("vwv999jo");
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("Harbour"));
+    assert!(
+        reader
+            .selected_on_the_page()
+            .unwrap()
+            .starts_with("Harbour Paragraph 1")
+    );
+}
+
+#[test]
+fn escape_leaves_visual_mode_at_any_step() {
+    let mut reader = Reader::open();
+    reader.press("vv2w");
+    reader.press_key(Key::Escape);
+    assert_eq!(reader.word_under_the_cursor(), None);
+    assert_eq!(reader.selected_on_the_page(), None);
+    reader.press("j");
+    assert_eq!(
+        reader.first_line(),
+        "again, though everyone had an opinion."
+    );
+}
+
+#[test]
+fn a_key_of_normal_mode_does_nothing_in_visual_mode() {
+    let mut reader = Reader::open();
+    reader.press("v");
+    assert!(!reader.press_key(Key::Character('q')).should_quit);
+    reader.press("tf+");
+    assert_eq!(reader.session.view().shown_box, None);
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+}
+
+#[test]
+fn a_search_in_visual_mode_moves_the_cursor_and_stretches_the_selection() {
+    let mut reader = Reader::open();
+    reader.press("vv");
+    reader.search("coil");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("coil"));
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("The Harbour Paragraph 1 of the harbour. A boy sat on a c")
+    );
+    reader.press("n");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("coil"));
+    assert!(reader.selected_on_the_page().unwrap().len() > 500);
+    reader.press("N");
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("The Harbour Paragraph 1 of the harbour. A boy sat on a c")
+    );
+}
+
+#[test]
+fn the_cursor_keeps_its_character_when_the_window_changes() {
+    let mut reader = Reader::open();
+    reader.press("v30j");
+    let cursor_before = reader.session.view().cursor;
+    reader.send(Event::Resized(WindowSize {
+        width: Pixels(500.0),
+        height: Pixels(300.0),
+    }));
+    assert_eq!(reader.session.view().cursor, cursor_before);
+    assert_ne!(reader.word_under_the_cursor(), None);
+}
+
+#[test]
+fn a_double_click_selects_the_word_and_enters_visual_mode() {
+    let mut reader = Reader::open();
+    reader.double_click_on_the_word("gulls");
+    assert_eq!(reader.selected_on_the_page().as_deref(), Some("gulls"));
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("s"));
+    reader.press("e");
+    assert_eq!(reader.copy().as_deref(), Some("gulls walked"));
+}
+
+#[test]
+fn a_drag_selects_from_the_character_of_the_press_to_the_character_under_the_pointer() {
+    let mut reader = Reader::open();
+    reader.drag_from_the_word_to_the_word("boy", "rope");
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("oy sat on a coil of rop")
+    );
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("p"));
+    reader.press("l");
+    assert_eq!(reader.copy().as_deref(), Some("oy sat on a coil of rope"));
+}
+
+#[test]
+fn a_click_outside_a_selection_drops_it_and_a_click_inside_keeps_it() {
+    let mut reader = Reader::open();
+    reader.drag_from_the_word_to_the_word("boy", "rope");
+    reader.click_on_the_word("coil");
+    assert_ne!(reader.selected_on_the_page(), None);
+    reader.click_on_the_word("masts,");
+    assert_eq!(reader.selected_on_the_page(), None);
+    assert_eq!(reader.word_under_the_cursor(), None);
+}
+
+#[test]
+fn a_plain_click_on_text_does_nothing() {
+    let mut reader = Reader::open();
+    reader.click_on_the_word("masts,");
+    assert_eq!(reader.word_under_the_cursor(), None);
+    reader.press("v");
+    reader.click_on_the_word("masts,");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
 }

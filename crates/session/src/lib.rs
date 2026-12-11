@@ -9,7 +9,9 @@ mod mark;
 mod saved_state;
 mod search;
 mod shown_box;
+mod shown_text;
 mod typed_command;
+mod visual_mode;
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -25,7 +27,9 @@ use book_strip::PiecesOfTheBook;
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use chapter_lengths::{ChapterLengths, Percent};
 use command::{Bound, Command, KEY_BEFORE_THE_MARK_TO_JUMP_TO, bound_in_normal_mode};
-use job::{Finished, LaidOutChapter, Landing, LayoutGeneration, PageCount, StopOfSearch, Work};
+use job::{
+    DragNumber, Finished, LaidOutChapter, Landing, LayoutGeneration, PageCount, StopOfSearch, Work,
+};
 pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
 pub use link_labels::LinkLabel;
@@ -38,6 +42,8 @@ use serde::{Deserialize, Serialize};
 pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
 use shown_box::{MarksOnTheStrip, entry_holding};
 use typed_command::{Meaning, Sign, TypedCommand};
+pub use visual_mode::PressCount;
+use visual_mode::{PressOfTheMouse, VisualMode};
 
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
@@ -153,7 +159,12 @@ pub struct PointInTheWindow {
 
 pub enum Event {
     Key(Key),
-    Click(PointInTheWindow),
+    MousePressed {
+        point: PointInTheWindow,
+        press_count: PressCount,
+    },
+    MouseMovedWhilePressed(PointInTheWindow),
+    MouseReleased(PointInTheWindow),
     Resized(WindowSize),
     WorkFinished(WorkResult),
     Wake,
@@ -166,6 +177,7 @@ pub struct Response {
     pub jobs: Vec<Job>,
     pub wake_at: Option<Instant>,
     pub web_address_to_open: Option<WebAddress>,
+    pub text_to_copy: Option<String>,
 }
 
 pub struct View<'a> {
@@ -174,6 +186,8 @@ pub struct View<'a> {
     pub matches_on_the_page: &'a [Match],
     pub current_match: Option<&'a Match>,
     pub link_labels: Option<&'a [LinkLabel]>,
+    pub cursor: Option<Range<CharacterCount>>,
+    pub selection: Option<Range<CharacterCount>>,
     pub theme: Theme,
     pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
     pub command_box: Option<CommandBox<'a>>,
@@ -259,6 +273,10 @@ pub struct Session {
     typed_command: Option<TypedCommand>,
     contents_box: Option<ListBox>,
     link_labels: Option<LinkLabels>,
+    visual_mode: Option<VisualMode>,
+    press_of_the_mouse: Option<PressOfTheMouse>,
+    latest_drag: DragNumber,
+    latest_drag_shown: Option<DragNumber>,
     latest_link: LinkNumber,
     link_whose_anchor_is_awaited: Option<LinkNumber>,
     is_position_box_shown: bool,
@@ -424,6 +442,10 @@ impl Session {
             typed_command: None,
             contents_box: None,
             link_labels: None,
+            visual_mode: None,
+            press_of_the_mouse: None,
+            latest_drag: DragNumber::default(),
+            latest_drag_shown: None,
             latest_link: LinkNumber::default(),
             link_whose_anchor_is_awaited: None,
             is_position_box_shown: false,
@@ -465,8 +487,11 @@ impl Session {
             Event::Key(key) if self.typed_command.is_some() => self.press_in_command_mode(key),
             Event::Key(key) if self.contents_box.is_some() => self.press_in_box_mode(key),
             Event::Key(key) if self.link_labels.is_some() => self.press_in_link_mode(key),
+            Event::Key(key) if self.visual_mode.is_some() => self.press_in_visual_mode(key),
             Event::Key(key) => self.press_in_normal_mode(key),
-            Event::Click(point) => self.click(point),
+            Event::MousePressed { point, press_count } => self.press_the_mouse(point, press_count),
+            Event::MouseMovedWhilePressed(point) => self.move_the_pressed_mouse(point),
+            Event::MouseReleased(point) => self.release_the_mouse(point),
             Event::CloseRequested => Response {
                 should_quit: true,
                 ..Response::default()
@@ -509,6 +534,16 @@ impl Session {
             matches_on_the_page,
             current_match,
             link_labels: self.link_labels.as_ref().map(LinkLabels::that_still_fit),
+            cursor: self
+                .visual_mode
+                .as_ref()
+                .zip(shown)
+                .and_then(|(visual_mode, shown)| visual_mode.shown_cursor(shown.index)),
+            selection: self
+                .visual_mode
+                .as_ref()
+                .zip(shown)
+                .and_then(|(visual_mode, shown)| visual_mode.selected_in(shown.index)),
             title: self
                 .open_book
                 .as_ref()
@@ -709,6 +744,10 @@ impl Session {
     fn click(&mut self, point: PointInTheWindow) -> Response {
         let is_the_page_under_a_box = self.typed_command.is_some() || self.contents_box.is_some();
         if is_the_page_under_a_box {
+            return Response::default();
+        }
+        if self.visual_mode.is_some() {
+            self.click_in_visual_mode(point);
             return Response::default();
         }
         let target = self
@@ -966,6 +1005,10 @@ impl Session {
             Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
             Command::Smaller => self.change_text_size(self.text_size - TEXT_SIZE_STEP),
             Command::SwitchTheme => self.switch_theme(),
+            Command::Visual => {
+                self.enter_visual_mode();
+                Response::default()
+            }
             Command::OpenCommandBox => {
                 self.typed_command = Some(TypedCommand::new(Sign::Command));
                 Response::default()
@@ -996,7 +1039,10 @@ impl Session {
         };
         self.latest_search = self.latest_search.next();
         let chapter_count = open_book.book.chapter_count();
-        let place = open_book.place;
+        let place = self
+            .visual_mode
+            .as_ref()
+            .map_or(open_book.place, VisualMode::cursor);
         open_book.search = Some(Search {
             typed: typed.to_string(),
             text: text.clone(),
@@ -1107,6 +1153,9 @@ impl Session {
         search.are_matches_marked = true;
         search.is_first_match_awaited = false;
         self.is_match_count_shown = true;
+        if let Some(visual_mode) = &mut self.visual_mode {
+            visual_mode.jump_to(place);
+        }
         self.jump_to_place(place)
     }
 
@@ -1141,12 +1190,26 @@ impl Session {
             .partition_point(|found| found.place() < start_of_the_page);
         let match_count = search.matches.len() as i64;
         let further_steps = repeats.saturating_sub(1) as i64;
-        let steps_from_the_first_match = match direction {
-            Direction::Forward => {
+        let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
+        let steps_from_the_first_match = match (direction, cursor) {
+            (Direction::Forward, Some(cursor)) => {
+                search
+                    .matches
+                    .partition_point(|found| found.place() <= cursor) as i64
+                    + further_steps
+            }
+            (Direction::Back, Some(cursor)) => {
+                search
+                    .matches
+                    .partition_point(|found| found.place() < cursor) as i64
+                    - 1
+                    - further_steps
+            }
+            (Direction::Forward, None) => {
                 current_on_the_page.map_or(first_match_from_the_page, |current| current + 1) as i64
                     + further_steps
             }
-            Direction::Back => {
+            (Direction::Back, None) => {
                 current_on_the_page.unwrap_or(first_match_from_the_page) as i64 - 1 - further_steps
             }
         };
@@ -1256,6 +1319,9 @@ impl Session {
             && shown.index == chapter
         {
             shown.page = landing.page_among(&shown.pages);
+            if let Some(visual_mode) = &mut self.visual_mode {
+                visual_mode.rest_in(shown);
+            }
             open_book.rest_on_the_shown_page();
             return Response::default();
         }
@@ -1365,6 +1431,9 @@ impl Session {
         self.generation = self.generation.next();
         self.is_layout_running = false;
         self.is_text_size_newer_than_the_running_layout = false;
+        if let Some(visual_mode) = &mut self.visual_mode {
+            visual_mode.stay_in_the_shown_chapter();
+        }
         let Some(open_book) = &self.open_book else {
             return Response::default();
         };
@@ -1493,6 +1562,19 @@ impl Session {
             Finished::LookedForAnchor { number, place } => {
                 self.take_the_place_of_an_anchor(number, place)
             }
+            Finished::CopiedText(text) => Response {
+                text_to_copy: Some(text).filter(|text| !text.is_empty()),
+                ..Response::default()
+            },
+            Finished::FoundTheEndsOfADrag {
+                number,
+                chapter,
+                character_of_the_press_and_character_dragged_to,
+            } => self.take_the_ends_of_a_drag(
+                number,
+                chapter,
+                character_of_the_press_and_character_dragged_to,
+            ),
         }
     }
 
@@ -1515,12 +1597,16 @@ impl Session {
         self.link_labels = None;
         let page = result.landing.page_among(&result.pages);
         let is_place_kept = matches!(result.landing, Landing::PageHoldingThePlaceToKeep(_));
-        open_book.shown = Some(ShownChapter {
+        let shown = open_book.shown.insert(ShownChapter {
             index: result.chapter,
             pages: result.pages,
             page,
         });
-        if !is_place_kept {
+        if let Some(visual_mode) = &mut self.visual_mode {
+            visual_mode.rest_in(shown);
+        }
+        let has_the_cursor_chosen_another_page = shown.page != page;
+        if !is_place_kept || has_the_cursor_chosen_another_page {
             open_book.rest_on_the_shown_page();
         }
         if self.is_text_size_newer_than_the_running_layout {

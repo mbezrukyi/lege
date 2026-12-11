@@ -57,6 +57,7 @@ pub struct Line {
     pub top: Pixels,
     pub height: Pixels,
     pub start: CharacterCount,
+    pub starts_a_block: bool,
     pub words: Vec<Word>,
 }
 
@@ -84,6 +85,7 @@ enum Row {
     Text {
         height_in_rows: usize,
         start: CharacterCount,
+        starts_a_block: bool,
         words: Vec<Word>,
     },
     Picture {
@@ -431,7 +433,10 @@ impl<'a> Flow<'a> {
         let character_width = measurer.width_of(CHARACTER_THAT_MEASURES_CODE, style);
         let characters_on_a_line = (frame.width / character_width).floor() as usize;
         self.add_gap();
-        for line in wrapped_lines(&code.text, characters_on_a_line) {
+        for (index, line) in wrapped_lines(&code.text, characters_on_a_line)
+            .into_iter()
+            .enumerate()
+        {
             let start = CharacterCount(self.characters.0 + line.characters_before);
             let words = if line.text.is_empty() {
                 Vec::new()
@@ -449,6 +454,7 @@ impl<'a> Flow<'a> {
             self.rows.push(Row::Text {
                 height_in_rows: 1,
                 start,
+                starts_a_block: index == 0,
                 words,
             });
         }
@@ -524,10 +530,11 @@ impl<'a> Flow<'a> {
                 }
                 left += *width + gap_between_columns;
             }
-            for (start, words) in lines_of_row {
+            for (index, (start, words)) in lines_of_row.into_iter().enumerate() {
                 self.rows.push(Row::Text {
                     height_in_rows: 1,
                     start,
+                    starts_a_block: index == 0,
                     words,
                 });
             }
@@ -620,6 +627,7 @@ impl<'a> Flow<'a> {
             top: Pixels::ZERO,
             height: self.geometry.row_height,
             start,
+            starts_a_block: true,
             words,
         }
     }
@@ -717,6 +725,7 @@ impl<'a> Flow<'a> {
         let height_in_rows = ((block.size * self.settings.line_spacing / self.geometry.row_height)
             .ceil() as usize)
             .max(1);
+        let mut is_first_line_of_the_block = true;
         for (index, line) in lines.into_iter().enumerate() {
             let indent = if index == 0 {
                 block.first_line_indent
@@ -736,8 +745,10 @@ impl<'a> Flow<'a> {
             self.rows.push(Row::Text {
                 height_in_rows,
                 start,
+                starts_a_block: is_first_line_of_the_block,
                 words: place_words(line, line_frame, block.alignment, space_width, direction),
             });
+            is_first_line_of_the_block = false;
         }
         add_links_of(block.spans, self.characters, &mut self.links);
         self.characters.0 += character_count_of(block.spans);
@@ -795,10 +806,15 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
         let height = geometry.row_height * height_in_rows as f32;
         match row {
             Row::Gap | Row::PageBreak => {}
-            Row::Text { words, .. } => page.lines.push(Line {
+            Row::Text {
+                words,
+                starts_a_block,
+                ..
+            } => page.lines.push(Line {
                 top,
                 height,
                 start,
+                starts_a_block,
                 words,
             }),
             Row::Picture { picture, .. } => page.pictures.push(PlacedPicture {

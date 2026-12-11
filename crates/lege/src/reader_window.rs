@@ -4,14 +4,15 @@ use std::time::{Instant, SystemTime};
 
 use content::{CharacterCount, PictureHref};
 use gpui::{
-    AppContext, Bounds, ContentMask, Context, Corners, Div, FocusHandle, Hsla, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, SharedString,
-    Size, Styled, Task, TextAlign, TextRun, Window, canvas, div, fill, font, point, px, size,
+    AppContext, Bounds, ClipboardItem, ContentMask, Context, Corners, Div, FocusHandle, Hsla,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Render, SharedString, Size, Styled, Task, TextAlign, TextRun,
+    Window, canvas, div, fill, font, point, px, size,
 };
 use layout::{Line, Mark, Page, Pixels, Tone, Word, marks_of};
 use session::{
-    CommandBox, Event, Key, KeyHint, LinkLabel, Match, PointInTheWindow, Session, Time, View,
-    WindowSize,
+    CommandBox, Event, Key, KeyHint, LinkLabel, Match, PointInTheWindow, PressCount, Session, Time,
+    View, WindowSize,
 };
 
 use crate::boxes::box_over_the_dimmed_page;
@@ -107,6 +108,9 @@ impl ReaderWindow {
         if let Some(web_address) = response.web_address_to_open {
             cx.open_url(&web_address.0);
         }
+        if let Some(text) = response.text_to_copy {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
         if response.should_quit {
             window.remove_window();
         }
@@ -147,11 +151,29 @@ impl ReaderWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let point_of_the_click = PointInTheWindow {
-            left: Pixels(f32::from(event.position.x)),
-            top: Pixels(f32::from(event.position.y)),
+        let pressed = Event::MousePressed {
+            point: point_in_the_window(event.position),
+            press_count: PressCount(event.click_count),
         };
-        self.handle(Event::Click(point_of_the_click), window, cx);
+        self.handle(pressed, window, cx);
+    }
+
+    fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        let moved = Event::MouseMovedWhilePressed(point_in_the_window(event.position));
+        self.handle(moved, window, cx);
+    }
+
+    fn on_mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let released = Event::MouseReleased(point_in_the_window(event.position));
+        self.handle(released, window, cx);
     }
 
     fn follow_window_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -165,6 +187,13 @@ impl ReaderWindow {
             height: Pixels(f32::from(viewport_size.height)),
         };
         self.handle(Event::Resized(window_size), window, cx);
+    }
+}
+
+fn point_in_the_window(position: gpui::Point<gpui::Pixels>) -> PointInTheWindow {
+    PointInTheWindow {
+        left: Pixels(f32::from(position.x)),
+        top: Pixels(f32::from(position.y)),
     }
 }
 
@@ -248,6 +277,8 @@ impl Render for ReaderWindow {
         let matches_on_the_page = view.matches_on_the_page.to_vec();
         let current_match = view.current_match.cloned();
         let link_labels = view.link_labels.map(<[LinkLabel]>::to_vec);
+        let cursor = view.cursor.clone();
+        let selection = view.selection.clone();
         let empty_window = view
             .hints_of_the_empty_window
             .map(|hints| empty_window(hints, &colours));
@@ -271,6 +302,8 @@ impl Render for ReaderWindow {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .child(
                 canvas(
                     |_, _, _| {},
@@ -280,6 +313,8 @@ impl Render for ReaderWindow {
                                 page,
                                 &matches_on_the_page,
                                 current_match.as_ref(),
+                                selection.as_ref(),
+                                cursor.as_ref(),
                                 cx,
                             );
                             paint_page(page, &marks, &pictures, &colours, window, cx);
@@ -455,6 +490,8 @@ fn pending_key_in_the_bottom_right_corner(pending_key_and_count: &str, colours: 
 struct MarksOnThePage {
     of_the_other_matches: Vec<Mark>,
     of_the_current_match: Vec<Mark>,
+    of_the_selection: Vec<Mark>,
+    of_the_cursor: Vec<Mark>,
 }
 
 impl MarksOnThePage {
@@ -462,13 +499,21 @@ impl MarksOnThePage {
         page: &Page,
         matches_on_the_page: &[Match],
         current_match: Option<&Match>,
+        selection: Option<&Range<CharacterCount>>,
+        cursor: Option<&Range<CharacterCount>>,
         cx: &gpui::App,
     ) -> MarksOnThePage {
         let mut marks = MarksOnThePage::default();
-        if matches_on_the_page.is_empty() {
+        if matches_on_the_page.is_empty() && selection.is_none() && cursor.is_none() {
             return marks;
         }
         let measurer = GpuiMeasurer::new(cx.text_system().clone());
+        if let Some(selection) = selection {
+            marks.of_the_selection = marks_of(page, selection, &measurer);
+        }
+        if let Some(cursor) = cursor {
+            marks.of_the_cursor = marks_of(page, cursor, &measurer);
+        }
         for found in matches_on_the_page {
             let marks_of_the_match = marks_of(page, &found.characters, &measurer);
             if current_match == Some(found) {
@@ -505,14 +550,26 @@ fn paint_page(
     for line in &page.lines {
         paint_line(line, &colour_of_the_tone, window, cx);
     }
-    for mark in &marks.of_the_current_match {
-        let bounds = bounds_of(mark);
-        window.paint_quad(fill(bounds, colours.accent));
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for line in page.lines.iter().filter(|line| line.top == mark.top) {
-                paint_line(line, &colour_of_the_ground, window, cx);
-            }
-        });
+    let colour_of_the_cursor = if marks.of_the_selection.is_empty() {
+        colours.accent
+    } else {
+        colours.text
+    };
+    let marks_over_the_text = [
+        (&marks.of_the_current_match, colours.accent),
+        (&marks.of_the_selection, colours.accent),
+        (&marks.of_the_cursor, colour_of_the_cursor),
+    ];
+    for (marks_of_one_colour, colour) in marks_over_the_text {
+        for mark in marks_of_one_colour {
+            let bounds = bounds_of(mark);
+            window.paint_quad(fill(bounds, colour));
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                for line in page.lines.iter().filter(|line| line.top == mark.top) {
+                    paint_line(line, &colour_of_the_ground, window, cx);
+                }
+            });
+        }
     }
     for picture in &page.pictures {
         match pictures.get(&picture.href) {

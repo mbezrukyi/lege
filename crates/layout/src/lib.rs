@@ -8,6 +8,7 @@ mod links;
 mod marks;
 mod pages;
 mod pixels;
+mod pointing;
 mod table;
 
 pub use fixed_width_measurer::FixedWidthMeasurer;
@@ -18,6 +19,7 @@ pub use pages::{
     lay_out_notice, length_of, page_holding, texts_of,
 };
 pub use pixels::Pixels;
+pub use pointing::{character_at, word_at, word_nearest_to};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {

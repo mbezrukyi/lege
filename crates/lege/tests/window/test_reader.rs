@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{
     AppContext, HeadlessAppContext, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseUpEvent, PlatformInput, WindowHandle, point, px, size,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, WindowHandle, point, px, size,
 };
 use image::RgbaImage;
 use lege::ReaderWindow;
@@ -86,9 +86,8 @@ impl TestReader {
         }
     }
 
-    pub fn click_on_the_word(&mut self, text: &str) {
-        let position = self
-            .cx
+    fn middle_of_the_word(&mut self, text: &str) -> Point<Pixels> {
+        self.cx
             .read_window(&self.window, |reader, cx| {
                 let page = reader.read(cx).view().page.unwrap();
                 page.lines
@@ -102,31 +101,98 @@ impl TestReader {
                     })
                     .unwrap()
             })
-            .unwrap();
+            .unwrap()
+    }
+
+    fn send_mouse_events(&mut self, events: Vec<PlatformInput>) {
+        for event in events {
+            self.cx
+                .update_window(self.window.into(), |_, window, cx| {
+                    window.dispatch_event(event, cx);
+                })
+                .ok();
+            self.settle();
+        }
+    }
+
+    pub fn click_on_the_word(&mut self, text: &str) {
+        let position = self.middle_of_the_word(text);
+        self.send_mouse_events(vec![
+            mouse_down(position, FIRST_PRESS),
+            mouse_up(position, FIRST_PRESS),
+        ]);
+    }
+
+    pub fn double_click_on_the_word(&mut self, text: &str) {
+        let position = self.middle_of_the_word(text);
+        self.send_mouse_events(vec![
+            mouse_down(position, FIRST_PRESS),
+            mouse_up(position, FIRST_PRESS),
+            mouse_down(position, SECOND_PRESS),
+            mouse_up(position, SECOND_PRESS),
+        ]);
+    }
+
+    pub fn drag_from_the_word_to_the_word(&mut self, pressed: &str, released: &str) {
+        let position_of_the_press = self.middle_of_the_word(pressed);
+        let position_of_the_release = self.middle_of_the_word(released);
+        self.send_mouse_events(vec![
+            mouse_down(position_of_the_press, FIRST_PRESS),
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: position_of_the_release,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::default(),
+            }),
+            mouse_up(position_of_the_release, FIRST_PRESS),
+        ]);
+    }
+
+    pub fn copied_text(&mut self) -> Option<String> {
         self.cx
-            .update_window(self.window.into(), |_, window, cx| {
-                window.dispatch_event(
-                    PlatformInput::MouseDown(MouseDownEvent {
-                        button: MouseButton::Left,
-                        position,
-                        modifiers: Modifiers::default(),
-                        click_count: 1,
-                        first_mouse: false,
-                    }),
-                    cx,
-                );
-                window.dispatch_event(
-                    PlatformInput::MouseUp(MouseUpEvent {
-                        button: MouseButton::Left,
-                        position,
-                        modifiers: Modifiers::default(),
-                        click_count: 1,
-                    }),
-                    cx,
-                );
+            .update(|cx| cx.read_from_clipboard().and_then(|copied| copied.text()))
+    }
+
+    pub fn word_under_the_cursor(&mut self) -> Option<String> {
+        self.cx
+            .read_window(&self.window, |reader, cx| {
+                let view = reader.read(cx).view();
+                let cursor = view.cursor?;
+                view.page?
+                    .lines
+                    .iter()
+                    .flat_map(|line| &line.words)
+                    .find(|word| {
+                        word.characters_of_the_chapter
+                            .as_ref()
+                            .is_some_and(|of_word| of_word.contains(&cursor.start))
+                    })
+                    .map(|word| word.text.clone())
             })
-            .ok();
-        self.settle();
+            .unwrap()
+    }
+
+    pub fn selected_words(&mut self) -> Option<String> {
+        self.cx
+            .read_window(&self.window, |reader, cx| {
+                let view = reader.read(cx).view();
+                let selection = view.selection?;
+                let words: Vec<&str> = view
+                    .page?
+                    .lines
+                    .iter()
+                    .flat_map(|line| &line.words)
+                    .filter(|word| {
+                        word.characters_of_the_chapter
+                            .as_ref()
+                            .is_some_and(|of_word| {
+                                of_word.start < selection.end && selection.start < of_word.end
+                            })
+                    })
+                    .map(|word| word.text.as_str())
+                    .collect();
+                Some(words.join(" "))
+            })
+            .unwrap()
     }
 
     pub fn link_labels(&mut self) -> Vec<String> {
@@ -366,6 +432,25 @@ impl TestReader {
     }
 }
 
+fn mouse_down(position: Point<Pixels>, click_count: usize) -> PlatformInput {
+    PlatformInput::MouseDown(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::default(),
+        click_count,
+        first_mouse: false,
+    })
+}
+
+fn mouse_up(position: Point<Pixels>, click_count: usize) -> PlatformInput {
+    PlatformInput::MouseUp(MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::default(),
+        click_count,
+    })
+}
+
 fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
     let pieces: Vec<String> = book_strip
         .pieces
@@ -392,6 +477,8 @@ fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
 }
 
 const NAME_OF_THE_SPACE_KEY: &str = "space";
+const FIRST_PRESS: usize = 1;
+const SECOND_PRESS: usize = 2;
 const WHOLE_IN_PERCENT: f32 = 100.0;
 const DRAWS_TO_SETTLE: usize = 3;
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;

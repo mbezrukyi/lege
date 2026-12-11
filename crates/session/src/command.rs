@@ -32,6 +32,7 @@ pub(crate) enum Command {
     Smaller,
     Start,
     SwitchTheme,
+    Visual,
     OpenCommandBox,
     OpenSearchBox,
 }
@@ -46,7 +47,7 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 23] = [
+pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 24] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
@@ -139,6 +140,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 23] = [
         name: "theme",
         takes: Takes::NoArgument(Command::SwitchTheme),
     },
+    NamedCommand {
+        name: "visual",
+        takes: Takes::NoArgument(Command::Visual),
+    },
 ];
 
 fn percent(argument: &str) -> Result<Command, &'static str> {
@@ -208,7 +213,7 @@ const fn control(character: char) -> KeyOfBinding {
     KeyOfBinding::Exactly(Key::Control(character))
 }
 
-static BINDINGS_OF_NORMAL_MODE: [Binding; 23] = [
+static BINDINGS_OF_NORMAL_MODE: [Binding; 24] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
@@ -299,6 +304,10 @@ static BINDINGS_OF_NORMAL_MODE: [Binding; 23] = [
     Binding {
         keys: &[control('r')],
         runs: Runs::Command(Command::SwitchTheme),
+    },
+    Binding {
+        keys: &[character('v')],
+        runs: Runs::Command(Command::Visual),
     },
     Binding {
         keys: &[character('q')],

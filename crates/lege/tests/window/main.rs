@@ -16,3 +16,4 @@ mod saved_state;
 mod search;
 mod starts;
 mod test_reader;
+mod visual_mode;

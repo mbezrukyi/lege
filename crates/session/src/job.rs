@@ -2,9 +2,11 @@ use std::sync::Arc;
 
 use book::{Book, Column};
 use content::{AnchorName, ChapterIndex, CharacterCount, Place};
+use std::ops::Range;
+
 use layout::{
-    Measurer, Page, PageSettings, column_width, lay_out, lay_out_notice, length_of, page_holding,
-    texts_of,
+    Measurer, Page, PageSettings, Pixels, Word, character_at, column_width, lay_out,
+    lay_out_notice, length_of, page_holding, texts_of,
 };
 
 use crate::chapter_lengths::ChapterLengths;
@@ -18,6 +20,16 @@ pub(crate) struct LayoutGeneration(u64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PageCount(pub(crate) usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(crate) struct DragNumber(u64);
+
+pub(crate) struct WordUnderThePointer {
+    pub(crate) word: Word,
+    pub(crate) left: Pixels,
+}
+
+const BREAK_BETWEEN_COPIED_BLOCKS: &str = "\n";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Landing {
@@ -98,6 +110,15 @@ pub(crate) enum Work {
         chapter: ChapterIndex,
         anchor: AnchorName,
     },
+    CopyText {
+        selected: Range<Place>,
+    },
+    FindTheEndsOfADrag {
+        number: DragNumber,
+        chapter: ChapterIndex,
+        word_of_the_press: WordUnderThePointer,
+        word_dragged_to: WordUnderThePointer,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +146,12 @@ pub(crate) enum Finished {
         number: LinkNumber,
         place: Option<Place>,
     },
+    CopiedText(String),
+    FoundTheEndsOfADrag {
+        number: DragNumber,
+        chapter: ChapterIndex,
+        character_of_the_press_and_character_dragged_to: Option<(CharacterCount, CharacterCount)>,
+    },
 }
 
 pub(crate) struct LaidOutChapter {
@@ -132,6 +159,12 @@ pub(crate) struct LaidOutChapter {
     pub(crate) landing: Landing,
     pub(crate) generation: LayoutGeneration,
     pub(crate) pages: Vec<Page>,
+}
+
+impl DragNumber {
+    pub(crate) fn next(self) -> DragNumber {
+        DragNumber(self.0 + 1)
+    }
 }
 
 impl LayoutGeneration {
@@ -233,6 +266,59 @@ impl Job {
                     }),
                 },
             },
+            Work::CopyText { selected } => {
+                let mut copied_blocks: Vec<String> = Vec::new();
+                for index in selected.start.chapter.0..=selected.end.chapter.0 {
+                    let chapter = ChapterIndex(index);
+                    let Ok(content) = self.book.chapter(chapter, column) else {
+                        continue;
+                    };
+                    let first_selected = if chapter == selected.start.chapter {
+                        selected.start.characters_from_chapter_start.0
+                    } else {
+                        0
+                    };
+                    let after_the_last_selected = if chapter == selected.end.chapter {
+                        selected.end.characters_from_chapter_start.0
+                    } else {
+                        usize::MAX
+                    };
+                    for text_of_a_block in texts_of(&content) {
+                        let selected_of_the_block: String = text_of_a_block
+                            .text
+                            .chars()
+                            .enumerate()
+                            .filter(|(index_in_the_block, _)| {
+                                let character = text_of_a_block.start.0 + index_in_the_block;
+                                (first_selected..after_the_last_selected).contains(&character)
+                            })
+                            .map(|(_, character)| character)
+                            .collect();
+                        if !selected_of_the_block.is_empty() {
+                            copied_blocks.push(selected_of_the_block);
+                        }
+                    }
+                }
+                Finished::CopiedText(copied_blocks.join(BREAK_BETWEEN_COPIED_BLOCKS))
+            }
+            Work::FindTheEndsOfADrag {
+                number,
+                chapter,
+                word_of_the_press,
+                word_dragged_to,
+            } => {
+                let character_under = |pointer: &WordUnderThePointer| {
+                    character_at(&pointer.word, pointer.left, measurer)
+                };
+                Finished::FoundTheEndsOfADrag {
+                    number,
+                    chapter,
+                    character_of_the_press_and_character_dragged_to: character_under(
+                        &word_of_the_press,
+                    )
+                    .zip(character_under(&word_dragged_to)),
+                }
+            }
         };
         WorkResult { finished }
     }

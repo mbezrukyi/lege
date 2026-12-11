@@ -582,3 +582,27 @@ fn a_chapter_with_nothing_to_read_has_no_length() {
     let chapter = english(vec![missing_picture(None), Block::PageBreak]);
     assert_eq!(length_of(&chapter), CharacterCount(0));
 }
+
+#[test]
+fn only_the_first_line_of_a_block_starts_it() {
+    let pages = lay_out(
+        &english(vec![
+            heading("Gulls"),
+            paragraph(SENTENCE),
+            code("let tide = high;\nlet boats = 3;"),
+        ]),
+        &TALL_WINDOW,
+        &FixedWidthMeasurer,
+    );
+    let first_words_of_the_blocks: Vec<&str> = pages[0]
+        .lines
+        .iter()
+        .filter(|line| line.starts_a_block)
+        .map(|line| line.words[0].text.as_str())
+        .collect();
+    assert_eq!(
+        first_words_of_the_blocks,
+        ["Gulls", "The", "let tide = high;"]
+    );
+    assert!(pages[0].lines.len() > first_words_of_the_blocks.len());
+}
