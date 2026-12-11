@@ -8,7 +8,7 @@ use gpui::{
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, SharedString,
     Size, Styled, Task, TextAlign, TextRun, Window, canvas, div, fill, font, point, px, size,
 };
-use layout::{Line, Mark, Page, Pixels, Tone, marks_of};
+use layout::{Line, Mark, Page, Pixels, Tone, Word, marks_of};
 use session::{
     CommandBox, Event, Key, KeyHint, LinkLabel, Match, PointInTheWindow, Session, Time, View,
     WindowSize,
@@ -556,7 +556,8 @@ const LETTER_THAT_MEASURES_A_LINE: &str = "x";
 const UNDERLINE_BELOW_THE_BASELINE_IN_TEXT_SIZES: f32 = 0.14;
 const THICKNESS_OF_AN_UNDERLINE_IN_TEXT_SIZES: f32 = 0.055;
 const LEAST_THICKNESS_OF_AN_UNDERLINE: f32 = 1.0;
-const SHIFTS_THAT_CLEAR_AN_UNDERLINE_BESIDE_A_LETTER: [f32; 5] = [-0.1, -0.05, 0.0, 0.05, 0.1];
+const SHIFTS_UP_THAT_BRING_A_TAIL_ONTO_ITS_UNDERLINE: [f32; 4] = [0.0, 0.045, 0.09, 0.135];
+const SHIFTS_ASIDE_THAT_LEAVE_ROOM_BESIDE_A_LETTER: [f32; 3] = [-0.08, 0.0, 0.08];
 
 #[derive(Clone, Copy)]
 struct Baseline {
@@ -629,13 +630,32 @@ fn paint_underlines_of_the_links(
             window.paint_quad(fill(bounds, colours.grey_text));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 for line in page.lines.iter().filter(|line| line.top == mark.top) {
-                    for shift_in_text_sizes in SHIFTS_THAT_CLEAR_AN_UNDERLINE_BESIDE_A_LETTER {
-                        let shift = Pixels(baseline.text_size * shift_in_text_sizes);
-                        let mut shifted_line = line.clone();
-                        for word in &mut shifted_line.words {
-                            word.left += shift;
+                    let words_of_the_link: Vec<Word> = line
+                        .words
+                        .iter()
+                        .filter(|word| {
+                            word.characters_of_the_chapter
+                                .as_ref()
+                                .is_some_and(|of_word| {
+                                    of_word.start < link.characters.end
+                                        && link.characters.start < of_word.end
+                                })
+                        })
+                        .cloned()
+                        .collect();
+                    for shift_up in SHIFTS_UP_THAT_BRING_A_TAIL_ONTO_ITS_UNDERLINE {
+                        for shift_aside in SHIFTS_ASIDE_THAT_LEAVE_ROOM_BESIDE_A_LETTER {
+                            let mut shifted_words = words_of_the_link.clone();
+                            for word in &mut shifted_words {
+                                word.left += Pixels(baseline.text_size * shift_aside);
+                            }
+                            let shifted_line = Line {
+                                top: line.top - Pixels(baseline.text_size * shift_up),
+                                words: shifted_words,
+                                ..line.clone()
+                            };
+                            paint_line(&shifted_line, &colour_of_the_ground, window, cx);
                         }
-                        paint_line(&shifted_line, &colour_of_the_ground, window, cx);
                     }
                 }
             });
