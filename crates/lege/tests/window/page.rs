@@ -27,6 +27,21 @@ fn a_picture_is_dimmed_in_the_dark_theme_as_its_reference_image() {
 }
 
 const PAGES_WITH_PICTURES_CODE_AND_A_TABLE: usize = 4;
+const PIXELS_OF_THE_PICTURE_FOR_A_PIXEL_OF_THE_WINDOW: usize = 2;
+
+#[test]
+fn a_horizontal_rule_between_two_scenes_is_drawn_as_one_thin_grey_line() {
+    let mut reader = TestReader::open("horizontal-rules");
+    let page = reader.lines_of_the_page();
+    assert_eq!(page.matches("horizontal rule").count(), 1);
+    let width = reader.width_of_the_only_horizontal_rule();
+    assert!(width > 0);
+    assert_eq!(
+        reader.pixel_count_of_the_grey_text(),
+        width * PIXELS_OF_THE_PICTURE_FOR_A_PIXEL_OF_THE_WINDOW.pow(2)
+    );
+    insta::assert_snapshot!(page);
+}
 
 #[test]
 fn a_justified_page_is_drawn_as_its_reference_image() {

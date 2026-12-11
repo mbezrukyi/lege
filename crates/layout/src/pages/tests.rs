@@ -97,6 +97,14 @@ fn drawn(pages: &[Page]) -> String {
                 words.join(" ")
             ));
         }
+        for horizontal_rule in &page.horizontal_rules {
+            text.push_str(&format!(
+                "  centre {:>5} from {:>5} to {:>5}  horizontal rule\n",
+                horizontal_rule.vertical_centre.0,
+                horizontal_rule.left.0,
+                (horizontal_rule.left + horizontal_rule.width).0
+            ));
+        }
         for picture in &page.pictures {
             text.push_str(&format!(
                 "  top {:>5} from {:>5} to {:>5}  picture {} high, {}\n",
@@ -587,6 +595,146 @@ fn a_blank_line_first_in_a_list_item_leaves_the_paragraph_beside_the_marker() {
         left_of_first_word(vec![Block::BlankLine, paragraph("Rope")]),
         left_of_first_word(vec![paragraph("Rope")])
     );
+}
+
+#[test]
+fn a_horizontal_rule_between_two_paragraphs_is_one_row_with_a_centred_line() {
+    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+        paragraph("The first scene ends."),
+        Block::HorizontalRule,
+        paragraph("The second scene begins."),
+        Block::BlockQuote(BlockQuote {
+            blocks: vec![
+                paragraph("Quoted."),
+                Block::HorizontalRule,
+                paragraph("Quoted again."),
+            ],
+        }),
+    ]));
+}
+
+#[test]
+fn a_horizontal_rule_beside_a_heading_shows_nothing() {
+    let blocks_with = |horizontal_rules: usize| {
+        let rule = || vec![Block::HorizontalRule; horizontal_rules];
+        let mut blocks = vec![paragraph("Before the heading.")];
+        blocks.extend(rule());
+        blocks.push(heading("Gulls"));
+        blocks.extend(rule());
+        blocks.push(paragraph("After the heading."));
+        blocks
+    };
+    let with_horizontal_rules = drawn_in_a_tall_window(blocks_with(1));
+    assert_eq!(
+        with_horizontal_rules,
+        drawn_in_a_tall_window(blocks_with(0))
+    );
+    assert!(!with_horizontal_rules.contains("horizontal rule"));
+}
+
+#[test]
+fn a_horizontal_rule_with_a_blank_line_between_it_and_a_heading_shows_nothing() {
+    let drawn = drawn_in_a_tall_window(vec![
+        paragraph("Before the heading."),
+        Block::HorizontalRule,
+        Block::BlankLine,
+        heading("Gulls"),
+        Block::BlankLine,
+        Block::HorizontalRule,
+        paragraph("After the heading."),
+    ]);
+    assert_eq!(
+        drawn,
+        drawn_in_a_tall_window(vec![
+            paragraph("Before the heading."),
+            heading("Gulls"),
+            paragraph("After the heading."),
+        ])
+    );
+}
+
+#[test]
+fn a_horizontal_rule_at_the_start_or_the_end_of_a_chapter_or_beside_a_page_break_shows_nothing() {
+    let pages = lay_out(
+        &english(vec![
+            Block::HorizontalRule,
+            paragraph("The first page."),
+            Block::HorizontalRule,
+            Block::PageBreak,
+            Block::HorizontalRule,
+            paragraph("The second page."),
+            Block::HorizontalRule,
+        ]),
+        &TALL_WINDOW,
+        &FixedWidthMeasurer,
+    );
+    assert_eq!(
+        drawn(&pages),
+        drawn(&lay_out(
+            &english(vec![
+                paragraph("The first page."),
+                Block::PageBreak,
+                paragraph("The second page."),
+            ]),
+            &TALL_WINDOW,
+            &FixedWidthMeasurer,
+        ))
+    );
+    assert_eq!(pages.len(), 2);
+}
+
+#[test]
+fn a_horizontal_rule_shows_as_the_last_row_of_a_page_and_as_the_first() {
+    let rows_on_a_page = Geometry::new(&SETTINGS, &FixedWidthMeasurer).rows_on_a_page;
+    let full_rows = |count: usize| (0..count).map(|_| paragraph("A full row."));
+    let mut blocks: Vec<Block> = full_rows(rows_on_a_page - 1).collect();
+    blocks.push(Block::HorizontalRule);
+    blocks.extend(full_rows(rows_on_a_page));
+    blocks.push(Block::HorizontalRule);
+    blocks.push(paragraph("Under the horizontal rule."));
+    insta::assert_snapshot!(drawn(&lay_out(
+        &english(blocks),
+        &SETTINGS,
+        &FixedWidthMeasurer
+    )));
+}
+
+#[test]
+fn a_horizontal_rule_takes_in_the_blank_lines_and_the_horizontal_rules_beside_it() {
+    let alone = drawn_in_a_tall_window(vec![
+        paragraph("The first scene ends."),
+        Block::HorizontalRule,
+        paragraph("The second scene begins."),
+    ]);
+    let beside_blank_lines = drawn_in_a_tall_window(vec![
+        paragraph("The first scene ends."),
+        Block::BlankLine,
+        Block::HorizontalRule,
+        Block::BlankLine,
+        paragraph("The second scene begins."),
+    ]);
+    let two_in_a_row = drawn_in_a_tall_window(vec![
+        paragraph("The first scene ends."),
+        Block::HorizontalRule,
+        Block::BlankLine,
+        Block::HorizontalRule,
+        paragraph("The second scene begins."),
+    ]);
+    assert_eq!(beside_blank_lines, alone);
+    assert_eq!(two_in_a_row, alone);
+    assert_eq!(alone.matches("horizontal rule").count(), 1);
+}
+
+#[test]
+fn a_horizontal_rule_holds_no_characters() {
+    let chapter = english(vec![
+        paragraph("One."),
+        Block::HorizontalRule,
+        paragraph("Two."),
+    ]);
+    assert_eq!(length_of(&chapter), CharacterCount(8));
+    let pages = lay_out(&chapter, &TALL_WINDOW, &FixedWidthMeasurer);
+    assert_eq!(pages[0].lines[1].start, CharacterCount(4));
 }
 
 #[test]

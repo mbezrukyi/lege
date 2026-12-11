@@ -17,8 +17,8 @@ pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use links::{LinkOfThePage, link_at};
 pub use marks::{Mark, marks_of};
 pub use pages::{
-    Line, Page, PageSettings, PlacedPicture, TextOfTheChapter, Word, column_width, lay_out,
-    lay_out_notice, length_of, page_holding, texts_of,
+    HorizontalRule, Line, Page, PageSettings, PlacedPicture, TextOfTheChapter, Word, column_width,
+    lay_out, lay_out_notice, length_of, page_holding, texts_of,
 };
 pub use pixels::Pixels;
 pub use pointing::{character_at, word_at, word_nearest_to};

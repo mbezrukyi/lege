@@ -26,6 +26,7 @@ const CODE_SIZE_IN_TEXT_SIZES: f32 = 0.9;
 const CHARACTER_THAT_MEASURES_CODE: &str = "m";
 const GAP_BETWEEN_COLUMNS_IN_TEXT_SIZES: f32 = 1.0;
 const CHARACTERS_OF_A_PICTURE: usize = 1;
+const HORIZONTAL_RULE_IN_COLUMN_WIDTHS: f32 = 0.25;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageSettings {
@@ -72,17 +73,30 @@ pub struct PlacedPicture {
     pub description_if_it_cannot_be_shown: Option<Line>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HorizontalRule {
+    pub left: Pixels,
+    pub vertical_centre: Pixels,
+    pub width: Pixels,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {
     pub start: CharacterCount,
     pub lines: Vec<Line>,
     pub pictures: Vec<PlacedPicture>,
+    pub horizontal_rules: Vec<HorizontalRule>,
     pub links: Vec<LinkOfThePage>,
 }
 
 enum Row {
     Gap,
     PageBreak,
+    HorizontalRule {
+        start: CharacterCount,
+        left: Pixels,
+        width: Pixels,
+    },
     Text {
         height_in_rows: usize,
         start: CharacterCount,
@@ -109,6 +123,7 @@ pub fn lay_out(chapter: &Chapter, settings: &PageSettings, measurer: &dyn Measur
     let geometry = Geometry::new(settings, measurer);
     let mut flow = Flow::new(settings, &geometry, measurer, chapter.language.as_ref());
     flow.add_blocks(&chapter.blocks, geometry.column(), FirstParagraph::Indented);
+    flow.drop_a_horizontal_rule_at_the_end();
     let mut pages = pages_of(flow.rows, &geometry);
     put_links_on_their_pages(&mut pages, &flow.links);
     if pages.is_empty() {
@@ -156,7 +171,7 @@ fn add_texts_of_blocks(
                 }
             }
             Block::Picture(picture) => *characters += picture_character_count(picture),
-            Block::BlankLine | Block::PageBreak => {}
+            Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
         }
     }
 }
@@ -191,7 +206,7 @@ fn block_character_count(block: &Block) -> usize {
             .map(|cell| character_count_of(&cell.spans))
             .sum(),
         Block::Picture(picture) => picture_character_count(picture),
-        Block::BlankLine | Block::PageBreak => 0,
+        Block::BlankLine | Block::HorizontalRule | Block::PageBreak => 0,
     }
 }
 
@@ -308,6 +323,7 @@ struct Flow<'a> {
     links: Vec<LinkOfThePage>,
     characters: CharacterCount,
     open_lists: usize,
+    row_count_after_the_last_heading: Option<usize>,
 }
 
 impl Frame {
@@ -337,6 +353,7 @@ impl<'a> Flow<'a> {
             links: Vec::new(),
             characters: CharacterCount(0),
             open_lists: 0,
+            row_count_after_the_last_heading: None,
         }
     }
 
@@ -347,6 +364,7 @@ impl<'a> Flow<'a> {
         for (index, block) in blocks.iter().enumerate() {
             match block {
                 Block::Heading(heading) => {
+                    self.drop_a_horizontal_rule_at_the_end();
                     self.add_gap();
                     self.add_text(
                         TextBlock {
@@ -364,6 +382,7 @@ impl<'a> Flow<'a> {
                         },
                         frame,
                     );
+                    self.row_count_after_the_last_heading = Some(self.rows.len());
                     self.add_gap();
                 }
                 Block::Paragraph(paragraph) => {
@@ -423,8 +442,42 @@ impl<'a> Flow<'a> {
                 Block::Table(table) => self.add_table(table, frame),
                 Block::Picture(picture) => self.add_picture(picture, frame),
                 Block::BlankLine => self.add_gap(),
-                Block::PageBreak => self.rows.push(Row::PageBreak),
+                Block::HorizontalRule => self.add_horizontal_rule(frame),
+                Block::PageBreak => {
+                    self.drop_a_horizontal_rule_at_the_end();
+                    self.rows.push(Row::PageBreak);
+                }
             }
+        }
+    }
+
+    fn add_horizontal_rule(&mut self, frame: Frame) {
+        let row_count_before_a_gap = match self.rows.last() {
+            Some(Row::Gap) => self.rows.len() - 1,
+            _ => self.rows.len(),
+        };
+        let follows_a_heading =
+            self.row_count_after_the_last_heading == Some(row_count_before_a_gap);
+        let follows_what_takes_it_in = matches!(
+            self.rows[..row_count_before_a_gap].last(),
+            None | Some(Row::PageBreak | Row::HorizontalRule { .. })
+        );
+        if follows_a_heading || follows_what_takes_it_in {
+            return;
+        }
+        self.rows.truncate(row_count_before_a_gap);
+        let width =
+            (self.geometry.column_width * HORIZONTAL_RULE_IN_COLUMN_WIDTHS).min(frame.width);
+        self.rows.push(Row::HorizontalRule {
+            start: self.characters,
+            left: frame.left + (frame.width - width) / 2.0,
+            width,
+        });
+    }
+
+    fn drop_a_horizontal_rule_at_the_end(&mut self) {
+        if matches!(self.rows.last(), Some(Row::HorizontalRule { .. })) {
+            self.rows.pop();
         }
     }
 
@@ -676,7 +729,10 @@ impl<'a> Flow<'a> {
                 .iter_mut()
                 .find_map(|row| match row {
                     Row::Text { words, .. } => Some(words),
-                    Row::Gap | Row::PageBreak | Row::Picture { .. } => None,
+                    Row::Gap
+                    | Row::PageBreak
+                    | Row::HorizontalRule { .. }
+                    | Row::Picture { .. } => None,
                 });
         if let Some(words) = first_line_of_item {
             words.insert(
@@ -698,7 +754,10 @@ impl<'a> Flow<'a> {
     }
 
     fn add_gap(&mut self) {
-        if !matches!(self.rows.last(), None | Some(Row::Gap | Row::PageBreak)) {
+        if !matches!(
+            self.rows.last(),
+            None | Some(Row::Gap | Row::PageBreak | Row::HorizontalRule { .. })
+        ) {
             self.rows.push(Row::Gap);
         }
     }
@@ -786,6 +845,7 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
                 pages.extend(open_page.take());
                 continue;
             }
+            Row::HorizontalRule { start, .. } => (1, *start),
             Row::Text {
                 height_in_rows,
                 start,
@@ -811,6 +871,11 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
         let height = geometry.row_height * height_in_rows as f32;
         match row {
             Row::Gap | Row::PageBreak => {}
+            Row::HorizontalRule { left, width, .. } => page.horizontal_rules.push(HorizontalRule {
+                left,
+                vertical_centre: top + height / 2.0,
+                width,
+            }),
             Row::Text {
                 words,
                 starts_a_block,

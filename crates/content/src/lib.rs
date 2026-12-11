@@ -40,6 +40,7 @@ pub enum Block {
     Table(Table),
     Picture(Picture),
     BlankLine,
+    HorizontalRule,
     PageBreak,
 }
 

@@ -162,6 +162,7 @@ fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
                 picture.description
             )),
             Block::BlankLine => outline.push_str(&format!("{indent}blank line\n")),
+            Block::HorizontalRule => outline.push_str(&format!("{indent}horizontal rule\n")),
             Block::PageBreak => outline.push_str(&format!("{indent}page break\n")),
         }
     }
@@ -302,6 +303,43 @@ fn an_empty_block_is_a_blank_line_only_with_a_height_above_zero() {
          <div></div><p></p><div class=\"anchor\"></div><div style=\"height: 50%\"> </div>\
          <p>Socrates is mortal.</p><div class=\"empty-line\"><p>Not empty.</p></div>"
     ));
+}
+
+#[test]
+fn a_horizontal_rule_is_a_block_of_its_own() {
+    assert_eq!(
+        outline_of(
+            "<p>The first scene.</p><hr/><p>The second scene.</p>\
+             <blockquote><p>Quoted.</p><hr style=\"height: 2px\"/><p>Quoted again.</p></blockquote>"
+        ),
+        "paragraph Start: The first scene.\n\
+         horizontal rule\n\
+         paragraph Start: The second scene.\n\
+         block quote\n  paragraph Start: Quoted.\n  horizontal rule\n  paragraph Start: Quoted again.\n"
+    );
+}
+
+#[test]
+fn a_horizontal_rule_that_is_not_displayed_shows_nothing_and_a_hidden_one_is_a_blank_line() {
+    assert_eq!(
+        outline_of("<p>One.</p><hr class=\"note\"/><p>Two.</p><hr class=\"veiled\"/><p>Three.</p>"),
+        "paragraph Start: One.\n\
+         paragraph Start: Two.\n\
+         blank line\n\
+         paragraph Start: Three.\n"
+    );
+}
+
+#[test]
+fn a_horizontal_rule_holds_no_characters_and_none_stays_in_a_table_cell() {
+    assert_eq!(
+        anchors_of("<p>One.</p><hr/><p id=\"after\">Two.</p>"),
+        [("after".to_string(), 4)]
+    );
+    assert_eq!(
+        outline_of("<table><tr><td><p>ab</p><hr/><p>cd</p></td></tr></table>"),
+        "table\n  row [Start: ab cd]\n"
+    );
 }
 
 #[test]

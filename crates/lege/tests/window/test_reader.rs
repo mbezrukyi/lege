@@ -469,6 +469,14 @@ impl TestReader {
                         words.join(" ")
                     ));
                 }
+                for horizontal_rule in &page.horizontal_rules {
+                    text.push_str(&format!(
+                        "centre {:>4} from {:>4} to {:>4}  horizontal rule\n",
+                        horizontal_rule.vertical_centre.0.round(),
+                        horizontal_rule.left.0.round(),
+                        (horizontal_rule.left + horizontal_rule.width).0.round()
+                    ));
+                }
                 for picture in &page.pictures {
                     text.push_str(&format!(
                         "top {:>4} from {:>4} to {:>4}  picture {} high, {}\n",
@@ -480,6 +488,17 @@ impl TestReader {
                     ));
                 }
                 text
+            })
+            .unwrap()
+    }
+
+    pub fn width_of_the_only_horizontal_rule(&mut self) -> usize {
+        self.cx
+            .read_window(&self.window, |reader, cx| {
+                let view = reader.read(cx).view();
+                let horizontal_rules = &view.page.unwrap().horizontal_rules;
+                assert_eq!(horizontal_rules.len(), 1);
+                horizontal_rules[0].width.0.round() as usize
             })
             .unwrap()
     }

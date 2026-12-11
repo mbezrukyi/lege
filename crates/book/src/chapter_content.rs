@@ -254,6 +254,7 @@ impl ContentBuilder<'_> {
                     "image" => self.visit_picture(id, "href"),
                     ELEMENT_OF_A_LINK => self.visit_link(id),
                     ELEMENT_OF_A_LINE_BREAK => self.visit_line_break(),
+                    ELEMENT_OF_A_HORIZONTAL_RULE => self.visit_horizontal_rule(id),
                     name if BLOCK_ELEMENTS.contains(&name) => self.visit_plain_block(id, name),
                     _ => self.visit_children(id),
                 }
@@ -341,9 +342,19 @@ impl ContentBuilder<'_> {
         }
     }
 
+    fn visit_horizontal_rule(&mut self, id: NodeId) {
+        self.close_block();
+        let is_visible = self.style_of(id).is_visible;
+        self.blocks.push(if is_visible {
+            Block::HorizontalRule
+        } else {
+            Block::BlankLine
+        });
+    }
+
     fn visit_plain_block(&mut self, id: NodeId, name: &str) {
         let heading_outside = self.open_heading;
-        let has_height = name != ELEMENT_OF_A_HORIZONTAL_RULE && self.style_of(id).has_height;
+        let has_height = self.style_of(id).has_height;
         self.close_block();
         let block_count_before = self.blocks.len();
         self.open_heading = heading_level(name).or(heading_outside);
@@ -677,7 +688,7 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
                     );
                 }
             }
-            Block::Picture(_) | Block::BlankLine | Block::PageBreak => {}
+            Block::Picture(_) | Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
         }
     }
 }

@@ -608,6 +608,17 @@ fn paint_page(
             });
         }
     }
+    for horizontal_rule in &page.horizontal_rules {
+        let top = horizontal_rule.vertical_centre.0.floor();
+        let bounds = Bounds::new(
+            point(px(horizontal_rule.left.0.round()), px(top)),
+            size(
+                px(horizontal_rule.width.0.round()),
+                px(THICKNESS_OF_A_HORIZONTAL_RULE),
+            ),
+        );
+        window.paint_quad(fill(bounds, colours.grey_text));
+    }
     for picture in &page.pictures {
         match pictures.get(&picture.href) {
             Some(LoadedPicture::Ready(decoded)) => {
@@ -639,6 +650,7 @@ fn paint_page(
 }
 
 const FIRST_FRAME: usize = 0;
+const THICKNESS_OF_A_HORIZONTAL_RULE: f32 = 1.0;
 const TEXT_SIZE_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.34;
 const HEIGHT_OF_A_LINK_LABEL_IN_LINE_HEIGHTS: f32 = 0.45;
 const LINK_LABEL_ABOVE_THE_BASELINE_IN_LINE_HEIGHTS: f32 = 0.31;
