@@ -382,6 +382,18 @@ fn recent_books_is_drawn_with_every_state_mark_as_its_reference_image() {
 }
 
 #[test]
+fn the_state_mark_of_a_book_in_progress_is_drawn_in_the_accent() {
+    let mut reader = TestReader::open("nested-contents");
+    reader.press("b");
+    assert!(rows(&mut reader)[0].ends_with(", not started"));
+    assert_eq!(reader.pixel_count_of_the_accent(), 0);
+    reader.press("escape");
+    reader.type_keys("]]]]jb");
+    assert!(rows(&mut reader)[0].contains(", read to "));
+    assert!(reader.pixel_count_of_the_accent() > 0);
+}
+
+#[test]
 fn the_typed_text_that_narrows_recent_books_is_drawn_as_its_reference_image() {
     let (mut reader, _) = reader_of_three_books();
     reader.type_keys("b/h");

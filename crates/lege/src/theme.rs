@@ -17,16 +17,16 @@ pub(crate) struct Colours {
     pub(crate) share_of_ground_over_a_picture: f32,
 }
 
-const DARK_GROUND: u32 = 0x1e2227;
-const DARK_TEXT: u32 = 0xc9ced6;
-const DARK_GREY_TEXT: u32 = 0x7c8187;
-const DARK_BOX_FILL: u32 = 0x2a2e33;
-const DARK_HAIRLINE: u32 = 0x44484e;
-const DARK_SELECTED_ROW: u32 = 0x383c41;
-const DARK_ACCENT: u32 = 0xd8a657;
-const DARK_OTHER_MATCHES: u32 = 0x5a4a22;
-const DARK_ERROR: u32 = 0xe0876a;
-const DARK_BOOK_ICON: u32 = 0x7f9cb8;
+const DARK_GROUND: u32 = 0x16181c;
+const DARK_TEXT: u32 = 0xd6d3cc;
+const DARK_GREY_TEXT: u32 = 0x9197a1;
+const DARK_BOX_FILL: u32 = 0x1c1f25;
+const DARK_HAIRLINE: u32 = 0x3a3f4a;
+const DARK_SELECTED_ROW: u32 = 0x262a32;
+const DARK_ACCENT: u32 = 0xe0a458;
+const DARK_OTHER_MATCHES: u32 = 0x5c4826;
+const DARK_ERROR: u32 = 0xe27d60;
+const DARK_BOOK_ICON: u32 = 0x7fb0e0;
 const DARK_SHARE_OF_GROUND_OVER_A_PICTURE: f32 = 0.3;
 const LIGHT_GROUND: u32 = 0xd3ccbc;
 const LIGHT_TEXT: u32 = 0x2b2722;
@@ -37,7 +37,7 @@ const LIGHT_SELECTED_ROW: u32 = 0xb8af9b;
 const LIGHT_ACCENT: u32 = 0xa8690a;
 const LIGHT_OTHER_MATCHES: u32 = 0xc9b27a;
 const LIGHT_ERROR: u32 = 0xa23b1f;
-const LIGHT_BOOK_ICON: u32 = 0x3f6183;
+const LIGHT_BOOK_ICON: u32 = 0x2f6ea8;
 const LIGHT_SHARE_OF_GROUND_OVER_A_PICTURE: f32 = 0.0;
 const SHARE_OF_GROUND_OVER_THE_PAGE_UNDER_A_BOX: f32 = 0.6;
 

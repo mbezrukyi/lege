@@ -560,5 +560,5 @@ const SECOND_PRESS: usize = 2;
 const WHOLE_IN_PERCENT: f32 = 100.0;
 const DRAWS_TO_SETTLE: usize = 3;
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;
-const DARK_ACCENT: [u8; 4] = [0xd8, 0xa6, 0x57, 0xff];
-const DARK_GREY_TEXT: [u8; 4] = [0x7c, 0x81, 0x87, 0xff];
+const DARK_ACCENT: [u8; 4] = [0xe0, 0xa4, 0x58, 0xff];
+const DARK_GREY_TEXT: [u8; 4] = [0x91, 0x97, 0xa1, 0xff];
