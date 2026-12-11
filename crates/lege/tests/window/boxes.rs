@@ -117,7 +117,7 @@ fn ctrl_g_shows_the_position_box_until_the_next_key_which_also_does_its_action()
     reader.press("ctrl-g");
     assert_eq!(
         reader.words_of_the_window(),
-        "a page\nposition box: The Crossing, 46%\nbook strip: 73% place | 27% | 1%\n"
+        "a page\nposition box: The Crossing, 55%\nbook strip: 73% place | 27% | 1%\n"
     );
     reader.press("j");
     assert_eq!(reader.words_of_the_window(), "a page\n");
@@ -135,13 +135,44 @@ fn the_position_box_names_the_book_before_the_first_chapter_of_the_table_of_cont
 }
 
 #[test]
+fn the_percent_is_counted_to_the_end_of_the_page_so_it_is_never_under_a_percent_jumped_to() {
+    let mut reader = TestReader::open(BOOK);
+    for (keys, percent_jumped_to) in [("1%", 1), ("25%", 25), ("50%", 50), ("99%", 99)] {
+        reader.type_keys(keys);
+        reader.press("ctrl-g");
+        let words = reader.words_of_the_window();
+        let line_of_the_position_box = words.lines().nth(1).unwrap_or_default();
+        let shown_percent: usize = line_of_the_position_box
+            .rsplit(", ")
+            .next()
+            .and_then(|percent| percent.trim_end_matches('%').parse().ok())
+            .unwrap();
+        assert!(
+            shown_percent >= percent_jumped_to,
+            "{keys} shows {line_of_the_position_box}"
+        );
+    }
+}
+
+#[test]
+fn the_last_page_of_the_book_is_at_100_percent() {
+    let mut reader = TestReader::open(BOOK);
+    reader.press("shift-g");
+    reader.press("ctrl-g");
+    assert_eq!(
+        reader.words_of_the_window(),
+        "a page\nposition box: Afterword, 100%\nbook strip: 73% | 27% | 1% place\n"
+    );
+}
+
+#[test]
 fn a_book_with_no_table_of_contents_has_a_piece_for_each_chapter() {
     let mut reader = TestReader::open(BOOK_WITH_NO_TABLE_OF_CONTENTS);
     reader.type_keys("]]");
     reader.press("ctrl-g");
     assert_eq!(
         reader.words_of_the_window(),
-        "a page\nposition box: No Contents, 94%\nbook strip: 95% | 5% place\n"
+        "a page\nposition box: No Contents, 100%\nbook strip: 95% | 5% place\n"
     );
 }
 
