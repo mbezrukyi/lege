@@ -21,3 +21,4 @@ mod search;
 mod starts;
 mod test_reader;
 mod visual_mode;
+mod window_title;

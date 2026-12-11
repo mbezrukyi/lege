@@ -5,6 +5,7 @@ use crate::{
     Display, KilledOnDrop, a_book_opens_a_page_turns_and_the_quit_command_quits,
     a_missing_book_opens_the_empty_window_and_lege_quits,
     a_web_link_opens_in_the_program_of_the_system, output_of,
+    the_window_title_is_the_name_of_the_book,
 };
 
 const NAME_OF_THE_ENTER_KEY: &str = "Return";
@@ -74,6 +75,20 @@ impl Display for HeadlessX11 {
                 .args(["-window", "root", "-depth", "8", "rgb:-"]),
         )
     }
+
+    fn has_a_window_titled(&self, title: &str) -> bool {
+        let whole_title = format!("^{title}$");
+        output_of(
+            self.command("xdotool")
+                .args(["search", "--name", &whole_title]),
+        )
+        .is_some_and(|windows| !windows.is_empty())
+    }
+}
+
+#[test]
+fn on_x11_the_window_title_is_the_name_of_the_book() {
+    the_window_title_is_the_name_of_the_book(&HeadlessX11::start());
 }
 
 #[test]

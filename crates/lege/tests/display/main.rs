@@ -25,6 +25,7 @@ const VARIABLE_OF_THE_OPENED_ADDRESS: &str = "LEGE_TEST_OPENED_ADDRESS";
 const PROGRAM_THAT_OPENS_A_WEB_ADDRESS: &str = "xdg-open";
 const PROGRAM_THAT_WRITES_THE_ADDRESS_IT_IS_ASKED_TO_OPEN: &str =
     "#!/bin/sh\nprintf '%s' \"$1\" > \"$LEGE_TEST_OPENED_ADDRESS\"\n";
+const TITLE_OF_THE_BOOK_OF_THREE_CHAPTERS: &str = "Three Chapters";
 const KEY_OF_LINK_LABELS: &str = "f";
 const LABEL_OF_THE_WEB_LINK: &str = "b";
 const ADDRESS_OF_THE_WEB_LINK: &str = "https://example.org/tides";
@@ -43,6 +44,7 @@ pub trait Display {
     fn press(&self, key: &str);
     fn press_enter(&self);
     fn pixels(&self) -> Option<Vec<u8>>;
+    fn has_a_window_titled(&self, title: &str) -> bool;
 }
 
 pub fn wait_for<T>(what: &str, mut attempt: impl FnMut() -> Option<T>) -> T {
@@ -138,6 +140,22 @@ pub fn a_book_opens_a_page_turns_and_the_quit_command_quits(display: &dyn Displa
     display.press_enter();
     let status = wait_for("lege to quit", || lege.0.try_wait().unwrap());
     assert!(status.success(), "lege ended with {status}");
+}
+
+pub fn the_window_title_is_the_name_of_the_book(display: &dyn Display) {
+    let _lege = KilledOnDrop(
+        display
+            .command(env!("CARGO_BIN_EXE_lege"))
+            .arg(test_book::zipped("three-chapters"))
+            .env(VARIABLE_OF_THE_DATA_HOME, test_folder::empty())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("a window titled as the book", || {
+        display
+            .has_a_window_titled(TITLE_OF_THE_BOOK_OF_THREE_CHAPTERS)
+            .then_some(())
+    });
 }
 
 pub fn a_web_link_opens_in_the_program_of_the_system(display: &dyn Display) {

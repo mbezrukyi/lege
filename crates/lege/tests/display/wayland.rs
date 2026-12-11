@@ -7,12 +7,14 @@ use crate::test_folder;
 use crate::{
     Display, KilledOnDrop, a_book_opens_a_page_turns_and_the_quit_command_quits,
     a_missing_book_opens_the_empty_window_and_lege_quits,
-    a_web_link_opens_in_the_program_of_the_system, output_of, wait_for,
+    a_web_link_opens_in_the_program_of_the_system, output_of,
+    the_window_title_is_the_name_of_the_book, wait_for,
 };
 
 const SWAY_CONFIG: &str = "xwayland disable\noutput HEADLESS-1 resolution 1280x800\n";
 const WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS: &str = "500";
 const PIXEL_BYTES_OF_THE_OUTPUT: usize = 1280 * 800 * 3;
+const START_OF_THE_NAME_OF_THE_CONTROL_SOCKET: &str = "sway-ipc.";
 const NAME_OF_THE_ENTER_KEY: &str = "Return";
 
 struct HeadlessWayland {
@@ -100,6 +102,34 @@ impl Display for HeadlessWayland {
         let header_length = picture.len().checked_sub(PIXEL_BYTES_OF_THE_OUTPUT)?;
         Some(picture[header_length..].to_vec())
     }
+
+    fn has_a_window_titled(&self, title: &str) -> bool {
+        let Some(control_socket) = fs::read_dir(&self.runtime_folder)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(START_OF_THE_NAME_OF_THE_CONTROL_SOCKET)
+            })
+        else {
+            return false;
+        };
+        let name_in_the_tree = format!("\"name\": \"{title}\"");
+        output_of(
+            self.command("swaymsg")
+                .arg("-s")
+                .arg(control_socket.path())
+                .args(["-t", "get_tree"]),
+        )
+        .is_some_and(|tree| String::from_utf8_lossy(&tree).contains(&name_in_the_tree))
+    }
+}
+
+#[test]
+fn on_wayland_the_window_title_is_the_name_of_the_book() {
+    the_window_title_is_the_name_of_the_book(&HeadlessWayland::start());
 }
 
 #[test]
