@@ -1,4 +1,5 @@
 build_folder := `cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/'`
+build_folder_of_the_commit := build_folder + "/compare"
 scenarios := "cargo run --quiet --release --package lege --example scenarios --"
 
 check:
@@ -23,8 +24,8 @@ compare commit=`git merge-base HEAD master`:
     aside=$(mktemp -d)
     trap 'git worktree remove --force "$aside/code" 2>/dev/null; rm -rf "$aside"' EXIT
     git worktree add --quiet --detach "$aside/code" {{commit}}
-    (cd "$aside/code" && cargo build --release --package lege)
-    cp {{build_folder}}/release/lege "$aside/lege-of-the-commit"
+    (cd "$aside/code" && CARGO_TARGET_DIR={{build_folder_of_the_commit}} cargo build --release --package lege)
+    cp {{build_folder_of_the_commit}}/release/lege "$aside/lege-of-the-commit"
     cargo build --release --package lege
     cp {{build_folder}}/release/lege "$aside/lege-of-the-current-code"
     {{scenarios}} compare "$aside/lege-of-the-commit" "$aside/lege-of-the-current-code"
