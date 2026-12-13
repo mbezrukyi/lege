@@ -7,8 +7,8 @@ use crate::test_folder;
 use crate::{
     Display, KilledOnDrop, a_book_opens_a_page_turns_and_the_quit_command_quits,
     a_missing_book_opens_the_empty_window_and_lege_quits,
-    a_web_link_opens_in_the_program_of_the_system, output_of,
-    the_window_title_is_the_name_of_the_book, wait_for,
+    a_web_link_opens_in_the_program_of_the_system, capital_f_toggles_fullscreen,
+    fullscreen_containers_in, output_of, the_window_title_is_the_name_of_the_book, wait_for,
 };
 
 const SWAY_CONFIG: &str = "xwayland disable\noutput HEADLESS-1 resolution 1280x800\n";
@@ -104,7 +104,20 @@ impl Display for HeadlessWayland {
     }
 
     fn has_a_window_titled(&self, title: &str) -> bool {
-        let Some(control_socket) = fs::read_dir(&self.runtime_folder)
+        let name_in_the_tree = format!("\"name\": \"{title}\"");
+        self.tree_of_the_windows()
+            .is_some_and(|tree| String::from_utf8_lossy(&tree).contains(&name_in_the_tree))
+    }
+
+    fn fullscreen_containers(&self) -> Option<usize> {
+        self.tree_of_the_windows()
+            .map(|tree| fullscreen_containers_in(&tree))
+    }
+}
+
+impl HeadlessWayland {
+    fn tree_of_the_windows(&self) -> Option<Vec<u8>> {
+        let control_socket = fs::read_dir(&self.runtime_folder)
             .unwrap()
             .filter_map(|entry| entry.ok())
             .find(|entry| {
@@ -112,19 +125,19 @@ impl Display for HeadlessWayland {
                     .file_name()
                     .to_string_lossy()
                     .starts_with(START_OF_THE_NAME_OF_THE_CONTROL_SOCKET)
-            })
-        else {
-            return false;
-        };
-        let name_in_the_tree = format!("\"name\": \"{title}\"");
+            })?;
         output_of(
             self.command("swaymsg")
                 .arg("-s")
                 .arg(control_socket.path())
                 .args(["-t", "get_tree"]),
         )
-        .is_some_and(|tree| String::from_utf8_lossy(&tree).contains(&name_in_the_tree))
     }
+}
+
+#[test]
+fn on_wayland_capital_f_toggles_fullscreen() {
+    capital_f_toggles_fullscreen(&HeadlessWayland::start());
 }
 
 #[test]

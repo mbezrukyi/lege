@@ -125,6 +125,9 @@ impl ReaderWindow {
             self.shown_title = title.to_string();
             window.set_window_title(&self.shown_title);
         }
+        if response.should_toggle_fullscreen {
+            window.toggle_fullscreen();
+        }
         if response.should_quit {
             window.remove_window();
         }

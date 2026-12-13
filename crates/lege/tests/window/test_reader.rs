@@ -468,6 +468,12 @@ impl TestReader {
             .unwrap()
     }
 
+    pub fn is_fullscreen(&mut self) -> bool {
+        self.cx
+            .update_window(self.window.into(), |_, window, _| window.is_fullscreen())
+            .unwrap()
+    }
+
     pub fn is_open(&mut self) -> bool {
         self.cx.update(|cx| !cx.windows().is_empty())
     }

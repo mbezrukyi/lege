@@ -223,6 +223,7 @@ pub enum Event {
 #[derive(Default)]
 pub struct Response {
     pub should_quit: bool,
+    pub should_toggle_fullscreen: bool,
     pub jobs: Vec<Job>,
     pub wake_at: Option<Instant>,
     pub web_address_to_open: Option<WebAddress>,
@@ -1479,6 +1480,10 @@ impl Session {
             Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
             Command::Smaller => self.change_text_size(self.text_size - TEXT_SIZE_STEP),
             Command::SwitchTheme => self.switch_theme(),
+            Command::ToggleFullscreen => Response {
+                should_toggle_fullscreen: true,
+                ..Response::default()
+            },
             Command::Reload => self.reload_the_config_file(),
             Command::Visual => {
                 self.enter_visual_mode();

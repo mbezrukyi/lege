@@ -26,6 +26,8 @@ const PROGRAM_THAT_OPENS_A_WEB_ADDRESS: &str = "xdg-open";
 const PROGRAM_THAT_WRITES_THE_ADDRESS_IT_IS_ASKED_TO_OPEN: &str =
     "#!/bin/sh\nprintf '%s' \"$1\" > \"$LEGE_TEST_OPENED_ADDRESS\"\n";
 const TITLE_OF_THE_BOOK_OF_THREE_CHAPTERS: &str = "Three Chapters";
+const KEY_OF_FULLSCREEN: &str = "F";
+const FULLSCREEN_CONTAINER_IN_THE_TREE: &str = "\"fullscreen_mode\":1";
 const KEY_OF_LINK_LABELS: &str = "f";
 const LABEL_OF_THE_WEB_LINK: &str = "b";
 const ADDRESS_OF_THE_WEB_LINK: &str = "https://example.org/tides";
@@ -45,6 +47,7 @@ pub trait Display {
     fn press_enter(&self);
     fn pixels(&self) -> Option<Vec<u8>>;
     fn has_a_window_titled(&self, title: &str) -> bool;
+    fn fullscreen_containers(&self) -> Option<usize>;
 }
 
 pub fn wait_for<T>(what: &str, mut attempt: impl FnMut() -> Option<T>) -> T {
@@ -155,6 +158,37 @@ pub fn the_window_title_is_the_name_of_the_book(display: &dyn Display) {
         display
             .has_a_window_titled(TITLE_OF_THE_BOOK_OF_THREE_CHAPTERS)
             .then_some(())
+    });
+}
+
+pub fn fullscreen_containers_in(tree_of_the_windows: &[u8]) -> usize {
+    String::from_utf8_lossy(tree_of_the_windows)
+        .replace(' ', "")
+        .matches(FULLSCREEN_CONTAINER_IN_THE_TREE)
+        .count()
+}
+
+pub fn capital_f_toggles_fullscreen(display: &dyn Display) {
+    let _lege = KilledOnDrop(
+        display
+            .command(env!("CARGO_BIN_EXE_lege"))
+            .arg(test_book::zipped("three-chapters"))
+            .env(VARIABLE_OF_THE_DATA_HOME, test_folder::empty())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the first page", || {
+        display.pixels().filter(|pixels| shows_a_page(pixels))
+    });
+    let containers_before = display.fullscreen_containers().unwrap();
+
+    display.press(KEY_OF_FULLSCREEN);
+    wait_for("the window to be fullscreen", || {
+        (display.fullscreen_containers() == Some(containers_before + 1)).then_some(())
+    });
+    display.press(KEY_OF_FULLSCREEN);
+    wait_for("the window to leave fullscreen", || {
+        (display.fullscreen_containers() == Some(containers_before)).then_some(())
     });
 }
 

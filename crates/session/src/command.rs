@@ -39,6 +39,7 @@ pub(crate) enum Command {
     Smaller,
     Start,
     SwitchTheme,
+    ToggleFullscreen,
     Visual,
     OpenCommandBox,
     OpenSearchBox,
@@ -54,7 +55,7 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 28] = [
+pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 29] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
@@ -74,6 +75,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 28] = [
     NamedCommand {
         name: "forward",
         takes: Takes::NoArgument(Command::Forward),
+    },
+    NamedCommand {
+        name: "fullscreen",
+        takes: Takes::NoArgument(Command::ToggleFullscreen),
     },
     NamedCommand {
         name: "jump",
@@ -265,6 +270,7 @@ const COMMAND: ListedAs = listed(Group::Boxes, "command");
 const KEYS: ListedAs = listed(Group::Boxes, "keys");
 const LARGER_AND_SMALLER_TEXT: ListedAs = listed(Group::Look, "larger, smaller text");
 const SWITCH_THE_THEME: ListedAs = listed(Group::Look, "switch the theme");
+const FULLSCREEN: ListedAs = listed(Group::Look, "fullscreen");
 const VISUAL_MODE: ListedAs = listed(Group::Other, "visual mode");
 const CLEAR: ListedAs = listed(Group::Other, "clear");
 const QUIT: ListedAs = listed(Group::Other, "quit");
@@ -277,7 +283,7 @@ const fn control(character: char) -> KeyOfBinding {
     KeyOfBinding::Exactly(Key::Control(character))
 }
 
-static BINDINGS_OF_NORMAL_MODE: [Binding; 28] = [
+static BINDINGS_OF_NORMAL_MODE: [Binding; 29] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
@@ -405,6 +411,11 @@ static BINDINGS_OF_NORMAL_MODE: [Binding; 28] = [
         keys: &[control('r')],
         runs: Runs::Command(Command::SwitchTheme),
         listed_as: SWITCH_THE_THEME,
+    },
+    Binding {
+        keys: &[character('F')],
+        runs: Runs::Command(Command::ToggleFullscreen),
+        listed_as: FULLSCREEN,
     },
     Binding {
         keys: &[character('v')],

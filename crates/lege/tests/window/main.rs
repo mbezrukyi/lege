@@ -9,6 +9,7 @@ mod boxes;
 mod command_box;
 mod config;
 mod file_picker;
+mod fullscreen;
 mod keys_box;
 mod links;
 mod moving;

@@ -30,6 +30,7 @@ Boxes
 Look
   [+] [-]  larger, smaller text
   [Ctrl-r]  switch the theme
+  [F]  fullscreen
 Other
   [v]  visual mode
   [Esc]  clear

@@ -892,7 +892,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut reader = Reader::open();
     reader.press(":");
     let mut walked = Vec::new();
-    for _ in 0..29 {
+    for _ in 0..30 {
         reader.press_key(Key::Tab);
         walked.push(reader.command_box());
     }
@@ -904,6 +904,7 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[delmarks]",
             ":[end]",
             ":[forward]",
+            ":[fullscreen]",
             ":[jump]",
             ":[keys]",
             ":[larger]",
@@ -2862,4 +2863,20 @@ fn the_wheel_turns_no_page_under_a_box() {
     reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
     reader.press_key(Key::Escape);
     assert_eq!(reader.lines(), page);
+}
+
+#[test]
+fn capital_f_and_the_fullscreen_command_ask_to_toggle_fullscreen() {
+    let mut reader = Reader::open();
+    assert!(
+        !reader
+            .press_key(Key::Character('j'))
+            .should_toggle_fullscreen
+    );
+    assert!(
+        reader
+            .press_key(Key::Character('F'))
+            .should_toggle_fullscreen
+    );
+    assert!(reader.run("fullscreen").should_toggle_fullscreen);
 }
