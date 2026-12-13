@@ -116,7 +116,6 @@ impl<'a> RunningLege<'a> {
         })
         .ok_or("lege opened no window")?;
         lege.window = window;
-        x_server.ask_for_fullscreen(window)?;
         let mut picture_before_lege_drew = None;
         let mut has_lege_drawn = false;
         let mut last_picture = None;
@@ -156,6 +155,12 @@ impl<'a> RunningLege<'a> {
 
     pub fn size_of_the_window(&self) -> Option<SizeInPixels> {
         self.x_server.size_of(self.window)
+    }
+
+    pub fn fill_the_screen(&mut self) -> Result<(), Box<dyn Error>> {
+        self.x_server.ask_for_fullscreen(self.window)?;
+        self.wait_for_a_still_picture();
+        Ok(())
     }
 
     fn samples(&self) -> Result<PictureSamples, Box<dyn Error>> {

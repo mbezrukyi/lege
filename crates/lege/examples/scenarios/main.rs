@@ -4,6 +4,7 @@ mod profile;
 mod reference_books;
 mod running_lege;
 mod scenario;
+mod workspace;
 mod x_server;
 
 use std::error::Error;
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
 }
 
 fn run(arguments: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
+    let _workspace = workspace::WorkspaceForMeasuring::show();
     match arguments {
         ["measure", lege] => measure::measure(Path::new(lege)),
         ["compare", lege_of_the_commit, lege_of_the_current_code] => compare::compare(

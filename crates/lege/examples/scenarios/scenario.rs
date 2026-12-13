@@ -234,6 +234,7 @@ impl<'a> Run<'a> {
         folders: &FoldersOfARun,
     ) -> Result<RunningLege<'a>, Box<dyn Error>> {
         let mut lege = self.open_the_book(folders)?;
+        lege.fill_the_screen()?;
         go_to_a_page_of_text(&mut lege)?;
         Ok(lege)
     }
