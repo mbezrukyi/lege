@@ -108,6 +108,11 @@ The unit in which a book is read: one screen of text, laid out for the window an
 
 _Avoid_: Screen, sheet, slide
 
+**Laid-out book**:
+A book broken into pages for the window, the text size and the settings of the moment.
+
+_Avoid_: Paged book, pagination, page cache
+
 **Column**:
 The one centred block of text on a page. Its width is a setting, counted in characters, and the rest of the window beside it stays empty.
 
