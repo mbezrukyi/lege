@@ -53,6 +53,16 @@ impl WidthsOfWords {
         }
     }
 
+    pub(crate) fn remembering<'work>(
+        &'work self,
+        measurer: &'work dyn Measurer,
+    ) -> MeasurerThatRemembers<'work> {
+        MeasurerThatRemembers {
+            widths: self,
+            measurer,
+        }
+    }
+
     pub(crate) fn hold_for(&self, settings: &SettingsOfTheLayout) -> bool {
         self.measured_with == WhatWidthsDependOn::of(settings)
     }
@@ -77,8 +87,8 @@ impl WidthsOfWords {
 }
 
 pub(crate) struct MeasurerThatRemembers<'work> {
-    pub(crate) widths: &'work WidthsOfWords,
-    pub(crate) measurer: &'work dyn Measurer,
+    widths: &'work WidthsOfWords,
+    measurer: &'work dyn Measurer,
 }
 
 impl Measurer for MeasurerThatRemembers<'_> {

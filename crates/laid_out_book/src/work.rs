@@ -5,7 +5,6 @@ use std::thread;
 use layout::{Measurer, Page, column_of_window, lay_out, lay_out_notice};
 
 use crate::held_chapters::{ContentForAColumn, Holding, LaidOutChapter};
-use crate::widths_of_words::MeasurerThatRemembers;
 use crate::{FontFamiliesOfThePage, Shared, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ};
 
 const NAME_OF_A_WORKER_THREAD: &str = "laid-out book";
@@ -86,16 +85,16 @@ impl Work {
         if !is_measurer_of_these_fonts {
             self.measurer = None;
         }
-        let measurer = &MeasurerThatRemembers {
-            widths: &to_lay_out.widths_of_words,
-            measurer: &*self
-                .measurer
-                .get_or_insert_with(|| MeasurerOfFonts {
-                    fonts: settings.fonts.clone(),
-                    measurer: (self.shared.measurers)(&settings.fonts),
-                })
-                .measurer,
-        };
+        let measurer_of_the_fonts = &*self
+            .measurer
+            .get_or_insert_with(|| MeasurerOfFonts {
+                fonts: settings.fonts.clone(),
+                measurer: (self.shared.measurers)(&settings.fonts),
+            })
+            .measurer;
+        let measurer = &to_lay_out
+            .widths_of_words
+            .remembering(measurer_of_the_fonts);
         let column = column_of_window(
             settings.page.window_width,
             settings.text_size,
