@@ -2,6 +2,7 @@ mod chapter_content;
 mod encryption;
 mod fingerprint;
 mod open_error;
+mod svg_size;
 mod tree;
 
 use std::collections::HashMap;
@@ -271,16 +272,11 @@ impl FilesOfBook for FilesBesideChapter<'_> {
     fn picture(&self, href: &str) -> Option<PictureFile> {
         let href = PictureHref(resolve_href(&self.chapter_href, href));
         let bytes = self.epub().manifest().by_href(&href.0)?.read_bytes().ok()?;
-        let picture_type = imagesize::image_type(&bytes).ok()?;
-        if !PICTURE_TYPES_THAT_CAN_BE_SHOWN.contains(&picture_type) {
-            return None;
-        }
-        let size = imagesize::blob_size(&bytes).ok()?;
-        let size = PictureSize {
-            width: u32::try_from(size.width).ok()?,
-            height: u32::try_from(size.height).ok()?,
-        };
-        (size.width > 0 && size.height > 0).then_some(PictureFile { href, size })
+        let size = match imagesize::image_type(&bytes) {
+            Ok(picture_type) => size_of_pixel_picture(picture_type, &bytes),
+            Err(_) => svg_size::size_of_svg(&bytes),
+        }?;
+        Some(PictureFile { href, size })
     }
 
     fn link_target(&self, href: &str) -> LinkTarget {
@@ -349,6 +345,18 @@ impl<'a> Chapters<'a> {
     fn file_of(&self, index: ChapterIndex) -> Option<EpubManifestEntry<'a>> {
         file_named_at(self.epub, *self.places_in_reading_order.get(index.0)?)
     }
+}
+
+fn size_of_pixel_picture(picture_type: ImageType, bytes: &[u8]) -> Option<PictureSize> {
+    if !PICTURE_TYPES_THAT_CAN_BE_SHOWN.contains(&picture_type) {
+        return None;
+    }
+    let size = imagesize::blob_size(bytes).ok()?;
+    let size = PictureSize {
+        width: u32::try_from(size.width).ok()?,
+        height: u32::try_from(size.height).ok()?,
+    };
+    (size.width > 0 && size.height > 0).then_some(size)
 }
 
 fn file_named_at(epub: &Epub, place: PlaceInReadingOrder) -> Option<EpubManifestEntry<'_>> {

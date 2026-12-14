@@ -10,6 +10,8 @@ pub(crate) enum LoadedPicture {
 }
 
 const WEBP_NAME_RANGE: std::ops::Range<usize> = 8..12;
+const BYTE_ORDER_MARK: &[u8] = b"\xef\xbb\xbf";
+const START_OF_MARKUP: u8 = b'<';
 
 pub(crate) fn decode(bytes: Vec<u8>, svg_renderer: SvgRenderer) -> Option<Arc<RenderImage>> {
     let format = format_of(&bytes)?;
@@ -29,7 +31,18 @@ fn format_of(bytes: &[u8]) -> Option<ImageFormat> {
         Some(ImageFormat::Webp)
     } else if bytes.starts_with(b"BM") {
         Some(ImageFormat::Bmp)
+    } else if starts_as_markup(bytes) {
+        Some(ImageFormat::Svg)
     } else {
         None
     }
+}
+
+fn starts_as_markup(bytes: &[u8]) -> bool {
+    bytes
+        .strip_prefix(BYTE_ORDER_MARK)
+        .unwrap_or(bytes)
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        == Some(&START_OF_MARKUP)
 }

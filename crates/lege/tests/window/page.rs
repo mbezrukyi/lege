@@ -48,3 +48,24 @@ fn a_justified_page_is_drawn_as_its_reference_image() {
     let mut reader = TestReader::open("page-structure");
     assert_matches_reference("a-justified-page", &reader.picture_of_the_window());
 }
+
+const SHARE_OF_THE_WINDOW_THAT_THE_FRAME_OF_THE_SIGNAL_FLAG_LIGHTS: f32 = 0.05;
+
+#[test]
+fn an_svg_file_shows_as_a_picture_in_the_text_and_as_a_chapter_of_its_own() {
+    let mut reader = TestReader::open("svg-pictures");
+    let page_with_svg_files_in_the_text = reader.lines_of_the_page();
+    reader.press("j");
+    let page_of_a_chapter_whose_one_picture_is_an_svg_file = reader.lines_of_the_page();
+    reader.press("j");
+    let page_of_the_svg_file_in_the_reading_order = reader.lines_of_the_page();
+    assert!(
+        reader.share_of_pixels_lighter_than_the_ground()
+            > SHARE_OF_THE_WINDOW_THAT_THE_FRAME_OF_THE_SIGNAL_FLAG_LIGHTS
+    );
+    insta::assert_snapshot!(format!(
+        "{page_with_svg_files_in_the_text}\n\
+         {page_of_a_chapter_whose_one_picture_is_an_svg_file}\n\
+         {page_of_the_svg_file_in_the_reading_order}"
+    ));
+}

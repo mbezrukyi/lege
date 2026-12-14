@@ -380,3 +380,49 @@ fn a_link_with_encoded_characters_or_another_scheme_is_read_as_what_it_names() {
     assert_eq!(scheme_of("chapter-2.xhtml#note:1"), None);
     assert_eq!(scheme_of("text/chapter-2.xhtml"), None);
 }
+
+const BOOK_OF_SVG_PICTURES: &str = "svg-pictures";
+const CHAPTER_WITH_SVG_FILES_IN_THE_TEXT: ChapterIndex = ChapterIndex(0);
+const CHAPTER_OF_ONE_SVG_FILE_IN_THE_TEXT: ChapterIndex = ChapterIndex(1);
+const CHAPTER_THAT_IS_AN_SVG_FILE: ChapterIndex = ChapterIndex(2);
+
+fn names_and_sizes_of_the_pictures(chapter: ChapterIndex) -> Vec<(String, u32, u32)> {
+    Book::open(&test_book::zipped(BOOK_OF_SVG_PICTURES))
+        .unwrap()
+        .chapter(chapter, COLUMN)
+        .unwrap()
+        .blocks
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Picture(picture) => picture.file,
+            _ => None,
+        })
+        .map(|file| {
+            let name = file.href.0.rsplit('/').next().unwrap().to_string();
+            (name, file.size.width, file.size.height)
+        })
+        .collect()
+}
+
+#[test]
+fn an_svg_file_in_the_text_is_a_picture_with_the_size_of_its_root_element() {
+    assert_eq!(
+        names_and_sizes_of_the_pictures(CHAPTER_WITH_SVG_FILES_IN_THE_TEXT),
+        [
+            ("buoy.svg".to_string(), 240, 120),
+            ("tide-table.svg".to_string(), 240, 60)
+        ]
+    );
+    assert_eq!(
+        names_and_sizes_of_the_pictures(CHAPTER_OF_ONE_SVG_FILE_IN_THE_TEXT),
+        [("buoy.svg".to_string(), 240, 120)]
+    );
+}
+
+#[test]
+fn an_svg_file_in_the_reading_order_is_a_chapter_of_that_picture() {
+    assert_eq!(
+        names_and_sizes_of_the_pictures(CHAPTER_THAT_IS_AN_SVG_FILE),
+        [("signal-flag.svg".to_string(), 400, 300)]
+    );
+}
