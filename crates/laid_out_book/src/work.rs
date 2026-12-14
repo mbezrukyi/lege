@@ -4,9 +4,11 @@ use std::thread;
 use layout::{Measurer, column_of_window, lay_out, lay_out_notice};
 
 use crate::held_chapters::{ContentForAColumn, Holding, LaidOutChapter};
+use crate::widths_of_words::MeasurerThatRemembers;
 use crate::{FontFamiliesOfThePage, Shared, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ};
 
 const NAME_OF_A_WORKER_THREAD: &str = "laid-out book";
+const WORKER_COUNT: usize = 4;
 
 pub trait Workers: Send + Sync {
     fn start_on(&self, work: Work);
@@ -40,6 +42,10 @@ impl Work {
             shared,
             measurer: None,
         }
+    }
+
+    pub fn for_another_worker(&self) -> Work {
+        Work::of(self.shared.clone())
     }
 
     pub fn is_of_a_closed_book(&self) -> bool {
@@ -79,13 +85,16 @@ impl Work {
         if !is_measurer_of_these_fonts {
             self.measurer = None;
         }
-        let measurer = &*self
-            .measurer
-            .get_or_insert_with(|| MeasurerOfFonts {
-                fonts: settings.fonts.clone(),
-                measurer: (self.shared.measurers)(&settings.fonts),
-            })
-            .measurer;
+        let measurer = &MeasurerThatRemembers {
+            widths: &to_lay_out.widths_of_words,
+            measurer: &*self
+                .measurer
+                .get_or_insert_with(|| MeasurerOfFonts {
+                    fonts: settings.fonts.clone(),
+                    measurer: (self.shared.measurers)(&settings.fonts),
+                })
+                .measurer,
+        };
         let column = column_of_window(
             settings.page.window_width,
             settings.text_size,
@@ -119,6 +128,7 @@ impl Work {
             content,
             pages,
         });
+        self.shared.has_work_or_is_closed.notify_all();
         if holding == Holding::Held {
             self.shared.signal.raise();
         }
@@ -130,16 +140,19 @@ impl Work {
 pub struct Threads;
 
 impl Workers for Threads {
-    fn start_on(&self, mut work: Work) {
-        let started = thread::Builder::new()
-            .name(NAME_OF_A_WORKER_THREAD.to_string())
-            .spawn(move || {
-                while work.wait_for_a_piece() == Wait::ThereIsWork {
-                    work.do_the_next_piece();
-                }
-            });
-        if let Err(error) = started {
-            eprintln!("lege: a thread for the layout did not start: {error}");
+    fn start_on(&self, work: Work) {
+        for _ in 0..WORKER_COUNT {
+            let mut work = work.for_another_worker();
+            let started = thread::Builder::new()
+                .name(NAME_OF_A_WORKER_THREAD.to_string())
+                .spawn(move || {
+                    while work.wait_for_a_piece() == Wait::ThereIsWork {
+                        work.do_the_next_piece();
+                    }
+                });
+            if let Err(error) = started {
+                eprintln!("lege: a thread for the layout did not start: {error}");
+            }
         }
     }
 }

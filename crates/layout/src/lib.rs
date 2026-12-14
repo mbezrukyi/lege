@@ -31,7 +31,7 @@ pub struct TextStyle {
     pub tone: Tone,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Typeface {
     #[default]
     Reading,

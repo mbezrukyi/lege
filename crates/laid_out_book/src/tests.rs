@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use book::Book;
 use content::{ChapterIndex, CharacterCount, Place};
-use layout::{FixedWidthMeasurer, PageSettings, Pixels};
+use layout::{FixedWidthMeasurer, Measurer, PageSettings, Pixels, TextStyle};
 
+use crate::held_chapters::HeldChapters;
 use crate::{
     Answer, ByHand, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage, LaidOutBook,
     NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, SettingsOfTheLayout, Signal,
@@ -17,12 +18,34 @@ use crate::{
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const LARGER_TEXT_SIZE: Pixels = Pixels(30.0);
 const ONE_PAGE: PageCount = PageCount(1);
+const WINDOW_WIDER_THAN_THE_COLUMN: Pixels = Pixels(1000.0);
+const WINDOW_HEIGHT: Pixels = Pixels(300.0);
+const OTHER_WINDOW_HEIGHT: Pixels = Pixels(700.0);
+
+struct MeasurerThatCounts {
+    widths_asked: Arc<AtomicUsize>,
+}
+
+impl Measurer for MeasurerThatCounts {
+    fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
+        self.widths_asked.fetch_add(1, Ordering::Relaxed);
+        FixedWidthMeasurer.width_of(text, style)
+    }
+}
 
 struct BookByHand {
     laid_out_book: LaidOutBook,
     by_hand: Arc<ByHand>,
     raised_signals: Arc<AtomicUsize>,
+    widths_asked_of_the_measurer: Arc<AtomicUsize>,
     chapter_count: usize,
+}
+
+fn settings_in_a_wide_window(window_height: Pixels, text_size: Pixels) -> SettingsOfTheLayout {
+    let mut settings = settings_with(text_size);
+    settings.page.window_width = WINDOW_WIDER_THAN_THE_COLUMN;
+    settings.page.window_height = window_height;
+    settings
 }
 
 fn settings_with(text_size: Pixels) -> SettingsOfTheLayout {
@@ -55,8 +78,14 @@ impl BookByHand {
         let by_hand = Arc::new(ByHand::default());
         let raised_signals = Arc::new(AtomicUsize::new(0));
         let raised = raised_signals.clone();
+        let widths_asked_of_the_measurer = Arc::new(AtomicUsize::new(0));
+        let widths_asked = widths_asked_of_the_measurer.clone();
         let work = WorkOfLaidOutBooks {
-            measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
+            measurers: Arc::new(move |_| {
+                Box::new(MeasurerThatCounts {
+                    widths_asked: widths_asked.clone(),
+                })
+            }),
             signal: Signal::raising(move || {
                 raised.fetch_add(1, Ordering::Relaxed);
             }),
@@ -67,6 +96,7 @@ impl BookByHand {
             laid_out_book: LaidOutBook::of(book, &work),
             by_hand,
             raised_signals,
+            widths_asked_of_the_measurer,
         }
     }
 
@@ -83,6 +113,15 @@ impl BookByHand {
 
     fn do_all_the_work(&self) {
         while self.do_the_next_piece() == PieceOfWork::Done {}
+    }
+
+    fn widths_asked_of_the_measurer(&self) -> usize {
+        self.widths_asked_of_the_measurer.load(Ordering::Relaxed)
+    }
+
+    fn lay_out_whole_for(&self, settings: SettingsOfTheLayout) {
+        self.laid_out_book.lay_out_for(settings);
+        self.do_all_the_work();
     }
 
     fn raised_signals(&self) -> usize {
@@ -344,4 +383,50 @@ fn a_chapter_past_the_end_of_the_book_is_no_chapter() {
             .pages_of(ChapterIndex(book.chapter_count)),
         Answer::Ready(Err(NoSuchChapter))
     ));
+}
+
+#[test]
+fn a_change_of_the_window_asks_the_measurer_for_no_width() {
+    let book = BookByHand::open("three-chapters");
+    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
+    let page_count_before = book.page_count_of(0);
+    let widths_asked_before = book.widths_asked_of_the_measurer();
+    assert!(widths_asked_before > 0);
+    book.lay_out_whole_for(settings_in_a_wide_window(OTHER_WINDOW_HEIGHT, TEXT_SIZE));
+    assert_ne!(book.page_count_of(0), page_count_before);
+    assert_eq!(book.widths_asked_of_the_measurer(), widths_asked_before);
+}
+
+#[test]
+fn a_change_of_the_text_size_asks_the_measurer_for_widths() {
+    let book = BookByHand::open("three-chapters");
+    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
+    let widths_asked_before = book.widths_asked_of_the_measurer();
+    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, LARGER_TEXT_SIZE));
+    assert!(book.widths_asked_of_the_measurer() > widths_asked_before);
+}
+
+#[test]
+fn a_change_of_the_fonts_asks_the_measurer_for_widths() {
+    let book = BookByHand::open("three-chapters");
+    let settings = settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE);
+    book.lay_out_whole_for(settings.clone());
+    let widths_asked_before = book.widths_asked_of_the_measurer();
+    let mut settings_with_another_font = settings;
+    settings_with_another_font.fonts.reading = "Another Reading Font".to_string();
+    book.lay_out_whole_for(settings_with_another_font);
+    assert!(book.widths_asked_of_the_measurer() > widths_asked_before);
+}
+
+#[test]
+fn no_other_chapter_is_given_out_while_the_chapter_asked_for_is_in_work() {
+    let chapter_count = 3;
+    let mut held_chapters = HeldChapters::of_chapters(chapter_count);
+    held_chapters.lay_out_for(settings_with(TEXT_SIZE));
+    let asked_for = held_chapters.pages_of(ChapterIndex(1));
+    assert_eq!(held_chapters.answer(asked_for), Answer::NotYet);
+    let given_out = held_chapters.take_the_next_chapter_to_lay_out().unwrap();
+    assert_eq!(given_out.chapter, ChapterIndex(1));
+    assert!(held_chapters.take_the_next_chapter_to_lay_out().is_none());
+    assert!(!held_chapters.has_a_chapter_to_lay_out());
 }

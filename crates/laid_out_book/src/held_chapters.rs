@@ -3,6 +3,7 @@ use std::sync::Arc;
 use content::{Chapter, ChapterIndex, CharacterCount, Column, Place};
 use layout::{Page, page_holding};
 
+use crate::widths_of_words::WidthsOfWords;
 use crate::{Answer, Direction, PageCount, SettingsOfTheLayout};
 
 pub(crate) struct NotLaidOutYet {
@@ -52,6 +53,7 @@ pub(crate) struct ChapterToLayOut {
     pub(crate) settings: SettingsOfTheLayout,
     pub(crate) number_of_the_settings: NumberOfTheSettings,
     pub(crate) held_content: Option<ContentForAColumn>,
+    pub(crate) widths_of_words: Arc<WidthsOfWords>,
 }
 
 pub(crate) struct LaidOutChapter {
@@ -70,6 +72,7 @@ pub(crate) enum Holding {
 pub(crate) struct HeldChapters {
     settings: Option<SettingsOfTheLayout>,
     number_of_the_settings: NumberOfTheSettings,
+    widths_of_words: Arc<WidthsOfWords>,
     chapters: Vec<HeldChapter>,
     chapter_asked_for: ChapterIndex,
     is_closed: bool,
@@ -80,6 +83,7 @@ impl HeldChapters {
         HeldChapters {
             settings: None,
             number_of_the_settings: NumberOfTheSettings(0),
+            widths_of_words: Arc::default(),
             chapters: (0..chapter_count)
                 .map(|_| HeldChapter {
                     content: None,
@@ -94,6 +98,12 @@ impl HeldChapters {
     pub(crate) fn lay_out_for(&mut self, settings: SettingsOfTheLayout) {
         if self.settings.as_ref() == Some(&settings) {
             return;
+        }
+        let do_the_words_keep_their_widths = self.settings.as_ref().is_some_and(|held| {
+            held.fonts == settings.fonts && held.text_size == settings.text_size
+        });
+        if !do_the_words_keep_their_widths {
+            self.widths_of_words = Arc::default();
         }
         self.settings = Some(settings);
         self.number_of_the_settings = NumberOfTheSettings(self.number_of_the_settings.0 + 1);
@@ -113,6 +123,11 @@ impl HeldChapters {
     fn next_chapter_to_lay_out(&self) -> Option<usize> {
         self.settings.as_ref()?;
         let asked_for = self.chapter_asked_for.0;
+        match self.chapters.get(asked_for).map(|chapter| &chapter.pages) {
+            Some(Pages::NotLaidOut) => return Some(asked_for),
+            Some(Pages::InWork) => return None,
+            Some(Pages::LaidOut(_)) | None => {}
+        }
         (0..self.chapters.len())
             .flat_map(|distance| {
                 [
@@ -142,6 +157,7 @@ impl HeldChapters {
             settings,
             number_of_the_settings: self.number_of_the_settings,
             held_content: held.content.clone(),
+            widths_of_words: self.widths_of_words.clone(),
         })
     }
 
