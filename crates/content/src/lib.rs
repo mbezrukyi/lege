@@ -1,3 +1,13 @@
+mod pixels;
+
+pub use pixels::Pixels;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Column {
+    pub width: Pixels,
+    pub text_size: Pixels,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Chapter {
     pub language: Option<LanguageTag>,

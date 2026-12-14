@@ -487,6 +487,58 @@ fn the_styles_are_worked_out_again_when_the_column_changes() {
     assert!(!narrow.contains("the long table of signals"));
 }
 
+const SIDE_MARGIN_OF_A_SHRUNK_COLUMN: f32 = 18.0;
+const LARGEST_ROUNDING_OF_A_FULL_LINE: f32 = 0.01;
+
+fn window_with_a_column_of(column_width: f32) -> WindowSize {
+    WindowSize {
+        width: Pixels(column_width + 2.0 * SIDE_MARGIN_OF_A_SHRUNK_COLUMN),
+        height: Pixels(700.0),
+    }
+}
+
+fn edges_of_the_lines(reader: &Reader) -> (f32, f32) {
+    let page = reader.session.view().page.unwrap();
+    let words = || page.lines.iter().flat_map(|line| &line.words);
+    (
+        words().map(|word| word.left.0).fold(f32::MAX, f32::min),
+        words()
+            .map(|word| (word.left + word.width).0)
+            .fold(0.0, f32::max),
+    )
+}
+
+#[test]
+fn the_styles_and_the_lines_of_a_page_are_for_the_same_column() {
+    let widest_column_of_the_narrow_rule = 400.0;
+    let narrowest_column_of_the_wide_rule = 401.0;
+    for (column_width, shown, hidden) in [
+        (
+            widest_column_of_the_narrow_rule,
+            "A narrow column shows",
+            "A wide column shows",
+        ),
+        (
+            narrowest_column_of_the_wide_rule,
+            "A wide column shows",
+            "A narrow column shows",
+        ),
+    ] {
+        let mut reader = Reader::open_book("css-short-list");
+        reader.send(Event::Resized(window_with_a_column_of(column_width)));
+        let (leftmost, rightmost) = edges_of_the_lines(&reader);
+        assert_eq!(leftmost, SIDE_MARGIN_OF_A_SHRUNK_COLUMN);
+        let gap_at_the_end = SIDE_MARGIN_OF_A_SHRUNK_COLUMN + column_width - rightmost;
+        assert!(
+            gap_at_the_end.abs() <= LARGEST_ROUNDING_OF_A_FULL_LINE,
+            "the lines end {gap_at_the_end} before the column of {column_width}"
+        );
+        let text = text_of_every_page(&mut reader);
+        assert!(text.contains(shown));
+        assert!(!text.contains(hidden));
+    }
+}
+
 const SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(900);
 const REST_OF_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(100);
 const LONG_ENOUGH_TO_TELL_TWO_READINGS_APART: Duration = Duration::from_secs(5);

@@ -1,11 +1,11 @@
 use content::{
-    Alignment, Anchor, AnchorName, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading,
-    HeadingLevel, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
+    Alignment, Anchor, AnchorName, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Column,
+    Heading, HeadingLevel, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
     PictureFile, Span, Table, TableCell, TableRow,
 };
 use std::collections::HashMap;
 
-use css::{Column, Element, Imports, Style, Styles, Stylesheet, TextAlign};
+use css::{Element, Imports, Screen, Style, Styles, Stylesheet, TextAlign};
 
 use crate::tree::{NodeId, NodeKind, Tree};
 
@@ -145,7 +145,10 @@ pub(crate) fn read_chapter(
     files: &dyn FilesOfBook,
 ) -> Chapter {
     let tree = Tree::parse(markup);
-    let mut styles = Styles::for_column(column);
+    let mut styles = Styles::for_screen(Screen {
+        width_in_pixels: column.width.0,
+        text_size_in_pixels: column.text_size.0,
+    });
     add_stylesheets(&tree, tree.root(), &mut styles, files);
     let mut builder = ContentBuilder {
         tree: &tree,

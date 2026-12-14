@@ -9,10 +9,9 @@ use std::fmt;
 use std::path::Path;
 
 use content::{
-    AnchorName, Block, Chapter, ChapterIndex, LanguageTag, LinkTarget, Picture, PictureFile,
-    PictureHref, PictureSize, WebAddress,
+    AnchorName, Block, Chapter, ChapterIndex, Column, LanguageTag, LinkTarget, Picture,
+    PictureFile, PictureHref, PictureSize, WebAddress,
 };
-pub use css::Column;
 use css::Stylesheet;
 use imagesize::ImageType;
 use rbook::Epub;

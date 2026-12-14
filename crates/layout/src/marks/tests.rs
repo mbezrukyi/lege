@@ -1,14 +1,16 @@
-use content::{Alignment, Block, Chapter, CharacterCount, LanguageTag, Paragraph, Span};
+use content::{Alignment, Block, Chapter, CharacterCount, Column, LanguageTag, Paragraph, Span};
 
 use super::marks_of;
 use crate::{FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out, texts_of};
 
+const COLUMN: Column = Column {
+    width: Pixels(150.0),
+    text_size: Pixels(10.0),
+};
 const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(400.0),
     window_height: Pixels(1000.0),
-    text_size: Pixels(10.0),
     line_spacing: 2.0,
-    column_width_in_characters: 30,
     vertical_margin_in_lines: 1.0,
 };
 const SENTENCE_OF_LONG_WORDS: &str =
@@ -28,7 +30,7 @@ fn page_of(text: &str) -> Page {
             }],
         })],
     };
-    lay_out(&chapter, &SETTINGS, &FixedWidthMeasurer).remove(0)
+    lay_out(&chapter, COLUMN, &SETTINGS, &FixedWidthMeasurer).remove(0)
 }
 
 fn marks_of_the_text(page: &Page, text_of_page: &str, marked: &str) -> Vec<String> {
@@ -127,7 +129,7 @@ fn the_text_of_a_chapter_starts_where_the_layout_counts_it() {
         texts,
         [(0, "one two".to_string()), (7, "three".to_string())]
     );
-    let pages = lay_out(&chapter, &SETTINGS, &FixedWidthMeasurer);
+    let pages = lay_out(&chapter, COLUMN, &SETTINGS, &FixedWidthMeasurer);
     let starts: Vec<usize> = pages[0].lines.iter().map(|line| line.start.0).collect();
     assert_eq!(starts, [0, 7]);
 }
@@ -159,7 +161,7 @@ fn a_mark_in_a_heading_is_as_tall_as_a_line_of_its_own_text_would_be() {
             }),
         ],
     };
-    let page = lay_out(&chapter, &SETTINGS, &FixedWidthMeasurer).remove(0);
+    let page = lay_out(&chapter, COLUMN, &SETTINGS, &FixedWidthMeasurer).remove(0);
     let mark_of = |characters: std::ops::Range<usize>| {
         let characters = CharacterCount(characters.start)..CharacterCount(characters.end);
         marks_of(&page, &characters, &FixedWidthMeasurer)[0]

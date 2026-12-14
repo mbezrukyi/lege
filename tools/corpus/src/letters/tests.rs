@@ -1,16 +1,19 @@
 use content::{
-    Alignment, Block, Chapter, LanguageTag, List, ListItem, ListKind, Paragraph, Picture, Span,
+    Alignment, Block, Chapter, Column, LanguageTag, List, ListItem, ListKind, Paragraph, Picture,
+    Span,
 };
 use layout::{FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
 
 use super::Letters;
 
+const COLUMN: Column = Column {
+    width: Pixels(270.0),
+    text_size: Pixels(18.0),
+};
 const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(600.0),
     window_height: Pixels(400.0),
-    text_size: Pixels(18.0),
     line_spacing: 1.45,
-    column_width_in_characters: 30,
     vertical_margin_in_lines: 2.0,
 };
 
@@ -50,7 +53,7 @@ fn chapter_of_hyphenated_text_a_list_and_a_picture_that_cannot_be_shown() -> Cha
 }
 
 fn pages_of(chapter: &Chapter) -> Vec<Page> {
-    lay_out(chapter, &SETTINGS, &FixedWidthMeasurer)
+    lay_out(chapter, COLUMN, &SETTINGS, &FixedWidthMeasurer)
 }
 
 #[test]

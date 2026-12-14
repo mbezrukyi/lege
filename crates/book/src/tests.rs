@@ -3,13 +3,15 @@ mod test_book;
 #[path = "../../../tests/test_folder.rs"]
 mod test_folder;
 
-use content::{AnchorName, Block, ChapterIndex, LinkTarget, PictureHref, WebAddress};
+use content::{
+    AnchorName, Block, ChapterIndex, Column, LinkTarget, PictureHref, Pixels, WebAddress,
+};
 
-use crate::{Book, Column, OpenFailure, percent_decoded, resolve_href, scheme_of};
+use crate::{Book, OpenFailure, percent_decoded, resolve_href, scheme_of};
 
 const COLUMN: Column = Column {
-    width_in_pixels: 600.0,
-    text_size_in_pixels: 18.0,
+    width: Pixels(600.0),
+    text_size: Pixels(18.0),
 };
 
 #[test]

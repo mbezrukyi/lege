@@ -1,8 +1,8 @@
 use content::{
-    AnchorName, Block, Chapter, ChapterIndex, LanguageTag, LinkTarget, PictureFile, PictureHref,
-    PictureSize, WebAddress,
+    AnchorName, Block, Chapter, ChapterIndex, Column, LanguageTag, LinkTarget, PictureFile,
+    PictureHref, PictureSize, Pixels, WebAddress,
 };
-use css::{Column, Stylesheet};
+use css::Stylesheet;
 
 use super::{FilesOfBook, read_chapter};
 
@@ -62,12 +62,12 @@ const STYLESHEET: &str = "@import 'verse.css'; .ship { font-style: italic }
 const IMPORTED_STYLESHEET: &str = ".verse { text-align: center }";
 const STYLESHEET_FOR_PRINT: &str = "p { font-weight: bold }";
 const WIDE_COLUMN: Column = Column {
-    width_in_pixels: 600.0,
-    text_size_in_pixels: 18.0,
+    width: Pixels(600.0),
+    text_size: Pixels(18.0),
 };
 const NARROW_COLUMN: Column = Column {
-    width_in_pixels: 300.0,
-    text_size_in_pixels: 18.0,
+    width: Pixels(300.0),
+    text_size: Pixels(18.0),
 };
 
 fn chapter_in(column: Column, html_attributes: &str, body: &str) -> Chapter {

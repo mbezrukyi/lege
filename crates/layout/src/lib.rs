@@ -9,18 +9,17 @@ mod line_breaking;
 mod links;
 mod marks;
 mod pages;
-mod pixels;
 mod pointing;
 mod table;
 
+pub use content::Pixels;
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use links::{LinkOfThePage, link_at};
 pub use marks::{Mark, marks_of};
 pub use pages::{
-    HorizontalRule, Line, Page, PageSettings, PlacedPicture, TextOfTheChapter, Word, column_width,
-    lay_out, lay_out_notice, length_of, page_holding, texts_of,
+    HorizontalRule, Line, Page, PageSettings, PlacedPicture, TextOfTheChapter, Word,
+    column_of_window, lay_out, lay_out_notice, length_of, page_holding, texts_of,
 };
-pub use pixels::Pixels;
 pub use pointing::{character_at, word_at, word_nearest_to};
 
 #[derive(Debug, Clone, Copy, PartialEq)]

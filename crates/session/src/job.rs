@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use book::{Book, Column};
-use content::{AnchorName, ChapterIndex, CharacterCount, Place};
+use book::Book;
+use content::{AnchorName, ChapterIndex, CharacterCount, Column, Place};
 use std::ops::Range;
 
 use layout::{
-    Measurer, Page, PageSettings, Pixels, Word, character_at, column_width, lay_out,
+    Measurer, Page, PageSettings, Pixels, Word, character_at, column_of_window, lay_out,
     lay_out_notice, length_of, page_holding, texts_of,
 };
 
@@ -173,9 +173,27 @@ fn chapter_that_shows_something(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LayoutSettings {
+    pub(crate) page: PageSettings,
+    pub(crate) text_size: Pixels,
+    pub(crate) column_width_in_characters: usize,
+}
+
+impl LayoutSettings {
+    fn column(&self, measurer: &dyn Measurer) -> Column {
+        column_of_window(
+            self.page.window_width,
+            self.text_size,
+            self.column_width_in_characters,
+            measurer,
+        )
+    }
+}
+
 pub struct Job {
     pub(crate) book: Arc<Book>,
-    pub(crate) settings: PageSettings,
+    pub(crate) settings: LayoutSettings,
     pub(crate) work: Work,
 }
 
@@ -226,7 +244,7 @@ pub(crate) enum Finished {
     },
     MeasuredEveryChapter {
         book: Arc<Book>,
-        settings: PageSettings,
+        settings: LayoutSettings,
         lengths: ChapterLengths,
     },
     Searched {
@@ -267,10 +285,8 @@ impl LayoutGeneration {
 
 impl Job {
     pub fn run(self, measurer: &dyn Measurer) -> WorkResult {
-        let column = Column {
-            width_in_pixels: column_width(&self.settings, measurer).0,
-            text_size_in_pixels: self.settings.text_size.0,
-        };
+        let column = self.settings.column(measurer);
+        let page_settings = &self.settings.page;
         let finished = match self.work {
             Work::LayOutChapter {
                 chapter,
@@ -278,10 +294,11 @@ impl Job {
                 generation,
             } => {
                 let pages_of = |chapter: ChapterIndex| match self.book.chapter(chapter, column) {
-                    Ok(content) => lay_out(&content, &self.settings, measurer),
+                    Ok(content) => lay_out(&content, column, page_settings, measurer),
                     Err(_) => lay_out_notice(
                         WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
-                        &self.settings,
+                        column,
+                        page_settings,
                         measurer,
                     ),
                 };

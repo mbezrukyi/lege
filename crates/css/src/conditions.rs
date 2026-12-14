@@ -8,20 +8,20 @@ const LARGEST_DIFFERENCE_OF_EQUAL_WIDTHS: f32 = 0.5;
 const MEDIA_THAT_LEGE_IS: [&str; 2] = ["all", "screen"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Column {
+pub struct Screen {
     pub width_in_pixels: f32,
     pub text_size_in_pixels: f32,
 }
 
-pub(crate) fn media_hold(media: &str, column: Column) -> bool {
+pub(crate) fn media_hold(media: &str, screen: Screen) -> bool {
     let media = media.trim().to_ascii_lowercase();
     media.is_empty()
         || media
             .split(',')
-            .any(|query| media_query_holds(query, column))
+            .any(|query| media_query_holds(query, screen))
 }
 
-fn media_query_holds(query: &str, column: Column) -> bool {
+fn media_query_holds(query: &str, screen: Screen) -> bool {
     let query = query.trim();
     let (is_negated, query) = match query.strip_prefix("not ") {
         Some(rest) => (true, rest.trim()),
@@ -31,31 +31,31 @@ fn media_query_holds(query: &str, column: Column) -> bool {
     for (position, part) in query.split(" and ").enumerate() {
         let part = part.trim();
         holds &= match part.strip_prefix('(') {
-            Some(feature) => media_feature_holds(feature.trim_end_matches(')'), column),
+            Some(feature) => media_feature_holds(feature.trim_end_matches(')'), screen),
             None => position == 0 && MEDIA_THAT_LEGE_IS.contains(&part),
         };
     }
     holds != is_negated
 }
 
-fn media_feature_holds(feature: &str, column: Column) -> bool {
+fn media_feature_holds(feature: &str, screen: Screen) -> bool {
     let Some((name, value)) = feature.split_once(':') else {
         return false;
     };
-    let Some(width) = length_in_pixels(value, column) else {
+    let Some(width) = length_in_pixels(value, screen) else {
         return false;
     };
     match name.trim() {
-        "min-width" | "min-device-width" => column.width_in_pixels >= width,
-        "max-width" | "max-device-width" => column.width_in_pixels <= width,
+        "min-width" | "min-device-width" => screen.width_in_pixels >= width,
+        "max-width" | "max-device-width" => screen.width_in_pixels <= width,
         "width" | "device-width" => {
-            (column.width_in_pixels - width).abs() <= LARGEST_DIFFERENCE_OF_EQUAL_WIDTHS
+            (screen.width_in_pixels - width).abs() <= LARGEST_DIFFERENCE_OF_EQUAL_WIDTHS
         }
         _ => false,
     }
 }
 
-fn length_in_pixels(text: &str, column: Column) -> Option<f32> {
+fn length_in_pixels(text: &str, screen: Screen) -> Option<f32> {
     let text = text.trim();
     let unit_start = text
         .find(|character: char| character.is_ascii_alphabetic())
@@ -63,7 +63,7 @@ fn length_in_pixels(text: &str, column: Column) -> Option<f32> {
     let number: f32 = text[..unit_start].trim().parse().ok()?;
     match &text[unit_start..] {
         "px" | "" => Some(number),
-        "em" | "rem" => Some(number * column.text_size_in_pixels),
+        "em" | "rem" => Some(number * screen.text_size_in_pixels),
         "pt" => Some(number * PIXELS_IN_A_POINT),
         "in" => Some(number * PIXELS_IN_AN_INCH),
         "cm" => Some(number * PIXELS_IN_A_CENTIMETRE),

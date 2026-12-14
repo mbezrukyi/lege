@@ -5,21 +5,21 @@ use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use book::{Book, Column};
+use book::Book;
 use content::ChapterIndex;
-use layout::{FixedWidthMeasurer, PageSettings, Pixels, column_width, lay_out};
+use layout::{FixedWidthMeasurer, PageSettings, Pixels, column_of_window, lay_out};
 
 use letters::Letters;
 
 const CORPUS_FOLDER_IN_HOME: &str = ".local/share/lege-corpus";
 const FOLDER_WITH_NO_BOOK: &str = "spike";
 const EXTENSION_OF_A_BOOK: &str = "epub";
+const TEXT_SIZE: Pixels = Pixels(18.0);
+const CHARACTERS_OF_THE_COLUMN: usize = 66;
 const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(1600.0),
     window_height: Pixels(900.0),
-    text_size: Pixels(18.0),
     line_spacing: 1.45,
-    column_width_in_characters: 66,
     vertical_margin_in_lines: 2.0,
 };
 
@@ -126,10 +126,12 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
             return report;
         }
     };
-    let column = Column {
-        width_in_pixels: column_width(&SETTINGS, &FixedWidthMeasurer).0,
-        text_size_in_pixels: SETTINGS.text_size.0,
-    };
+    let column = column_of_window(
+        SETTINGS.window_width,
+        TEXT_SIZE,
+        CHARACTERS_OF_THE_COLUMN,
+        &FixedWidthMeasurer,
+    );
     let mut chapters_that_show_something = 0;
     for index in 0..book.chapter_count() {
         report.chapter_count += 1;
@@ -142,7 +144,7 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
                     };
                 }
             };
-            let pages = lay_out(&chapter, &SETTINGS, &FixedWidthMeasurer);
+            let pages = lay_out(&chapter, column, &SETTINGS, &FixedWidthMeasurer);
             let letters_of_the_content = Letters::of_content(&chapter);
             let letters_of_the_pages = Letters::of_pages(&pages);
             if letters_of_the_pages != letters_of_the_content {

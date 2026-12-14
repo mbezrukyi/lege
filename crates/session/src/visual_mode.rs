@@ -493,7 +493,7 @@ impl Session {
             .take()
             .and_then(|visual_mode| visual_mode.ends_of_the_selection());
         let (Some(selected), Some(settings), Some(open_book)) =
-            (selected, self.page_settings(), &self.open_book)
+            (selected, self.layout_settings(), &self.open_book)
         else {
             return Response::default();
         };
@@ -650,7 +650,7 @@ impl Session {
         if self.is_layout_running {
             return Response::default();
         }
-        let (Some(settings), Some(open_book)) = (self.page_settings(), &self.open_book) else {
+        let (Some(settings), Some(open_book)) = (self.layout_settings(), &self.open_book) else {
             return Response::default();
         };
         let Some(shown) = &open_book.shown else {

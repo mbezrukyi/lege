@@ -1,17 +1,19 @@
 use content::{
-    Alignment, Block, Chapter, ChapterIndex, CharacterCount, LinkTarget, Paragraph, Span, Table,
-    TableCell, TableRow,
+    Alignment, Block, Chapter, ChapterIndex, CharacterCount, Column, LinkTarget, Paragraph, Span,
+    Table, TableCell, TableRow,
 };
 
 use super::link_at;
 use crate::{FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
 
+const COLUMN: Column = Column {
+    width: Pixels(150.0),
+    text_size: Pixels(10.0),
+};
 const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(400.0),
     window_height: Pixels(200.0),
-    text_size: Pixels(10.0),
     line_spacing: 2.0,
-    column_width_in_characters: 30,
     vertical_margin_in_lines: 1.0,
 };
 const TO_THE_COAST: LinkTarget = LinkTarget::InBook {
@@ -45,7 +47,7 @@ fn pages_of(blocks: Vec<Block>) -> Vec<Page> {
         blocks,
         anchors: Vec::new(),
     };
-    lay_out(&chapter, &SETTINGS, &FixedWidthMeasurer)
+    lay_out(&chapter, COLUMN, &SETTINGS, &FixedWidthMeasurer)
 }
 
 fn links_of(page: &Page) -> Vec<(usize, usize, &LinkTarget)> {

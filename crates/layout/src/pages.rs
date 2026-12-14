@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 use content::{
-    Alignment, Block, Chapter, CharacterCount, CodeBlock, HeadingLevel, LanguageTag, ListItem,
-    ListKind, Picture, PictureHref, Span, Table,
+    Alignment, Block, Chapter, CharacterCount, CodeBlock, Column, HeadingLevel, LanguageTag,
+    ListItem, ListKind, Picture, PictureHref, Span, Table,
 };
 
 use crate::code::wrapped_lines;
@@ -32,9 +32,7 @@ const HORIZONTAL_RULE_IN_COLUMN_WIDTHS: f32 = 0.25;
 pub struct PageSettings {
     pub window_width: Pixels,
     pub window_height: Pixels,
-    pub text_size: Pixels,
     pub line_spacing: f32,
-    pub column_width_in_characters: usize,
     pub vertical_margin_in_lines: f32,
 }
 
@@ -113,14 +111,20 @@ enum Row {
 struct Geometry {
     column_left: Pixels,
     column_width: Pixels,
+    text_size: Pixels,
     row_height: Pixels,
     line_spacing: f32,
     rows_on_a_page: usize,
     first_row_top: Pixels,
 }
 
-pub fn lay_out(chapter: &Chapter, settings: &PageSettings, measurer: &dyn Measurer) -> Vec<Page> {
-    let geometry = Geometry::new(settings, measurer);
+pub fn lay_out(
+    chapter: &Chapter,
+    column: Column,
+    settings: &PageSettings,
+    measurer: &dyn Measurer,
+) -> Vec<Page> {
+    let geometry = Geometry::new(column, settings);
     let mut flow = Flow::new(settings, &geometry, measurer, chapter.language.as_ref());
     flow.add_blocks(&chapter.blocks, geometry.column(), FirstParagraph::Indented);
     flow.drop_a_horizontal_rule_at_the_end();
@@ -219,12 +223,30 @@ fn picture_character_count(picture: &Picture) -> usize {
     }
 }
 
-pub fn column_width(settings: &PageSettings, measurer: &dyn Measurer) -> Pixels {
-    Geometry::new(settings, measurer).column_width
+pub fn column_of_window(
+    window_width: Pixels,
+    text_size: Pixels,
+    width_in_characters: usize,
+    measurer: &dyn Measurer,
+) -> Column {
+    let character_width = measurer.width_of(LOWERCASE_ALPHABET, TextStyle::reading(text_size))
+        / LOWERCASE_ALPHABET.len() as f32;
+    let widest_column = window_width - character_width * (2.0 * LEAST_SIDE_MARGIN_IN_CHARACTERS);
+    Column {
+        width: (character_width * width_in_characters as f32)
+            .min(widest_column)
+            .max(character_width),
+        text_size,
+    }
 }
 
-pub fn lay_out_notice(notice: &str, settings: &PageSettings, measurer: &dyn Measurer) -> Vec<Page> {
-    let geometry = Geometry::new(settings, measurer);
+pub fn lay_out_notice(
+    notice: &str,
+    column: Column,
+    settings: &PageSettings,
+    measurer: &dyn Measurer,
+) -> Vec<Page> {
+    let geometry = Geometry::new(column, settings);
     let mut flow = Flow::new(settings, &geometry, measurer, None);
     flow.add_grey_centred_text(notice, geometry.column());
     let rows_above = geometry.rows_on_a_page.saturating_sub(flow.rows.len()) / 2;
@@ -247,22 +269,15 @@ pub fn page_holding(pages: &[Page], characters_from_chapter_start: CharacterCoun
 }
 
 impl Geometry {
-    fn new(settings: &PageSettings, measurer: &dyn Measurer) -> Geometry {
-        let body = TextStyle::reading(settings.text_size);
-        let character_width =
-            measurer.width_of(LOWERCASE_ALPHABET, body) / LOWERCASE_ALPHABET.len() as f32;
-        let widest_column =
-            settings.window_width - character_width * (2.0 * LEAST_SIDE_MARGIN_IN_CHARACTERS);
-        let column_width = (character_width * settings.column_width_in_characters as f32)
-            .min(widest_column)
-            .max(character_width);
-        let row_height = settings.text_size * settings.line_spacing;
+    fn new(column: Column, settings: &PageSettings) -> Geometry {
+        let row_height = column.text_size * settings.line_spacing;
         let margin = row_height * settings.vertical_margin_in_lines;
         let rows_on_a_page =
             (((settings.window_height - margin * 2.0) / row_height).floor() as usize).max(1);
         Geometry {
-            column_left: (settings.window_width - column_width) / 2.0,
-            column_width,
+            column_left: (settings.window_width - column.width) / 2.0,
+            column_width: column.width,
+            text_size: column.text_size,
             row_height,
             line_spacing: settings.line_spacing,
             rows_on_a_page,
@@ -366,7 +381,7 @@ impl<'a> Flow<'a> {
                     self.add_text(
                         TextBlock {
                             spans: &heading.spans,
-                            size: self.settings.text_size
+                            size: self.geometry.text_size
                                 * heading_size_in_text_sizes(heading.level),
                             is_bold: true,
                             tone: Tone::Text,
@@ -390,7 +405,7 @@ impl<'a> Flow<'a> {
                     self.add_text(
                         TextBlock {
                             spans: &paragraph.spans,
-                            size: self.settings.text_size,
+                            size: self.geometry.text_size,
                             is_bold: false,
                             tone: Tone::Text,
                             alignment: match paragraph.alignment {
@@ -399,7 +414,7 @@ impl<'a> Flow<'a> {
                                 Alignment::End => LineAlignment::End,
                             },
                             first_line_indent: if is_indented {
-                                self.settings.text_size * FIRST_LINE_INDENT_IN_TEXT_SIZES
+                                self.geometry.text_size * FIRST_LINE_INDENT_IN_TEXT_SIZES
                             } else {
                                 Pixels::ZERO
                             },
@@ -481,7 +496,7 @@ impl<'a> Flow<'a> {
     fn add_code(&mut self, code: &CodeBlock, frame: Frame) {
         let style = TextStyle {
             typeface: Typeface::Code,
-            ..TextStyle::reading(self.settings.text_size * CODE_SIZE_IN_TEXT_SIZES)
+            ..TextStyle::reading(self.geometry.text_size * CODE_SIZE_IN_TEXT_SIZES)
         };
         let measurer = self.line_breaker.measurer;
         let character_width = measurer.width_of(CHARACTER_THAT_MEASURES_CODE, style);
@@ -517,7 +532,7 @@ impl<'a> Flow<'a> {
     }
 
     fn add_table(&mut self, table: &Table, frame: Frame) {
-        let style = TextStyle::reading(self.settings.text_size);
+        let style = TextStyle::reading(self.geometry.text_size);
         let space_width = self.line_breaker.measurer.width_of(" ", style);
         let column_count = table
             .rows
@@ -546,7 +561,7 @@ impl<'a> Flow<'a> {
             }
             words_of_rows.push(words_of_cells);
         }
-        let gap_between_columns = self.settings.text_size * GAP_BETWEEN_COLUMNS_IN_TEXT_SIZES;
+        let gap_between_columns = self.geometry.text_size * GAP_BETWEEN_COLUMNS_IN_TEXT_SIZES;
         let room = frame.width - gap_between_columns * column_count.saturating_sub(1) as f32;
         let widths = column_widths(&natural_widths, &narrowest_widths, room);
         self.add_gap();
@@ -651,7 +666,7 @@ impl<'a> Flow<'a> {
     fn one_grey_centred_line(&self, text: &str, frame: Frame, start: CharacterCount) -> Line {
         let style = TextStyle {
             tone: Tone::Grey,
-            ..TextStyle::reading(self.settings.text_size)
+            ..TextStyle::reading(self.geometry.text_size)
         };
         let spans = [Span {
             text: text.to_string(),
@@ -698,7 +713,7 @@ impl<'a> Flow<'a> {
         self.add_text(
             TextBlock {
                 spans: &spans,
-                size: self.settings.text_size,
+                size: self.geometry.text_size,
                 is_bold: false,
                 tone: Tone::Grey,
                 alignment: LineAlignment::Centred,
@@ -718,9 +733,9 @@ impl<'a> Flow<'a> {
         let item_frame = frame.inset_by(inset, Pixels::ZERO);
         let row_count_before = self.rows.len();
         self.add_blocks(&item.blocks, item_frame, FirstParagraph::BesideMarker);
-        let style = TextStyle::reading(self.settings.text_size);
+        let style = TextStyle::reading(self.geometry.text_size);
         let width = self.line_breaker.measurer.width_of(marker, style);
-        let gap_after_marker = self.settings.text_size * GAP_AFTER_MARKER_IN_TEXT_SIZES;
+        let gap_after_marker = self.geometry.text_size * GAP_AFTER_MARKER_IN_TEXT_SIZES;
         let first_line_of_item =
             self.rows[row_count_before..]
                 .iter_mut()
@@ -746,7 +761,7 @@ impl<'a> Flow<'a> {
     }
 
     fn inset_of(&self, frame: Frame, inset_in_text_sizes: f32) -> Pixels {
-        (self.settings.text_size * inset_in_text_sizes)
+        (self.geometry.text_size * inset_in_text_sizes)
             .min(frame.width * LARGEST_INSET_IN_FRAME_WIDTHS)
     }
 

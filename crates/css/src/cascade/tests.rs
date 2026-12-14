@@ -1,11 +1,11 @@
 use crate::test_tree::{TestElement, TestTree};
-use crate::{Column, Element, Imports, NoImports, Style, Styles, Stylesheet, TextAlign};
+use crate::{Element, Imports, NoImports, Screen, Style, Styles, Stylesheet, TextAlign};
 
-const WIDE_COLUMN: Column = Column {
+const WIDE_SCREEN: Screen = Screen {
     width_in_pixels: 600.0,
     text_size_in_pixels: 18.0,
 };
-const NARROW_COLUMN: Column = Column {
+const NARROW_SCREEN: Screen = Screen {
     width_in_pixels: 300.0,
     text_size_in_pixels: 18.0,
 };
@@ -38,14 +38,14 @@ fn style_through(styles: &Styles, element: &TestElement<'_>) -> Style {
     styles.style_of(element, &style_of_parent)
 }
 
-fn style_in(column: Column, css_text: &str, markup: &str) -> Style {
-    let mut styles = Styles::for_column(column);
+fn style_in(screen: Screen, css_text: &str, markup: &str) -> Style {
+    let mut styles = Styles::for_screen(screen);
     styles.add_stylesheet(&sheet(css_text), &NoImports);
     style_through(&styles, &TestTree::parse(markup).asked_element())
 }
 
 fn style_of(css_text: &str, markup: &str) -> Style {
-    style_in(WIDE_COLUMN, css_text, markup)
+    style_in(WIDE_SCREEN, css_text, markup)
 }
 
 fn is_italic(css_text: &str, markup: &str) -> bool {
@@ -422,26 +422,48 @@ fn the_rules_after_a_media_rule_that_does_not_hold_are_read() {
 }
 
 #[test]
-fn a_width_of_a_media_rule_is_compared_with_the_column() {
-    let hides_in = |column, media: &str| {
+fn a_width_of_a_media_rule_is_compared_with_the_screen() {
+    let hides_in = |screen, media: &str| {
         !style_in(
-            column,
+            screen,
             &format!("@media {media} {{ p {{ display: none }} }}"),
             "<p ask></p>",
         )
         .is_displayed
     };
-    assert!(hides_in(NARROW_COLUMN, "(max-width: 400px)"));
-    assert!(!hides_in(WIDE_COLUMN, "(max-width: 400px)"));
-    assert!(hides_in(WIDE_COLUMN, "screen and (min-width: 480px)"));
-    assert!(!hides_in(NARROW_COLUMN, "screen and (min-width: 480px)"));
-    assert!(hides_in(WIDE_COLUMN, "(min-width: 30em)"));
-    assert!(!hides_in(NARROW_COLUMN, "(min-width: 30em)"));
+    assert!(hides_in(NARROW_SCREEN, "(max-width: 400px)"));
+    assert!(!hides_in(WIDE_SCREEN, "(max-width: 400px)"));
+    assert!(hides_in(WIDE_SCREEN, "screen and (min-width: 480px)"));
+    assert!(!hides_in(NARROW_SCREEN, "screen and (min-width: 480px)"));
+    assert!(hides_in(WIDE_SCREEN, "(min-width: 30em)"));
+    assert!(!hides_in(NARROW_SCREEN, "(min-width: 30em)"));
     assert!(hides_in(
-        WIDE_COLUMN,
+        WIDE_SCREEN,
         "(min-width: 400px) and (max-width: 768px)"
     ));
-    assert!(!hides_in(WIDE_COLUMN, "(min-height: 10px)"));
+    assert!(!hides_in(WIDE_SCREEN, "(min-height: 10px)"));
+}
+
+#[test]
+fn a_width_in_em_of_a_media_rule_holds_the_same_at_two_text_sizes() {
+    let screen_of_33_characters = |text_size_in_pixels: f32| Screen {
+        width_in_pixels: text_size_in_pixels * 33.0,
+        text_size_in_pixels,
+    };
+    let hides_at = |text_size_in_pixels: f32, media: &str| {
+        !style_in(
+            screen_of_33_characters(text_size_in_pixels),
+            &format!("@media {media} {{ p {{ display: none }} }}"),
+            "<p ask></p>",
+        )
+        .is_displayed
+    };
+    for text_size_in_pixels in [10.0, 20.0, 40.0] {
+        assert!(hides_at(text_size_in_pixels, "(max-width: 40em)"));
+        assert!(hides_at(text_size_in_pixels, "(min-width: 30rem)"));
+        assert!(!hides_at(text_size_in_pixels, "(min-width: 40em)"));
+        assert!(!hides_at(text_size_in_pixels, "(max-width: 30em)"));
+    }
 }
 
 #[test]
@@ -467,7 +489,7 @@ fn a_supports_rule_holds_only_for_a_property_of_the_short_list() {
 #[test]
 fn an_import_brings_the_rules_of_another_stylesheet() {
     let style_with = |css_text: &str| {
-        let mut styles = Styles::for_column(WIDE_COLUMN);
+        let mut styles = Styles::for_screen(WIDE_SCREEN);
         styles.add_stylesheet(&sheet(css_text), &OneImport);
         style_through(
             &styles,
@@ -484,7 +506,7 @@ fn an_import_brings_the_rules_of_another_stylesheet() {
 
 #[test]
 fn a_stylesheet_for_another_medium_gives_no_rule() {
-    let mut styles = Styles::for_column(WIDE_COLUMN);
+    let mut styles = Styles::for_screen(WIDE_SCREEN);
     styles.add_stylesheet(
         &Stylesheet {
             media: "print".to_string(),

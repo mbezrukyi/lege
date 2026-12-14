@@ -43,8 +43,8 @@ pub use config::{
 use file_picker::{FilePicker, folder_to_start_in};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
 use job::{
-    ChapterCount, DragNumber, Finished, LaidOutChapter, Landing, LayoutGeneration, PageCount,
-    StopOfSearch, Work,
+    ChapterCount, DragNumber, Finished, LaidOutChapter, Landing, LayoutGeneration, LayoutSettings,
+    PageCount, StopOfSearch, Work,
 };
 pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
@@ -319,7 +319,7 @@ enum Direction {
 }
 
 struct MeasuredBook {
-    settings: PageSettings,
+    settings: LayoutSettings,
     chapter_lengths: ChapterLengths,
 }
 
@@ -1338,7 +1338,7 @@ impl Session {
     }
 
     fn look_for_the_anchor(&mut self, chapter: ChapterIndex, anchor: AnchorName) -> Response {
-        let Some(settings) = self.page_settings() else {
+        let Some(settings) = self.layout_settings() else {
             return Response::default();
         };
         let Some(open_book) = &self.open_book else {
@@ -1592,7 +1592,7 @@ impl Session {
         let Some(text) = SearchedText::of(text) else {
             return Response::default();
         };
-        let Some(settings) = self.page_settings() else {
+        let Some(settings) = self.layout_settings() else {
             return Response::default();
         };
         let Some(open_book) = &mut self.open_book else {
@@ -1638,7 +1638,7 @@ impl Session {
         matches: Vec<Match>,
         searched_chapters: usize,
     ) -> Response {
-        let settings = self.page_settings();
+        let settings = self.layout_settings();
         let Some(open_book) = &mut self.open_book else {
             return Response::default();
         };
@@ -2074,20 +2074,22 @@ impl Session {
         response
     }
 
-    fn page_settings(&self) -> Option<PageSettings> {
+    fn layout_settings(&self) -> Option<LayoutSettings> {
         let window_size = self.window_size?;
-        Some(PageSettings {
-            window_width: window_size.width,
-            window_height: window_size.height,
+        Some(LayoutSettings {
+            page: PageSettings {
+                window_width: window_size.width,
+                window_height: window_size.height,
+                line_spacing: self.settings.line_spacing,
+                vertical_margin_in_lines: self.settings.vertical_margin_in_lines,
+            },
             text_size: self.text_size,
-            line_spacing: self.settings.line_spacing,
             column_width_in_characters: self.settings.column_width_in_characters,
-            vertical_margin_in_lines: self.settings.vertical_margin_in_lines,
         })
     }
 
     fn start_measuring(&mut self) -> Option<Job> {
-        let settings = self.page_settings()?;
+        let settings = self.layout_settings()?;
         let open_book = self.open_book.as_ref()?;
         let is_measured = open_book
             .measured
@@ -2107,7 +2109,7 @@ impl Session {
     fn take_chapter_lengths(
         &mut self,
         measured_book: &Arc<Book>,
-        settings: PageSettings,
+        settings: LayoutSettings,
         chapter_lengths: ChapterLengths,
     ) -> Response {
         let Some(open_book) = self
@@ -2163,7 +2165,7 @@ impl Session {
     }
 
     fn start_layout(&mut self, chapter: ChapterIndex, landing: Landing) -> Response {
-        let Some(settings) = self.page_settings() else {
+        let Some(settings) = self.layout_settings() else {
             return Response::default();
         };
         let Some(open_book) = &self.open_book else {

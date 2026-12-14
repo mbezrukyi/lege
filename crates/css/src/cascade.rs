@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use crate::Element;
-use crate::conditions::Column;
+use crate::conditions::Screen;
 use crate::properties::{
     BOLD_WEIGHT, Declaration, NORMAL_WEIGHT, PROPERTY_COUNT, Property, Specified, declarations_of,
 };
@@ -25,7 +25,7 @@ const ELEMENTS_THAT_THE_ALIGN_ATTRIBUTE_ALIGNS: [&str; 14] = [
 const LEAST_BOLD_WEIGHT: u16 = 600;
 const LIGHTEST_NAMED_WEIGHT: u16 = 100;
 const HEAVIEST_NAMED_WEIGHT: u16 = 900;
-const COLUMN_OF_THE_DEFAULT_STYLES: Column = Column {
+const SCREEN_OF_THE_DEFAULT_STYLES: Screen = Screen {
     width_in_pixels: 0.0,
     text_size_in_pixels: 0.0,
 };
@@ -37,7 +37,7 @@ static DEFAULT_RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             css_text: DEFAULT_STYLES_OF_HTML.to_string(),
             ..Stylesheet::default()
         },
-        COLUMN_OF_THE_DEFAULT_STYLES,
+        SCREEN_OF_THE_DEFAULT_STYLES,
         &NoImports,
         &mut rules,
     );
@@ -66,7 +66,7 @@ pub struct Style {
 
 #[derive(Debug, Clone)]
 pub struct Styles {
-    column: Column,
+    screen: Screen,
     book_rules: Vec<Rule>,
 }
 
@@ -130,15 +130,15 @@ impl Winners {
 }
 
 impl Styles {
-    pub fn for_column(column: Column) -> Styles {
+    pub fn for_screen(screen: Screen) -> Styles {
         Styles {
-            column,
+            screen,
             book_rules: Vec::new(),
         }
     }
 
     pub fn add_stylesheet(&mut self, stylesheet: &Stylesheet, imports: &dyn Imports) {
-        read_stylesheet(stylesheet, self.column, imports, &mut self.book_rules);
+        read_stylesheet(stylesheet, self.screen, imports, &mut self.book_rules);
     }
 
     pub fn style_of<E: Element>(&self, element: &E, style_of_parent: &Style) -> Style {
