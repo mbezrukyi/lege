@@ -1,7 +1,8 @@
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use layout::{Measurer, column_of_window, lay_out, lay_out_notice};
+use layout::{Measurer, Page, column_of_window, lay_out, lay_out_notice};
 
 use crate::held_chapters::{ContentForAColumn, Holding, LaidOutChapter};
 use crate::widths_of_words::MeasurerThatRemembers;
@@ -44,7 +45,7 @@ impl Work {
         }
     }
 
-    pub fn for_another_worker(&self) -> Work {
+    pub(crate) fn for_another_worker(&self) -> Work {
         Work::of(self.shared.clone())
     }
 
@@ -101,33 +102,47 @@ impl Work {
             settings.column_width_in_characters,
             measurer,
         );
-        let content = to_lay_out
-            .held_content
-            .filter(|held_content| held_content.column == column)
-            .unwrap_or_else(|| ContentForAColumn {
-                column,
-                chapter: self
-                    .shared
-                    .book
-                    .chapter(to_lay_out.chapter, column)
-                    .ok()
-                    .map(Arc::new),
-            });
-        let pages = match &content.chapter {
-            Some(chapter) => lay_out(chapter, column, &settings.page, measurer),
-            None => lay_out_notice(
+        let pages_of_the_notice = || {
+            lay_out_notice(
                 WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
                 column,
                 &settings.page,
                 measurer,
-            ),
+            )
         };
+        let held_content = to_lay_out.held_content;
+        let book = &self.shared.book;
+        let chapter_index = to_lay_out.chapter;
+        let laid_out = catch_unwind(AssertUnwindSafe(|| -> (ContentForAColumn, Vec<Page>) {
+            let content = held_content
+                .filter(|held_content| held_content.column == column)
+                .unwrap_or_else(|| ContentForAColumn {
+                    column,
+                    chapter: book.chapter(chapter_index, column).ok().map(Arc::new),
+                });
+            let pages = match &content.chapter {
+                Some(chapter) => lay_out(chapter, column, &settings.page, measurer),
+                None => pages_of_the_notice(),
+            };
+            (content, pages)
+        }));
+        let did_the_layout_panic = laid_out.is_err();
+        let (content, pages) = laid_out.unwrap_or_else(|_| {
+            let content_that_cannot_be_read = ContentForAColumn {
+                column,
+                chapter: None,
+            };
+            (content_that_cannot_be_read, pages_of_the_notice())
+        });
         let holding = self.shared.held_chapters().hold(LaidOutChapter {
             chapter: to_lay_out.chapter,
             number_of_the_settings: to_lay_out.number_of_the_settings,
             content,
             pages,
         });
+        if did_the_layout_panic {
+            self.measurer = None;
+        }
         self.shared.has_work_or_is_closed.notify_all();
         if holding == Holding::Held {
             self.shared.signal.raise();

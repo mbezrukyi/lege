@@ -14,7 +14,7 @@ use crate::held_chapters::HeldChapters;
 use crate::{
     Answer, ByHand, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage, LaidOutBook,
     NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, SettingsOfTheLayout, Signal, Threads,
-    WorkOfLaidOutBooks,
+    WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ, WorkOfLaidOutBooks,
 };
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
@@ -409,6 +409,16 @@ fn a_change_of_the_text_size_asks_the_measurer_for_widths() {
 }
 
 #[test]
+fn the_widths_of_a_text_size_are_forgotten_when_it_changes() {
+    let book = BookByHand::open("three-chapters");
+    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
+    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, LARGER_TEXT_SIZE));
+    let widths_asked_before = book.widths_asked_of_the_measurer();
+    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
+    assert!(book.widths_asked_of_the_measurer() > widths_asked_before);
+}
+
+#[test]
 fn a_change_of_the_fonts_asks_the_measurer_for_widths() {
     let book = BookByHand::open("three-chapters");
     let settings = settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE);
@@ -489,4 +499,61 @@ fn a_chapter_asked_for_while_another_is_in_work_starts_at_once() {
     assert!(is_the_first_chapter_in_work);
     assert!(matches!(answer, Answer::NotYet));
     assert!(is_the_chapter_asked_for_in_work);
+}
+
+const WIDTHS_ASKED_BEFORE_THE_LAYOUT_OF_A_CHAPTER: usize = 1;
+
+struct MeasurerThatPanicsOnce {
+    widths_asked: Arc<AtomicUsize>,
+}
+
+impl Measurer for MeasurerThatPanicsOnce {
+    fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
+        let widths_asked_before = self.widths_asked.fetch_add(1, Ordering::Relaxed);
+        assert_ne!(
+            widths_asked_before, WIDTHS_ASKED_BEFORE_THE_LAYOUT_OF_A_CHAPTER,
+            "the measurer of a test panics once"
+        );
+        FixedWidthMeasurer.width_of(text, style)
+    }
+}
+
+#[test]
+fn a_chapter_whose_layout_panics_shows_that_it_cannot_be_read_and_the_work_goes_on() {
+    let book = Arc::new(Book::open(&test_book::zipped("three-chapters")).unwrap());
+    let chapter_count = book.chapter_count();
+    let by_hand = Arc::new(ByHand::default());
+    let widths_asked = Arc::new(AtomicUsize::new(0));
+    let work = WorkOfLaidOutBooks {
+        measurers: Arc::new(move |_| {
+            Box::new(MeasurerThatPanicsOnce {
+                widths_asked: widths_asked.clone(),
+            })
+        }),
+        signal: Signal::raising(|| {}),
+        workers: by_hand.clone(),
+    };
+    let laid_out_book = LaidOutBook::of(book, &work);
+    laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    while by_hand.do_the_next_piece_of_work() == PieceOfWork::Done {}
+    let Answer::Ready(Ok(pages_of_the_first_chapter)) = laid_out_book.pages_of(ChapterIndex(0))
+    else {
+        panic!("the first chapter is not laid out");
+    };
+    let words_of_the_first_chapter: Vec<&str> = pages_of_the_first_chapter
+        .iter()
+        .flat_map(|page| &page.lines)
+        .flat_map(|line| &line.words)
+        .map(|word| word.text.as_str())
+        .collect();
+    assert_eq!(
+        words_of_the_first_chapter.join(" "),
+        WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ
+    );
+    for chapter in 1..chapter_count {
+        let Answer::Ready(Ok(pages)) = laid_out_book.pages_of(ChapterIndex(chapter)) else {
+            panic!("a later chapter is not laid out");
+        };
+        assert!(!pages.is_empty());
+    }
 }
