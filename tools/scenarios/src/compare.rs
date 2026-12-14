@@ -27,21 +27,42 @@ impl Version {
 
 type NumbersOfEveryRound = BTreeMap<(SizeOfBook, Scenario, &'static str, Version), Vec<Number>>;
 
-fn best_and_worst(numbers: &[Number]) -> Option<(Number, Number)> {
-    let mut sorted = numbers.to_vec();
-    sorted.sort_by(|one, other| one.partial_cmp(other).unwrap_or(std::cmp::Ordering::Equal));
-    Some((*sorted.first()?, *sorted.last()?))
+#[derive(Clone, Copy)]
+struct NumbersOfTheRounds {
+    best: Number,
+    median: Number,
+    worst: Number,
+}
+
+impl NumbersOfTheRounds {
+    fn of(numbers: &[Number]) -> Option<NumbersOfTheRounds> {
+        let mut sorted = numbers.to_vec();
+        sorted.sort_by(|one, other| one.partial_cmp(other).unwrap_or(std::cmp::Ordering::Equal));
+        Some(NumbersOfTheRounds {
+            best: *sorted.first()?,
+            median: *sorted.get(sorted.len() / 2)?,
+            worst: *sorted.last()?,
+        })
+    }
+}
+
+impl std::fmt::Display for NumbersOfTheRounds {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{} ({} to {})",
+            self.median, self.best, self.worst
+        )
+    }
 }
 
 fn words_for_the_difference(
-    of_the_commit: (Number, Number),
-    of_the_current_code: (Number, Number),
+    of_the_commit: NumbersOfTheRounds,
+    of_the_current_code: NumbersOfTheRounds,
 ) -> &'static str {
-    let (best_of_the_commit, worst_of_the_commit) = of_the_commit;
-    let (best_of_the_current_code, worst_of_the_current_code) = of_the_current_code;
-    if best_of_the_current_code > worst_of_the_commit {
+    if of_the_current_code.best > of_the_commit.worst {
         "worse"
-    } else if worst_of_the_current_code < best_of_the_commit {
+    } else if of_the_current_code.worst < of_the_commit.best {
         "better"
     } else {
         "no difference"
@@ -89,8 +110,8 @@ pub fn compare(
         }
     }
     println!(
-        "{:<8} {:<11} {:<49} {:<24} {:<24} difference",
-        "book", "scenario", "what", "the commit", "the current code"
+        "{:<8} {:<11} {:<49} {:<34} {:<34} difference",
+        "book", "scenario", "what", "the commit, median (best to worst)", "the current code"
     );
     let mut is_the_current_code_worse = false;
     for ((book, scenario, what, version), of_the_commit) in &numbers {
@@ -99,19 +120,19 @@ pub fn compare(
         }
         let of_the_current_code = numbers.get(&(*book, *scenario, *what, Version::CurrentCode));
         let (Some(of_the_commit), Some(of_the_current_code)) = (
-            best_and_worst(of_the_commit),
-            of_the_current_code.and_then(|numbers| best_and_worst(numbers)),
+            NumbersOfTheRounds::of(of_the_commit),
+            of_the_current_code.and_then(|numbers| NumbersOfTheRounds::of(numbers)),
         ) else {
             continue;
         };
         let difference = words_for_the_difference(of_the_commit, of_the_current_code);
         is_the_current_code_worse |= difference == "worse";
         println!(
-            "{:<8} {:<11} {what:<49} {:<24} {:<24} {difference}",
+            "{:<8} {:<11} {what:<49} {:<34} {:<34} {difference}",
             book.name(),
             scenario.name(),
-            format!("{} to {}", of_the_commit.0, of_the_commit.1),
-            format!("{} to {}", of_the_current_code.0, of_the_current_code.1),
+            of_the_commit.to_string(),
+            of_the_current_code.to_string(),
         );
     }
     Ok(if is_the_current_code_worse {
