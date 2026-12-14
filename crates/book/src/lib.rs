@@ -16,6 +16,7 @@ pub use css::Column;
 use css::Stylesheet;
 use imagesize::ImageType;
 use rbook::Epub;
+use rbook::epub::manifest::EpubManifestEntry;
 
 use chapter_content::FilesOfBook;
 pub use fingerprint::Fingerprint;
@@ -46,14 +47,23 @@ enum ChapterSource {
     Markup(String),
 }
 
-struct FilesBesideChapter<'a> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PlaceInReadingOrder(usize);
+
+struct Chapters<'a> {
     epub: &'a Epub,
+    places_in_reading_order: &'a [PlaceInReadingOrder],
+}
+
+struct FilesBesideChapter<'a> {
+    chapters: Chapters<'a>,
     chapter_href: String,
 }
 
 pub struct Book {
     epub: Epub,
     fingerprint: Fingerprint,
+    places_of_chapters_in_reading_order: Vec<PlaceInReadingOrder>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +92,15 @@ impl Book {
             .map_err(|error| OpenError::of_file_that_rbook_refused(path, error.to_string()))?;
         let fingerprint = Fingerprint::of_file(path)
             .map_err(|error| OpenError::new(OpenFailure::FileCannotBeRead, error))?;
-        let book = Book { epub, fingerprint };
+        let places_of_chapters_in_reading_order = (0..epub.spine().len())
+            .map(PlaceInReadingOrder)
+            .filter(|place| file_named_at(&epub, *place).is_some())
+            .collect();
+        let book = Book {
+            epub,
+            fingerprint,
+            places_of_chapters_in_reading_order,
+        };
         if let Some(href) = book.chapter_locked_by_drm() {
             return Err(OpenError::new(
                 OpenFailure::LockedByDrm,
@@ -103,9 +121,9 @@ impl Book {
     fn chapter_locked_by_drm(&self) -> Option<String> {
         let encryption_xml = self.epub.read_resource_str(ENCRYPTION_FILE).ok()?;
         let locked_hrefs = encryption::hrefs_locked_by_drm(&encryption_xml);
-        (0..self.chapter_count())
-            .filter_map(|index| self.epub.spine().get(index)?.manifest_entry())
-            .map(|entry| encryption::href_from_the_archive_root(entry.href().as_str()))
+        self.chapters()
+            .files()
+            .map(|file| encryption::href_from_the_archive_root(file.href().as_str()))
             .find(|href| locked_hrefs.contains(href))
     }
 
@@ -128,19 +146,29 @@ impl Book {
     }
 
     pub fn chapter_count(&self) -> usize {
-        self.epub.spine().len()
+        self.places_of_chapters_in_reading_order.len()
+    }
+
+    fn chapters(&self) -> Chapters<'_> {
+        Chapters {
+            epub: &self.epub,
+            places_in_reading_order: &self.places_of_chapters_in_reading_order,
+        }
     }
 
     pub fn table_of_contents(&self) -> Vec<ContentsEntry> {
         let Some(root) = self.epub.toc().contents() else {
             return Vec::new();
         };
-        let chapter_of_each_href: HashMap<String, ChapterIndex> = (0..self.chapter_count())
+        let chapter_of_each_href: HashMap<String, ChapterIndex> = self
+            .chapters()
+            .files()
+            .map(|file| file.href().as_str().to_string())
+            .collect::<Vec<String>>()
+            .into_iter()
+            .enumerate()
             .rev()
-            .filter_map(|index| {
-                let entry = self.epub.spine().get(index)?.manifest_entry()?;
-                Some((entry.href().as_str().to_string(), ChapterIndex(index)))
-            })
+            .map(|(index, href)| (href, ChapterIndex(index)))
             .collect();
         let mut names_levels_and_chapters: Vec<(String, ContentsLevel, Option<ChapterIndex>)> =
             root.flatten()
@@ -197,16 +225,11 @@ impl Book {
         &self,
         index: ChapterIndex,
     ) -> Result<(FilesBesideChapter<'_>, ChapterSource), ChapterError> {
-        let entry = self
-            .epub
-            .spine()
-            .get(index.0)
-            .and_then(|spine_entry| spine_entry.manifest_entry())
-            .ok_or_else(|| ChapterError {
-                reason: format!("the book has no chapter {}", index.0),
-            })?;
+        let entry = self.chapters().file_of(index).ok_or_else(|| ChapterError {
+            reason: format!("the book has no chapter {}", index.0),
+        })?;
         let files = FilesBesideChapter {
-            epub: &self.epub,
+            chapters: self.chapters(),
             chapter_href: entry.href().as_str().to_string(),
         };
         let is_picture = entry
@@ -238,7 +261,7 @@ impl FilesOfBook for FilesBesideChapter<'_> {
 
     fn stylesheet(&self, href_of_referrer: &str, url: &str) -> Option<Stylesheet> {
         let href = resolve_href(href_of_referrer, url);
-        let css_text = self.epub.manifest().by_href(&href)?.read_str().ok()?;
+        let css_text = self.epub().manifest().by_href(&href)?.read_str().ok()?;
         Some(Stylesheet {
             href,
             css_text,
@@ -248,7 +271,7 @@ impl FilesOfBook for FilesBesideChapter<'_> {
 
     fn picture(&self, href: &str) -> Option<PictureFile> {
         let href = PictureHref(resolve_href(&self.chapter_href, href));
-        let bytes = self.epub.manifest().by_href(&href.0)?.read_bytes().ok()?;
+        let bytes = self.epub().manifest().by_href(&href.0)?.read_bytes().ok()?;
         let picture_type = imagesize::image_type(&bytes).ok()?;
         if !PICTURE_TYPES_THAT_CAN_BE_SHOWN.contains(&picture_type) {
             return None;
@@ -301,21 +324,36 @@ impl FilesOfBook for FilesBesideChapter<'_> {
 }
 
 impl FilesBesideChapter<'_> {
+    fn epub(&self) -> &Epub {
+        self.chapters.epub
+    }
+
     fn chapter_with_href(&self, href: &str) -> Option<ChapterIndex> {
-        (0..self.epub.spine().len())
-            .find(|index| {
-                self.epub
-                    .spine()
-                    .get(*index)
-                    .and_then(|spine_entry| spine_entry.manifest_entry())
-                    .is_some_and(|entry| {
-                        let href_of_entry = entry.href();
-                        href_of_entry.as_str() == href
-                            || percent_decoded(href_of_entry.as_str()) == href
-                    })
+        self.chapters
+            .files()
+            .position(|file| {
+                let href_of_file = file.href();
+                href_of_file.as_str() == href || percent_decoded(href_of_file.as_str()) == href
             })
             .map(ChapterIndex)
     }
+}
+
+impl<'a> Chapters<'a> {
+    fn files(&self) -> impl Iterator<Item = EpubManifestEntry<'a>> {
+        let epub = self.epub;
+        self.places_in_reading_order
+            .iter()
+            .filter_map(move |place| file_named_at(epub, *place))
+    }
+
+    fn file_of(&self, index: ChapterIndex) -> Option<EpubManifestEntry<'a>> {
+        file_named_at(self.epub, *self.places_in_reading_order.get(index.0)?)
+    }
+}
+
+fn file_named_at(epub: &Epub, place: PlaceInReadingOrder) -> Option<EpubManifestEntry<'_>> {
+    epub.spine().get(place.0)?.manifest_entry()
 }
 
 fn scheme_of(href: &str) -> Option<&str> {

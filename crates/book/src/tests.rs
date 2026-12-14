@@ -132,6 +132,72 @@ fn an_epub_where_no_chapter_can_be_read_is_damaged() {
 }
 
 #[test]
+fn an_epub_where_every_entry_of_the_reading_order_names_no_file_is_damaged() {
+    assert_eq!(
+        failure_of(&test_book::zipped("every-entry-names-no-file")),
+        OpenFailure::Damaged
+    );
+}
+
+const BOOK_OF_ENTRIES_THAT_NAME_NO_FILE: &str = "entries-that-name-no-file";
+
+fn first_text_of(book: &Book, chapter: ChapterIndex) -> String {
+    let blocks = book.chapter(chapter, COLUMN).unwrap().blocks;
+    let Some(Block::Heading(heading)) = blocks.first() else {
+        panic!("chapter {} starts with no heading: {blocks:?}", chapter.0);
+    };
+    heading
+        .spans
+        .iter()
+        .map(|span| span.text.as_str())
+        .collect()
+}
+
+#[test]
+fn a_first_entry_of_the_reading_order_that_names_no_file_is_no_chapter() {
+    let book = Book::open(&test_book::zipped(BOOK_OF_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
+    assert_eq!(first_text_of(&book, ChapterIndex(0)), "The Harbour");
+}
+
+#[test]
+fn a_middle_entry_of_the_reading_order_that_names_no_file_is_no_chapter() {
+    let book = Book::open(&test_book::zipped(BOOK_OF_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
+    assert_eq!(book.chapter_count(), 2);
+    assert_eq!(first_text_of(&book, ChapterIndex(1)), "The Crossing");
+    assert!(book.chapter(ChapterIndex(2), COLUMN).is_err());
+}
+
+#[test]
+fn the_table_of_contents_and_a_link_count_only_the_entries_that_name_a_file() {
+    let book = Book::open(&test_book::zipped(BOOK_OF_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
+    let chapters_of_entries: Vec<ChapterIndex> = book
+        .table_of_contents()
+        .iter()
+        .map(|entry| entry.chapter)
+        .collect();
+    assert_eq!(chapters_of_entries, [ChapterIndex(0), ChapterIndex(1)]);
+    let targets_of_links: Vec<LinkTarget> = book
+        .chapter(ChapterIndex(0), COLUMN)
+        .unwrap()
+        .blocks
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Paragraph(paragraph) => Some(paragraph.spans),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|span| span.link)
+        .collect();
+    assert_eq!(
+        targets_of_links,
+        [LinkTarget::InBook {
+            chapter: ChapterIndex(1),
+            anchor: None
+        }]
+    );
+}
+
+#[test]
 fn an_epub_with_a_locked_chapter_is_locked_by_drm() {
     assert_eq!(
         failure_of(&test_book::zipped("locked-by-drm")),
