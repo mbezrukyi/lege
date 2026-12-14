@@ -9,6 +9,9 @@ const STARTS_OF_THE_LAST_BOOK: usize = 5;
 const CHAPTERS_PASSED_TO_REACH_A_PAGE_OF_TEXT: usize = 4;
 const PAGES_TURNED_AFTER_THE_CHAPTERS: usize = 3;
 const PAGES_TURNED: usize = 200;
+const KEY_THAT_TURNS_A_PAGE: char = 'j';
+const KEY_THAT_OPENS_THE_TABLE_OF_CONTENTS: char = 't';
+const KEYS_THAT_MOVE_DOWN_AND_THEN_UP: [char; 2] = ['j', 'k'];
 const TIME_BETWEEN_TWO_REPEATS_OF_A_HELD_KEY: Duration = Duration::from_millis(40);
 const ROWS_MOVED_DOWN_AND_THEN_UP: usize = 25;
 const STEPS_OF_THE_TEXT_SIZE_UP_AND_THEN_DOWN: usize = 10;
@@ -147,19 +150,20 @@ fn go_to_a_page_of_text(lege: &mut RunningLege<'_>) -> Result<(), Box<dyn Error>
 
 fn wait_for_the_pass_over_the_whole_book(lege: &mut RunningLege<'_>) -> Result<(), Box<dyn Error>> {
     lege.type_text(PERCENT_THAT_WAITS_FOR_THE_WHOLE_BOOK)?;
-    lege.press_and_wait_for_a_new_picture(KeyToPress::Character('%'), PATIENCE_FOR_THE_WHOLE_BOOK)?;
+    lege.time_from_key_to_picture_within(KeyToPress::Character('%'), PATIENCE_FOR_THE_WHOLE_BOOK)?;
     lege.wait_for_a_still_picture();
     Ok(())
 }
 
-fn turn_pages_as_a_held_key_does(
+fn press_as_a_held_key_does(
     lege: &mut RunningLege<'_>,
-    pages: usize,
+    key: char,
+    repeats: usize,
 ) -> Result<Vec<Duration>, Box<dyn Error>> {
-    let mut times = Vec::with_capacity(pages);
-    for _ in 0..pages {
+    let mut times = Vec::with_capacity(repeats);
+    for _ in 0..repeats {
         let pressed_at = Instant::now();
-        times.push(lege.time_from_key_to_picture(KeyToPress::Character('j'))?);
+        times.push(lege.time_from_key_to_picture(KeyToPress::Character(key))?);
         std::thread::sleep(
             TIME_BETWEEN_TWO_REPEATS_OF_A_HELD_KEY.saturating_sub(pressed_at.elapsed()),
         );
@@ -198,22 +202,17 @@ struct Targets;
 
 impl Targets {
     const TURN_OR_BOX: Duration = Duration::from_millis(6);
-    const NEW_LAYOUT: Duration = Duration::from_millis(50);
+    const NEW_TEXT_SIZE: Duration = Duration::from_millis(30);
+    const JUMP: Duration = Duration::from_millis(50);
+    const WHOLE_BOOK: Duration = Duration::from_secs(1);
     const START: Duration = Duration::from_millis(100);
     const MEMORY: Number = Number::Mebibytes(250.0);
     const CPU_AT_REST: Number = Number::PercentOfOneCpu(0.0);
 
     fn first_match(size: SizeOfBook) -> Duration {
         match size {
-            SizeOfBook::Typical => Duration::from_millis(100),
-            SizeOfBook::Large => Duration::from_secs(1),
-        }
-    }
-
-    fn whole_book(size: SizeOfBook) -> Duration {
-        match size {
-            SizeOfBook::Typical => Duration::from_secs(1),
-            SizeOfBook::Large => Duration::from_secs(10),
+            SizeOfBook::Typical => Duration::from_millis(50),
+            SizeOfBook::Large => Duration::from_millis(500),
         }
     }
 }
@@ -255,7 +254,11 @@ impl<'a> Run<'a> {
 
     fn start(&self, folders: &FoldersOfARun) -> Result<Outcome, Box<dyn Error>> {
         let mut lege = self.open_on_a_page_of_text(folders)?;
-        turn_pages_as_a_held_key_does(&mut lege, PAGES_TURNED_AFTER_THE_CHAPTERS)?;
+        press_as_a_held_key_does(
+            &mut lege,
+            KEY_THAT_TURNS_A_PAGE,
+            PAGES_TURNED_AFTER_THE_CHAPTERS,
+        )?;
         lege.quit()?;
         let mut times = Vec::new();
         let mut size_of_the_window = None;
@@ -278,7 +281,7 @@ impl<'a> Run<'a> {
 
     fn turn(&self, folders: &FoldersOfARun) -> Result<Outcome, Box<dyn Error>> {
         let mut lege = self.open_on_a_page_of_text(folders)?;
-        let times = turn_pages_as_a_held_key_does(&mut lege, PAGES_TURNED)?;
+        let times = press_as_a_held_key_does(&mut lege, KEY_THAT_TURNS_A_PAGE, PAGES_TURNED)?;
         let size_of_the_window = lege.size_of_the_window();
         lege.quit()?;
         Ok(Outcome {
@@ -293,11 +296,14 @@ impl<'a> Run<'a> {
 
     fn move_in_a_box(&self, folders: &FoldersOfARun) -> Result<Outcome, Box<dyn Error>> {
         let mut lege = self.open_on_a_page_of_text(folders)?;
-        let mut times = vec![lege.time_from_key_to_picture(KeyToPress::Character('t'))?];
-        for key in ['j', 'k'] {
-            for _ in 0..ROWS_MOVED_DOWN_AND_THEN_UP {
-                times.push(lege.time_from_key_to_picture(KeyToPress::Character(key))?);
-            }
+        let mut times =
+            press_as_a_held_key_does(&mut lege, KEY_THAT_OPENS_THE_TABLE_OF_CONTENTS, 1)?;
+        for key in KEYS_THAT_MOVE_DOWN_AND_THEN_UP {
+            times.extend(press_as_a_held_key_does(
+                &mut lege,
+                key,
+                ROWS_MOVED_DOWN_AND_THEN_UP,
+            )?);
         }
         let size_of_the_window = lege.size_of_the_window();
         lege.time_from_key_to_picture(KeyToPress::Escape)?;
@@ -327,7 +333,7 @@ impl<'a> Run<'a> {
             measured: vec![median_with_target(
                 "key to picture, a new text size",
                 times,
-                Targets::NEW_LAYOUT,
+                Targets::NEW_TEXT_SIZE,
             )],
             size_of_the_window,
         })
@@ -348,7 +354,7 @@ impl<'a> Run<'a> {
             measured: vec![median_with_target(
                 "key to picture, a jump to a far place",
                 times,
-                Targets::NEW_LAYOUT,
+                Targets::JUMP,
             )],
             size_of_the_window,
         })
@@ -359,7 +365,7 @@ impl<'a> Run<'a> {
         lege.type_text("/")?;
         lege.type_text(WORDS_ONLY_AT_THE_END_OF_A_BOOK_OF_STANDARD_EBOOKS)?;
         let time =
-            lege.press_and_wait_for_a_new_picture(KeyToPress::Enter, PATIENCE_FOR_THE_FIRST_MATCH)?;
+            lege.time_from_key_to_picture_within(KeyToPress::Enter, PATIENCE_FOR_THE_FIRST_MATCH)?;
         let size_of_the_window = lege.size_of_the_window();
         lege.wait_for_a_still_picture();
         lege.quit()?;
@@ -376,11 +382,10 @@ impl<'a> Run<'a> {
     fn pass_over_the_whole_book(&self, folders: &FoldersOfARun) -> Result<Outcome, Box<dyn Error>> {
         let mut lege = self.open_the_book(folders)?;
         lege.type_text(PERCENT_THAT_WAITS_FOR_THE_WHOLE_BOOK)?;
-        lege.press_and_wait_for_a_new_picture(
+        let time = lege.time_from_start_to_the_picture_of(
             KeyToPress::Character('%'),
             PATIENCE_FOR_THE_WHOLE_BOOK,
         )?;
-        let time = lege.started_at().elapsed();
         let size_of_the_window = lege.size_of_the_window();
         lege.wait_for_a_still_picture();
         lege.quit()?;
@@ -388,7 +393,7 @@ impl<'a> Run<'a> {
             measured: vec![one_time(
                 "start to the end of the pass over the whole book",
                 time,
-                Targets::whole_book(self.book.size),
+                Targets::WHOLE_BOOK,
             )],
             size_of_the_window,
         })
@@ -396,7 +401,7 @@ impl<'a> Run<'a> {
 
     fn rest(&self, folders: &FoldersOfARun) -> Result<Outcome, Box<dyn Error>> {
         let mut lege = self.open_on_a_page_of_text(folders)?;
-        turn_pages_as_a_held_key_does(&mut lege, PAGES_TURNED)?;
+        press_as_a_held_key_does(&mut lege, KEY_THAT_TURNS_A_PAGE, PAGES_TURNED)?;
         wait_for_the_pass_over_the_whole_book(&mut lege)?;
         std::thread::sleep(TIME_BEFORE_THE_REST_IS_MEASURED);
         let process = lege.process_id();

@@ -1,7 +1,10 @@
 use std::error::Error;
 use std::time::{Duration, Instant};
 
+use rustix::time::{ClockId, clock_gettime};
 use x11rb::connection::Connection;
+use x11rb::protocol::Event;
+use x11rb::protocol::present::{self, CompleteKind, CompleteMode, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, ImageFormat, KEY_PRESS_EVENT,
     KEY_RELEASE_EVENT, Window,
@@ -25,6 +28,21 @@ const SOURCE_IS_AN_APPLICATION: u32 = 1;
 const NO_WINDOW: Window = 0;
 const CURRENT_TIME: u32 = 0;
 const CORE_KEYBOARD: u8 = 0;
+const VERSION_OF_THE_PRESENT_EXTENSION: (u32, u32) = (1, 2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MonotonicTime(Duration);
+
+impl MonotonicTime {
+    pub fn now() -> MonotonicTime {
+        let time = clock_gettime(ClockId::Monotonic);
+        MonotonicTime(Duration::new(time.tv_sec as u64, time.tv_nsec as u32))
+    }
+
+    pub fn since(self, earlier: MonotonicTime) -> Duration {
+        self.0.saturating_sub(earlier.0)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyToPress {
@@ -42,18 +60,89 @@ pub struct SizeInPixels {
     pub height: u16,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameShown {
+    pub at: MonotonicTime,
+    last_request_before: u16,
+}
+
+#[derive(Debug, Clone, Eq)]
+struct PartOfThePicture {
+    request: u64,
+    pixels: Vec<u8>,
+}
+
+impl PartialEq for PartOfThePicture {
+    fn eq(&self, other: &PartOfThePicture) -> bool {
+        self.pixels == other.pixels
+    }
+}
+
+impl PartOfThePicture {
+    fn saw(&self, frame: &FrameShown) -> bool {
+        let requests_after_the_frame =
+            (self.request as u16).wrapping_sub(frame.last_request_before) as i16;
+        requests_after_the_frame > 0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PictureSamples(Vec<u8>);
+pub struct PictureSamples {
+    parts_in_the_order_read: Vec<PartOfThePicture>,
+}
 
 impl PictureSamples {
-    pub fn are_of_one_colour(&self) -> bool {
-        let (pixels, _) = self.0.as_chunks::<BYTES_OF_A_PIXEL>();
-        let Some(first_pixel) = pixels.first() else {
+    fn count_of_parts_read_before(&self, frame: &FrameShown) -> usize {
+        self.parts_in_the_order_read
+            .iter()
+            .take_while(|part| !part.saw(frame))
+            .count()
+    }
+
+    pub fn parts_that_saw(
+        &self,
+        frame: &FrameShown,
+        next_frame: Option<&FrameShown>,
+    ) -> PartsOfAPicture {
+        let end = next_frame.map_or(self.parts_in_the_order_read.len(), |next_frame| {
+            self.count_of_parts_read_before(next_frame)
+        });
+        PartsOfAPicture(self.count_of_parts_read_before(frame).min(end)..end)
+    }
+
+    pub fn was_read_while_a_frame_came(&self, frames: &[FrameShown]) -> bool {
+        frames.iter().any(|frame| {
+            let parts_before = self.count_of_parts_read_before(frame);
+            parts_before > 0 && parts_before < self.parts_in_the_order_read.len()
+        })
+    }
+
+    pub fn is_of_one_colour_in(&self, parts: &PartsOfAPicture) -> bool {
+        let mut pixels = self
+            .parts_in_the_order_read
+            .get(parts.0.clone())
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|part| part.pixels.as_chunks::<BYTES_OF_A_PIXEL>().0);
+        let Some(first_pixel) = pixels.next() else {
             return true;
         };
         pixels
-            .iter()
             .all(|pixel| pixel[..COLOUR_BYTES_OF_A_PIXEL] == first_pixel[..COLOUR_BYTES_OF_A_PIXEL])
+    }
+
+    pub fn differs_in(&self, parts: &PartsOfAPicture, other: &PictureSamples) -> bool {
+        self.parts_in_the_order_read.get(parts.0.clone())
+            != other.parts_in_the_order_read.get(parts.0.clone())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartsOfAPicture(std::ops::Range<usize>);
+
+impl PartsOfAPicture {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 
@@ -213,11 +302,48 @@ impl XServer {
             .step_by(PIXELS_BETWEEN_TWO_SAMPLED_ROWS)
             .filter_map(|top| part_of_the_picture(left, top, width, 1));
         let requests: Vec<_> = columns.chain(rows).collect();
-        let mut samples = Vec::new();
+        let mut parts_in_the_order_read = Vec::with_capacity(requests.len());
         for request in requests {
-            samples.extend(request.reply().ok()?.data);
+            parts_in_the_order_read.push(PartOfThePicture {
+                request: request.sequence_number(),
+                pixels: request.reply().ok()?.data,
+            });
         }
-        Some(PictureSamples(samples))
+        Some(PictureSamples {
+            parts_in_the_order_read,
+        })
+    }
+
+    pub fn watch_the_frames_of(&self, window: Window) -> Result<(), Box<dyn Error>> {
+        let (major, minor) = VERSION_OF_THE_PRESENT_EXTENSION;
+        self.connection
+            .present_query_version(major, minor)?
+            .reply()?;
+        let id_of_the_watching = self.connection.generate_id()?;
+        self.connection.present_select_input(
+            id_of_the_watching,
+            window,
+            present::EventMask::COMPLETE_NOTIFY,
+        )?;
+        self.connection.flush()?;
+        Ok(())
+    }
+
+    pub fn new_frames_of(&self, window: Window) -> Vec<FrameShown> {
+        let mut frames = Vec::new();
+        while let Ok(Some(event)) = self.connection.poll_for_event() {
+            if let Event::PresentCompleteNotify(frame) = event
+                && frame.window == window
+                && frame.kind == CompleteKind::PIXMAP
+                && frame.mode != CompleteMode::SKIP
+            {
+                frames.push(FrameShown {
+                    at: MonotonicTime(Duration::from_micros(frame.ust)),
+                    last_request_before: frame.sequence,
+                });
+            }
+        }
+        frames
     }
 
     pub fn has_another_window_the_keys(&self, window: Window) -> bool {
@@ -262,7 +388,7 @@ impl XServer {
         Ok(())
     }
 
-    pub fn press(&self, key: KeyToPress) -> Result<Instant, Box<dyn Error>> {
+    pub fn press(&self, key: KeyToPress) -> Result<MonotonicTime, Box<dyn Error>> {
         let keysym = match key {
             KeyToPress::Character(character) => u32::from(character),
             KeyToPress::Enter => KEYSYM_OF_ENTER,
@@ -281,7 +407,7 @@ impl XServer {
         if let Some(shift) = shift {
             self.send_to_the_keyboard(KEY_PRESS_EVENT, shift.keycode)?;
         }
-        let pressed_at = Instant::now();
+        let pressed_at = MonotonicTime::now();
         self.send_to_the_keyboard(KEY_PRESS_EVENT, on_the_keyboard.keycode)?;
         self.connection.flush()?;
         self.send_to_the_keyboard(KEY_RELEASE_EVENT, on_the_keyboard.keycode)?;
@@ -315,30 +441,17 @@ fn is_process_or_started_by(process: ProcessId, ancestor: ProcessId) -> bool {
     false
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Polling {
-    WithNoPause,
-    WithAPause,
-}
-
 const PAUSE_OF_POLLING: Duration = Duration::from_millis(1);
 
-pub fn wait_until<T>(
-    patience: Duration,
-    polling: Polling,
-    mut attempt: impl FnMut() -> Option<T>,
-) -> Option<(T, Instant)> {
+pub fn wait_until<T>(patience: Duration, mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
     let start = Instant::now();
     loop {
         if let Some(value) = attempt() {
-            return Some((value, Instant::now()));
+            return Some(value);
         }
         if start.elapsed() > patience {
             return None;
         }
-        match polling {
-            Polling::WithNoPause => std::thread::yield_now(),
-            Polling::WithAPause => std::thread::sleep(PAUSE_OF_POLLING),
-        }
+        std::thread::sleep(PAUSE_OF_POLLING);
     }
 }

@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use x11rb::protocol::xproto::Window;
 
 use crate::x_server::{
-    KeyToPress, PictureSamples, Polling, ProcessId, SizeInPixels, XServer, wait_until,
+    FrameShown, KeyToPress, MonotonicTime, PartsOfAPicture, PictureSamples, ProcessId,
+    SizeInPixels, XServer, wait_until,
 };
 
 const VARIABLE_OF_THE_DATA_HOME: &str = "XDG_DATA_HOME";
@@ -70,12 +71,17 @@ impl ProgramToStart {
     }
 }
 
+struct KeyAndItsPicture {
+    pressed_at: MonotonicTime,
+    shown_at: MonotonicTime,
+}
+
 pub struct RunningLege<'a> {
     x_server: &'a XServer,
     process: Child,
     window: Window,
-    started_at: Instant,
-    first_page_at: Option<Instant>,
+    started_at: MonotonicTime,
+    first_page_at: Option<MonotonicTime>,
     keys_pressed: u32,
 }
 
@@ -100,7 +106,7 @@ impl<'a> RunningLege<'a> {
             .env(VARIABLE_OF_THE_CONFIG_HOME, folders.path().join("config"))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let started_at = Instant::now();
+        let started_at = MonotonicTime::now();
         let process = command.spawn()?;
         let process_id = ProcessId(process.id());
         let mut lege = RunningLege {
@@ -111,40 +117,68 @@ impl<'a> RunningLege<'a> {
             first_page_at: None,
             keys_pressed: 0,
         };
-        let (window, _) = wait_until(PATIENCE_FOR_THE_WINDOW, Polling::WithAPause, || {
-            x_server.window_of(process_id)
-        })
-        .ok_or("lege opened no window")?;
-        lege.window = window;
-        let mut picture_before_lege_drew = None;
-        let mut has_lege_drawn = false;
-        let mut last_picture = None;
-        let mut last_change = Instant::now();
-        lege.first_page_at = wait_until(PATIENCE_FOR_THE_FIRST_PAGE, Polling::WithNoPause, || {
-            let samples = x_server.samples_of(window)?;
-            let picture_before = picture_before_lege_drew.get_or_insert_with(|| samples.clone());
-            has_lege_drawn |= samples != *picture_before;
-            let is_a_page = has_lege_drawn && !samples.are_of_one_colour();
-            if last_picture.as_ref() != Some(&samples) {
-                last_picture = Some(samples);
-                last_change = Instant::now();
-            }
-            (is_a_page && last_change.elapsed() > TIME_WITH_NO_CHANGE_OF_A_STILL_PICTURE)
-                .then_some(last_change)
-        })
-        .map(|(shown_at, _)| shown_at);
+        lege.window = wait_until(PATIENCE_FOR_THE_WINDOW, || x_server.window_of(process_id))
+            .ok_or("lege opened no window")?;
+        x_server.watch_the_frames_of(lege.window)?;
+        lege.first_page_at = lege.time_of_the_first_frame_after(
+            started_at,
+            PATIENCE_FOR_THE_FIRST_PAGE,
+            |picture, parts| !picture.is_of_one_colour_in(parts),
+        );
         Ok(lege)
+    }
+
+    fn new_frames_since(&self, earliest: MonotonicTime) -> impl Iterator<Item = FrameShown> {
+        self.x_server
+            .new_frames_of(self.window)
+            .into_iter()
+            .filter(move |frame| frame.at >= earliest)
+    }
+
+    fn time_of_the_first_frame_after(
+        &self,
+        earliest: MonotonicTime,
+        patience: Duration,
+        mut is_the_awaited_picture: impl FnMut(&PictureSamples, &PartsOfAPicture) -> bool,
+    ) -> Option<MonotonicTime> {
+        let mut frames_not_yet_read: Vec<FrameShown> = Vec::new();
+        wait_until(patience, || {
+            frames_not_yet_read.extend(self.new_frames_since(earliest));
+            if frames_not_yet_read.is_empty() {
+                return None;
+            }
+            let picture = self.x_server.samples_of(self.window)?;
+            frames_not_yet_read.extend(self.new_frames_since(earliest));
+            let mut frames_read = 0;
+            for (index, frame) in frames_not_yet_read.iter().enumerate() {
+                let parts = picture.parts_that_saw(frame, frames_not_yet_read.get(index + 1));
+                if parts.is_empty() {
+                    continue;
+                }
+                if is_the_awaited_picture(&picture, &parts) {
+                    return Some(frame.at);
+                }
+                frames_read = index + 1;
+            }
+            frames_not_yet_read.drain(..frames_read);
+            None
+        })
+    }
+
+    fn picture_between_two_frames(&self) -> Result<PictureSamples, Box<dyn Error>> {
+        wait_until(PATIENCE_FOR_A_KEY, || {
+            let picture = self.x_server.samples_of(self.window)?;
+            let frames = self.x_server.new_frames_of(self.window);
+            (!picture.was_read_while_a_frame_came(&frames)).then_some(picture)
+        })
+        .ok_or_else(|| "the window of lege cannot be read".into())
     }
 
     pub fn time_from_start_to_the_first_page(&self) -> Result<Duration, Box<dyn Error>> {
         let first_page_at = self
             .first_page_at
             .ok_or("the window showed no page in time")?;
-        Ok(first_page_at.duration_since(self.started_at))
-    }
-
-    pub fn started_at(&self) -> Instant {
-        self.started_at
+        Ok(first_page_at.since(self.started_at))
     }
 
     pub fn process_id(&self) -> ProcessId {
@@ -163,16 +197,10 @@ impl<'a> RunningLege<'a> {
         Ok(())
     }
 
-    fn samples(&self) -> Result<PictureSamples, Box<dyn Error>> {
-        self.x_server
-            .samples_of(self.window)
-            .ok_or_else(|| "the window of lege cannot be read".into())
-    }
-
     pub fn wait_for_a_still_picture(&self) {
         let mut last_samples = self.x_server.samples_of(self.window);
         let mut last_change = Instant::now();
-        wait_until(PATIENCE_FOR_A_STILL_PICTURE, Polling::WithAPause, || {
+        wait_until(PATIENCE_FOR_A_STILL_PICTURE, || {
             let samples = self.x_server.samples_of(self.window);
             if samples != last_samples {
                 last_samples = samples;
@@ -182,8 +210,8 @@ impl<'a> RunningLege<'a> {
         });
     }
 
-    fn press(&mut self, key: KeyToPress) -> Result<Instant, Box<dyn Error>> {
-        let has_lege_the_keys = wait_until(PATIENCE_FOR_THE_KEYBOARD, Polling::WithAPause, || {
+    fn press(&mut self, key: KeyToPress) -> Result<MonotonicTime, Box<dyn Error>> {
+        let has_lege_the_keys = wait_until(PATIENCE_FOR_THE_KEYBOARD, || {
             (!self.x_server.has_another_window_the_keys(self.window)).then_some(())
         })
         .is_some();
@@ -204,47 +232,64 @@ impl<'a> RunningLege<'a> {
         Ok(())
     }
 
-    pub fn press_and_wait_for_a_new_picture(
+    fn press_and_wait_for_a_new_picture(
         &mut self,
         key: KeyToPress,
         patience: Duration,
-    ) -> Result<Duration, Box<dyn Error>> {
-        let samples_before = self.samples()?;
+    ) -> Result<KeyAndItsPicture, Box<dyn Error>> {
+        let picture_before = self.picture_between_two_frames()?;
         let shift_inside_a_frame = Duration::from_nanos(
             ((STEP_OF_THE_SHIFT_INSIDE_A_FRAME * self.keys_pressed).as_nanos()
                 % FRAME_OF_THE_SCREEN.as_nanos()) as u64,
         );
         std::thread::sleep(shift_inside_a_frame);
-        let polling = if patience > PATIENCE_FOR_A_KEY {
-            Polling::WithAPause
-        } else {
-            Polling::WithNoPause
-        };
         let pressed_at = self.press(key)?;
-        let (_, changed_at) = wait_until(patience, polling, || {
-            self.x_server
-                .samples_of(self.window)
-                .filter(|samples| *samples != samples_before)
+        let shown_at = self
+            .time_of_the_first_frame_after(pressed_at, patience, |picture, parts| {
+                picture.differs_in(parts, &picture_before)
+            })
+            .ok_or_else(|| {
+                format!(
+                    "the picture did not change after {key:?}, key number {} of the run",
+                    self.keys_pressed
+                )
+            })?;
+        Ok(KeyAndItsPicture {
+            pressed_at,
+            shown_at,
         })
-        .ok_or_else(|| {
-            format!(
-                "the picture did not change after {key:?}, key number {} of the run",
-                self.keys_pressed
-            )
-        })?;
-        Ok(changed_at.duration_since(pressed_at))
     }
 
     pub fn time_from_key_to_picture(
         &mut self,
         key: KeyToPress,
     ) -> Result<Duration, Box<dyn Error>> {
-        self.press_and_wait_for_a_new_picture(key, PATIENCE_FOR_A_KEY)
+        self.time_from_key_to_picture_within(key, PATIENCE_FOR_A_KEY)
+    }
+
+    pub fn time_from_key_to_picture_within(
+        &mut self,
+        key: KeyToPress,
+        patience: Duration,
+    ) -> Result<Duration, Box<dyn Error>> {
+        let key_and_its_picture = self.press_and_wait_for_a_new_picture(key, patience)?;
+        Ok(key_and_its_picture
+            .shown_at
+            .since(key_and_its_picture.pressed_at))
+    }
+
+    pub fn time_from_start_to_the_picture_of(
+        &mut self,
+        key: KeyToPress,
+        patience: Duration,
+    ) -> Result<Duration, Box<dyn Error>> {
+        let key_and_its_picture = self.press_and_wait_for_a_new_picture(key, patience)?;
+        Ok(key_and_its_picture.shown_at.since(self.started_at))
     }
 
     pub fn quit(mut self) -> Result<(), Box<dyn Error>> {
         self.press(KeyToPress::Character(KEY_THAT_QUITS))?;
-        wait_until(PATIENCE_FOR_THE_END, Polling::WithAPause, || {
+        wait_until(PATIENCE_FOR_THE_END, || {
             self.process.try_wait().ok().flatten()
         })
         .ok_or("lege did not quit")?;
