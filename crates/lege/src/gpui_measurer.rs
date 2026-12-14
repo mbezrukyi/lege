@@ -1,13 +1,18 @@
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::sync::Arc;
 
-use gpui::{Font, Hsla, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
+use gpui::{Font, Hsla, ShapedLine, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
 use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_the_widths_of_the_text_before};
 
 use crate::fonts::FontsOfThePage;
 
+const TEXTS_SHAPED_UNTIL_GPUI_FORGETS_THEM: usize = 4096;
+
 pub(crate) struct GpuiMeasurer {
-    text_system: WindowTextSystem,
+    text_system: Arc<TextSystem>,
+    text_system_that_remembers: RefCell<WindowTextSystem>,
+    texts_it_remembers: Cell<usize>,
     fonts: FontsOfThePage,
 }
 
@@ -15,18 +20,33 @@ impl GpuiMeasurer {
     pub(crate) fn new(text_system: Arc<TextSystem>, fonts: FontsOfThePage) -> GpuiMeasurer {
         GpuiMeasurer {
             fonts,
-            text_system: WindowTextSystem::new(text_system),
+            text_system_that_remembers: RefCell::new(WindowTextSystem::new(text_system.clone())),
+            texts_it_remembers: Cell::new(0),
+            text_system,
         }
+    }
+
+    fn shaped(&self, text: &str, style: TextStyle) -> ShapedLine {
+        if self.texts_it_remembers.get() >= TEXTS_SHAPED_UNTIL_GPUI_FORGETS_THEM {
+            self.text_system_that_remembers
+                .replace(WindowTextSystem::new(self.text_system.clone()));
+            self.texts_it_remembers.set(0);
+        }
+        self.texts_it_remembers
+            .set(self.texts_it_remembers.get() + 1);
+        let run = text_run(text, style, Hsla::default(), &self.fonts);
+        self.text_system_that_remembers.borrow().shape_line(
+            SharedString::new(text),
+            px(style.size.0),
+            &[run],
+            None,
+        )
     }
 }
 
 impl Measurer for GpuiMeasurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
-        let run = text_run(text, style, Hsla::default(), &self.fonts);
-        let shaped =
-            self.text_system
-                .shape_line(SharedString::new(text), px(style.size.0), &[run], None);
-        Pixels(f32::from(shaped.width()))
+        Pixels(f32::from(self.shaped(text, style).width()))
     }
 
     fn edges_of_characters(
@@ -35,10 +55,7 @@ impl Measurer for GpuiMeasurer {
         style: TextStyle,
         characters_of_the_text: Range<usize>,
     ) -> Range<Pixels> {
-        let run = text_run(text, style, Hsla::default(), &self.fonts);
-        let shaped =
-            self.text_system
-                .shape_line(SharedString::new(text), px(style.size.0), &[run], None);
+        let shaped = self.shaped(text, style);
         let glyphs: Vec<GlyphOfTheText> = shaped
             .runs
             .iter()
