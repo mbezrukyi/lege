@@ -134,7 +134,12 @@ impl LaidOutBook {
     fn answer<T>(&self, ask: impl FnOnce(&HeldChapters) -> Result<T, NotLaidOutYet>) -> Answer<T> {
         let mut held_chapters = self.shared.held_chapters();
         let answer = ask(&held_chapters);
-        held_chapters.answer(answer)
+        let answer = held_chapters.answer(answer);
+        drop(held_chapters);
+        if matches!(answer, Answer::NotYet) {
+            self.shared.has_work_or_is_closed.notify_all();
+        }
+        answer
     }
 
     pub fn page_holding(&self, place: Place) -> Answer<Result<PageOfTheBook, EveryChapterIsEmpty>> {

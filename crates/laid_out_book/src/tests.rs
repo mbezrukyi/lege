@@ -2,7 +2,9 @@
 mod test_book;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use book::Book;
 use content::{ChapterIndex, CharacterCount, Place};
@@ -11,7 +13,7 @@ use layout::{FixedWidthMeasurer, Measurer, PageSettings, Pixels, TextStyle};
 use crate::held_chapters::HeldChapters;
 use crate::{
     Answer, ByHand, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage, LaidOutBook,
-    NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, SettingsOfTheLayout, Signal,
+    NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, SettingsOfTheLayout, Signal, Threads,
     WorkOfLaidOutBooks,
 };
 
@@ -429,4 +431,62 @@ fn no_other_chapter_is_given_out_while_the_chapter_asked_for_is_in_work() {
     assert_eq!(given_out.chapter, ChapterIndex(1));
     assert!(held_chapters.take_the_next_chapter_to_lay_out().is_none());
     assert!(!held_chapters.has_a_chapter_to_lay_out());
+}
+
+const PATIENCE_FOR_A_WORKER: Duration = Duration::from_secs(5);
+const TIME_BETWEEN_TWO_LOOKS: Duration = Duration::from_millis(1);
+
+struct MeasurerThatWaitsAtAGate {
+    is_the_gate_open: Arc<AtomicBool>,
+    workers_at_the_gate: Arc<AtomicUsize>,
+}
+
+impl Measurer for MeasurerThatWaitsAtAGate {
+    fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
+        self.workers_at_the_gate.fetch_add(1, Ordering::SeqCst);
+        while !self.is_the_gate_open.load(Ordering::SeqCst) {
+            thread::sleep(TIME_BETWEEN_TWO_LOOKS);
+        }
+        self.workers_at_the_gate.fetch_sub(1, Ordering::SeqCst);
+        FixedWidthMeasurer.width_of(text, style)
+    }
+}
+
+fn do_workers_reach_the_gate(workers_at_the_gate: &AtomicUsize, worker_count: usize) -> bool {
+    let asked_at = Instant::now();
+    while asked_at.elapsed() < PATIENCE_FOR_A_WORKER {
+        if workers_at_the_gate.load(Ordering::SeqCst) == worker_count {
+            return true;
+        }
+        thread::sleep(TIME_BETWEEN_TWO_LOOKS);
+    }
+    false
+}
+
+#[test]
+fn a_chapter_asked_for_while_another_is_in_work_starts_at_once() {
+    let book = Arc::new(Book::open(&test_book::zipped("three-chapters")).unwrap());
+    let is_the_gate_open = Arc::new(AtomicBool::new(false));
+    let workers_at_the_gate = Arc::new(AtomicUsize::new(0));
+    let gate = is_the_gate_open.clone();
+    let at_the_gate = workers_at_the_gate.clone();
+    let work = WorkOfLaidOutBooks {
+        measurers: Arc::new(move |_| {
+            Box::new(MeasurerThatWaitsAtAGate {
+                is_the_gate_open: gate.clone(),
+                workers_at_the_gate: at_the_gate.clone(),
+            })
+        }),
+        signal: Signal::raising(|| {}),
+        workers: Arc::new(Threads),
+    };
+    let laid_out_book = LaidOutBook::of(book, &work);
+    laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    let is_the_first_chapter_in_work = do_workers_reach_the_gate(&workers_at_the_gate, 1);
+    let answer = laid_out_book.pages_of(ChapterIndex(2));
+    let is_the_chapter_asked_for_in_work = do_workers_reach_the_gate(&workers_at_the_gate, 2);
+    is_the_gate_open.store(true, Ordering::SeqCst);
+    assert!(is_the_first_chapter_in_work);
+    assert!(matches!(answer, Answer::NotYet));
+    assert!(is_the_chapter_asked_for_in_work);
 }
