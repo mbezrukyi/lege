@@ -279,9 +279,17 @@ fn a_narrow_window_shrinks_the_column() {
 }
 
 #[test]
-fn an_empty_chapter_is_one_empty_page() {
-    let pages = lay_out(&Chapter::default(), &SETTINGS, &FixedWidthMeasurer);
-    assert_eq!(pages, vec![Page::default()]);
+fn a_chapter_with_nothing_to_show_has_no_pages() {
+    let chapters_with_nothing_to_show = [
+        Vec::new(),
+        vec![Block::HorizontalRule],
+        vec![Block::BlankLine, Block::PageBreak, Block::BlankLine],
+        vec![missing_picture(None)],
+    ];
+    for blocks in chapters_with_nothing_to_show {
+        let pages = lay_out(&english(blocks.clone()), &SETTINGS, &FixedWidthMeasurer);
+        assert_eq!(pages, Vec::<Page>::new(), "{blocks:?}");
+    }
 }
 
 #[test]

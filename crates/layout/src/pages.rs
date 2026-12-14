@@ -126,9 +126,6 @@ pub fn lay_out(chapter: &Chapter, settings: &PageSettings, measurer: &dyn Measur
     flow.drop_a_horizontal_rule_at_the_end();
     let mut pages = pages_of(flow.rows, &geometry);
     put_links_on_their_pages(&mut pages, &flow.links);
-    if pages.is_empty() {
-        pages.push(Page::default());
-    }
     pages
 }
 

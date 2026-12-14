@@ -43,7 +43,8 @@ pub use config::{
 use file_picker::{FilePicker, folder_to_start_in};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
 use job::{
-    DragNumber, Finished, LaidOutChapter, Landing, LayoutGeneration, PageCount, StopOfSearch, Work,
+    ChapterCount, DragNumber, Finished, LaidOutChapter, Landing, LayoutGeneration, PageCount,
+    StopOfSearch, Work,
 };
 pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
@@ -80,6 +81,7 @@ const WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB: &str = "lege opens only EPUB books";
 const WORDS_FOR_A_DAMAGED_BOOK: &str = "the book is damaged";
 const WORDS_FOR_A_BOOK_LOCKED_BY_DRM: &str = "the book is locked by DRM";
 const WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ: &str = "the file cannot be read";
+const WORDS_FOR_AN_EMPTY_BOOK: &str = "the book is empty";
 const WORDS_FOR_NO_RECENT_BOOKS: &str = "there are no recent books";
 const WORDS_FOR_REMOVING_THE_OPEN_BOOK: &str = "the open book stays in recent books";
 const VARIABLE_OF_THE_HOME_FOLDER: &str = "HOME";
@@ -261,9 +263,13 @@ impl Pictures {
     }
 }
 
-struct BookShownBefore {
-    book: Arc<Book>,
-    page: Page,
+#[derive(Default)]
+struct BehindTheOpenBook {
+    book: Option<OpenBook>,
+    recent_books: Option<RecentBooks>,
+    file_picker: Option<FilePicker>,
+    typed_text_that_opened_the_book: Option<String>,
+    is_the_open_book_the_last_book_at_the_start: bool,
 }
 
 struct ShownChapter {
@@ -283,6 +289,7 @@ struct OpenBook {
     search: Option<Search>,
     measured: Option<MeasuredBook>,
     saved_book: SavedBook,
+    saved_book_before_it_opened: Option<SavedBook>,
     newest_time_another_book_was_read: Option<SystemTime>,
     is_place_or_a_mark_unsaved: bool,
 }
@@ -330,7 +337,7 @@ struct ShownError {
 pub struct Session {
     now: Time,
     open_book: Option<OpenBook>,
-    book_shown_until_the_open_book_has_a_page: Option<BookShownBefore>,
+    behind_the_open_book_until_it_has_a_page: Option<BehindTheOpenBook>,
     recent_books: Option<RecentBooks>,
     file_picker: Option<FilePicker>,
     is_started_on_recent_books: bool,
@@ -406,14 +413,22 @@ impl OpenBook {
                 .to_string_lossy()
                 .into_owned()
         });
-        let saved_book = match moved_book_whose_place_it_takes {
-            Some(moved_book) => saved_state.book_taking_the_place_of(
-                moved_book,
-                &real_path,
-                book.fingerprint(),
-                &title,
+        let (saved_book, saved_book_before_it_opened) = match moved_book_whose_place_it_takes {
+            Some(moved_book) => (
+                saved_state.book_taking_the_place_of(
+                    moved_book.clone(),
+                    &real_path,
+                    book.fingerprint(),
+                    &title,
+                ),
+                Some(moved_book),
             ),
-            None => saved_state.book(&real_path, book.fingerprint(), &title),
+            None => {
+                let saved_book = saved_state.book(&real_path, book.fingerprint(), &title);
+                let saved_book_before_it_opened =
+                    saved_state.holds(&saved_book).then(|| saved_book.clone());
+                (saved_book, saved_book_before_it_opened)
+            }
         };
         let contents = book.table_of_contents();
         let first_chapter_of_each_top_level_entry: Vec<ChapterIndex> = contents
@@ -441,6 +456,7 @@ impl OpenBook {
             measured: None,
             newest_time_another_book_was_read: None,
             saved_book,
+            saved_book_before_it_opened,
             is_place_or_a_mark_unsaved: false,
         }))
     }
@@ -516,7 +532,7 @@ impl Session {
         let mut session = Session {
             now,
             open_book: None,
-            book_shown_until_the_open_book_has_a_page: None,
+            behind_the_open_book_until_it_has_a_page: None,
             recent_books: None,
             file_picker: None,
             is_started_on_recent_books: false,
@@ -571,7 +587,10 @@ impl Session {
 
     fn start_with(&mut self, path: &Path) {
         match OpenBook::open(path, &self.saved_state, None) {
-            Opening::Book(open_book) => self.open_book = Some(*open_book),
+            Opening::Book(open_book) => {
+                self.open_book = Some(*open_book);
+                self.behind_the_open_book_until_it_has_a_page = Some(BehindTheOpenBook::default());
+            }
             Opening::Folder(folder) => {
                 self.file_picker = Some(FilePicker::in_folder(
                     &folder,
@@ -590,12 +609,20 @@ impl Session {
             match OpenBook::open(&last_book.path, &self.saved_state, None) {
                 Opening::Book(open_book) => {
                     self.open_book = Some(*open_book);
+                    self.behind_the_open_book_until_it_has_a_page = Some(BehindTheOpenBook {
+                        is_the_open_book_the_last_book_at_the_start: true,
+                        ..BehindTheOpenBook::default()
+                    });
                     return;
                 }
                 Opening::Folder(_) => self.show_error(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB),
                 Opening::Failure(reason) => self.show_error(reason),
             }
         }
+        self.start_on_recent_books();
+    }
+
+    fn start_on_recent_books(&mut self) {
         self.is_started_on_recent_books = true;
         self.recent_books = Some(RecentBooks::of(
             self.saved_state.books_most_recent_first(),
@@ -722,10 +749,13 @@ impl Session {
                 .open_book
                 .as_ref()
                 .map_or(TITLE_OF_THE_EMPTY_WINDOW, |open_book| &open_book.title),
-            page: shown.and_then(|shown| shown.pages.get(shown.page)).or(self
-                .book_shown_until_the_open_book_has_a_page
-                .as_ref()
-                .map(|shown_before| &shown_before.page)),
+            page: shown
+                .or(self
+                    .behind_the_open_book_until_it_has_a_page
+                    .as_ref()
+                    .and_then(|behind| behind.book.as_ref())
+                    .and_then(|book_behind| book_behind.shown.as_ref()))
+                .and_then(|shown| shown.pages.get(shown.page)),
             theme: self.theme,
             settings: &self.settings,
             hints_of_the_empty_window: self
@@ -1053,7 +1083,7 @@ impl Session {
         moved_book_whose_place_it_takes: Option<SavedBook>,
     ) -> Response {
         match OpenBook::open(path, &self.saved_state, moved_book_whose_place_it_takes) {
-            Opening::Book(open_book) => self.show_in_place_of_the_open_book(*open_book),
+            Opening::Book(open_book) => self.show_in_place_of_the_open_book(*open_book, None),
             Opening::Folder(_) => {
                 self.show_error(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB);
                 Response::default()
@@ -1065,7 +1095,11 @@ impl Session {
         }
     }
 
-    fn open_the_typed_path(&mut self, typed_path: &str) -> Result<Response, &'static str> {
+    fn open_the_typed_path(
+        &mut self,
+        typed_path: &str,
+        typed_text: &str,
+    ) -> Result<Response, &'static str> {
         let path = match typed_path.strip_prefix(START_OF_A_PATH_IN_THE_HOME_FOLDER) {
             Some(inside_the_home_folder) => std::env::var_os(VARIABLE_OF_THE_HOME_FOLDER)
                 .map_or(PathBuf::from(typed_path), |home_folder| {
@@ -1074,7 +1108,9 @@ impl Session {
             None => PathBuf::from(typed_path),
         };
         match OpenBook::open(&path, &self.saved_state, None) {
-            Opening::Book(open_book) => Ok(self.show_in_place_of_the_open_book(*open_book)),
+            Opening::Book(open_book) => {
+                Ok(self.show_in_place_of_the_open_book(*open_book, Some(typed_text.to_string())))
+            }
             Opening::Folder(folder) => {
                 self.file_picker = Some(FilePicker::in_folder(
                     &folder,
@@ -1086,22 +1122,34 @@ impl Session {
         }
     }
 
-    fn show_in_place_of_the_open_book(&mut self, new_book: OpenBook) -> Response {
+    fn show_in_place_of_the_open_book(
+        &mut self,
+        new_book: OpenBook,
+        typed_text_that_opened_the_book: Option<String>,
+    ) -> Response {
         self.write_saved_state(self.now);
-        let book_shown_before = self.open_book.take().and_then(|book_before| {
-            let shown = book_before.shown?;
-            Some(BookShownBefore {
-                book: book_before.book,
-                page: shown.pages.into_iter().nth(shown.page)?,
-            })
+        let book_before = self.open_book.take();
+        let behind_the_book_before = self.behind_the_open_book_until_it_has_a_page.take();
+        let recent_books = self.recent_books.take();
+        let file_picker = self.file_picker.take();
+        self.behind_the_open_book_until_it_has_a_page = Some(match behind_the_book_before {
+            Some(behind_the_book_before) => BehindTheOpenBook {
+                recent_books: recent_books.or(behind_the_book_before.recent_books),
+                file_picker: file_picker.or(behind_the_book_before.file_picker),
+                typed_text_that_opened_the_book,
+                is_the_open_book_the_last_book_at_the_start: false,
+                ..behind_the_book_before
+            },
+            None => BehindTheOpenBook {
+                book: book_before,
+                recent_books,
+                file_picker,
+                typed_text_that_opened_the_book,
+                is_the_open_book_the_last_book_at_the_start: false,
+            },
         });
-        if book_shown_before.is_some() {
-            self.book_shown_until_the_open_book_has_a_page = book_shown_before;
-        }
         self.open_book = Some(new_book);
         self.read_the_open_book_after_every_other_book();
-        self.recent_books = None;
-        self.file_picker = None;
         self.contents_box = None;
         self.keys_box = None;
         self.link_labels = None;
@@ -1112,6 +1160,39 @@ impl Session {
         self.is_position_box_shown = false;
         self.is_measuring_running = false;
         self.write_saved_state(self.now);
+        self.lay_out_again()
+    }
+
+    fn leave_the_empty_book(&mut self) -> Response {
+        let Some(behind) = self.behind_the_open_book_until_it_has_a_page.take() else {
+            return Response::default();
+        };
+        let Some(empty_book) = self.open_book.take() else {
+            return Response::default();
+        };
+        eprintln!(
+            "lege: {}: every chapter is empty",
+            empty_book.saved_book.path.display()
+        );
+        let saved_state_as_before = match &empty_book.saved_book_before_it_opened {
+            Some(saved_book) => self.saved_state.write_book(saved_book),
+            None => self.saved_state.remove_book(&empty_book.saved_book),
+        };
+        if let Err(error) = saved_state_as_before {
+            eprintln!("lege: the saved state still holds the empty book: {error}");
+        }
+        self.open_book = behind.book;
+        self.recent_books = behind.recent_books;
+        self.file_picker = behind.file_picker;
+        self.error = Some(ShownError {
+            typed: behind.typed_text_that_opened_the_book,
+            reason: WORDS_FOR_AN_EMPTY_BOOK.into(),
+        });
+        if behind.is_the_open_book_the_last_book_at_the_start {
+            self.start_on_recent_books();
+        }
+        self.read_the_open_book_after_every_other_book();
+        self.is_measuring_running = false;
         self.lay_out_again()
     }
 
@@ -1394,10 +1475,10 @@ impl Session {
                 None => Response::default(),
             },
             Command::NextChapter => {
-                self.jump_to_the_chapter(|chapter| chapter.saturating_add(repeats))
+                self.jump_to_another_chapter(Direction::Forward, ChapterCount(repeats))
             }
             Command::PreviousChapter => {
-                self.jump_to_the_chapter(|chapter| chapter.saturating_sub(repeats))
+                self.jump_to_another_chapter(Direction::Back, ChapterCount(repeats))
             }
             Command::Percent(percent) => self.jump_to_percent(percent),
             Command::Back => self.go_through_the_jump_list(JumpList::go_back, StepCount(repeats)),
@@ -1468,7 +1549,7 @@ impl Session {
                 }
                 Response::default()
             }
-            Command::Open(typed_path) => self.open_the_typed_path(&typed_path)?,
+            Command::Open(typed_path) => self.open_the_typed_path(&typed_path, typed)?,
             Command::ShowLinkLabels => {
                 self.show_link_labels();
                 Response::default()
@@ -1727,7 +1808,11 @@ impl Session {
         self.go_to_place(place)
     }
 
-    fn jump_to_the_chapter(&mut self, chapter_counted_from: impl Fn(usize) -> usize) -> Response {
+    fn jump_to_another_chapter(
+        &mut self,
+        direction: Direction,
+        ChapterCount(chapters): ChapterCount,
+    ) -> Response {
         let (Some(open_book), Some(last_chapter)) = (&self.open_book, self.last_chapter()) else {
             return Response::default();
         };
@@ -1735,11 +1820,18 @@ impl Session {
             .shown
             .as_ref()
             .map_or(open_book.place.chapter, |shown| shown.index);
-        let chapter_to_show = ChapterIndex(chapter_counted_from(chapter.0)).min(last_chapter);
-        if chapter_to_show == chapter {
-            return Response::default();
+        let chapters_to_pass = ChapterCount(chapters.saturating_sub(1));
+        match direction {
+            Direction::Forward if chapter < last_chapter => self.go_to(
+                ChapterIndex(chapter.0 + 1),
+                Landing::FirstPageChaptersFurther(chapters_to_pass),
+            ),
+            Direction::Back if chapter > ChapterIndex(0) => self.go_to(
+                ChapterIndex(chapter.0 - 1),
+                Landing::FirstPageChaptersBack(chapters_to_pass),
+            ),
+            Direction::Forward | Direction::Back => Response::default(),
         }
-        self.jump_to(chapter_to_show, Landing::FIRST_PAGE)
     }
 
     fn jump_to_percent(&mut self, percent: Percent) -> Response {
@@ -1812,11 +1904,14 @@ impl Session {
     }
 
     pub fn pictures(&self) -> Option<Pictures> {
-        let book = match &self.book_shown_until_the_open_book_has_a_page {
-            Some(shown_before) => &shown_before.book,
-            None => &self.open_book.as_ref()?.book,
-        };
-        Some(Pictures { book: book.clone() })
+        let book_behind = self
+            .behind_the_open_book_until_it_has_a_page
+            .as_ref()
+            .and_then(|behind| behind.book.as_ref());
+        let book_of_the_shown_page = book_behind.or(self.open_book.as_ref())?;
+        Some(Pictures {
+            book: book_of_the_shown_page.book.clone(),
+        })
     }
 
     fn turn_the_wheel(
@@ -2095,6 +2190,13 @@ impl Session {
     fn take(&mut self, result: WorkResult) -> Response {
         match result.finished {
             Finished::LaidOutChapter(laid_out_chapter) => self.take_chapter(laid_out_chapter),
+            Finished::FoundThatEveryChapterIsEmpty { generation } => {
+                if generation != self.generation {
+                    return Response::default();
+                }
+                self.is_layout_running = false;
+                self.leave_the_empty_book()
+            }
             Finished::MeasuredEveryChapter {
                 book,
                 settings,
@@ -2132,16 +2234,31 @@ impl Session {
             return Response::default();
         };
         self.is_layout_running = false;
-        let chapter_count = open_book.book.chapter_count();
-        if let Some((chapter, landing)) =
-            result
-                .landing
-                .past_the_chapter(result.chapter, result.pages.len(), chapter_count)
-        {
-            return self.start_layout(chapter, landing);
+        let is_the_chapter_shown = open_book
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.index == result.chapter);
+        let is_the_cursor_to_land_in_another_chapter = self
+            .visual_mode
+            .as_ref()
+            .is_some_and(VisualMode::is_to_land_in_another_chapter);
+        let is_a_jump_to_another_chapter = result.landing.is_a_jump_to_another_chapter();
+        let is_no_other_chapter_found = is_the_chapter_shown
+            && (is_a_jump_to_another_chapter || is_the_cursor_to_land_in_another_chapter);
+        if is_no_other_chapter_found {
+            if let Some(visual_mode) = &mut self.visual_mode {
+                visual_mode.stay_in_the_shown_chapter();
+            }
+            if self.is_text_size_newer_than_the_running_layout {
+                return self.lay_out_again();
+            }
+            return Response::default();
+        }
+        if is_a_jump_to_another_chapter {
+            open_book.jump_list.leave(open_book.place);
         }
         self.link_labels = None;
-        self.book_shown_until_the_open_book_has_a_page = None;
+        self.behind_the_open_book_until_it_has_a_page = None;
         let page = result.landing.page_among(&result.pages);
         let is_place_kept = matches!(result.landing, Landing::PageHoldingThePlaceToKeep(_));
         let shown = open_book.shown.insert(ShownChapter {

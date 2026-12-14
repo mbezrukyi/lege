@@ -21,6 +21,9 @@ pub(crate) struct LayoutGeneration(u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PageCount(pub(crate) usize);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ChapterCount(pub(crate) usize);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) struct DragNumber(u64);
 
@@ -37,6 +40,8 @@ pub(crate) enum Landing {
     PagesBeforeTheLast(PageCount),
     PageHolding(CharacterCount),
     PageHoldingThePlaceToKeep(CharacterCount),
+    FirstPageChaptersFurther(ChapterCount),
+    FirstPageChaptersBack(ChapterCount),
 }
 
 impl Landing {
@@ -53,34 +58,117 @@ impl Landing {
             Landing::PageHolding(characters) | Landing::PageHoldingThePlaceToKeep(characters) => {
                 page_holding(pages, characters)
             }
+            Landing::FirstPageChaptersFurther(_) | Landing::FirstPageChaptersBack(_) => 0,
         }
     }
 
-    pub(crate) fn past_the_chapter(
+    pub(crate) fn is_a_jump_to_another_chapter(self) -> bool {
+        matches!(
+            self,
+            Landing::FirstPageChaptersFurther(_) | Landing::FirstPageChaptersBack(_)
+        )
+    }
+
+    fn past_the_chapter(
         self,
         chapter: ChapterIndex,
         pages_of_the_chapter: usize,
         chapter_count: usize,
     ) -> Option<(ChapterIndex, Landing)> {
-        let stops_in_the_chapter = pages_of_the_chapter.max(1);
+        let is_empty = pages_of_the_chapter == 0;
+        let following = || (chapter.0 + 1 < chapter_count).then(|| ChapterIndex(chapter.0 + 1));
+        let preceding = || chapter.0.checked_sub(1).map(ChapterIndex);
         match self {
             Landing::PagesAfterTheFirst(PageCount(pages_to_pass))
-                if pages_to_pass >= stops_in_the_chapter && chapter.0 + 1 < chapter_count =>
+                if pages_to_pass >= pages_of_the_chapter =>
             {
+                let pages_left_to_pass = PageCount(pages_to_pass - pages_of_the_chapter);
                 Some((
-                    ChapterIndex(chapter.0 + 1),
-                    Landing::PagesAfterTheFirst(PageCount(pages_to_pass - stops_in_the_chapter)),
+                    following()?,
+                    Landing::PagesAfterTheFirst(pages_left_to_pass),
                 ))
             }
             Landing::PagesBeforeTheLast(PageCount(pages_to_pass))
-                if pages_to_pass >= stops_in_the_chapter && chapter.0 > 0 =>
+                if pages_to_pass >= pages_of_the_chapter =>
             {
+                let pages_left_to_pass = PageCount(pages_to_pass - pages_of_the_chapter);
                 Some((
-                    ChapterIndex(chapter.0 - 1),
-                    Landing::PagesBeforeTheLast(PageCount(pages_to_pass - stops_in_the_chapter)),
+                    preceding()?,
+                    Landing::PagesBeforeTheLast(pages_left_to_pass),
+                ))
+            }
+            Landing::PageHolding(_) | Landing::PageHoldingThePlaceToKeep(_) if is_empty => {
+                Some((following()?, Landing::FIRST_PAGE))
+            }
+            Landing::FirstPageChaptersFurther(_) if is_empty => Some((following()?, self)),
+            Landing::FirstPageChaptersBack(_) if is_empty => Some((preceding()?, self)),
+            Landing::FirstPageChaptersFurther(ChapterCount(chapters_to_pass))
+                if chapters_to_pass > 0 =>
+            {
+                let chapters_left_to_pass = ChapterCount(chapters_to_pass - 1);
+                Some((
+                    following()?,
+                    Landing::FirstPageChaptersFurther(chapters_left_to_pass),
+                ))
+            }
+            Landing::FirstPageChaptersBack(ChapterCount(chapters_to_pass))
+                if chapters_to_pass > 0 =>
+            {
+                let chapters_left_to_pass = ChapterCount(chapters_to_pass - 1);
+                Some((
+                    preceding()?,
+                    Landing::FirstPageChaptersBack(chapters_left_to_pass),
                 ))
             }
             _ => None,
+        }
+    }
+
+    fn turned_at_an_end_of_the_book(self) -> Landing {
+        match self {
+            Landing::PagesAfterTheFirst(_)
+            | Landing::PageHolding(_)
+            | Landing::PageHoldingThePlaceToKeep(_) => Landing::LAST_PAGE,
+            Landing::PagesBeforeTheLast(_) => Landing::FIRST_PAGE,
+            Landing::FirstPageChaptersFurther(_) => Landing::FirstPageChaptersBack(ChapterCount(0)),
+            Landing::FirstPageChaptersBack(_) => Landing::FirstPageChaptersFurther(ChapterCount(0)),
+        }
+    }
+}
+
+struct ChapterThatShowsSomething {
+    chapter: ChapterIndex,
+    landing: Landing,
+    pages: Vec<Page>,
+}
+
+fn chapter_that_shows_something(
+    first_chapter: ChapterIndex,
+    first_landing: Landing,
+    chapter_count: usize,
+    pages_of: impl Fn(ChapterIndex) -> Vec<Page>,
+) -> Option<ChapterThatShowsSomething> {
+    let mut chapter = first_chapter;
+    let mut landing = first_landing;
+    let mut has_turned_at_an_end_of_the_book = false;
+    loop {
+        let pages = pages_of(chapter);
+        if let Some((next_chapter, next_landing)) =
+            landing.past_the_chapter(chapter, pages.len(), chapter_count)
+        {
+            chapter = next_chapter;
+            landing = next_landing;
+        } else if !pages.is_empty() {
+            return Some(ChapterThatShowsSomething {
+                chapter,
+                landing,
+                pages,
+            });
+        } else if has_turned_at_an_end_of_the_book {
+            return None;
+        } else {
+            has_turned_at_an_end_of_the_book = true;
+            landing = landing.turned_at_an_end_of_the_book();
         }
     }
 }
@@ -133,6 +221,9 @@ pub struct WorkResult {
 
 pub(crate) enum Finished {
     LaidOutChapter(LaidOutChapter),
+    FoundThatEveryChapterIsEmpty {
+        generation: LayoutGeneration,
+    },
     MeasuredEveryChapter {
         book: Arc<Book>,
         settings: PageSettings,
@@ -185,19 +276,26 @@ impl Job {
                 chapter,
                 landing,
                 generation,
-            } => Finished::LaidOutChapter(LaidOutChapter {
-                chapter,
-                landing,
-                generation,
-                pages: match self.book.chapter(chapter, column) {
+            } => {
+                let pages_of = |chapter: ChapterIndex| match self.book.chapter(chapter, column) {
                     Ok(content) => lay_out(&content, &self.settings, measurer),
                     Err(_) => lay_out_notice(
                         WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
                         &self.settings,
                         measurer,
                     ),
-                },
-            }),
+                };
+                let chapter_count = self.book.chapter_count();
+                match chapter_that_shows_something(chapter, landing, chapter_count, pages_of) {
+                    Some(shown) => Finished::LaidOutChapter(LaidOutChapter {
+                        chapter: shown.chapter,
+                        landing: shown.landing,
+                        generation,
+                        pages: shown.pages,
+                    }),
+                    None => Finished::FoundThatEveryChapterIsEmpty { generation },
+                }
+            }
             Work::MeasureEveryChapter => {
                 let lengths = ChapterLengths(
                     (0..self.book.chapter_count())

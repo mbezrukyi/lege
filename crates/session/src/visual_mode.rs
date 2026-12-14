@@ -232,6 +232,10 @@ impl VisualMode {
         self.cursor_to_land_on = None;
     }
 
+    pub(crate) fn is_to_land_in_another_chapter(&self) -> bool {
+        self.cursor_to_land_on.is_some()
+    }
+
     pub(crate) fn shown_cursor(&self, chapter: ChapterIndex) -> Option<Range<CharacterCount>> {
         let is_shown = self.cursor.chapter == chapter
             && self.cursor_to_land_on.is_none()

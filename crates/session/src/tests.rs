@@ -2880,3 +2880,263 @@ fn capital_f_and_the_fullscreen_command_ask_to_toggle_fullscreen() {
     );
     assert!(reader.run("fullscreen").should_toggle_fullscreen);
 }
+
+const BOOK_OF_EMPTY_CHAPTERS: &str = "empty-chapters";
+const BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY: &str = "every-chapter-empty";
+const CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE: usize = 1;
+const CHAPTER_OF_THE_CROSSING_AFTER_AN_EMPTY_ONE: usize = 3;
+const CHAPTER_OF_THE_ISLAND_AFTER_TWO_EMPTY_ONES: usize = 6;
+const ERROR_OF_AN_EMPTY_BOOK: &str = "error: the book is empty";
+
+fn recent_book_count(data_folder: &Path) -> usize {
+    SavedState::in_folder(data_folder)
+        .books_most_recent_first()
+        .len()
+}
+
+#[test]
+fn a_book_opens_on_its_first_page_that_shows_something() {
+    let reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
+}
+
+#[test]
+fn j_and_k_pass_over_empty_chapters() {
+    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    reader.press("k");
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.turn_to_the_page_that_starts_with("The Crossing");
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_CROSSING_AFTER_AN_EMPTY_ONE);
+    reader.press("k");
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
+    reader.turn_to_the_page_that_starts_with("The Island");
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_ISLAND_AFTER_TWO_EMPTY_ONES);
+    reader.press("k");
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_CROSSING_AFTER_AN_EMPTY_ONE);
+}
+
+#[test]
+fn j_on_the_last_page_that_shows_something_does_nothing() {
+    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    reader.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
+    let last_page = reader.lines();
+    let place_on_the_last_page = reader.place();
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_ISLAND_AFTER_TWO_EMPTY_ONES);
+    reader.press("j");
+    assert_eq!(reader.lines(), last_page);
+    reader.press("5j");
+    assert_eq!(reader.lines(), last_page);
+    assert_eq!(reader.place(), place_on_the_last_page);
+}
+
+#[test]
+fn a_count_turns_pages_across_empty_chapters() {
+    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    let mut turns_to_the_island = 0;
+    while reader.first_line() != "The Island" {
+        reader.press("j");
+        turns_to_the_island += 1;
+    }
+    reader.press("gg");
+    reader.press(&format!("{turns_to_the_island}j"));
+    assert_eq!(reader.first_line(), "The Island");
+    reader.press(&format!("{turns_to_the_island}k"));
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press("9k");
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn gg_and_capital_g_go_to_the_first_and_the_last_page_that_shows_something() {
+    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    reader.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
+    let last_page = reader.lines();
+    reader.press("gg");
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press("G");
+    assert_eq!(reader.lines(), last_page);
+    assert_ne!(reader.first_line(), "The Island");
+}
+
+#[test]
+fn double_brackets_pass_over_empty_chapters_and_count_only_chapters_that_show_something() {
+    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    reader.press("]]");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.press("]]");
+    assert_eq!(reader.first_line(), "The Island");
+    reader.press("[[");
+    assert_eq!(reader.first_line(), "The Crossing");
+    reader.press("[[");
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press("2]]");
+    assert_eq!(reader.first_line(), "The Island");
+    reader.press("2[[");
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press("9]]");
+    assert_eq!(reader.first_line(), "The Island");
+    reader.press("9[[");
+    assert_eq!(reader.first_line(), "The Harbour");
+}
+
+#[test]
+fn double_brackets_do_nothing_where_only_empty_chapters_follow() {
+    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    reader.press("]]j");
+    let second_page_of_the_crossing = reader.first_line();
+    reader.press("]]j");
+    let second_page_of_the_island = reader.first_line();
+    reader.press("]]");
+    assert_eq!(reader.first_line(), second_page_of_the_island);
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), second_page_of_the_crossing);
+    reader.press("gg");
+    reader.press("[[");
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), second_page_of_the_crossing);
+}
+
+#[test]
+fn an_entry_of_the_table_of_contents_for_an_empty_chapter_lands_on_the_next_that_shows_something() {
+    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    reader.press("G");
+    let last_page_of_the_book = reader.lines();
+    reader.press("gg");
+    reader.press("t");
+    assert_eq!(
+        shown_rows_of_the_table_of_contents(&reader),
+        [
+            "> The Harbour",
+            "The Crossing",
+            "A Blank Leaf",
+            "The Island",
+            "The Back Leaf"
+        ]
+    );
+    reader.press("2j");
+    reader.press_key(Key::Enter);
+    assert_eq!(reader.first_line(), "The Island");
+    reader.press("t4j");
+    reader.press_key(Key::Enter);
+    assert_eq!(reader.lines(), last_page_of_the_book);
+}
+
+#[test]
+fn a_saved_place_and_a_mark_in_an_empty_chapter_land_on_the_next_that_shows_something() {
+    let mut reader = Reader::open();
+    reader.press("Gmaggq");
+    let book_of_empty_chapters = test_book::zipped(BOOK_OF_EMPTY_CHAPTERS);
+    std::fs::copy(&book_of_empty_chapters, &reader.book_path).unwrap();
+    let mut with_the_place_in_an_empty_chapter = reader.start_again();
+    assert_eq!(
+        with_the_place_in_an_empty_chapter.first_line(),
+        "The Harbour"
+    );
+    with_the_place_in_an_empty_chapter.press("'a");
+    assert_eq!(
+        with_the_place_in_an_empty_chapter.first_line(),
+        "The Crossing"
+    );
+    with_the_place_in_an_empty_chapter.press("Gq");
+    reader.press("G");
+    std::fs::copy(test_book::zipped("three-chapters"), &reader.book_path).unwrap();
+    std::fs::copy(&book_of_empty_chapters, &reader.book_path).unwrap();
+    assert_eq!(
+        reader.start_again().chapter(),
+        CHAPTER_OF_THE_ISLAND_AFTER_TWO_EMPTY_ONES
+    );
+}
+
+#[test]
+fn a_motion_of_visual_mode_passes_over_empty_chapters_and_stays_in_the_book() {
+    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    reader.press("vk");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+    assert_eq!(reader.first_line(), "The Harbour");
+    reader.press("999j");
+    assert_eq!(reader.first_line(), "The Crossing");
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+    reader.press("h");
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("."));
+    reader.press_key(Key::Escape);
+    reader.press("Gv999j");
+    let last_page = reader.lines();
+    let last_word = reader.word_under_the_cursor();
+    assert_ne!(last_word, None);
+    reader.press("999j");
+    assert_eq!(reader.lines(), last_page);
+    assert_eq!(reader.word_under_the_cursor(), last_word);
+}
+
+#[test]
+fn a_book_where_every_chapter_is_empty_gives_the_empty_window_and_never_enters_the_saved_state() {
+    let data_folder = test_folder::empty();
+    let mut reader = Reader::open_at(
+        &test_book::zipped(BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY),
+        &data_folder,
+        time_of_the_test(),
+    );
+    assert_eq!(reader.command_box(), ERROR_OF_AN_EMPTY_BOOK);
+    assert!(reader.session.view().hints_of_the_empty_window.is_some());
+    assert!(reader.session.view().page.is_none());
+    assert_eq!(reader.session.view().title, "lege");
+    reader.press("q");
+    assert_eq!(recent_book_count(&data_folder), 0);
+}
+
+#[test]
+fn an_empty_book_opened_from_the_command_box_leaves_the_book_behind_untouched() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    let page_before = reader.lines();
+    let place_before = reader.place();
+    let empty_book = test_book::zipped(BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY);
+    let typed = format!("open {}", empty_book.display());
+    reader.run(&typed);
+    assert_eq!(
+        reader.command_box(),
+        format!(":{typed}, {ERROR_OF_AN_EMPTY_BOOK}")
+    );
+    assert_eq!(reader.session.view().title, "Three Chapters");
+    assert_eq!(reader.lines(), page_before);
+    assert_eq!(reader.place(), place_before);
+    reader.press("j");
+    assert_ne!(reader.lines(), page_before);
+    reader.press("q");
+    assert_eq!(recent_book_count(&reader.data_folder), 1);
+    assert_eq!(last_book(&reader.data_folder), Some(reader.book_path));
+}
+
+#[test]
+fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
+    let mut reader = Reader::open();
+    reader.press("jq");
+    let place_before = reader.place();
+    std::fs::copy(
+        test_book::zipped(BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY),
+        &reader.book_path,
+    )
+    .unwrap();
+    let mut started_again = Reader {
+        session: session_started_with(Start::LastBook, &reader.data_folder),
+        book_path: reader.book_path.clone(),
+        data_folder: reader.data_folder.clone(),
+        now: reader.now,
+        wake_at: None,
+    };
+    started_again.send(Event::Resized(WINDOW));
+    assert_eq!(started_again.command_box(), ERROR_OF_AN_EMPTY_BOOK);
+    assert!(matches!(
+        started_again.session.view().shown_box,
+        Some(ShownBox::RecentBooks(_))
+    ));
+    started_again.press("q");
+    let saved_book = SavedState::in_folder(&reader.data_folder)
+        .last_book()
+        .unwrap();
+    assert_eq!(saved_book.path, reader.book_path);
+    assert_eq!(saved_book.place, place_before);
+}

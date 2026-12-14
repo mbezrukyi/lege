@@ -146,6 +146,10 @@ impl SavedState {
         }
     }
 
+    pub(crate) fn holds(&self, book: &SavedBook) -> bool {
+        book.file.exists()
+    }
+
     pub(crate) fn last_book(&self) -> Option<SavedBook> {
         self.books_most_recent_first().into_iter().next()
     }
