@@ -1,14 +1,15 @@
 use std::ops::Range;
 
 use content::{ChapterIndex, CharacterCount, Place};
-use layout::{word_at, word_nearest_to};
+use laid_out_book::PageCount;
+use layout::{Page, word_at, word_nearest_to};
 
-use crate::job::{DragNumber, Job, Landing, WordUnderThePointer, Work};
+use crate::job::{DragNumber, Job, WordUnderThePointer, Work};
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::search::Match;
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 use crate::typed_command::{Sign, TypedCommand};
-use crate::{Direction, Key, PointInTheWindow, Response, Session, ShownChapter};
+use crate::{Direction, Key, PointInTheWindow, Question, Response, Session, ShownChapter};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SelectionKind {
@@ -232,10 +233,6 @@ impl VisualMode {
         self.cursor_to_land_on = None;
     }
 
-    pub(crate) fn is_to_land_in_another_chapter(&self) -> bool {
-        self.cursor_to_land_on.is_some()
-    }
-
     pub(crate) fn shown_cursor(&self, chapter: ChapterIndex) -> Option<Range<CharacterCount>> {
         let is_shown = self.cursor.chapter == chapter
             && self.cursor_to_land_on.is_none()
@@ -360,12 +357,12 @@ impl VisualMode {
 
 enum AfterAMotion {
     Stay,
-    LayOut(ChapterIndex, Landing),
+    Turn { from: Place, direction: Direction },
 }
 
 impl Session {
     pub(crate) fn enter_visual_mode(&mut self) {
-        if self.is_layout_running {
+        if self.is_a_page_awaited() {
             return;
         }
         let Some(open_book) = &mut self.open_book else {
@@ -428,18 +425,23 @@ impl Session {
     }
 
     fn move_the_cursor(&mut self, motion: Motion, repeats: usize) -> Response {
-        if self.is_layout_running {
+        if self.is_a_page_awaited() {
             return Response::default();
         }
         let (Some(visual_mode), Some(open_book)) = (&mut self.visual_mode, &mut self.open_book)
         else {
             return Response::default();
         };
-        let chapter_count = open_book.book.chapter_count();
         let Some(shown) = &mut open_book.shown else {
             return Response::default();
         };
         let text = ShownText::of(&shown.pages);
+        let start_of_a_page_of_the_shown_chapter = |page: Option<&Page>| Place {
+            chapter: shown.index,
+            characters_from_chapter_start: page.map_or(CharacterCount(0), |page| page.start),
+        };
+        let start_of_the_first_page = start_of_a_page_of_the_shown_chapter(shown.pages.first());
+        let start_of_the_last_page = start_of_a_page_of_the_shown_chapter(shown.pages.last());
         let from = visual_mode.cursor.characters_from_chapter_start;
         let after_the_motion = match text.moved(from, motion, repeats) {
             Moved::To(cursor) => {
@@ -450,20 +452,29 @@ impl Session {
                 }
                 AfterAMotion::Stay
             }
-            Moved::PastTheEndOfTheChapter if shown.index.0 + 1 < chapter_count => {
+            Moved::PastTheEndOfTheChapter => {
                 visual_mode.cursor_to_land_on = Some(CursorToLandOn::FirstCharacter);
-                AfterAMotion::LayOut(ChapterIndex(shown.index.0 + 1), Landing::FIRST_PAGE)
+                AfterAMotion::Turn {
+                    from: start_of_the_last_page,
+                    direction: Direction::Forward,
+                }
             }
-            Moved::BeforeTheStartOfTheChapter if shown.index.0 > 0 => {
+            Moved::BeforeTheStartOfTheChapter => {
                 visual_mode.cursor_to_land_on =
                     Some(motion.cursor_to_land_on_in_the_previous_chapter());
-                AfterAMotion::LayOut(ChapterIndex(shown.index.0 - 1), Landing::LAST_PAGE)
+                AfterAMotion::Turn {
+                    from: start_of_the_first_page,
+                    direction: Direction::Back,
+                }
             }
-            Moved::PastTheEndOfTheChapter | Moved::BeforeTheStartOfTheChapter => AfterAMotion::Stay,
         };
         match after_the_motion {
             AfterAMotion::Stay => Response::default(),
-            AfterAMotion::LayOut(chapter, landing) => self.start_layout(chapter, landing),
+            AfterAMotion::Turn { from, direction } => self.ask(Question::PageSomePagesAway {
+                from,
+                pages: PageCount(1),
+                direction,
+            }),
         }
     }
 
@@ -481,10 +492,7 @@ impl Session {
         );
         visual_mode.cursor_to_land_on = None;
         let cursor = visual_mode.cursor;
-        self.go_to(
-            cursor.chapter,
-            Landing::PageHolding(cursor.characters_from_chapter_start),
-        )
+        self.go_to_place(cursor)
     }
 
     fn copy_the_selection_and_leave(&mut self) -> Response {
@@ -586,7 +594,7 @@ impl Session {
     }
 
     fn select_the_word_at(&mut self, point: PointInTheWindow) {
-        if self.is_layout_running {
+        if self.is_a_page_awaited() {
             return;
         }
         let Some(shown) = self
@@ -647,7 +655,7 @@ impl Session {
         pressed_at: PointInTheWindow,
         dragged_to: PointInTheWindow,
     ) -> Response {
-        if self.is_layout_running {
+        if self.is_a_page_awaited() {
             return Response::default();
         }
         let (Some(settings), Some(open_book)) = (self.layout_settings(), &self.open_book) else {
@@ -697,7 +705,7 @@ impl Session {
         let Some((character_of_the_press, character_dragged_to)) = ends else {
             return Response::default();
         };
-        if !is_newer_than_the_shown_drag || self.is_layout_running {
+        if !is_newer_than_the_shown_drag || self.is_a_page_awaited() {
             return Response::default();
         }
         self.latest_drag_shown = Some(number);

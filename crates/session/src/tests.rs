@@ -1683,68 +1683,142 @@ fn a_percent_sign_with_no_count_or_a_count_past_100_does_nothing() {
     assert_eq!(reader.command_box(), "closed");
 }
 
-fn job_that_measures_every_chapter(response: &mut Response) -> crate::Job {
-    let index = response
-        .jobs
-        .iter()
-        .position(|job| matches!(job.work, crate::job::Work::MeasureEveryChapter))
-        .unwrap();
-    response.jobs.remove(index)
+struct ReaderWhoseWorkWaits {
+    session: Session,
+    work: WorkByHand,
+    now: Time,
+}
+
+impl ReaderWhoseWorkWaits {
+    fn open_with_the_first_chapter_laid_out(test_book_name: &str) -> ReaderWhoseWorkWaits {
+        let now = time_of_the_test();
+        let (session, work) = session_and_its_work_started_at(
+            Start::Path(test_book::zipped(test_book_name)),
+            &test_folder::empty(),
+            now,
+        );
+        let mut reader = ReaderWhoseWorkWaits { session, work, now };
+        reader.session.handle(Event::Resized(WINDOW), now);
+        reader.do_the_next_piece_of_work();
+        reader
+    }
+
+    fn do_the_next_piece_of_work(&mut self) -> PieceOfWork {
+        let piece = self.work.do_the_next_piece();
+        if self.work.take_the_signal() {
+            self.session
+                .handle(Event::LaidOutBookHasSomethingNew, self.now);
+        }
+        piece
+    }
+
+    fn do_all_the_work(&mut self) {
+        while self.do_the_next_piece_of_work() == PieceOfWork::Done {}
+    }
+
+    fn press(&mut self, keys: &str) {
+        for character in keys.chars() {
+            self.session
+                .handle(Event::Key(Key::Character(character)), self.now);
+        }
+    }
+
+    fn chapter(&self) -> usize {
+        self.session.open_book.as_ref().unwrap().place.chapter.0
+    }
+
+    fn lines(&self) -> Option<Vec<layout::Line>> {
+        self.session.view().page.map(|page| page.lines.clone())
+    }
+
+    fn percent_in_the_position_box(&mut self) -> Option<usize> {
+        self.session.handle(Event::Key(Key::Control('g')), self.now);
+        match self.session.view().shown_box {
+            Some(ShownBox::Position(position_box)) => position_box.percent,
+            _ => None,
+        }
+    }
 }
 
 #[test]
-fn a_percent_asked_before_the_book_is_measured_is_reached_when_it_is() {
-    let mut session = session_with_no_window("three-chapters");
-    let now = time_of_the_test();
-    let mut response = session.handle(Event::Resized(WINDOW), now);
-    assert_eq!(response.jobs.len(), 1);
-    let measuring = job_that_measures_every_chapter(&mut response);
-    for key in ['9', '0', '%'] {
-        let response = session.handle(Event::Key(Key::Character(key)), now);
-        assert!(response.jobs.is_empty());
-    }
-    assert_eq!(session.open_book.as_ref().unwrap().place.chapter.0, 0);
-    let measured = measuring.run(&FixedWidthMeasurer);
-    let mut response = session.handle(Event::WorkFinished(measured), now);
-    assert_eq!(response.jobs.len(), 1);
-    let page_at_90_percent = response.jobs.remove(0).run(&FixedWidthMeasurer);
-    session.handle(Event::WorkFinished(page_at_90_percent), now);
-    assert_eq!(session.open_book.as_ref().unwrap().place.chapter.0, 1);
+fn a_jump_into_a_chapter_not_laid_out_yet_keeps_the_old_page_until_the_work_is_done() {
+    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
+    let page_before_the_jump = reader.lines();
+    assert!(page_before_the_jump.is_some());
+    reader.press("]]");
+    assert_eq!(reader.lines(), page_before_the_jump);
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_ne!(reader.lines(), page_before_the_jump);
+    assert_eq!(reader.chapter(), 1);
+}
+
+#[test]
+fn a_jump_to_the_end_of_the_book_waits_for_the_last_chapter_alone() {
+    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
+    reader.press("G");
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.chapter(), 2);
+}
+
+#[test]
+fn a_percent_asked_before_the_book_is_laid_out_is_reached_when_it_is() {
+    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
+    reader.press("90%");
+    assert_eq!(reader.chapter(), 0);
+    reader.do_all_the_work();
+    assert_eq!(reader.chapter(), 1);
 }
 
 #[test]
 fn a_key_after_a_percent_that_waits_drops_it() {
-    let mut session = session_with_no_window("three-chapters");
-    let now = time_of_the_test();
-    let mut response = session.handle(Event::Resized(WINDOW), now);
-    let measuring = job_that_measures_every_chapter(&mut response);
-    for key in ['9', '0', '%', 'j'] {
-        session.handle(Event::Key(Key::Character(key)), now);
-    }
-    let measured = measuring.run(&FixedWidthMeasurer);
-    let response = session.handle(Event::WorkFinished(measured), now);
-    assert!(response.jobs.is_empty());
+    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
+    let page_before_the_percent = reader.lines();
+    reader.press("90%");
+    reader.session.handle(Event::Key(Key::Escape), reader.now);
+    reader.do_all_the_work();
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(reader.lines(), page_before_the_percent);
 }
 
 #[test]
-fn the_book_is_measured_once_for_a_window_and_again_for_a_new_one() {
-    let mut session = session_with_no_window("three-chapters");
+fn a_percent_that_waits_and_is_dropped_before_the_first_page_still_gets_the_first_page() {
     let now = time_of_the_test();
+    let (session, work) = session_and_its_work_started_at(
+        Start::Path(test_book::zipped("three-chapters")),
+        &test_folder::empty(),
+        now,
+    );
+    let mut reader = ReaderWhoseWorkWaits { session, work, now };
+    reader.session.handle(Event::Resized(WINDOW), now);
+    reader.press("90%");
+    reader.session.handle(Event::Key(Key::Escape), now);
+    assert!(reader.lines().is_none());
+    reader.do_all_the_work();
+    assert!(reader.lines().is_some());
+    assert_eq!(reader.chapter(), 0);
+}
+
+#[test]
+fn the_position_box_has_no_percent_until_the_whole_book_is_laid_out() {
+    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
+    assert_eq!(reader.percent_in_the_position_box(), None);
+    reader.do_all_the_work();
+    assert!(reader.percent_in_the_position_box().is_some());
+}
+
+#[test]
+fn the_percent_of_the_old_window_stays_until_the_book_is_laid_out_for_the_new_one() {
+    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
+    reader.do_all_the_work();
+    let percent = reader.percent_in_the_position_box();
     let narrow_window = Event::Resized(WindowSize {
         width: Pixels(500.0),
         height: Pixels(400.0),
     });
-    let mut first = session.handle(Event::Resized(WINDOW), now);
-    let second = session.handle(narrow_window, now);
-    assert_eq!(first.jobs.len(), 1);
-    assert!(second.jobs.is_empty());
-    let measured_for_the_old_window =
-        job_that_measures_every_chapter(&mut first).run(&FixedWidthMeasurer);
-    let mut third = session.handle(Event::WorkFinished(measured_for_the_old_window), now);
-    assert_eq!(third.jobs.len(), 1);
-    let measured = job_that_measures_every_chapter(&mut third).run(&FixedWidthMeasurer);
-    let fourth = session.handle(Event::WorkFinished(measured), now);
-    assert!(fourth.jobs.is_empty());
+    reader.session.handle(narrow_window, reader.now);
+    assert_eq!(reader.percent_in_the_position_box(), percent);
 }
 
 #[test]
@@ -2122,12 +2196,11 @@ fn n_pressed_again_before_the_page_of_its_match_shows_counts_from_that_match() {
     let mut reader = Reader::open();
     reader.search("Paragraph 14 of the");
     assert_eq!(reader.command_box(), "/Paragraph 14 of the, match 1 of 2");
-    let page_of_the_second_match_awaited = reader.press_without_running_jobs("n");
-    assert_eq!(page_of_the_second_match_awaited.jobs.len(), 1);
+    reader.press("n");
     reader.press("N");
     assert_eq!(reader.command_box(), "/Paragraph 14 of the, match 1 of 2");
     assert_eq!(reader.chapter(), 0);
-    reader.press_without_running_jobs("n");
+    reader.press("n");
     reader.press("n");
     assert_eq!(
         reader.command_box(),
@@ -2371,14 +2444,20 @@ fn a_click_on_a_link_while_link_labels_show_follows_it_and_leaves_link_mode() {
 }
 
 #[test]
+fn a_link_to_an_anchor_in_a_chapter_not_laid_out_yet_is_followed_when_it_is() {
+    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out(BOOK_OF_LINKS);
+    reader.press("fa");
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
+    reader.do_all_the_work();
+    assert_ne!(reader.chapter(), CHAPTER_OF_THE_INDEX);
+}
+
+#[test]
 fn a_key_pressed_before_the_anchor_of_a_link_is_found_drops_the_link() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    let response = reader.press_without_running_jobs("fa");
-    assert_eq!(response.jobs.len(), 1);
-    reader.press_key(Key::Escape);
-    let place = reader.place();
-    reader.run_in_the_background(response);
-    assert_eq!(reader.place(), place);
+    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out(BOOK_OF_LINKS);
+    reader.press("fa");
+    reader.session.handle(Event::Key(Key::Escape), reader.now);
+    reader.do_all_the_work();
     assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
 }
 
@@ -2829,38 +2908,8 @@ fn the_page_of_the_book_before_stays_until_the_new_book_has_a_page() {
     let response = reader.session.handle(Event::Key(Key::Enter), reader.now);
     assert_eq!(reader.session.view().title, "A Year at the Harbour");
     assert_eq!(reader.first_line(), first_line_of_the_book_before);
-    for job in response.jobs {
-        let result = job.run(&FixedWidthMeasurer);
-        reader.send(Event::WorkFinished(result));
-    }
+    reader.finish_the_work_started_with(response);
     assert_ne!(reader.first_line(), first_line_of_the_book_before);
-}
-
-#[test]
-fn the_chapter_lengths_of_the_book_before_do_not_reach_the_new_book() {
-    let mut reader = Reader::open();
-    let another_book = test_book::zipped("nested-contents");
-    let jobs_of_the_book_before = reader
-        .session
-        .handle(Event::Key(Key::Character('+')), reader.now)
-        .jobs;
-    reader.press(&format!(":open {}", another_book.display()));
-    reader.press_key(Key::Enter);
-    reader.press_key(Key::Control('g'));
-    let percent_of_the_new_book = position_box_percent(&reader);
-    for job in jobs_of_the_book_before {
-        let result = job.run(&FixedWidthMeasurer);
-        reader.send(Event::WorkFinished(result));
-    }
-    reader.press_key(Key::Control('g'));
-    assert_eq!(position_box_percent(&reader), percent_of_the_new_book);
-}
-
-fn position_box_percent(reader: &Reader) -> Option<usize> {
-    match reader.session.view().shown_box {
-        Some(ShownBox::Position(position_box)) => position_box.percent,
-        _ => None,
-    }
 }
 
 #[test]
@@ -2895,19 +2944,6 @@ fn reload_reads_the_config_file_again_and_keeps_the_place() {
     reader.run("reload");
     assert_eq!(reader.place(), place);
     assert_eq!(reader.lines(), lines_before);
-}
-
-#[test]
-fn reload_measures_the_book_again_for_the_new_column() {
-    let mut reader = Reader::open();
-    let measured_for = |reader: &Reader| {
-        let measured = reader.session.open_book.as_ref().unwrap().measured.as_ref();
-        measured.unwrap().settings.column_width_in_characters
-    };
-    assert_eq!(measured_for(&reader), 66);
-    write_config_file(&reader.data_folder, "column_width = 30\n");
-    reader.run("reload");
-    assert_eq!(measured_for(&reader), 30);
 }
 
 #[test]

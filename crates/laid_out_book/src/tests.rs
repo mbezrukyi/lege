@@ -7,14 +7,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use book::Book;
-use content::{ChapterIndex, CharacterCount, Place};
+use content::{AnchorName, ChapterIndex, CharacterCount, Place};
 use layout::{FixedWidthMeasurer, Measurer, PageSettings, Pixels, TextStyle};
 
 use crate::held_chapters::HeldChapters;
 use crate::{
-    Answer, ByHand, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage, LaidOutBook,
-    NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, SettingsOfTheLayout, Signal, Threads,
-    WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ, WorkOfLaidOutBooks,
+    Answer, ByHand, ChapterCount, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage,
+    LaidOutBook, NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, SettingsOfTheLayout, Signal,
+    Threads, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ, WorkOfLaidOutBooks,
 };
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
@@ -556,4 +556,140 @@ fn a_chapter_whose_layout_panics_shows_that_it_cannot_be_read_and_the_work_goes_
         };
         assert!(!pages.is_empty());
     }
+}
+
+impl BookByHand {
+    fn place_chapters_away(&self, place: Place, chapters: usize, direction: Direction) -> Place {
+        match self
+            .laid_out_book
+            .place_chapters_away(place, ChapterCount(chapters), direction)
+        {
+            Answer::Ready(place) => place,
+            Answer::NotYet => panic!("the chapters are not laid out yet"),
+        }
+    }
+
+    fn place_of_anchor(&self, chapter: usize, name: &str) -> Answer<Option<Place>> {
+        self.laid_out_book
+            .place_of_anchor(ChapterIndex(chapter), &AnchorName(name.to_string()))
+    }
+}
+
+#[test]
+fn the_place_some_chapters_away_is_the_start_of_that_chapter() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let last_page_of_the_first_chapter = book.start_of_the_last_page_of(0);
+    assert_eq!(
+        book.place_chapters_away(last_page_of_the_first_chapter, 2, Direction::Forward),
+        start_of(2)
+    );
+    let last_page_of_the_last_chapter = book.start_of_the_last_page_of(2);
+    assert_eq!(
+        book.place_chapters_away(last_page_of_the_last_chapter, 1, Direction::Back),
+        start_of(1)
+    );
+}
+
+#[test]
+fn chapters_away_count_only_the_chapters_that_show_something() {
+    let book = BookByHand::laid_out_whole("empty-chapters");
+    let empty_chapter = book.empty_chapter_between_two_that_show_something();
+    assert_eq!(
+        book.place_chapters_away(start_of(empty_chapter - 1), 1, Direction::Forward),
+        start_of(empty_chapter + 1)
+    );
+    assert_eq!(
+        book.place_chapters_away(start_of(empty_chapter + 1), 1, Direction::Back),
+        start_of(empty_chapter - 1)
+    );
+}
+
+#[test]
+fn chapters_away_stop_at_the_ends_of_the_book() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let more_chapters_than_the_book_has = 9;
+    assert_eq!(
+        book.place_chapters_away(
+            start_of(0),
+            more_chapters_than_the_book_has,
+            Direction::Forward
+        ),
+        start_of(2)
+    );
+    let place_in_the_last_chapter = book.start_of_the_last_page_of(2);
+    assert_eq!(
+        book.place_chapters_away(place_in_the_last_chapter, 1, Direction::Forward),
+        place_in_the_last_chapter
+    );
+    assert_eq!(
+        book.place_chapters_away(start_of(0), 1, Direction::Back),
+        start_of(0)
+    );
+}
+
+#[test]
+fn the_place_some_chapters_away_waits_for_every_chapter_on_the_way() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    let two_chapters_on = || {
+        book.laid_out_book
+            .place_chapters_away(start_of(0), ChapterCount(2), Direction::Forward)
+    };
+    assert_eq!(two_chapters_on(), Answer::NotYet);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert!(book.is_laid_out(1));
+    assert_eq!(two_chapters_on(), Answer::NotYet);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert_eq!(two_chapters_on(), Answer::Ready(start_of(2)));
+}
+
+#[test]
+fn an_anchor_has_its_place_once_its_chapter_is_laid_out() {
+    let book = BookByHand::open("links");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    assert_eq!(book.place_of_anchor(1, "lighthouse"), Answer::NotYet);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    let Answer::Ready(Some(place)) = book.place_of_anchor(1, "lighthouse") else {
+        panic!("the anchor has no place");
+    };
+    assert_eq!(place.chapter, ChapterIndex(1));
+    assert!(place.characters_from_chapter_start > CharacterCount(0));
+}
+
+#[test]
+fn an_anchor_that_its_chapter_does_not_hold_has_no_place() {
+    let book = BookByHand::laid_out_whole("links");
+    assert_eq!(book.place_of_anchor(1, "torn-note"), Answer::Ready(None));
+}
+
+#[test]
+fn the_chapter_lengths_come_when_the_whole_book_is_laid_out() {
+    let book = BookByHand::open("empty-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    for _ in 1..book.chapter_count {
+        assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+        assert_eq!(book.laid_out_book.chapter_lengths(), Answer::NotYet);
+    }
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    let Answer::Ready(chapter_lengths) = book.laid_out_book.chapter_lengths() else {
+        panic!("the book is not laid out whole yet");
+    };
+    assert_eq!(chapter_lengths.len(), book.chapter_count);
+    let empty_chapter = book.empty_chapter_between_two_that_show_something();
+    assert_eq!(chapter_lengths[empty_chapter], CharacterCount(0));
+    assert!(chapter_lengths[empty_chapter + 1] > CharacterCount(0));
+}
+
+#[test]
+fn asking_for_the_chapter_lengths_does_not_change_which_chapter_is_laid_out_first() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    assert!(matches!(
+        book.laid_out_book.page_holding(start_of(2)),
+        Answer::NotYet
+    ));
+    assert_eq!(book.laid_out_book.chapter_lengths(), Answer::NotYet);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert!(book.is_laid_out(2));
+    assert!(!book.is_laid_out(0));
 }

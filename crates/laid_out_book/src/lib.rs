@@ -6,7 +6,7 @@ use std::ops::{Deref, Range};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use book::Book;
-use content::{ChapterIndex, CharacterCount, Place};
+use content::{AnchorName, ChapterIndex, CharacterCount, Place};
 use layout::{Measurer, Page, PageSettings, Pixels};
 
 use held_chapters::{HeldChapters, NotLaidOutYet};
@@ -59,6 +59,9 @@ pub enum Answer<T> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageCount(pub usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChapterCount(pub usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
@@ -169,6 +172,30 @@ impl LaidOutBook {
         direction: Direction,
     ) -> Answer<Place> {
         self.answer(|held_chapters| held_chapters.place_pages_away(place, pages, direction))
+    }
+
+    pub fn place_chapters_away(
+        &self,
+        place: Place,
+        chapters: ChapterCount,
+        direction: Direction,
+    ) -> Answer<Place> {
+        self.answer(|held_chapters| held_chapters.place_chapters_away(place, chapters, direction))
+    }
+
+    pub fn place_of_anchor(
+        &self,
+        chapter: ChapterIndex,
+        anchor: &AnchorName,
+    ) -> Answer<Option<Place>> {
+        self.answer(|held_chapters| held_chapters.place_of_anchor(chapter, anchor))
+    }
+
+    pub fn chapter_lengths(&self) -> Answer<Vec<CharacterCount>> {
+        match self.shared.held_chapters().chapter_lengths() {
+            Some(chapter_lengths) => Answer::Ready(chapter_lengths),
+            None => Answer::NotYet,
+        }
     }
 
     pub fn pages_of(&self, chapter: ChapterIndex) -> Answer<Result<Arc<[Page]>, NoSuchChapter>> {

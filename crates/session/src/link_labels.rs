@@ -27,15 +27,6 @@ pub(crate) enum AfterALetter {
     NoLabelFits,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct LinkNumber(u64);
-
-impl LinkNumber {
-    pub(crate) fn next(self) -> LinkNumber {
-        LinkNumber(self.0 + 1)
-    }
-}
-
 impl LinkLabels {
     pub(crate) fn of(links: &[LinkOfThePage]) -> Option<LinkLabels> {
         if links.is_empty() {

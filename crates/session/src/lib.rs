@@ -28,8 +28,8 @@ use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
 pub use content::WebAddress;
 use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, PictureHref, Place};
 use laid_out_book::{
-    Answer, Direction, EveryChapterIsEmpty, LaidOutBook, NoSuchChapter, PageCount, PageOfTheBook,
-    SettingsOfTheLayout,
+    Answer, ChapterCount, Direction, EveryChapterIsEmpty, LaidOutBook, NoSuchChapter, PageCount,
+    PageOfTheBook, SettingsOfTheLayout,
 };
 pub use laid_out_book::{
     ByHand, FontFamiliesOfThePage, PieceOfWork, Signal, Threads, WorkOfLaidOutBooks, Workers,
@@ -49,16 +49,13 @@ pub use config::{
 };
 use file_picker::{FilePicker, folder_to_start_in};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
-use job::{
-    ChapterCount, DragNumber, Finished, LaidOutChapter, Landing, LayoutGeneration, LayoutSettings,
-    StopOfSearch, Work,
-};
+use job::{DragNumber, Finished, LayoutSettings, StopOfSearch, Work};
 pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
 use keys_box::ListedKeys;
 pub use keys_box::{KeysBox, KeysBoxRow, KeysOfABinding};
 pub use link_labels::LinkLabel;
-use link_labels::{AfterALetter, LinkLabels, LinkNumber};
+use link_labels::{AfterALetter, LinkLabels};
 use list_box::{BoundInBoxMode, BoxAction, KindOfBox, ListBox, RowCounts, bound_in_box_mode};
 use narrowed_rows::NarrowedRows;
 pub use narrowed_rows::Narrowing;
@@ -296,7 +293,7 @@ struct OpenBook {
     place: Place,
     jump_list: JumpList,
     search: Option<Search>,
-    measured: Option<MeasuredBook>,
+    chapter_lengths: Option<ChapterLengths>,
     saved_book: SavedBook,
     saved_book_before_it_opened: Option<SavedBook>,
     newest_time_another_book_was_read: Option<SystemTime>,
@@ -321,19 +318,34 @@ struct ShownPage {
     characters: Range<CharacterCount>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Question {
+    PageOfThePlace,
     PageHolding(Place),
     PageSomePagesAway {
         from: Place,
         pages: PageCount,
         direction: Direction,
     },
+    FirstPageSomeChaptersAway {
+        from: Place,
+        chapters: ChapterCount,
+        direction: Direction,
+    },
+    PlaceOfAnAnchor {
+        chapter: ChapterIndex,
+        anchor: AnchorName,
+    },
+    PlaceAt(Percent),
 }
 
-struct MeasuredBook {
-    settings: LayoutSettings,
-    chapter_lengths: ChapterLengths,
+impl Question {
+    fn is_dropped_by_a_key(&self) -> bool {
+        matches!(
+            self,
+            Question::PlaceOfAnAnchor { .. } | Question::PlaceAt(_)
+        )
+    }
 }
 
 enum Opening {
@@ -364,8 +376,6 @@ pub struct Session {
     press_of_the_mouse: Option<PressOfTheMouse>,
     latest_drag: DragNumber,
     latest_drag_shown: Option<DragNumber>,
-    latest_link: LinkNumber,
-    link_whose_anchor_is_awaited: Option<LinkNumber>,
     is_position_box_shown: bool,
     is_match_count_shown: bool,
     latest_search: SearchNumber,
@@ -375,11 +385,7 @@ pub struct Session {
     window_size: Option<WindowSize>,
     work_of_laid_out_books: WorkOfLaidOutBooks,
     awaited_question: Option<Question>,
-    generation: LayoutGeneration,
-    is_layout_running: bool,
-    is_text_size_newer_than_the_running_layout: bool,
-    is_measuring_running: bool,
-    percent_waiting_for_the_chapter_lengths: Option<Percent>,
+    is_the_page_of_the_place_owed: bool,
     text_size: Pixels,
     theme: Theme,
     settings: Settings,
@@ -471,7 +477,7 @@ impl OpenBook {
             place: saved_book.place,
             jump_list: JumpList::default(),
             search: None,
-            measured: None,
+            chapter_lengths: None,
             newest_time_another_book_was_read: None,
             saved_book,
             saved_book_before_it_opened,
@@ -480,9 +486,7 @@ impl OpenBook {
     }
 
     fn chapter_lengths(&self) -> Option<&ChapterLengths> {
-        self.measured
-            .as_ref()
-            .map(|measured| &measured.chapter_lengths)
+        self.chapter_lengths.as_ref()
     }
 
     fn shown_page(&self) -> Option<ShownPage> {
@@ -565,8 +569,6 @@ impl Session {
             press_of_the_mouse: None,
             latest_drag: DragNumber::default(),
             latest_drag_shown: None,
-            latest_link: LinkNumber::default(),
-            link_whose_anchor_is_awaited: None,
             is_position_box_shown: false,
             is_match_count_shown: false,
             latest_search: SearchNumber::default(),
@@ -576,11 +578,7 @@ impl Session {
             window_size: None,
             work_of_laid_out_books,
             awaited_question: None,
-            generation: LayoutGeneration::default(),
-            is_layout_running: false,
-            is_text_size_newer_than_the_running_layout: false,
-            is_measuring_running: false,
-            percent_waiting_for_the_chapter_lengths: None,
+            is_the_page_of_the_place_owed: false,
             text_size: Pixels(
                 for_all_books
                     .text_size
@@ -689,9 +687,6 @@ impl Session {
         if does_a_page_stay_as_laid_out {
             return Response::default();
         }
-        if let Some(open_book) = &mut self.open_book {
-            open_book.measured = None;
-        }
         self.lay_out_again()
     }
 
@@ -703,7 +698,14 @@ impl Session {
             self.message = None;
             self.is_position_box_shown = false;
             self.is_match_count_shown = false;
-            self.link_whose_anchor_is_awaited = None;
+            let is_the_awaited_question_dropped = self
+                .awaited_question
+                .as_ref()
+                .is_some_and(Question::is_dropped_by_a_key);
+            if is_the_awaited_question_dropped {
+                self.awaited_question = None;
+                self.show_the_owed_page();
+            }
         }
         let mut response = match event {
             Event::Key(key) if self.typed_command.is_some() => self.press_in_command_mode(key),
@@ -725,10 +727,13 @@ impl Session {
             },
             Event::Resized(window_size) => self.resize(window_size),
             Event::WorkFinished(result) => self.take(result),
-            Event::LaidOutBookHasSomethingNew => match self.awaited_question.take() {
-                Some(question) => self.ask(question),
-                None => Response::default(),
-            },
+            Event::LaidOutBookHasSomethingNew => {
+                self.take_the_chapter_lengths_when_ready();
+                match self.awaited_question.take() {
+                    Some(question) => self.ask(question),
+                    None => Response::default(),
+                }
+            }
             Event::Wake => {
                 if self.write_due.is_some_and(|due| due <= now.monotonic) {
                     self.write_saved_state(now);
@@ -1190,10 +1195,7 @@ impl Session {
         self.link_labels = None;
         self.visual_mode = None;
         self.press_of_the_mouse = None;
-        self.link_whose_anchor_is_awaited = None;
-        self.percent_waiting_for_the_chapter_lengths = None;
         self.is_position_box_shown = false;
-        self.is_measuring_running = false;
         self.write_saved_state(self.now);
         self.lay_out_again()
     }
@@ -1227,7 +1229,6 @@ impl Session {
             self.start_on_recent_books();
         }
         self.read_the_open_book_after_every_other_book();
-        self.is_measuring_running = false;
         self.lay_out_again()
     }
 
@@ -1250,7 +1251,7 @@ impl Session {
                     .and_then(|open_book| open_book.contents.get(selected))
                     .map(|entry| entry.chapter);
                 match chapter {
-                    Some(chapter) => self.jump_to(chapter, Landing::FIRST_PAGE),
+                    Some(chapter) => self.jump_to_the_start_of(chapter),
                     None => Response::default(),
                 }
             }
@@ -1344,7 +1345,6 @@ impl Session {
     }
 
     fn follow(&mut self, target: LinkTarget) -> Response {
-        self.link_whose_anchor_is_awaited = None;
         match target {
             LinkTarget::Web(web_address) => Response {
                 web_address_to_open: Some(web_address),
@@ -1353,7 +1353,7 @@ impl Session {
             LinkTarget::InBook {
                 chapter,
                 anchor: None,
-            } => self.jump_to(chapter, Landing::FIRST_PAGE),
+            } => self.jump_to_the_start_of(chapter),
             LinkTarget::InBook {
                 chapter,
                 anchor: Some(anchor),
@@ -1373,44 +1373,7 @@ impl Session {
     }
 
     fn look_for_the_anchor(&mut self, chapter: ChapterIndex, anchor: AnchorName) -> Response {
-        let Some(settings) = self.layout_settings() else {
-            return Response::default();
-        };
-        let Some(open_book) = &self.open_book else {
-            return Response::default();
-        };
-        self.latest_link = self.latest_link.next();
-        self.link_whose_anchor_is_awaited = Some(self.latest_link);
-        Response {
-            jobs: vec![Job {
-                book: open_book.book.clone(),
-                settings,
-                work: Work::FindAnchor {
-                    number: self.latest_link,
-                    chapter,
-                    anchor,
-                },
-            }],
-            ..Response::default()
-        }
-    }
-
-    fn take_the_place_of_an_anchor(
-        &mut self,
-        number: LinkNumber,
-        place: Option<Place>,
-    ) -> Response {
-        if self.link_whose_anchor_is_awaited != Some(number) {
-            return Response::default();
-        }
-        self.link_whose_anchor_is_awaited = None;
-        match place {
-            Some(place) => self.jump_to_place(place),
-            None => {
-                self.show_that_the_link_has_no_target();
-                Response::default()
-            }
-        }
+        self.ask(Question::PlaceOfAnAnchor { chapter, anchor })
     }
 
     fn press_in_normal_mode(&mut self, key: Key) -> Response {
@@ -1498,17 +1461,13 @@ impl Session {
         count: Option<usize>,
         typed: &str,
     ) -> Result<Response, &'static str> {
-        self.percent_waiting_for_the_chapter_lengths = None;
         let repeats = count.unwrap_or(1);
         Ok(match command {
             Command::NextPage => self.turn(Direction::Forward, PageCount(repeats)),
             Command::PreviousPage => self.turn(Direction::Back, PageCount(repeats)),
             Command::Start | Command::End if count.is_some() => Response::default(),
-            Command::Start => self.jump_to(ChapterIndex(0), Landing::FIRST_PAGE),
-            Command::End => match self.last_chapter() {
-                Some(last_chapter) => self.jump_to(last_chapter, Landing::LAST_PAGE),
-                None => Response::default(),
-            },
+            Command::Start => self.jump_to_the_start_of(ChapterIndex(0)),
+            Command::End => self.jump_to_the_end_of_the_book(),
             Command::NextChapter => {
                 self.jump_to_another_chapter(Direction::Forward, ChapterCount(repeats))
             }
@@ -1821,21 +1780,10 @@ impl Session {
         response
     }
 
-    fn last_chapter(&self) -> Option<ChapterIndex> {
-        self.open_book
-            .as_ref()
-            .map(|open_book| ChapterIndex(open_book.book.chapter_count().saturating_sub(1)))
-    }
-
     fn leave_the_place_by_a_jump(&mut self) {
         if let Some(open_book) = &mut self.open_book {
             open_book.jump_list.leave(open_book.place);
         }
-    }
-
-    fn jump_to(&mut self, chapter: ChapterIndex, landing: Landing) -> Response {
-        self.leave_the_place_by_a_jump();
-        self.go_to(chapter, landing)
     }
 
     fn jump_to_place(&mut self, place: Place) -> Response {
@@ -1843,46 +1791,50 @@ impl Session {
         self.go_to_place(place)
     }
 
+    fn jump_to_the_start_of(&mut self, chapter: ChapterIndex) -> Response {
+        self.jump_to_place(Place {
+            chapter,
+            characters_from_chapter_start: CharacterCount(0),
+        })
+    }
+
+    fn jump_to_the_end_of_the_book(&mut self) -> Response {
+        let Some(open_book) = &self.open_book else {
+            return Response::default();
+        };
+        let after_the_last_chapter = ChapterIndex(open_book.book.chapter_count());
+        self.jump_to_the_start_of(after_the_last_chapter)
+    }
+
+    fn start_of_the_shown_page(&self) -> Option<Place> {
+        let open_book = self.open_book.as_ref()?;
+        Some(
+            open_book
+                .shown_page()
+                .map_or(open_book.place, |page| Place {
+                    chapter: page.chapter,
+                    characters_from_chapter_start: page.characters.start,
+                }),
+        )
+    }
+
     fn jump_to_another_chapter(
         &mut self,
         direction: Direction,
-        ChapterCount(chapters): ChapterCount,
+        chapters: ChapterCount,
     ) -> Response {
-        let (Some(open_book), Some(last_chapter)) = (&self.open_book, self.last_chapter()) else {
-            return Response::default();
-        };
-        let chapter = open_book
-            .shown
-            .as_ref()
-            .map_or(open_book.place.chapter, |shown| shown.index);
-        let chapters_to_pass = ChapterCount(chapters.saturating_sub(1));
-        match direction {
-            Direction::Forward if chapter < last_chapter => self.go_to(
-                ChapterIndex(chapter.0 + 1),
-                Landing::FirstPageChaptersFurther(chapters_to_pass),
-            ),
-            Direction::Back if chapter > ChapterIndex(0) => self.go_to(
-                ChapterIndex(chapter.0 - 1),
-                Landing::FirstPageChaptersBack(chapters_to_pass),
-            ),
-            Direction::Forward | Direction::Back => Response::default(),
+        match self.start_of_the_shown_page() {
+            Some(from) => self.ask(Question::FirstPageSomeChaptersAway {
+                from,
+                chapters,
+                direction,
+            }),
+            None => Response::default(),
         }
     }
 
     fn jump_to_percent(&mut self, percent: Percent) -> Response {
-        let Some(open_book) = &self.open_book else {
-            return Response::default();
-        };
-        match &open_book.measured {
-            Some(measured) => {
-                let place = measured.chapter_lengths.place_at(percent);
-                self.jump_to_place(place)
-            }
-            None => {
-                self.percent_waiting_for_the_chapter_lengths = Some(percent);
-                Response::default()
-            }
-        }
+        self.ask(Question::PlaceAt(percent))
     }
 
     fn go_through_the_jump_list(
@@ -1899,45 +1851,17 @@ impl Session {
         }
     }
 
-    fn go_to_place(&mut self, place: Place) -> Response {
-        let Some(last_chapter) = self.last_chapter() else {
-            return Response::default();
-        };
+    pub(crate) fn go_to_place(&mut self, place: Place) -> Response {
         let Some(open_book) = &mut self.open_book else {
             return Response::default();
         };
-        if place.chapter > last_chapter {
-            return self.go_to(last_chapter, Landing::LAST_PAGE);
+        let is_the_place_in_the_book = place.chapter.0 < open_book.book.chapter_count();
+        if is_the_place_in_the_book {
+            open_book.place = place;
+            open_book.is_place_or_a_mark_unsaved = true;
         }
-        open_book.place = place;
-        open_book.is_place_or_a_mark_unsaved = true;
-        self.go_to(
-            place.chapter,
-            Landing::PageHolding(place.characters_from_chapter_start),
-        )
-    }
-
-    fn go_to(&mut self, chapter: ChapterIndex, landing: Landing) -> Response {
-        let Some(open_book) = &mut self.open_book else {
-            return Response::default();
-        };
-        let is_a_page_awaited = self.is_layout_running || self.awaited_question.is_some();
-        if !is_a_page_awaited
-            && let Some(shown) = &mut open_book.shown
-            && shown.index == chapter
-        {
-            shown.page = landing.page_among(&shown.pages);
-            if let Some(visual_mode) = &mut self.visual_mode {
-                visual_mode.rest_in(shown);
-            }
-            open_book.rest_on_the_shown_page();
-            return Response::default();
-        }
-        self.generation = self.generation.next();
-        self.is_layout_running = false;
-        self.is_text_size_newer_than_the_running_layout = false;
         self.awaited_question = None;
-        self.start_layout(chapter, landing)
+        self.ask(Question::PageHolding(place))
     }
 
     pub fn pictures(&self) -> Option<Pictures> {
@@ -1981,8 +1905,8 @@ impl Session {
         }
     }
 
-    fn is_a_page_awaited(&self) -> bool {
-        self.is_layout_running || self.awaited_question.is_some()
+    pub(crate) fn is_a_page_awaited(&self) -> bool {
+        self.awaited_question.is_some()
     }
 
     fn turn(&mut self, direction: Direction, pages: PageCount) -> Response {
@@ -2008,22 +1932,53 @@ impl Session {
     }
 
     fn ask(&mut self, question: Question) -> Response {
-        let Some(open_book) = &self.open_book else {
+        let Some(open_book) = &mut self.open_book else {
             return Response::default();
         };
         let laid_out_book = &open_book.laid_out_book;
-        let place = match question {
-            Question::PageHolding(place) => Answer::Ready(place),
+        let place_of_the_page = match &question {
+            Question::PageOfThePlace => Answer::Ready(open_book.place),
+            Question::PageHolding(place) => Answer::Ready(*place),
             Question::PageSomePagesAway {
                 from,
                 pages,
                 direction,
-            } => match laid_out_book.place_pages_away(from, pages, direction) {
-                Answer::Ready(place) if place == from => return Response::default(),
+            } => match laid_out_book.place_pages_away(*from, *pages, *direction) {
+                Answer::Ready(place) if place == *from => return self.stay_on_the_place(),
                 answer => answer,
             },
+            Question::FirstPageSomeChaptersAway {
+                from,
+                chapters,
+                direction,
+            } => match laid_out_book.place_chapters_away(*from, *chapters, *direction) {
+                Answer::Ready(place) if place.chapter == from.chapter => {
+                    return self.stay_on_the_place();
+                }
+                Answer::Ready(place) => return self.jump_to_place(place),
+                Answer::NotYet => Answer::NotYet,
+            },
+            Question::PlaceOfAnAnchor { chapter, anchor } => {
+                match laid_out_book.place_of_anchor(*chapter, anchor) {
+                    Answer::Ready(Some(place)) => return self.jump_to_place(place),
+                    Answer::Ready(None) => {
+                        self.show_that_the_link_has_no_target();
+                        return self.stay_on_the_place();
+                    }
+                    Answer::NotYet => Answer::NotYet,
+                }
+            }
+            Question::PlaceAt(percent) => match laid_out_book.chapter_lengths() {
+                Answer::Ready(chapter_lengths) => {
+                    let chapter_lengths = ChapterLengths(chapter_lengths);
+                    let place = chapter_lengths.place_at(*percent);
+                    open_book.chapter_lengths = Some(chapter_lengths);
+                    return self.jump_to_place(place);
+                }
+                Answer::NotYet => Answer::NotYet,
+            },
         };
-        let page = match place {
+        let page = match place_of_the_page {
             Answer::Ready(place) => laid_out_book.page_holding(place),
             Answer::NotYet => Answer::NotYet,
         };
@@ -2037,7 +1992,7 @@ impl Session {
         };
         match laid_out_book.pages_of(page.chapter) {
             Answer::Ready(Ok(pages_of_its_chapter)) => {
-                self.show(&page, pages_of_its_chapter, question);
+                self.show(&page, pages_of_its_chapter, &question);
             }
             Answer::Ready(Err(NoSuchChapter)) => {}
             Answer::NotYet => self.awaited_question = Some(question),
@@ -2045,12 +2000,27 @@ impl Session {
         Response::default()
     }
 
-    fn show(&mut self, page: &PageOfTheBook, pages_of_its_chapter: Arc<[Page]>, asked: Question) {
+    fn stay_on_the_place(&mut self) -> Response {
+        if let Some(visual_mode) = &mut self.visual_mode {
+            visual_mode.stay_in_the_shown_chapter();
+        }
+        self.show_the_owed_page()
+    }
+
+    fn show_the_owed_page(&mut self) -> Response {
+        match &self.open_book {
+            Some(_) if self.is_the_page_of_the_place_owed => self.ask(Question::PageOfThePlace),
+            _ => Response::default(),
+        }
+    }
+
+    fn show(&mut self, page: &PageOfTheBook, pages_of_its_chapter: Arc<[Page]>, asked: &Question) {
         let Some(open_book) = &mut self.open_book else {
             return;
         };
         self.link_labels = None;
         self.behind_the_open_book_until_it_has_a_page = None;
+        self.is_the_page_of_the_place_owed = false;
         let index_of_the_page = page_holding(&pages_of_its_chapter, page.characters.start);
         let shown = open_book.shown.insert(ShownChapter {
             index: page.chapter,
@@ -2062,8 +2032,12 @@ impl Session {
         }
         let has_the_cursor_chosen_another_page = shown.page != index_of_the_page;
         let is_the_place_on_the_page = match asked {
-            Question::PageHolding(place) => place.chapter == page.chapter,
-            Question::PageSomePagesAway { .. } => false,
+            Question::PageOfThePlace => open_book.place.chapter == page.chapter,
+            Question::PageHolding(_)
+            | Question::PageSomePagesAway { .. }
+            | Question::FirstPageSomeChaptersAway { .. }
+            | Question::PlaceOfAnAnchor { .. }
+            | Question::PlaceAt(_) => false,
         };
         if !is_the_place_on_the_page || has_the_cursor_chosen_another_page {
             open_book.rest_on_the_shown_page();
@@ -2105,10 +2079,6 @@ impl Session {
         }
         self.text_size = text_size;
         self.is_text_size_or_theme_unsaved = true;
-        if self.is_layout_running {
-            self.is_text_size_newer_than_the_running_layout = true;
-            return Response::default();
-        }
         self.lay_out_again()
     }
 
@@ -2122,9 +2092,6 @@ impl Session {
     }
 
     fn lay_out_again(&mut self) -> Response {
-        self.generation = self.generation.next();
-        self.is_layout_running = false;
-        self.is_text_size_newer_than_the_running_layout = false;
         if let Some(visual_mode) = &mut self.visual_mode {
             visual_mode.stay_in_the_shown_chapter();
         }
@@ -2136,9 +2103,9 @@ impl Session {
             return Response::default();
         };
         open_book.laid_out_book.lay_out_for(settings);
-        let mut response = self.ask(Question::PageHolding(open_book.place));
-        response.jobs.extend(self.start_measuring());
-        response
+        self.is_the_page_of_the_place_owed = true;
+        self.take_the_chapter_lengths_when_ready();
+        self.ask(Question::PageOfThePlace)
     }
 
     fn layout_settings(&self) -> Option<LayoutSettings> {
@@ -2168,48 +2135,12 @@ impl Session {
         })
     }
 
-    fn start_measuring(&mut self) -> Option<Job> {
-        let settings = self.layout_settings()?;
-        let open_book = self.open_book.as_ref()?;
-        let is_measured = open_book
-            .measured
-            .as_ref()
-            .is_some_and(|measured| measured.settings == settings);
-        if is_measured || self.is_measuring_running {
-            return None;
+    fn take_the_chapter_lengths_when_ready(&mut self) {
+        if let Some(open_book) = &mut self.open_book
+            && let Answer::Ready(chapter_lengths) = open_book.laid_out_book.chapter_lengths()
+        {
+            open_book.chapter_lengths = Some(ChapterLengths(chapter_lengths));
         }
-        self.is_measuring_running = true;
-        Some(Job {
-            book: open_book.book.clone(),
-            settings,
-            work: Work::MeasureEveryChapter,
-        })
-    }
-
-    fn take_chapter_lengths(
-        &mut self,
-        measured_book: &Arc<Book>,
-        settings: LayoutSettings,
-        chapter_lengths: ChapterLengths,
-    ) -> Response {
-        let Some(open_book) = self
-            .open_book
-            .as_mut()
-            .filter(|open_book| Arc::ptr_eq(&open_book.book, measured_book))
-        else {
-            return Response::default();
-        };
-        self.is_measuring_running = false;
-        open_book.measured = Some(MeasuredBook {
-            settings,
-            chapter_lengths,
-        });
-        let mut response = match self.percent_waiting_for_the_chapter_lengths.take() {
-            Some(percent) => self.jump_to_percent(percent),
-            None => Response::default(),
-        };
-        response.jobs.extend(self.start_measuring());
-        response
     }
 
     fn write_saved_state(&mut self, now: Time) {
@@ -2244,54 +2175,13 @@ impl Session {
         self.write_due = None;
     }
 
-    fn start_layout(&mut self, chapter: ChapterIndex, landing: Landing) -> Response {
-        let Some(settings) = self.layout_settings() else {
-            return Response::default();
-        };
-        let Some(open_book) = &self.open_book else {
-            return Response::default();
-        };
-        if self.is_a_page_awaited() {
-            return Response::default();
-        }
-        self.is_layout_running = true;
-        Response {
-            jobs: vec![Job {
-                book: open_book.book.clone(),
-                settings,
-                work: Work::LayOutChapter {
-                    chapter,
-                    landing,
-                    generation: self.generation,
-                },
-            }],
-            ..Response::default()
-        }
-    }
-
     fn take(&mut self, result: WorkResult) -> Response {
         match result.finished {
-            Finished::LaidOutChapter(laid_out_chapter) => self.take_chapter(laid_out_chapter),
-            Finished::FoundThatEveryChapterIsEmpty { generation } => {
-                if generation != self.generation {
-                    return Response::default();
-                }
-                self.is_layout_running = false;
-                self.leave_the_empty_book()
-            }
-            Finished::MeasuredEveryChapter {
-                book,
-                settings,
-                lengths,
-            } => self.take_chapter_lengths(&book, settings, lengths),
             Finished::Searched {
                 number,
                 matches,
                 searched_chapters,
             } => self.take_matches(number, matches, searched_chapters),
-            Finished::LookedForAnchor { number, place } => {
-                self.take_the_place_of_an_anchor(number, place)
-            }
             Finished::CopiedText(text) => Response {
                 text_to_copy: Some(text).filter(|text| !text.is_empty()),
                 ..Response::default()
@@ -2306,55 +2196,6 @@ impl Session {
                 character_of_the_press_and_character_dragged_to,
             ),
         }
-    }
-
-    fn take_chapter(&mut self, result: LaidOutChapter) -> Response {
-        if result.generation != self.generation {
-            return Response::default();
-        }
-        let Some(open_book) = &mut self.open_book else {
-            return Response::default();
-        };
-        self.is_layout_running = false;
-        let is_the_chapter_shown = open_book
-            .shown
-            .as_ref()
-            .is_some_and(|shown| shown.index == result.chapter);
-        let is_the_cursor_to_land_in_another_chapter = self
-            .visual_mode
-            .as_ref()
-            .is_some_and(VisualMode::is_to_land_in_another_chapter);
-        let is_a_jump_to_another_chapter = result.landing.is_a_jump_to_another_chapter();
-        let is_no_other_chapter_found = is_the_chapter_shown
-            && (is_a_jump_to_another_chapter || is_the_cursor_to_land_in_another_chapter);
-        if is_no_other_chapter_found {
-            if let Some(visual_mode) = &mut self.visual_mode {
-                visual_mode.stay_in_the_shown_chapter();
-            }
-            if self.is_text_size_newer_than_the_running_layout {
-                return self.lay_out_again();
-            }
-            return Response::default();
-        }
-        if is_a_jump_to_another_chapter {
-            open_book.jump_list.leave(open_book.place);
-        }
-        self.link_labels = None;
-        self.behind_the_open_book_until_it_has_a_page = None;
-        let page = result.landing.page_among(&result.pages);
-        let shown = open_book.shown.insert(ShownChapter {
-            index: result.chapter,
-            pages: result.pages.into(),
-            page,
-        });
-        if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.rest_in(shown);
-        }
-        open_book.rest_on_the_shown_page();
-        if self.is_text_size_newer_than_the_running_layout {
-            return self.lay_out_again();
-        }
-        Response::default()
     }
 }
 

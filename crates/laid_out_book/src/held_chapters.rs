@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use content::{Chapter, ChapterIndex, CharacterCount, Column, Place};
+use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Column, Place};
 use layout::{Page, page_holding};
 
 use crate::widths_of_words::WidthsOfWords;
-use crate::{Answer, Direction, PageCount, SettingsOfTheLayout};
+use crate::{Answer, ChapterCount, Direction, PageCount, SettingsOfTheLayout};
 
 pub(crate) struct NotLaidOutYet {
     chapter: ChapterIndex,
@@ -22,7 +22,10 @@ pub(crate) struct ContentForAColumn {
 enum Pages {
     NotLaidOut,
     InWork,
-    LaidOut(Arc<[Page]>),
+    LaidOut {
+        pages: Arc<[Page]>,
+        length: CharacterCount,
+    },
 }
 
 struct HeldChapter {
@@ -61,6 +64,7 @@ pub(crate) struct LaidOutChapter {
     pub(crate) number_of_the_settings: NumberOfTheSettings,
     pub(crate) content: ContentForAColumn,
     pub(crate) pages: Vec<Page>,
+    pub(crate) length: CharacterCount,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,7 +131,7 @@ impl HeldChapters {
         match self.chapters.get(asked_for).map(|chapter| &chapter.pages) {
             Some(Pages::NotLaidOut) => return Some(asked_for),
             Some(Pages::InWork) => return None,
-            Some(Pages::LaidOut(_)) | None => {}
+            Some(Pages::LaidOut { .. }) | None => {}
         }
         (0..self.chapters.len())
             .flat_map(|distance| {
@@ -171,7 +175,10 @@ impl HeldChapters {
             return Holding::DroppedAsLaidOutForOtherSettings;
         };
         held.content = Some(laid_out.content);
-        held.pages = Pages::LaidOut(laid_out.pages.into());
+        held.pages = Pages::LaidOut {
+            pages: laid_out.pages.into(),
+            length: laid_out.length,
+        };
         Holding::Held
     }
 
@@ -191,7 +198,7 @@ impl HeldChapters {
 
     pub(crate) fn pages_of(&self, chapter: ChapterIndex) -> Result<Arc<[Page]>, NotLaidOutYet> {
         match self.chapters.get(chapter.0).map(|held| &held.pages) {
-            Some(Pages::LaidOut(pages)) => Ok(pages.clone()),
+            Some(Pages::LaidOut { pages, .. }) => Ok(pages.clone()),
             Some(Pages::NotLaidOut | Pages::InWork) => Err(NotLaidOutYet { chapter }),
             None => Ok(Arc::from([])),
         }
@@ -297,5 +304,73 @@ impl HeldChapters {
             chapter: page.chapter,
             characters_from_chapter_start: page.start(),
         })
+    }
+
+    pub(crate) fn place_chapters_away(
+        &self,
+        place: Place,
+        ChapterCount(chapters): ChapterCount,
+        direction: Direction,
+    ) -> Result<Place, NotLaidOutYet> {
+        let mut first_page_of_the_chapter_reached = None;
+        let mut chapter = place.chapter;
+        for _ in 0..chapters {
+            let Some(mut page) =
+                self.page_of_the_next_chapter_that_shows_something(chapter, direction)?
+            else {
+                break;
+            };
+            page.index_in_the_chapter = 0;
+            chapter = page.chapter;
+            first_page_of_the_chapter_reached = Some(page);
+        }
+        Ok(
+            first_page_of_the_chapter_reached.map_or(place, |page| Place {
+                chapter: page.chapter,
+                characters_from_chapter_start: page.start(),
+            }),
+        )
+    }
+
+    pub(crate) fn place_of_anchor(
+        &self,
+        chapter: ChapterIndex,
+        anchor: &AnchorName,
+    ) -> Result<Option<Place>, NotLaidOutYet> {
+        let start_of_the_chapter = Place {
+            chapter,
+            characters_from_chapter_start: CharacterCount(0),
+        };
+        let Some(held) = self.chapters.get(chapter.0) else {
+            return Ok(Some(start_of_the_chapter));
+        };
+        if !matches!(held.pages, Pages::LaidOut { .. }) {
+            return Err(NotLaidOutYet { chapter });
+        }
+        let content_that_can_be_read = held
+            .content
+            .as_ref()
+            .and_then(|content| content.chapter.as_ref());
+        let Some(content) = content_that_can_be_read else {
+            return Ok(Some(start_of_the_chapter));
+        };
+        Ok(content
+            .anchors
+            .iter()
+            .find(|anchor_of_the_chapter| anchor_of_the_chapter.name == *anchor)
+            .map(|anchor_of_the_chapter| Place {
+                chapter,
+                characters_from_chapter_start: anchor_of_the_chapter.characters_from_chapter_start,
+            }))
+    }
+
+    pub(crate) fn chapter_lengths(&self) -> Option<Vec<CharacterCount>> {
+        self.chapters
+            .iter()
+            .map(|held| match held.pages {
+                Pages::LaidOut { length, .. } => Some(length),
+                Pages::NotLaidOut | Pages::InWork => None,
+            })
+            .collect()
     }
 }

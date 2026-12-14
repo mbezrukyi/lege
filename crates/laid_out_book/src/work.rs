@@ -2,7 +2,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use layout::{Measurer, Page, column_of_window, lay_out, lay_out_notice};
+use content::CharacterCount;
+
+use layout::{Measurer, Page, column_of_window, lay_out, lay_out_notice, length_of};
 
 use crate::held_chapters::{ContentForAColumn, Holding, LaidOutChapter};
 use crate::{FontFamiliesOfThePage, Shared, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ};
@@ -133,11 +135,16 @@ impl Work {
             };
             (content_that_cannot_be_read, pages_of_the_notice())
         });
+        let length = content
+            .chapter
+            .as_deref()
+            .map_or(CharacterCount(0), length_of);
         let holding = self.shared.held_chapters().hold(LaidOutChapter {
             chapter: to_lay_out.chapter,
             number_of_the_settings: to_lay_out.number_of_the_settings,
             content,
             pages,
+            length,
         });
         if did_the_layout_panic {
             self.measurer = None;
