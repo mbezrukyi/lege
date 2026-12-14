@@ -1,6 +1,6 @@
 build_folder := `cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/'`
 build_folder_of_the_commit := build_folder + "/compare"
-scenarios := "cargo run --quiet --release --package lege --example scenarios --"
+scenarios := "cargo run --quiet --release --package scenarios --"
 
 check:
     cargo fmt --check
