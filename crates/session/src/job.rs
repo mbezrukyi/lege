@@ -6,8 +6,6 @@ use std::ops::Range;
 
 use layout::{Measurer, PageSettings, Pixels, Word, character_at, column_of_window, texts_of};
 
-use crate::search::{Match, SearchNumber, SearchedText};
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) struct DragNumber(u64);
 
@@ -43,13 +41,6 @@ pub struct Job {
 }
 
 pub(crate) enum Work {
-    Search {
-        number: SearchNumber,
-        text: SearchedText,
-        first_chapter: ChapterIndex,
-        chapters_to_search: usize,
-        stop: StopOfSearch,
-    },
     CopyText {
         selected: Range<Place>,
     },
@@ -61,22 +52,11 @@ pub(crate) enum Work {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StopOfSearch {
-    AfterTheChapterWithAMatchFrom(Place),
-    AfterTheLastChapter,
-}
-
 pub struct WorkResult {
     pub(crate) finished: Finished,
 }
 
 pub(crate) enum Finished {
-    Searched {
-        number: SearchNumber,
-        matches: Vec<Match>,
-        searched_chapters: usize,
-    },
     CopiedText(String),
     FoundTheEndsOfADrag {
         number: DragNumber,
@@ -95,41 +75,6 @@ impl Job {
     pub fn run(self, measurer: &dyn Measurer) -> WorkResult {
         let column = self.settings.column(measurer);
         let finished = match self.work {
-            Work::Search {
-                number,
-                text,
-                first_chapter,
-                chapters_to_search,
-                stop,
-            } => {
-                let chapter_count = self.book.chapter_count();
-                let mut matches = Vec::new();
-                let mut searched_chapters = 0;
-                while searched_chapters < chapters_to_search.min(chapter_count) {
-                    let chapter =
-                        ChapterIndex((first_chapter.0 + searched_chapters) % chapter_count);
-                    searched_chapters += 1;
-                    let Ok(content) = self.book.chapter(chapter, column) else {
-                        continue;
-                    };
-                    let matches_of_chapter = text.matches_in(chapter, &texts_of(&content));
-                    let is_stop_reached = match stop {
-                        StopOfSearch::AfterTheChapterWithAMatchFrom(place) => matches_of_chapter
-                            .iter()
-                            .any(|found| found.place() >= place),
-                        StopOfSearch::AfterTheLastChapter => false,
-                    };
-                    matches.extend(matches_of_chapter);
-                    if is_stop_reached {
-                        break;
-                    }
-                }
-                Finished::Searched {
-                    number,
-                    matches,
-                    searched_chapters,
-                }
-            }
             Work::CopyText { selected } => {
                 let mut copied_blocks: Vec<String> = Vec::new();
                 for index in selected.start.chapter.0..=selected.end.chapter.0 {

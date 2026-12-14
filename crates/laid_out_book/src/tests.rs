@@ -10,11 +10,12 @@ use book::Book;
 use content::{AnchorName, ChapterIndex, CharacterCount, Place};
 use layout::{FixedWidthMeasurer, Measurer, PageSettings, Pixels, TextStyle};
 
-use crate::held_chapters::HeldChapters;
+use crate::held_chapters::{HeldChapters, Piece};
 use crate::{
     Answer, ByHand, ChapterCount, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage,
-    LaidOutBook, NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, SettingsOfTheLayout, Signal,
-    Threads, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ, WorkOfLaidOutBooks,
+    LaidOutBook, MatchesSoFar, NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork,
+    SettingsOfTheLayout, Signal, Threads, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
+    WorkOfLaidOutBooks,
 };
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
@@ -437,10 +438,12 @@ fn no_other_chapter_is_given_out_while_the_chapter_asked_for_is_in_work() {
     held_chapters.lay_out_for(settings_with(TEXT_SIZE));
     let asked_for = held_chapters.pages_of(ChapterIndex(1));
     assert_eq!(held_chapters.answer(asked_for), Answer::NotYet);
-    let given_out = held_chapters.take_the_next_chapter_to_lay_out().unwrap();
+    let Some(Piece::LayOut(given_out)) = held_chapters.take_the_next_piece_of_work() else {
+        panic!("the chapter asked for is not given out");
+    };
     assert_eq!(given_out.chapter, ChapterIndex(1));
-    assert!(held_chapters.take_the_next_chapter_to_lay_out().is_none());
-    assert!(!held_chapters.has_a_chapter_to_lay_out());
+    assert!(held_chapters.take_the_next_piece_of_work().is_none());
+    assert!(!held_chapters.has_a_piece_of_work());
 }
 
 const PATIENCE_FOR_A_WORKER: Duration = Duration::from_secs(5);
@@ -692,4 +695,117 @@ fn asking_for_the_chapter_lengths_does_not_change_which_chapter_is_laid_out_firs
     assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
     assert!(book.is_laid_out(2));
     assert!(!book.is_laid_out(0));
+}
+
+fn chapters_with_a_match(so_far: &MatchesSoFar) -> Vec<usize> {
+    let mut chapters: Vec<usize> = so_far.matches.iter().map(|found| found.chapter.0).collect();
+    chapters.dedup();
+    chapters
+}
+
+#[test]
+fn the_matches_of_a_search_grow_with_each_piece_of_work_from_the_place_first() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let signals_of_the_layout = book.raised_signals();
+    let from = start_of(1);
+    let none_yet = book.laid_out_book.matches_of("the", from);
+    assert!(none_yet.matches.is_empty());
+    assert!(!none_yet.is_the_whole_book_searched);
+
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    let of_the_chapter_of_the_place = book.laid_out_book.matches_of("the", from);
+    assert_eq!(chapters_with_a_match(&of_the_chapter_of_the_place), [1]);
+    assert!(!of_the_chapter_of_the_place.is_the_whole_book_searched);
+
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    let to_the_end_of_the_book = book.laid_out_book.matches_of("the", from);
+    assert_eq!(chapters_with_a_match(&to_the_end_of_the_book), [1, 2]);
+    assert!(!to_the_end_of_the_book.is_the_whole_book_searched);
+
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    let of_the_whole_book = book.laid_out_book.matches_of("the", from);
+    assert_eq!(chapters_with_a_match(&of_the_whole_book), [0, 1, 2]);
+    assert!(to_the_end_of_the_book.matches.len() < of_the_whole_book.matches.len());
+    assert!(of_the_whole_book.is_the_whole_book_searched);
+    assert!(
+        of_the_whole_book
+            .matches
+            .is_sorted_by_key(|found| found.place())
+    );
+
+    assert_eq!(book.raised_signals() - signals_of_the_layout, 3);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::NoneToDo);
+}
+
+#[test]
+fn a_text_that_the_book_does_not_hold_has_no_match_once_the_whole_book_is_searched() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    book.laid_out_book.matches_of("Jabberwock", start_of(0));
+    book.do_all_the_work();
+    let so_far = book.laid_out_book.matches_of("Jabberwock", start_of(0));
+    assert!(so_far.matches.is_empty());
+    assert!(so_far.is_the_whole_book_searched);
+}
+
+#[test]
+fn a_search_for_another_text_replaces_the_one_in_work() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    book.laid_out_book.matches_of("quay", start_of(0));
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    let none_yet = book.laid_out_book.matches_of("island", start_of(0));
+    assert!(none_yet.matches.is_empty());
+    assert!(!none_yet.is_the_whole_book_searched);
+    book.do_all_the_work();
+    let of_the_whole_book = book.laid_out_book.matches_of("island", start_of(0));
+    assert_eq!(chapters_with_a_match(&of_the_whole_book), [2]);
+    assert_eq!(of_the_whole_book.matches.len(), 2);
+}
+
+#[test]
+fn a_search_reads_a_chapter_that_is_not_laid_out_after_the_chapter_asked_for_is() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    assert!(matches!(
+        book.laid_out_book.page_holding(start_of(0)),
+        Answer::NotYet
+    ));
+    book.laid_out_book.matches_of("island", start_of(2));
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert!(book.is_laid_out(0));
+    assert!(
+        book.laid_out_book
+            .matches_of("island", start_of(2))
+            .matches
+            .is_empty()
+    );
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert_eq!(
+        book.laid_out_book
+            .matches_of("island", start_of(2))
+            .matches
+            .len(),
+        2
+    );
+    assert!(!book.is_laid_out(2));
+}
+
+#[test]
+fn a_search_waits_for_the_settings_of_the_layout() {
+    let book = BookByHand::open("three-chapters");
+    let so_far = book.laid_out_book.matches_of("quay", start_of(0));
+    assert!(!so_far.is_the_whole_book_searched);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::NoneToDo);
+    book.lay_out_whole_for(settings_with(TEXT_SIZE));
+    let of_the_whole_book = book.laid_out_book.matches_of("quay", start_of(0));
+    assert_eq!(of_the_whole_book.matches.len(), 16);
+    assert!(of_the_whole_book.is_the_whole_book_searched);
+}
+
+#[test]
+fn a_text_of_no_characters_is_searched_at_once_with_no_match() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let so_far = book.laid_out_book.matches_of("", start_of(0));
+    assert!(so_far.matches.is_empty());
+    assert!(so_far.is_the_whole_book_searched);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::NoneToDo);
 }

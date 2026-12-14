@@ -12,7 +12,6 @@ mod mark;
 mod narrowed_rows;
 mod recent_books;
 mod saved_state;
-mod search;
 mod shown_box;
 mod shown_text;
 mod typed_command;
@@ -32,7 +31,7 @@ use laid_out_book::{
     PageOfTheBook, SettingsOfTheLayout,
 };
 pub use laid_out_book::{
-    ByHand, FontFamiliesOfThePage, PieceOfWork, Signal, Threads, WorkOfLaidOutBooks, Workers,
+    ByHand, FontFamiliesOfThePage, Match, PieceOfWork, Signal, Threads, WorkOfLaidOutBooks, Workers,
 };
 use layout::{Page, PageSettings, Pixels, link_at, page_holding};
 
@@ -49,7 +48,7 @@ pub use config::{
 };
 use file_picker::{FilePicker, folder_to_start_in};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
-use job::{DragNumber, Finished, LayoutSettings, StopOfSearch, Work};
+use job::{DragNumber, Finished, LayoutSettings};
 pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
 use keys_box::ListedKeys;
@@ -62,8 +61,6 @@ pub use narrowed_rows::Narrowing;
 use recent_books::RecentBooks;
 pub use recent_books::{RecentBookRow, RecentBooksBox, StateMark};
 use saved_state::{ForAllBooks, SavedBook, SavedState};
-pub use search::Match;
-use search::{SearchNumber, SearchedText};
 use serde::{Deserialize, Serialize};
 pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
 use shown_box::{MarksOnTheStrip, entry_holding};
@@ -302,15 +299,13 @@ struct OpenBook {
 
 struct Search {
     typed: String,
-    text: SearchedText,
-    number: SearchNumber,
-    matches: Vec<Match>,
+    text: String,
+    started_from: Place,
+    matches: Arc<[Match]>,
+    is_the_whole_book_searched: bool,
     current: Option<usize>,
     are_matches_marked: bool,
-    started_from: Place,
     is_first_match_awaited: bool,
-    next_chapter: ChapterIndex,
-    chapters_left: usize,
 }
 
 struct ShownPage {
@@ -378,7 +373,6 @@ pub struct Session {
     latest_drag_shown: Option<DragNumber>,
     is_position_box_shown: bool,
     is_match_count_shown: bool,
-    latest_search: SearchNumber,
     digits_of_the_count: String,
     pending_keys: Vec<Key>,
     pending_key_and_count: String,
@@ -571,7 +565,6 @@ impl Session {
             latest_drag_shown: None,
             is_position_box_shown: false,
             is_match_count_shown: false,
-            latest_search: SearchNumber::default(),
             digits_of_the_count: String::new(),
             pending_keys: Vec::new(),
             pending_key_and_count: String::new(),
@@ -729,10 +722,10 @@ impl Session {
             Event::WorkFinished(result) => self.take(result),
             Event::LaidOutBookHasSomethingNew => {
                 self.take_the_chapter_lengths_when_ready();
-                match self.awaited_question.take() {
-                    Some(question) => self.ask(question),
-                    None => Response::default(),
+                if let Some(question) = self.awaited_question.take() {
+                    self.ask(question);
                 }
+                self.take_the_matches_so_far()
             }
             Event::Wake => {
                 if self.write_due.is_some_and(|due| due <= now.monotonic) {
@@ -1583,114 +1576,76 @@ impl Session {
     }
 
     fn start_search(&mut self, text: &str, typed: &str) -> Response {
-        let Some(text) = SearchedText::of(text) else {
+        if text.is_empty() {
             return Response::default();
-        };
-        let Some(settings) = self.layout_settings() else {
-            return Response::default();
-        };
+        }
         let Some(open_book) = &mut self.open_book else {
             return Response::default();
         };
-        self.latest_search = self.latest_search.next();
-        let chapter_count = open_book.book.chapter_count();
-        let place = self
-            .visual_mode
-            .as_ref()
-            .map_or(open_book.place, VisualMode::cursor);
         open_book.search = Some(Search {
             typed: typed.to_string(),
-            text: text.clone(),
-            number: self.latest_search,
-            matches: Vec::new(),
+            text: text.to_string(),
+            started_from: self
+                .visual_mode
+                .as_ref()
+                .map_or(open_book.place, VisualMode::cursor),
+            matches: Arc::from([]),
+            is_the_whole_book_searched: false,
             current: None,
             are_matches_marked: true,
-            started_from: place,
             is_first_match_awaited: true,
-            next_chapter: place.chapter,
-            chapters_left: chapter_count,
         });
-        Response {
-            jobs: vec![Job {
-                book: open_book.book.clone(),
-                settings,
-                work: Work::Search {
-                    number: self.latest_search,
-                    text,
-                    first_chapter: place.chapter,
-                    chapters_to_search: chapter_count,
-                    stop: StopOfSearch::AfterTheChapterWithAMatchFrom(place),
-                },
-            }],
-            ..Response::default()
-        }
+        self.take_the_matches_so_far()
     }
 
-    fn take_matches(
-        &mut self,
-        number: SearchNumber,
-        matches: Vec<Match>,
-        searched_chapters: usize,
-    ) -> Response {
-        let settings = self.layout_settings();
+    fn take_the_matches_so_far(&mut self) -> Response {
         let Some(open_book) = &mut self.open_book else {
             return Response::default();
         };
         let Some(search) = open_book
             .search
             .as_mut()
-            .filter(|search| search.number == number)
+            .filter(|search| !search.is_the_whole_book_searched)
         else {
             return Response::default();
         };
-        let chapter_count = open_book.book.chapter_count();
-        let current = search
+        let so_far = open_book
+            .laid_out_book
+            .matches_of(&search.text, search.started_from);
+        let place_of_the_current_match = search
             .current
-            .and_then(|current| search.matches.get(current).cloned());
-        search.matches.extend(matches);
-        search.matches.sort_by_key(Match::place);
-        search.current =
-            current.and_then(|current| search.matches.iter().position(|found| *found == current));
-        search.chapters_left = search.chapters_left.saturating_sub(searched_chapters);
-        search.next_chapter =
-            ChapterIndex((search.next_chapter.0 + searched_chapters) % chapter_count.max(1));
-        let is_whole_book_searched = search.chapters_left == 0 || searched_chapters == 0;
-        let job_for_the_rest = match settings {
-            Some(settings) if !is_whole_book_searched => Some(Job {
-                book: open_book.book.clone(),
-                settings,
-                work: Work::Search {
-                    number,
-                    text: search.text.clone(),
-                    first_chapter: search.next_chapter,
-                    chapters_to_search: search.chapters_left,
-                    stop: StopOfSearch::AfterTheLastChapter,
-                },
-            }),
-            _ => None,
-        };
-        let mut match_to_show = None;
-        if search.is_first_match_awaited {
-            let started_from = search.started_from;
-            match_to_show = search
+            .and_then(|current| search.matches.get(current))
+            .map(Match::place);
+        search.matches = so_far.matches;
+        search.is_the_whole_book_searched = so_far.is_the_whole_book_searched;
+        search.current = place_of_the_current_match.and_then(|place| {
+            search
                 .matches
-                .iter()
-                .position(|found| found.place() >= started_from)
-                .or((is_whole_book_searched && !search.matches.is_empty()).then_some(0));
-            if is_whole_book_searched && search.matches.is_empty() {
-                search.is_first_match_awaited = false;
-                self.error = Some(ShownError {
-                    typed: Some(search.typed.clone()),
-                    reason: WORDS_FOR_A_SEARCH_WITH_NO_MATCH.into(),
-                });
-            }
+                .binary_search_by_key(&place, Match::place)
+                .ok()
+        });
+        if !search.is_first_match_awaited {
+            return Response::default();
         }
-        let mut response = match match_to_show {
+        let started_from = search.started_from;
+        let first_match_of_the_book =
+            (search.is_the_whole_book_searched && !search.matches.is_empty()).then_some(0);
+        let match_to_show = search
+            .matches
+            .iter()
+            .position(|found| found.place() >= started_from)
+            .or(first_match_of_the_book);
+        if search.is_the_whole_book_searched && search.matches.is_empty() {
+            search.is_first_match_awaited = false;
+            self.error = Some(ShownError {
+                typed: Some(search.typed.clone()),
+                reason: WORDS_FOR_A_SEARCH_WITH_NO_MATCH.into(),
+            });
+        }
+        match match_to_show {
             Some(index) => self.show_match(index),
             None => Response::default(),
-        };
-        response.jobs.extend(job_for_the_rest);
-        response
+        }
     }
 
     fn show_match(&mut self, index: usize) -> Response {
@@ -2177,11 +2132,6 @@ impl Session {
 
     fn take(&mut self, result: WorkResult) -> Response {
         match result.finished {
-            Finished::Searched {
-                number,
-                matches,
-                searched_chapters,
-            } => self.take_matches(number, matches, searched_chapters),
             Finished::CopiedText(text) => Response {
                 text_to_copy: Some(text).filter(|text| !text.is_empty()),
                 ..Response::default()

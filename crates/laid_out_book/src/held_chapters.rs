@@ -3,6 +3,9 @@ use std::sync::Arc;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Column, Place};
 use layout::{Page, page_holding};
 
+use crate::search::{
+    Match, MatchesOfTheSearch, MatchesSoFar, NumberOfTheSearch, SearchOfTheBook, SearchedText,
+};
 use crate::widths_of_words::WidthsOfWords;
 use crate::{Answer, ChapterCount, Direction, PageCount, SettingsOfTheLayout};
 
@@ -59,6 +62,27 @@ pub(crate) struct ChapterToLayOut {
     pub(crate) widths_of_words: Arc<WidthsOfWords>,
 }
 
+pub(crate) struct ChapterToSearch {
+    pub(crate) chapter: ChapterIndex,
+    pub(crate) text: SearchedText,
+    pub(crate) number_of_the_search: NumberOfTheSearch,
+    pub(crate) settings: SettingsOfTheLayout,
+    pub(crate) held_content: Option<ContentForAColumn>,
+    pub(crate) widths_of_words: Arc<WidthsOfWords>,
+}
+
+pub(crate) struct SearchedChapter {
+    pub(crate) chapter: ChapterIndex,
+    pub(crate) number_of_the_search: NumberOfTheSearch,
+    pub(crate) matches: Vec<Match>,
+    pub(crate) content_read_for_the_search: Option<ContentForAColumn>,
+}
+
+pub(crate) enum Piece {
+    LayOut(ChapterToLayOut),
+    Search(ChapterToSearch),
+}
+
 pub(crate) struct LaidOutChapter {
     pub(crate) chapter: ChapterIndex,
     pub(crate) number_of_the_settings: NumberOfTheSettings,
@@ -79,6 +103,8 @@ pub(crate) struct HeldChapters {
     widths_of_words: Option<Arc<WidthsOfWords>>,
     chapters: Vec<HeldChapter>,
     chapter_asked_for: ChapterIndex,
+    search: Option<SearchOfTheBook>,
+    number_of_the_latest_search: NumberOfTheSearch,
     is_closed: bool,
 }
 
@@ -95,6 +121,8 @@ impl HeldChapters {
                 })
                 .collect(),
             chapter_asked_for: ChapterIndex(0),
+            search: None,
+            number_of_the_latest_search: NumberOfTheSearch::FIRST,
             is_closed: false,
         }
     }
@@ -148,11 +176,90 @@ impl HeldChapters {
             })
     }
 
-    pub(crate) fn has_a_chapter_to_lay_out(&self) -> bool {
-        self.next_chapter_to_lay_out().is_some()
+    fn next_chapter_to_search(&self) -> Option<ChapterIndex> {
+        self.settings.as_ref()?;
+        self.search.as_ref()?.next_chapter_to_search()
     }
 
-    pub(crate) fn take_the_next_chapter_to_lay_out(&mut self) -> Option<ChapterToLayOut> {
+    pub(crate) fn has_a_piece_of_work(&self) -> bool {
+        self.next_chapter_to_lay_out().is_some() || self.next_chapter_to_search().is_some()
+    }
+
+    pub(crate) fn take_the_next_piece_of_work(&mut self) -> Option<Piece> {
+        let does_the_chapter_asked_for_wait = matches!(
+            self.chapters
+                .get(self.chapter_asked_for.0)
+                .map(|chapter| &chapter.pages),
+            Some(Pages::NotLaidOut)
+        );
+        if !does_the_chapter_asked_for_wait
+            && let Some(to_search) = self.take_the_next_chapter_to_search()
+        {
+            return Some(Piece::Search(to_search));
+        }
+        self.take_the_next_chapter_to_lay_out().map(Piece::LayOut)
+    }
+
+    fn take_the_next_chapter_to_search(&mut self) -> Option<ChapterToSearch> {
+        let settings = self.settings.clone()?;
+        let widths_of_words = self.widths_of_words.clone()?;
+        let search = self.search.as_mut()?;
+        let chapter = search.take_the_next_chapter_to_search()?;
+        Some(ChapterToSearch {
+            chapter,
+            text: search.text().clone(),
+            number_of_the_search: search.number(),
+            settings,
+            held_content: self
+                .chapters
+                .get(chapter.0)
+                .and_then(|held| held.content.clone()),
+            widths_of_words,
+        })
+    }
+
+    pub(crate) fn hold_searched(&mut self, searched: SearchedChapter) -> MatchesOfTheSearch {
+        if let Some(content) = searched.content_read_for_the_search
+            && let Some(held) = self.chapters.get_mut(searched.chapter.0)
+        {
+            held.content = Some(content);
+        }
+        match self
+            .search
+            .as_mut()
+            .filter(|search| search.number() == searched.number_of_the_search)
+        {
+            Some(search) => search.hold(searched.chapter, searched.matches),
+            None => MatchesOfTheSearch::StayedAsTheyWere,
+        }
+    }
+
+    pub(crate) fn matches_of(&mut self, typed_text: &str, from: Place) -> MatchesSoFar {
+        let Some(text) = SearchedText::of(typed_text) else {
+            return MatchesSoFar::of_a_text_that_nothing_matches();
+        };
+        let is_the_search_in_work = self
+            .search
+            .as_ref()
+            .is_some_and(|search| search.is_of(typed_text, from));
+        if !is_the_search_in_work {
+            self.number_of_the_latest_search = self.number_of_the_latest_search.next();
+            self.search = Some(SearchOfTheBook::of(
+                typed_text,
+                text,
+                from,
+                self.number_of_the_latest_search,
+                self.chapters.len(),
+            ));
+        }
+        self.search
+            .as_ref()
+            .map_or_else(MatchesSoFar::of_a_text_that_nothing_matches, |search| {
+                search.matches_so_far()
+            })
+    }
+
+    fn take_the_next_chapter_to_lay_out(&mut self) -> Option<ChapterToLayOut> {
         let settings = self.settings.clone()?;
         let widths_of_words = self.widths_of_words.clone()?;
         let chapter = self.next_chapter_to_lay_out()?;

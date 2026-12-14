@@ -4,9 +4,9 @@ use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::PageCount;
 use layout::{Page, word_at, word_nearest_to};
 
+use crate::Match;
 use crate::job::{DragNumber, Job, WordUnderThePointer, Work};
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
-use crate::search::Match;
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 use crate::typed_command::{Sign, TypedCommand};
 use crate::{Direction, Key, PointInTheWindow, Question, Response, Session, ShownChapter};
