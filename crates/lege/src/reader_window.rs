@@ -1,13 +1,15 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
 use content::{CharacterCount, PictureHref};
 use gpui::{
-    AppContext, Bounds, ClipboardItem, ContentMask, Context, Corners, Div, FocusHandle, Hsla,
-    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Render, ScrollDelta, ScrollEvent, SharedString, Size, Styled,
-    Task, TextAlign, TextRun, Window, canvas, div, fill, font, point, px, rems, size,
+    AppContext, Bounds, ClipboardItem, ContentMask, Context, Corners, DecorationRun, Div,
+    FocusHandle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Render, ScrollDelta, ScrollEvent, SharedString,
+    Size, Styled, Task, TextAlign, TextRun, Window, canvas, div, fill, font, point, px, rems, size,
 };
 use layout::{Line, Mark, Page, Pixels, Tone, Word, marks_of};
 use session::{
@@ -19,6 +21,7 @@ use crate::boxes::box_over_the_dimmed_page;
 use crate::fonts::Fonts;
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
 use crate::pictures::{LoadedPicture, decode};
+use crate::shaped_words::ShapedWords;
 use crate::theme::Colours;
 
 pub struct ReaderWindow {
@@ -31,6 +34,7 @@ pub struct ReaderWindow {
     clock: Clock,
     wake: Option<Task<()>>,
     notches_of_the_wheel_not_yet_whole: f32,
+    shaped_words: Rc<RefCell<ShapedWords>>,
 }
 
 struct Clock {
@@ -77,6 +81,7 @@ impl ReaderWindow {
             },
             wake: None,
             notches_of_the_wheel_not_yet_whole: 0.0,
+            shaped_words: Rc::default(),
         }
     }
 
@@ -355,6 +360,7 @@ impl Render for ReaderWindow {
             .pending_key_and_count
             .map(|shown| pending_key_in_the_bottom_right_corner(shown, &colours));
         let pictures = self.pictures.clone();
+        let shaped_words = self.shaped_words.clone();
         div()
             .size_full()
             .relative()
@@ -385,13 +391,23 @@ impl Render for ReaderWindow {
                                 colours: &colours,
                                 fonts: &fonts,
                             };
-                            paint_page(page, &marks, &pictures, look, window, cx);
+                            let shaped_words = &mut *shaped_words.borrow_mut();
+                            shaped_words
+                                .forget_words_of_other_fonts_or_another_text_size(&fonts, page);
+                            paint_page(page, &marks, &pictures, look, shaped_words, window, cx);
                             if let Some(link_labels) = &link_labels {
                                 window.paint_quad(fill(
                                     bounds_of_the_window,
                                     colours.dimming_of_the_page_under_a_box(),
                                 ));
-                                paint_links_with_their_labels(page, link_labels, look, window, cx);
+                                paint_links_with_their_labels(
+                                    page,
+                                    link_labels,
+                                    look,
+                                    shaped_words,
+                                    window,
+                                    cx,
+                                );
                             }
                         }
                     },
@@ -614,6 +630,7 @@ fn paint_page(
     marks: &MarksOnThePage,
     pictures: &HashMap<PictureHref, LoadedPicture>,
     look: Look<'_>,
+    shaped_words: &mut ShapedWords,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
@@ -623,9 +640,9 @@ fn paint_page(
     for mark in &marks.of_the_other_matches {
         window.paint_quad(fill(bounds_of(mark), colours.other_matches));
     }
-    paint_underlines_of_the_links(page, look, window, cx);
+    paint_underlines_of_the_links(page, look, shaped_words, window, cx);
     for line in &page.lines {
-        paint_line(line, &colour_of_the_tone, fonts, window, cx);
+        paint_line(line, &colour_of_the_tone, fonts, shaped_words, window, cx);
     }
     let colour_of_the_cursor = if marks.of_the_selection.is_empty() {
         colours.accent
@@ -643,7 +660,7 @@ fn paint_page(
             window.paint_quad(fill(bounds, colour));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 for line in page.lines.iter().filter(|line| holds(line, mark)) {
-                    paint_line(line, &colour_of_the_ground, fonts, window, cx);
+                    paint_line(line, &colour_of_the_ground, fonts, shaped_words, window, cx);
                 }
             });
         }
@@ -681,7 +698,14 @@ fn paint_page(
             }
             Some(LoadedPicture::Failed) => {
                 if let Some(description) = &picture.description_if_it_cannot_be_shown {
-                    paint_line(description, &colour_of_the_tone, fonts, window, cx);
+                    paint_line(
+                        description,
+                        &colour_of_the_tone,
+                        fonts,
+                        shaped_words,
+                        window,
+                        cx,
+                    );
                 }
             }
             Some(LoadedPicture::Loading) | None => {}
@@ -752,6 +776,7 @@ fn baseline_of_the_text(
 fn paint_underlines_of_the_links(
     page: &Page,
     look: Look<'_>,
+    shaped_words: &mut ShapedWords,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
@@ -804,7 +829,14 @@ fn paint_underlines_of_the_links(
                                 words: shifted_words,
                                 ..line.clone()
                             };
-                            paint_line(&shifted_line, &colour_of_the_ground, fonts, window, cx);
+                            paint_line(
+                                &shifted_line,
+                                &colour_of_the_ground,
+                                fonts,
+                                shaped_words,
+                                window,
+                                cx,
+                            );
                         }
                     }
                 }
@@ -817,6 +849,7 @@ fn paint_links_with_their_labels(
     page: &Page,
     link_labels: &[LinkLabel],
     look: Look<'_>,
+    shaped_words: &mut ShapedWords,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
@@ -831,7 +864,7 @@ fn paint_links_with_their_labels(
         let bounds = bounds_of(mark);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             for line in page.lines.iter().filter(|line| holds(line, mark)) {
-                paint_line(line, &colour_of_the_tone, fonts, window, cx);
+                paint_line(line, &colour_of_the_tone, fonts, shaped_words, window, cx);
             }
         });
     }
@@ -899,19 +932,37 @@ fn paint_line(
     line: &Line,
     colour_of: &dyn Fn(Tone) -> Hsla,
     fonts: &Fonts,
+    shaped_words: &mut ShapedWords,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
     for word in &line.words {
-        let run = text_run(&word.text, word.style, colour_of(word.style.tone), fonts);
-        let shaped = window.text_system().shape_line(
-            SharedString::new(word.text.as_str()),
-            px(word.style.size.0),
-            &[run],
-            None,
-        );
+        let shaped = shaped_words.shaped(&word.text, word.style, || {
+            let run = text_run(&word.text, word.style, Hsla::default(), fonts);
+            window.text_system().layout_line(
+                SharedString::new(word.text.as_str()),
+                px(word.style.size.0),
+                &[run],
+                None,
+            )
+        });
+        let colour_of_the_word = DecorationRun {
+            len: word.text.len() as u32,
+            color: colour_of(word.style.tone),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
         let origin = point(px(word.left.0), px(line.top.0));
-        let painted = shaped.paint(origin, px(line.height.0), TextAlign::Left, None, window, cx);
+        let painted = shaped.paint(
+            origin,
+            px(line.height.0),
+            TextAlign::Left,
+            None,
+            &[colour_of_the_word],
+            window,
+            cx,
+        );
         if let Err(error) = painted {
             eprintln!("lege: a word was not painted: {error}");
         }

@@ -5,6 +5,7 @@ mod gpui_measurer;
 mod icons;
 mod pictures;
 mod reader_window;
+mod shaped_words;
 mod theme;
 
 use std::time::{Instant, SystemTime};
