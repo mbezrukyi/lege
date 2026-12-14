@@ -26,13 +26,13 @@ const SETTINGS: PageSettings = PageSettings {
 #[derive(Default)]
 struct Report {
     chapter_count: usize,
-    chapters_that_show_nothing: Vec<String>,
+    empty_chapters: Vec<String>,
     failures: Vec<String>,
 }
 
 enum Outcome {
     ShowsSomething,
-    ShowsNothing,
+    Empty,
     CannotBeRead { reason: String },
     PagesHoldOtherLetters { difference: String },
 }
@@ -61,9 +61,7 @@ fn main() -> ExitCode {
                     let of_book = report_of(path, &corpus_folder);
                     if let Ok(mut report) = report.lock() {
                         report.chapter_count += of_book.chapter_count;
-                        report
-                            .chapters_that_show_nothing
-                            .extend(of_book.chapters_that_show_nothing);
+                        report.empty_chapters.extend(of_book.empty_chapters);
                         report.failures.extend(of_book.failures);
                     }
                 }
@@ -71,19 +69,19 @@ fn main() -> ExitCode {
         }
     });
     let mut report = report.into_inner().unwrap_or_default();
-    report.chapters_that_show_nothing.sort();
+    report.empty_chapters.sort();
     report.failures.sort();
-    for chapter in &report.chapters_that_show_nothing {
-        println!("{chapter} shows nothing");
+    for chapter in &report.empty_chapters {
+        println!("{chapter} is empty");
     }
     for failure in &report.failures {
         println!("{failure}");
     }
     println!(
-        "{} books, {} chapters: {} show nothing, {} failures",
+        "{} books, {} chapters: {} empty, {} failures",
         books.len(),
         report.chapter_count,
-        report.chapters_that_show_nothing.len(),
+        report.empty_chapters.len(),
         report.failures.len()
     );
     if report.failures.is_empty() {
@@ -152,19 +150,16 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
                     difference: letters_of_the_pages.difference_from(&letters_of_the_content),
                 };
             }
-            let shows_something = pages
-                .iter()
-                .any(|page| !page.lines.is_empty() || !page.pictures.is_empty());
-            if shows_something {
-                Outcome::ShowsSomething
+            if pages.is_empty() {
+                Outcome::Empty
             } else {
-                Outcome::ShowsNothing
+                Outcome::ShowsSomething
             }
         }));
         match outcome {
             Ok(Outcome::ShowsSomething) => chapters_that_show_something += 1,
-            Ok(Outcome::ShowsNothing) => report
-                .chapters_that_show_nothing
+            Ok(Outcome::Empty) => report
+                .empty_chapters
                 .push(format!("{name}: chapter {index}")),
             Ok(Outcome::CannotBeRead { reason }) => report
                 .failures
