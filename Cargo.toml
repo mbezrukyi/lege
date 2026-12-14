@@ -46,6 +46,8 @@ gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 
 [profile.release]
 strip = true
+lto = "fat"
+codegen-units = 1
 
 [profile.profiling]
 inherits = "release"
