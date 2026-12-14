@@ -62,9 +62,9 @@ pub(crate) struct LaidOutChapter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SignalOwed {
-    Yes,
-    No,
+pub(crate) enum Holding {
+    Held,
+    DroppedAsLaidOutForOtherSettings,
 }
 
 pub(crate) struct HeldChapters {
@@ -72,7 +72,6 @@ pub(crate) struct HeldChapters {
     number_of_the_settings: NumberOfTheSettings,
     chapters: Vec<HeldChapter>,
     chapter_asked_for: ChapterIndex,
-    is_an_answer_owed: bool,
     is_closed: bool,
 }
 
@@ -88,7 +87,6 @@ impl HeldChapters {
                 })
                 .collect(),
             chapter_asked_for: ChapterIndex(0),
-            is_an_answer_owed: false,
             is_closed: false,
         }
     }
@@ -147,20 +145,16 @@ impl HeldChapters {
         })
     }
 
-    pub(crate) fn hold(&mut self, laid_out: LaidOutChapter) -> SignalOwed {
+    pub(crate) fn hold(&mut self, laid_out: LaidOutChapter) -> Holding {
         if laid_out.number_of_the_settings != self.number_of_the_settings {
-            return SignalOwed::No;
+            return Holding::DroppedAsLaidOutForOtherSettings;
         }
         let Some(held) = self.chapters.get_mut(laid_out.chapter.0) else {
-            return SignalOwed::No;
+            return Holding::DroppedAsLaidOutForOtherSettings;
         };
         held.content = Some(laid_out.content);
         held.pages = Pages::LaidOut(laid_out.pages.into());
-        if std::mem::take(&mut self.is_an_answer_owed) {
-            SignalOwed::Yes
-        } else {
-            SignalOwed::No
-        }
+        Holding::Held
     }
 
     pub(crate) fn answer<T>(&mut self, answer: Result<T, NotLaidOutYet>) -> Answer<T> {
@@ -168,7 +162,6 @@ impl HeldChapters {
             Ok(answer) => Answer::Ready(answer),
             Err(not_laid_out_yet) => {
                 self.chapter_asked_for = not_laid_out_yet.chapter;
-                self.is_an_answer_owed = true;
                 Answer::NotYet
             }
         }

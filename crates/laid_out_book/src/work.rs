@@ -3,7 +3,7 @@ use std::thread;
 
 use layout::{Measurer, column_of_window, lay_out, lay_out_notice};
 
-use crate::held_chapters::{ContentForAColumn, LaidOutChapter, SignalOwed};
+use crate::held_chapters::{ContentForAColumn, Holding, LaidOutChapter};
 use crate::{FontFamiliesOfThePage, Shared, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ};
 
 const NAME_OF_A_WORKER_THREAD: &str = "laid-out book";
@@ -113,13 +113,13 @@ impl Work {
                 measurer,
             ),
         };
-        let signal_owed = self.shared.held_chapters().hold(LaidOutChapter {
+        let holding = self.shared.held_chapters().hold(LaidOutChapter {
             chapter: to_lay_out.chapter,
             number_of_the_settings: to_lay_out.number_of_the_settings,
             content,
             pages,
         });
-        if signal_owed == SignalOwed::Yes {
+        if holding == Holding::Held {
             self.shared.signal.raise();
         }
         PieceOfWork::Done

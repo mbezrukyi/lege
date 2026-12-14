@@ -167,11 +167,11 @@ fn a_question_answers_not_yet_until_the_next_piece_of_work_is_done() {
 }
 
 #[test]
-fn no_signal_is_raised_when_no_question_waits() {
+fn a_signal_is_raised_for_each_chapter_that_becomes_ready() {
     let book = BookByHand::open("three-chapters");
     book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
     book.do_all_the_work();
-    assert_eq!(book.raised_signals(), 0);
+    assert_eq!(book.raised_signals(), book.chapter_count);
     assert!((0..book.chapter_count).all(|chapter| book.is_laid_out(chapter)));
 }
 
