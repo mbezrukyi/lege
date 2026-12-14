@@ -4,11 +4,11 @@ scenarios := "cargo run --quiet --release --package lege --example scenarios --"
 
 check:
     cargo fmt --check
-    cargo clippy --all-targets -- -D warnings
-    cargo test
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
 
 corpus:
-    cargo run --release --package session --example corpus
+    cargo run --release --package corpus
 
 measure:
     cargo build --release --package lege

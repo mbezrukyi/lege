@@ -1,3 +1,5 @@
+mod letters;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Mutex;
@@ -6,6 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use book::{Book, Column};
 use content::ChapterIndex;
 use layout::{FixedWidthMeasurer, PageSettings, Pixels, column_width, lay_out};
+
+use letters::Letters;
 
 const CORPUS_FOLDER_IN_HOME: &str = ".local/share/lege-corpus";
 const FOLDER_WITH_NO_BOOK: &str = "spike";
@@ -22,15 +26,15 @@ const SETTINGS: PageSettings = PageSettings {
 #[derive(Default)]
 struct Report {
     chapter_count: usize,
-    chapters_with_nothing_to_show: usize,
-    chapters_that_cannot_be_read: usize,
+    chapters_that_show_nothing: Vec<String>,
     failures: Vec<String>,
 }
 
 enum Outcome {
     ShowsSomething,
     ShowsNothing,
-    CannotBeRead,
+    CannotBeRead { reason: String },
+    PagesHoldOtherLetters { difference: String },
 }
 
 fn main() -> ExitCode {
@@ -57,9 +61,9 @@ fn main() -> ExitCode {
                     let of_book = report_of(path, &corpus_folder);
                     if let Ok(mut report) = report.lock() {
                         report.chapter_count += of_book.chapter_count;
-                        report.chapters_with_nothing_to_show +=
-                            of_book.chapters_with_nothing_to_show;
-                        report.chapters_that_cannot_be_read += of_book.chapters_that_cannot_be_read;
+                        report
+                            .chapters_that_show_nothing
+                            .extend(of_book.chapters_that_show_nothing);
                         report.failures.extend(of_book.failures);
                     }
                 }
@@ -67,16 +71,19 @@ fn main() -> ExitCode {
         }
     });
     let mut report = report.into_inner().unwrap_or_default();
+    report.chapters_that_show_nothing.sort();
     report.failures.sort();
+    for chapter in &report.chapters_that_show_nothing {
+        println!("{chapter} shows nothing");
+    }
     for failure in &report.failures {
         println!("{failure}");
     }
     println!(
-        "{} books, {} chapters: {} show nothing, {} cannot be read, {} failures",
+        "{} books, {} chapters: {} show nothing, {} failures",
         books.len(),
         report.chapter_count,
-        report.chapters_with_nothing_to_show,
-        report.chapters_that_cannot_be_read,
+        report.chapters_that_show_nothing.len(),
         report.failures.len()
     );
     if report.failures.is_empty() {
@@ -125,13 +132,26 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
         width_in_pixels: column_width(&SETTINGS, &FixedWidthMeasurer).0,
         text_size_in_pixels: SETTINGS.text_size.0,
     };
+    let mut chapters_that_show_something = 0;
     for index in 0..book.chapter_count() {
         report.chapter_count += 1;
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let Ok(chapter) = book.chapter(ChapterIndex(index), column) else {
-                return Outcome::CannotBeRead;
+            let chapter = match book.chapter(ChapterIndex(index), column) {
+                Ok(chapter) => chapter,
+                Err(error) => {
+                    return Outcome::CannotBeRead {
+                        reason: error.to_string(),
+                    };
+                }
             };
             let pages = lay_out(&chapter, &SETTINGS, &FixedWidthMeasurer);
+            let letters_of_the_content = Letters::of_content(&chapter);
+            let letters_of_the_pages = Letters::of_pages(&pages);
+            if letters_of_the_pages != letters_of_the_content {
+                return Outcome::PagesHoldOtherLetters {
+                    difference: letters_of_the_pages.difference_from(&letters_of_the_content),
+                };
+            }
             let shows_something = pages
                 .iter()
                 .any(|page| !page.lines.is_empty() || !page.pictures.is_empty());
@@ -142,17 +162,22 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
             }
         }));
         match outcome {
-            Ok(Outcome::ShowsSomething) => {}
-            Ok(Outcome::ShowsNothing) => report.chapters_with_nothing_to_show += 1,
-            Ok(Outcome::CannotBeRead) => report.chapters_that_cannot_be_read += 1,
+            Ok(Outcome::ShowsSomething) => chapters_that_show_something += 1,
+            Ok(Outcome::ShowsNothing) => report
+                .chapters_that_show_nothing
+                .push(format!("{name}: chapter {index}")),
+            Ok(Outcome::CannotBeRead { reason }) => report
+                .failures
+                .push(format!("{name}: chapter {index} cannot be read: {reason}")),
+            Ok(Outcome::PagesHoldOtherLetters { difference }) => report.failures.push(format!(
+                "{name}: chapter {index}: the pages hold other letters than the content, \
+                 as counts on the pages/in the content: {difference}"
+            )),
             Err(_) => report
                 .failures
                 .push(format!("{name}: chapter {index} crashes")),
         }
     }
-    let chapters_that_show_something = report.chapter_count
-        - report.chapters_with_nothing_to_show
-        - report.chapters_that_cannot_be_read;
     if chapters_that_show_something == 0 {
         report
             .failures
