@@ -12,7 +12,7 @@ const TEXTS_SHAPED_UNTIL_GPUI_FORGETS_THEM: usize = 4096;
 pub(crate) struct GpuiMeasurer {
     text_system: Arc<TextSystem>,
     text_system_that_remembers: RefCell<WindowTextSystem>,
-    texts_it_remembers: Cell<usize>,
+    texts_shaped_since_it_forgot: Cell<usize>,
     fonts: FontsOfThePage,
 }
 
@@ -21,19 +21,19 @@ impl GpuiMeasurer {
         GpuiMeasurer {
             fonts,
             text_system_that_remembers: RefCell::new(WindowTextSystem::new(text_system.clone())),
-            texts_it_remembers: Cell::new(0),
+            texts_shaped_since_it_forgot: Cell::new(0),
             text_system,
         }
     }
 
     fn shaped(&self, text: &str, style: TextStyle) -> ShapedLine {
-        if self.texts_it_remembers.get() >= TEXTS_SHAPED_UNTIL_GPUI_FORGETS_THEM {
+        if self.texts_shaped_since_it_forgot.get() >= TEXTS_SHAPED_UNTIL_GPUI_FORGETS_THEM {
             self.text_system_that_remembers
                 .replace(WindowTextSystem::new(self.text_system.clone()));
-            self.texts_it_remembers.set(0);
+            self.texts_shaped_since_it_forgot.set(0);
         }
-        self.texts_it_remembers
-            .set(self.texts_it_remembers.get() + 1);
+        self.texts_shaped_since_it_forgot
+            .set(self.texts_shaped_since_it_forgot.get() + 1);
         let run = text_run(text, style, Hsla::default(), &self.fonts);
         self.text_system_that_remembers.borrow().shape_line(
             SharedString::new(text),
