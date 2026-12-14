@@ -1,0 +1,335 @@
+#[path = "../../../tests/test_book.rs"]
+mod test_book;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use book::Book;
+use content::{ChapterIndex, CharacterCount, Place};
+use layout::{FixedWidthMeasurer, PageSettings, Pixels};
+
+use crate::{
+    Answer, ByHand, Direction, FontFamiliesOfThePage, LaidOutBook, PageCount, PageOfTheBook,
+    PieceOfWork, SettingsOfTheLayout, Signal, WorkOfLaidOutBooks,
+};
+
+const TEXT_SIZE: Pixels = Pixels(18.0);
+const LARGER_TEXT_SIZE: Pixels = Pixels(30.0);
+const ONE_PAGE: PageCount = PageCount(1);
+
+struct BookByHand {
+    laid_out_book: LaidOutBook,
+    by_hand: Arc<ByHand>,
+    raised_signals: Arc<AtomicUsize>,
+    chapter_count: usize,
+}
+
+fn settings_with(text_size: Pixels) -> SettingsOfTheLayout {
+    SettingsOfTheLayout {
+        page: PageSettings {
+            window_width: Pixels(500.0),
+            window_height: Pixels(300.0),
+            line_spacing: 1.5,
+            vertical_margin_in_lines: 2.0,
+        },
+        text_size,
+        column_width_in_characters: 66,
+        fonts: FontFamiliesOfThePage {
+            reading: "A Reading Font".to_string(),
+            code: "A Code Font".to_string(),
+        },
+    }
+}
+
+fn start_of(chapter: usize) -> Place {
+    Place {
+        chapter: ChapterIndex(chapter),
+        characters_from_chapter_start: CharacterCount(0),
+    }
+}
+
+impl BookByHand {
+    fn open(test_book_name: &str) -> BookByHand {
+        let book = Arc::new(Book::open(&test_book::zipped(test_book_name)).unwrap());
+        let by_hand = Arc::new(ByHand::default());
+        let raised_signals = Arc::new(AtomicUsize::new(0));
+        let raised = raised_signals.clone();
+        let work = WorkOfLaidOutBooks {
+            measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
+            signal: Signal::raising(move || {
+                raised.fetch_add(1, Ordering::Relaxed);
+            }),
+            workers: by_hand.clone(),
+        };
+        BookByHand {
+            chapter_count: book.chapter_count(),
+            laid_out_book: LaidOutBook::of(book, &work),
+            by_hand,
+            raised_signals,
+        }
+    }
+
+    fn laid_out_whole(test_book_name: &str) -> BookByHand {
+        let book = BookByHand::open(test_book_name);
+        book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+        book.do_all_the_work();
+        book
+    }
+
+    fn do_the_next_piece(&self) -> PieceOfWork {
+        self.by_hand.do_the_next_piece_of_work()
+    }
+
+    fn do_all_the_work(&self) {
+        while self.do_the_next_piece() == PieceOfWork::Done {}
+    }
+
+    fn raised_signals(&self) -> usize {
+        self.raised_signals.load(Ordering::Relaxed)
+    }
+
+    fn page_holding(&self, place: Place) -> PageOfTheBook {
+        match self.laid_out_book.page_holding(place) {
+            Answer::Ready(Some(page)) => page,
+            Answer::Ready(None) => panic!("every chapter is empty"),
+            Answer::NotYet => panic!("the page is not laid out yet"),
+        }
+    }
+
+    fn is_laid_out(&self, chapter: usize) -> bool {
+        matches!(
+            self.laid_out_book.pages_of(ChapterIndex(chapter)),
+            Answer::Ready(_)
+        )
+    }
+
+    fn page_count_of(&self, chapter: usize) -> usize {
+        match self.laid_out_book.pages_of(ChapterIndex(chapter)) {
+            Answer::Ready(pages) => pages.len(),
+            Answer::NotYet => panic!("the chapter is not laid out yet"),
+        }
+    }
+
+    fn place_one_page(&self, direction: Direction, place: Place) -> Place {
+        match self
+            .laid_out_book
+            .place_pages_away(place, ONE_PAGE, direction)
+        {
+            Answer::Ready(place) => place,
+            Answer::NotYet => panic!("the page is not laid out yet"),
+        }
+    }
+
+    fn start_of_the_last_page_of(&self, chapter: usize) -> Place {
+        let end_of_the_chapter = Place {
+            chapter: ChapterIndex(chapter),
+            characters_from_chapter_start: CharacterCount(usize::MAX),
+        };
+        let last_page = self.page_holding(end_of_the_chapter);
+        Place {
+            chapter: last_page.chapter,
+            characters_from_chapter_start: last_page.characters.start,
+        }
+    }
+
+    fn empty_chapter_between_two_that_show_something(&self) -> usize {
+        (1..self.chapter_count - 1)
+            .find(|chapter| {
+                self.page_count_of(*chapter) == 0
+                    && self.page_count_of(chapter - 1) > 0
+                    && self.page_count_of(chapter + 1) > 0
+            })
+            .unwrap()
+    }
+}
+
+#[test]
+fn a_question_answers_not_yet_until_the_next_piece_of_work_is_done() {
+    let book = BookByHand::open("three-chapters");
+    assert!(matches!(
+        book.laid_out_book.page_holding(start_of(0)),
+        Answer::NotYet
+    ));
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    assert!(matches!(
+        book.laid_out_book.page_holding(start_of(0)),
+        Answer::NotYet
+    ));
+    assert_eq!(book.raised_signals(), 0);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert_eq!(book.raised_signals(), 1);
+    let page = book.page_holding(start_of(0));
+    assert_eq!(page.chapter, ChapterIndex(0));
+    assert_eq!(page.characters.start, CharacterCount(0));
+    assert!(!page.page.lines.is_empty());
+}
+
+#[test]
+fn no_signal_is_raised_when_no_question_waits() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    book.do_all_the_work();
+    assert_eq!(book.raised_signals(), 0);
+    assert!((0..book.chapter_count).all(|chapter| book.is_laid_out(chapter)));
+}
+
+#[test]
+fn the_work_starts_with_the_chapter_that_was_asked_for() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    assert!(matches!(
+        book.laid_out_book.page_holding(start_of(2)),
+        Answer::NotYet
+    ));
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert!(book.is_laid_out(2));
+    assert!(!book.is_laid_out(0));
+}
+
+#[test]
+fn a_turn_past_the_last_page_of_a_chapter_waits_for_the_next_chapter() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    assert!(matches!(
+        book.laid_out_book.page_holding(start_of(0)),
+        Answer::NotYet
+    ));
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    let last_page_of_the_first_chapter = book.start_of_the_last_page_of(0);
+    assert!(matches!(
+        book.laid_out_book.place_pages_away(
+            last_page_of_the_first_chapter,
+            ONE_PAGE,
+            Direction::Forward
+        ),
+        Answer::NotYet
+    ));
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert_eq!(
+        book.place_one_page(Direction::Forward, last_page_of_the_first_chapter),
+        start_of(1)
+    );
+    assert_eq!(
+        book.place_one_page(Direction::Back, start_of(1)),
+        last_page_of_the_first_chapter
+    );
+}
+
+#[test]
+fn a_turn_passes_an_empty_chapter() {
+    let book = BookByHand::laid_out_whole("empty-chapters");
+    let empty_chapter = book.empty_chapter_between_two_that_show_something();
+    let last_page_before = book.start_of_the_last_page_of(empty_chapter - 1);
+    assert_eq!(
+        book.place_one_page(Direction::Forward, last_page_before),
+        start_of(empty_chapter + 1)
+    );
+    assert_eq!(
+        book.place_one_page(Direction::Back, start_of(empty_chapter + 1)),
+        last_page_before
+    );
+}
+
+#[test]
+fn a_place_in_an_empty_chapter_is_on_the_first_page_of_the_next_chapter_that_shows_something() {
+    let book = BookByHand::laid_out_whole("empty-chapters");
+    let empty_chapter = book.empty_chapter_between_two_that_show_something();
+    let page = book.page_holding(start_of(empty_chapter));
+    assert_eq!(page.chapter, ChapterIndex(empty_chapter + 1));
+    assert_eq!(page.characters.start, CharacterCount(0));
+}
+
+#[test]
+fn a_turn_stops_at_the_ends_of_the_book() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let first_page = book.page_holding(start_of(0));
+    let start_of_the_book = Place {
+        chapter: first_page.chapter,
+        characters_from_chapter_start: first_page.characters.start,
+    };
+    assert_eq!(
+        book.place_one_page(Direction::Back, start_of_the_book),
+        start_of_the_book
+    );
+    let last_page = book.start_of_the_last_page_of(book.chapter_count - 1);
+    assert_eq!(
+        book.place_one_page(Direction::Forward, last_page),
+        last_page
+    );
+    let far_more_pages_than_the_book_has = PageCount(10_000);
+    assert_eq!(
+        book.laid_out_book.place_pages_away(
+            start_of_the_book,
+            far_more_pages_than_the_book_has,
+            Direction::Forward
+        ),
+        Answer::Ready(last_page)
+    );
+}
+
+#[test]
+fn a_place_past_the_last_chapter_is_on_the_last_page_of_the_book() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let last_page = book.start_of_the_last_page_of(book.chapter_count - 1);
+    let page = book.page_holding(start_of(book.chapter_count + 5));
+    assert_eq!(page.chapter, last_page.chapter);
+    assert_eq!(
+        page.characters.start,
+        last_page.characters_from_chapter_start
+    );
+}
+
+#[test]
+fn a_book_where_every_chapter_is_empty_has_no_page() {
+    let book = BookByHand::laid_out_whole("every-chapter-empty");
+    assert!(matches!(
+        book.laid_out_book.page_holding(start_of(0)),
+        Answer::Ready(None)
+    ));
+}
+
+#[test]
+fn a_second_change_of_settings_replaces_the_first() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    book.laid_out_book
+        .lay_out_for(settings_with(LARGER_TEXT_SIZE));
+    assert!(matches!(
+        book.laid_out_book.page_holding(start_of(0)),
+        Answer::NotYet
+    ));
+    book.do_all_the_work();
+    let book_laid_out_once = BookByHand::open("three-chapters");
+    book_laid_out_once
+        .laid_out_book
+        .lay_out_for(settings_with(LARGER_TEXT_SIZE));
+    book_laid_out_once.do_all_the_work();
+    for chapter in 0..book.chapter_count {
+        assert_eq!(
+            book.page_count_of(chapter),
+            book_laid_out_once.page_count_of(chapter)
+        );
+    }
+    assert_eq!(
+        book.page_holding(start_of(0)).page.lines,
+        book_laid_out_once.page_holding(start_of(0)).page.lines
+    );
+    let book_of_the_first_settings = BookByHand::laid_out_whole("three-chapters");
+    assert_ne!(
+        book.page_holding(start_of(0)).page.lines,
+        book_of_the_first_settings
+            .page_holding(start_of(0))
+            .page
+            .lines
+    );
+}
+
+#[test]
+fn no_work_is_left_for_a_closed_book() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    let by_hand = book.by_hand.clone();
+    drop(book);
+    assert_eq!(by_hand.do_the_next_piece_of_work(), PieceOfWork::NoneToDo);
+}

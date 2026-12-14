@@ -1,0 +1,174 @@
+mod held_chapters;
+mod work;
+
+use std::ops::{Deref, Range};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+
+use book::Book;
+use content::{ChapterIndex, CharacterCount, Place};
+use layout::{Measurer, Page, PageSettings, Pixels};
+
+use held_chapters::{HeldChapters, NotLaidOutYet};
+pub use work::{ByHand, PieceOfWork, Threads, Work, Workers};
+
+pub const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontFamiliesOfThePage {
+    pub reading: String,
+    pub code: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingsOfTheLayout {
+    pub page: PageSettings,
+    pub text_size: Pixels,
+    pub column_width_in_characters: usize,
+    pub fonts: FontFamiliesOfThePage,
+}
+
+pub type MakerOfMeasurers =
+    Arc<dyn Fn(&FontFamiliesOfThePage) -> Box<dyn Measurer + Send> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct Signal(Arc<dyn Fn() + Send + Sync>);
+
+impl Signal {
+    pub fn raising(raise: impl Fn() + Send + Sync + 'static) -> Signal {
+        Signal(Arc::new(raise))
+    }
+
+    fn raise(&self) {
+        (self.0)();
+    }
+}
+
+#[derive(Clone)]
+pub struct WorkOfLaidOutBooks {
+    pub measurers: MakerOfMeasurers,
+    pub signal: Signal,
+    pub workers: Arc<dyn Workers>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer<T> {
+    Ready(T),
+    NotYet,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageCount(pub usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Forward,
+    Back,
+}
+
+#[derive(Clone)]
+pub struct SharedPage {
+    pages_of_the_chapter: Arc<[Page]>,
+    index_in_the_chapter: usize,
+}
+
+impl Deref for SharedPage {
+    type Target = Page;
+
+    fn deref(&self) -> &Page {
+        &self.pages_of_the_chapter[self.index_in_the_chapter]
+    }
+}
+
+#[derive(Clone)]
+pub struct PageOfTheBook {
+    pub chapter: ChapterIndex,
+    pub characters: Range<CharacterCount>,
+    pub page: SharedPage,
+}
+
+pub struct LaidOutBook {
+    shared: Arc<Shared>,
+}
+
+pub(crate) struct Shared {
+    pub(crate) book: Arc<Book>,
+    pub(crate) measurers: MakerOfMeasurers,
+    pub(crate) signal: Signal,
+    held_chapters: Mutex<HeldChapters>,
+    pub(crate) has_work_or_is_closed: Condvar,
+}
+
+impl Shared {
+    pub(crate) fn held_chapters(&self) -> MutexGuard<'_, HeldChapters> {
+        self.held_chapters
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl LaidOutBook {
+    pub fn of(book: Arc<Book>, work: &WorkOfLaidOutBooks) -> LaidOutBook {
+        let shared = Arc::new(Shared {
+            held_chapters: Mutex::new(HeldChapters::of_chapters(book.chapter_count())),
+            book,
+            measurers: work.measurers.clone(),
+            signal: work.signal.clone(),
+            has_work_or_is_closed: Condvar::new(),
+        });
+        work.workers.start_on(Work::of(shared.clone()));
+        LaidOutBook { shared }
+    }
+
+    pub fn lay_out_for(&self, settings: SettingsOfTheLayout) {
+        self.shared.held_chapters().lay_out_for(settings);
+        self.shared.has_work_or_is_closed.notify_all();
+    }
+
+    fn answer<T>(&self, ask: impl FnOnce(&HeldChapters) -> Result<T, NotLaidOutYet>) -> Answer<T> {
+        let mut held_chapters = self.shared.held_chapters();
+        let answer = ask(&held_chapters);
+        held_chapters.answer(answer)
+    }
+
+    pub fn page_holding(&self, place: Place) -> Answer<Option<PageOfTheBook>> {
+        self.answer(|held_chapters| {
+            Ok(held_chapters.page_holding(place)?.map(|page| {
+                let start_of_the_next_page = page
+                    .pages_of_the_chapter
+                    .get(page.index_in_the_chapter + 1)
+                    .map_or(CharacterCount(usize::MAX), |next_page| next_page.start);
+                PageOfTheBook {
+                    chapter: page.chapter,
+                    characters: page.start()..start_of_the_next_page,
+                    page: SharedPage {
+                        pages_of_the_chapter: page.pages_of_the_chapter,
+                        index_in_the_chapter: page.index_in_the_chapter,
+                    },
+                }
+            }))
+        })
+    }
+
+    pub fn place_pages_away(
+        &self,
+        place: Place,
+        pages: PageCount,
+        direction: Direction,
+    ) -> Answer<Place> {
+        self.answer(|held_chapters| held_chapters.place_pages_away(place, pages, direction))
+    }
+
+    pub fn pages_of(&self, chapter: ChapterIndex) -> Answer<Arc<[Page]>> {
+        self.answer(|held_chapters| held_chapters.pages_of(chapter))
+    }
+}
+
+impl Drop for LaidOutBook {
+    fn drop(&mut self) {
+        self.shared.held_chapters().close();
+        self.shared.has_work_or_is_closed.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests;

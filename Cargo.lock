@@ -2982,6 +2982,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "laid_out_book"
+version = "0.1.0"
+dependencies = [
+ "book",
+ "content",
+ "layout",
+ "zip",
+]
+
+[[package]]
 name = "layout"
 version = "0.1.0"
 dependencies = [
@@ -3006,6 +3016,7 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 name = "lege"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "content",
  "gpui",
  "gpui_platform",
@@ -4955,6 +4966,7 @@ dependencies = [
  "book",
  "content",
  "insta",
+ "laid_out_book",
  "layout",
  "serde",
  "toml 1.2.3+spec-1.1.0",

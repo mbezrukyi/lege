@@ -28,7 +28,7 @@ struct LookOfAWord {
 impl LookOfAWord {
     fn of(style: TextStyle, fonts: &Fonts) -> LookOfAWord {
         LookOfAWord {
-            font_family: font_family_of(style, fonts).clone(),
+            font_family: font_family_of(style, &fonts.of_the_page).clone(),
             bits_of_the_size: style.size.0.to_bits(),
             is_italic: style.is_italic,
             is_bold: style.is_bold,

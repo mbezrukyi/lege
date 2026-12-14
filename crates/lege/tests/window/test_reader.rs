@@ -13,8 +13,8 @@ use gpui::{
 use image::RgbaImage;
 use lege::ReaderWindow;
 use session::{
-    BookStrip, CommandBox, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, ShownBox, Start,
-    StateMark, Theme, Time,
+    BookStrip, ByHand, CommandBox, Folders, KeysBoxRow, KindOfFile, Narrowing, PieceOfWork,
+    Session, ShownBox, Start, StateMark, Theme, Time,
 };
 
 use crate::{test_book, test_folder};
@@ -35,6 +35,7 @@ fn folders_of_a_first_start() -> Folders {
 pub struct TestReader {
     cx: HeadlessAppContext,
     window: WindowHandle<ReaderWindow>,
+    work_of_laid_out_books: Arc<ByHand>,
     start: Start,
     data_folder: PathBuf,
     config_folder: PathBuf,
@@ -85,15 +86,19 @@ impl TestReader {
             wall_clock: SystemTime::now(),
         };
         let font_families = cx.update(|cx| lege::font_families_of_the_system(cx));
-        let session = Session::start(start.clone(), &folders, font_families, now);
+        let work_of_laid_out_books = Arc::new(ByHand::default());
+        let (work, signals) =
+            cx.update(|cx| lege::work_of_laid_out_books(cx, work_of_laid_out_books.clone()));
+        let session = Session::start(start.clone(), &folders, font_families, work, now);
         let window = cx
             .open_window(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), |window, cx| {
-                cx.new(|cx| ReaderWindow::new(session, window, cx))
+                cx.new(|cx| ReaderWindow::new(session, signals, window, cx))
             })
             .unwrap();
         let mut reader = TestReader {
             cx,
             window,
+            work_of_laid_out_books,
             start,
             data_folder: folders.data,
             config_folder: folders.config,
@@ -603,6 +608,9 @@ impl TestReader {
     fn settle(&mut self) {
         for _ in 0..DRAWS_TO_SETTLE {
             self.cx.run_until_parked();
+            while self.work_of_laid_out_books.do_the_next_piece_of_work() == PieceOfWork::Done {
+                self.cx.run_until_parked();
+            }
             self.cx
                 .update_window(self.window.into(), |_, window, cx| {
                     window.draw(cx).clear(cx);

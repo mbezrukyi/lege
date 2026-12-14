@@ -4,15 +4,15 @@ use std::sync::Arc;
 use gpui::{Font, Hsla, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
 use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_the_widths_of_the_text_before};
 
-use crate::fonts::Fonts;
+use crate::fonts::FontsOfThePage;
 
 pub(crate) struct GpuiMeasurer {
     text_system: WindowTextSystem,
-    fonts: Fonts,
+    fonts: FontsOfThePage,
 }
 
 impl GpuiMeasurer {
-    pub(crate) fn new(text_system: Arc<TextSystem>, fonts: Fonts) -> GpuiMeasurer {
+    pub(crate) fn new(text_system: Arc<TextSystem>, fonts: FontsOfThePage) -> GpuiMeasurer {
         GpuiMeasurer {
             fonts,
             text_system: WindowTextSystem::new(text_system),
@@ -82,7 +82,12 @@ struct GlyphOfTheText {
     left: f32,
 }
 
-pub(crate) fn text_run(text: &str, style: TextStyle, color: Hsla, fonts: &Fonts) -> TextRun {
+pub(crate) fn text_run(
+    text: &str,
+    style: TextStyle,
+    color: Hsla,
+    fonts: &FontsOfThePage,
+) -> TextRun {
     TextRun {
         len: text.len(),
         font: font_of(style, fonts),
@@ -93,14 +98,14 @@ pub(crate) fn text_run(text: &str, style: TextStyle, color: Hsla, fonts: &Fonts)
     }
 }
 
-pub(crate) fn font_family_of(style: TextStyle, fonts: &Fonts) -> &SharedString {
+pub(crate) fn font_family_of(style: TextStyle, fonts: &FontsOfThePage) -> &SharedString {
     match style.typeface {
         Typeface::Reading => &fonts.reading,
         Typeface::Code => &fonts.code,
     }
 }
 
-fn font_of(style: TextStyle, fonts: &Fonts) -> Font {
+fn font_of(style: TextStyle, fonts: &FontsOfThePage) -> Font {
     let mut font = font(font_family_of(style, fonts).clone());
     if style.is_bold {
         font = font.bold();

@@ -1,0 +1,174 @@
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+
+use layout::{Measurer, column_of_window, lay_out, lay_out_notice};
+
+use crate::held_chapters::{ContentForAColumn, LaidOutChapter, SignalOwed};
+use crate::{FontFamiliesOfThePage, Shared, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ};
+
+const NAME_OF_A_WORKER_THREAD: &str = "laid-out book";
+
+pub trait Workers: Send + Sync {
+    fn start_on(&self, work: Work);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PieceOfWork {
+    Done,
+    NoneToDo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    ThereIsWork,
+    TheBookIsClosed,
+}
+
+struct MeasurerOfFonts {
+    fonts: FontFamiliesOfThePage,
+    measurer: Box<dyn Measurer + Send>,
+}
+
+pub struct Work {
+    shared: Arc<Shared>,
+    measurer: Option<MeasurerOfFonts>,
+}
+
+impl Work {
+    pub(crate) fn of(shared: Arc<Shared>) -> Work {
+        Work {
+            shared,
+            measurer: None,
+        }
+    }
+
+    fn is_of_a_closed_book(&self) -> bool {
+        self.shared.held_chapters().is_closed()
+    }
+
+    fn wait_for_a_piece(&self) -> Wait {
+        let mut held_chapters = self.shared.held_chapters();
+        loop {
+            if held_chapters.is_closed() {
+                return Wait::TheBookIsClosed;
+            }
+            if held_chapters.has_a_chapter_to_lay_out() {
+                return Wait::ThereIsWork;
+            }
+            held_chapters = self
+                .shared
+                .has_work_or_is_closed
+                .wait(held_chapters)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn do_the_next_piece(&mut self) -> PieceOfWork {
+        let Some(to_lay_out) = self
+            .shared
+            .held_chapters()
+            .take_the_next_chapter_to_lay_out()
+        else {
+            return PieceOfWork::NoneToDo;
+        };
+        let settings = &to_lay_out.settings;
+        let is_measurer_of_these_fonts = self
+            .measurer
+            .as_ref()
+            .is_some_and(|of_fonts| of_fonts.fonts == settings.fonts);
+        if !is_measurer_of_these_fonts {
+            self.measurer = None;
+        }
+        let measurer = &*self
+            .measurer
+            .get_or_insert_with(|| MeasurerOfFonts {
+                fonts: settings.fonts.clone(),
+                measurer: (self.shared.measurers)(&settings.fonts),
+            })
+            .measurer;
+        let column = column_of_window(
+            settings.page.window_width,
+            settings.text_size,
+            settings.column_width_in_characters,
+            measurer,
+        );
+        let content = to_lay_out
+            .held_content
+            .filter(|held_content| held_content.column == column)
+            .unwrap_or_else(|| ContentForAColumn {
+                column,
+                chapter: self
+                    .shared
+                    .book
+                    .chapter(to_lay_out.chapter, column)
+                    .ok()
+                    .map(Arc::new),
+            });
+        let pages = match &content.chapter {
+            Some(chapter) => lay_out(chapter, column, &settings.page, measurer),
+            None => lay_out_notice(
+                WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
+                column,
+                &settings.page,
+                measurer,
+            ),
+        };
+        let signal_owed = self.shared.held_chapters().hold(LaidOutChapter {
+            chapter: to_lay_out.chapter,
+            number_of_the_settings: to_lay_out.number_of_the_settings,
+            content,
+            pages,
+        });
+        if signal_owed == SignalOwed::Yes {
+            self.shared.signal.raise();
+        }
+        PieceOfWork::Done
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Threads;
+
+impl Workers for Threads {
+    fn start_on(&self, mut work: Work) {
+        let started = thread::Builder::new()
+            .name(NAME_OF_A_WORKER_THREAD.to_string())
+            .spawn(move || {
+                while work.wait_for_a_piece() == Wait::ThereIsWork {
+                    work.do_the_next_piece();
+                }
+            });
+        if let Err(error) = started {
+            eprintln!("lege: a thread for the layout did not start: {error}");
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct ByHand {
+    works: Mutex<Vec<Work>>,
+}
+
+impl Workers for ByHand {
+    fn start_on(&self, work: Work) {
+        self.works
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(work);
+    }
+}
+
+impl ByHand {
+    pub fn do_the_next_piece_of_work(&self) -> PieceOfWork {
+        let mut works = self.works.lock().unwrap_or_else(PoisonError::into_inner);
+        works.retain(|work| !work.is_of_a_closed_book());
+        let is_a_piece_done = works
+            .iter_mut()
+            .any(|work| work.do_the_next_piece() == PieceOfWork::Done);
+        if is_a_piece_done {
+            PieceOfWork::Done
+        } else {
+            PieceOfWork::NoneToDo
+        }
+    }
+}

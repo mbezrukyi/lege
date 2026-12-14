@@ -4,14 +4,17 @@ mod test_book;
 pub(crate) mod test_folder;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use layout::{FixedWidthMeasurer, Pixels};
 
 use crate::saved_state::SavedState;
 use crate::{
-    CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel, NotchCount,
-    Response, Session, ShownBox, Start, Theme, Time, WheelDirection, WindowSize,
+    ByHand, CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel,
+    NotchCount, PieceOfWork, Response, Session, ShownBox, Signal, Start, Theme, Time,
+    WheelDirection, WindowSize, WorkOfLaidOutBooks,
 };
 
 const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
@@ -20,8 +23,42 @@ const WINDOW: WindowSize = WindowSize {
     height: Pixels(700.0),
 };
 
+struct WorkByHand {
+    by_hand: Arc<ByHand>,
+    is_signal_raised: Arc<AtomicBool>,
+}
+
+impl WorkByHand {
+    fn for_laid_out_books() -> (WorkOfLaidOutBooks, WorkByHand) {
+        let by_hand = Arc::new(ByHand::default());
+        let is_signal_raised = Arc::new(AtomicBool::new(false));
+        let raised = is_signal_raised.clone();
+        let work_of_laid_out_books = WorkOfLaidOutBooks {
+            measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
+            signal: Signal::raising(move || raised.store(true, Ordering::Relaxed)),
+            workers: by_hand.clone(),
+        };
+        (
+            work_of_laid_out_books,
+            WorkByHand {
+                by_hand,
+                is_signal_raised,
+            },
+        )
+    }
+
+    fn do_the_next_piece(&self) -> PieceOfWork {
+        self.by_hand.do_the_next_piece_of_work()
+    }
+
+    fn take_the_signal(&self) -> bool {
+        self.is_signal_raised.swap(false, Ordering::Relaxed)
+    }
+}
+
 struct Reader {
     session: Session,
+    work: WorkByHand,
     book_path: PathBuf,
     data_folder: PathBuf,
     now: Time,
@@ -53,16 +90,27 @@ fn write_config_file(data_folder: &Path, text: &str) {
 }
 
 fn session_started_at(start: Start, data_folder: &Path, now: Time) -> Session {
+    session_and_its_work_started_at(start, data_folder, now).0
+}
+
+fn session_and_its_work_started_at(
+    start: Start,
+    data_folder: &Path,
+    now: Time,
+) -> (Session, WorkByHand) {
+    let (work_of_laid_out_books, work) = WorkByHand::for_laid_out_books();
     let folders = Folders {
         data: data_folder.to_path_buf(),
         config: config_folder_of(data_folder),
     };
-    Session::start(
+    let session = Session::start(
         start,
         &folders,
         FontFamiliesOfTheSystem(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
+        work_of_laid_out_books,
         now,
-    )
+    );
+    (session, work)
 }
 
 fn last_book(data_folder: &Path) -> Option<PathBuf> {
@@ -85,8 +133,11 @@ impl Reader {
     }
 
     fn open_at(book_path: &Path, data_folder: &Path, now: Time) -> Reader {
+        let (session, work) =
+            session_and_its_work_started_at(Start::Path(book_path.to_path_buf()), data_folder, now);
         let mut reader = Reader {
-            session: session_started_at(Start::Path(book_path.to_path_buf()), data_folder, now),
+            session,
+            work,
             book_path: book_path.to_path_buf(),
             data_folder: data_folder.to_path_buf(),
             now,
@@ -105,17 +156,32 @@ impl Reader {
     }
 
     fn send(&mut self, event: Event) -> Response {
-        let mut response = self.session.handle(event, self.now);
+        let response = self.session.handle(event, self.now);
+        self.finish_the_work_started_with(response)
+    }
+
+    fn finish_the_work_started_with(&mut self, mut response: Response) -> Response {
         self.wake_at = response.wake_at;
         let mut jobs = std::mem::take(&mut response.jobs);
-        while let Some(job) = jobs.pop() {
-            let result = job.run(&FixedWidthMeasurer);
-            let response_to_result = self.session.handle(Event::WorkFinished(result), self.now);
-            self.wake_at = response_to_result.wake_at;
-            jobs.extend(response_to_result.jobs);
-            if response_to_result.text_to_copy.is_some() {
-                response.text_to_copy = response_to_result.text_to_copy;
+        loop {
+            while let Some(job) = jobs.pop() {
+                let result = job.run(&FixedWidthMeasurer);
+                let response_to_result = self.session.handle(Event::WorkFinished(result), self.now);
+                self.wake_at = response_to_result.wake_at;
+                jobs.extend(response_to_result.jobs);
+                if response_to_result.text_to_copy.is_some() {
+                    response.text_to_copy = response_to_result.text_to_copy;
+                }
             }
+            while self.work.do_the_next_piece() == PieceOfWork::Done {}
+            if !self.work.take_the_signal() {
+                break;
+            }
+            let response_to_the_signal = self
+                .session
+                .handle(Event::LaidOutBookHasSomethingNew, self.now);
+            self.wake_at = response_to_the_signal.wake_at;
+            jobs.extend(response_to_the_signal.jobs);
         }
         response
     }
@@ -384,24 +450,81 @@ fn a_resize_keeps_the_text_that_was_at_the_top_of_the_page() {
     assert!(reader.session.view().page.unwrap().start > start_before);
 }
 
+fn right_edge_of_the_widest_line(session: &Session) -> Pixels {
+    let page = session.view().page.unwrap();
+    page.lines
+        .iter()
+        .filter_map(|line| line.words.last())
+        .map(|word| word.left + word.width)
+        .fold(Pixels(0.0), |widest, right_edge| {
+            Pixels(widest.0.max(right_edge.0))
+        })
+}
+
 #[test]
-fn a_result_laid_out_for_an_old_window_size_is_dropped() {
-    let mut session = session_with_no_window("three-chapters");
+fn a_second_change_of_the_window_replaces_the_first() {
     let now = time_of_the_test();
-    let mut first = session.handle(Event::Resized(WINDOW), now);
-    let mut second = session.handle(
-        Event::Resized(WindowSize {
-            width: Pixels(500.0),
-            height: Pixels(400.0),
-        }),
+    let (mut session, work) = session_and_its_work_started_at(
+        Start::Path(test_book::zipped("three-chapters")),
+        &test_folder::empty(),
         now,
     );
-    let stale = first.jobs.remove(0).run(&FixedWidthMeasurer);
-    session.handle(Event::WorkFinished(stale), now);
+    let narrow_window = WindowSize {
+        width: Pixels(500.0),
+        height: Pixels(400.0),
+    };
+    session.handle(Event::Resized(WINDOW), now);
+    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
+    session.handle(Event::Resized(narrow_window), now);
+    assert!(work.take_the_signal());
+    session.handle(Event::LaidOutBookHasSomethingNew, now);
     assert!(session.view().page.is_none());
-    let fresh = second.jobs.remove(0).run(&FixedWidthMeasurer);
-    session.handle(Event::WorkFinished(fresh), now);
+    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
+    assert!(work.take_the_signal());
+    session.handle(Event::LaidOutBookHasSomethingNew, now);
+    assert!(right_edge_of_the_widest_line(&session) <= narrow_window.width);
+}
+
+#[test]
+fn the_old_page_stays_until_the_next_chapter_is_laid_out() {
+    let now = time_of_the_test();
+    let (mut session, work) = session_and_its_work_started_at(
+        Start::Path(test_book::zipped("three-chapters")),
+        &test_folder::empty(),
+        now,
+    );
+    let lines = |session: &Session| session.view().page.map(|page| page.lines.clone());
+    let chapter = |session: &Session| session.open_book.as_ref().unwrap().place.chapter.0;
+    let turn = Event::Key(Key::Character('j'));
+    session.handle(Event::Resized(WINDOW), now);
+    assert!(session.view().page.is_none());
+    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
+    assert!(work.take_the_signal());
+    session.handle(Event::LaidOutBookHasSomethingNew, now);
     assert!(session.view().page.is_some());
+    let mut page_before_the_turn = None;
+    while lines(&session) != page_before_the_turn {
+        page_before_the_turn = lines(&session);
+        session.handle(Event::Key(Key::Character('j')), now);
+    }
+    session.handle(turn, now);
+    assert_eq!(chapter(&session), 0);
+    assert!(!work.take_the_signal());
+    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
+    assert!(work.take_the_signal());
+    assert_eq!(lines(&session), page_before_the_turn);
+    session.handle(Event::LaidOutBookHasSomethingNew, now);
+    assert_ne!(lines(&session), page_before_the_turn);
+    assert_eq!(chapter(&session), 1);
+    assert_eq!(
+        session
+            .open_book
+            .as_ref()
+            .unwrap()
+            .place
+            .characters_from_chapter_start,
+        content::CharacterCount(0)
+    );
 }
 
 #[test]
@@ -725,32 +848,21 @@ fn smallest_text_size_on_the_page(session: &Session) -> Pixels {
 }
 
 #[test]
-fn a_held_plus_shows_each_layout_that_finishes_and_then_the_newest_text_size() {
+fn a_held_plus_keeps_the_old_page_and_then_shows_the_newest_text_size() {
     let mut reader = Reader::open();
     let now = reader.now;
-    let plus = || Event::Key(Key::Character('+'));
-    let mut first = reader.session.handle(plus(), now);
-    assert_eq!(first.jobs.len(), 2);
-    assert!(reader.session.handle(plus(), now).jobs.is_empty());
-    assert!(reader.session.handle(plus(), now).jobs.is_empty());
-    let first_result = first.jobs.remove(0).run(&FixedWidthMeasurer);
-    let mut second = reader
-        .session
-        .handle(Event::WorkFinished(first_result), now);
+    for _ in 0..3 {
+        reader.session.handle(Event::Key(Key::Character('+')), now);
+    }
     assert_eq!(
         smallest_text_size_on_the_page(&reader.session),
-        Pixels(20.0)
+        Pixels(18.0)
     );
-    assert_eq!(second.jobs.len(), 1);
-    let second_result = second.jobs.remove(0).run(&FixedWidthMeasurer);
-    let third = reader
-        .session
-        .handle(Event::WorkFinished(second_result), now);
+    reader.finish_the_work_started_with(Response::default());
     assert_eq!(
         smallest_text_size_on_the_page(&reader.session),
         Pixels(24.0)
     );
-    assert!(third.jobs.is_empty());
 }
 
 fn error_in_the_command_box(session: &Session) -> Option<&str> {
@@ -1585,10 +1697,8 @@ fn a_percent_asked_before_the_book_is_measured_is_reached_when_it_is() {
     let mut session = session_with_no_window("three-chapters");
     let now = time_of_the_test();
     let mut response = session.handle(Event::Resized(WINDOW), now);
-    assert_eq!(response.jobs.len(), 2);
+    assert_eq!(response.jobs.len(), 1);
     let measuring = job_that_measures_every_chapter(&mut response);
-    let first_page = response.jobs.remove(0).run(&FixedWidthMeasurer);
-    session.handle(Event::WorkFinished(first_page), now);
     for key in ['9', '0', '%'] {
         let response = session.handle(Event::Key(Key::Character(key)), now);
         assert!(response.jobs.is_empty());
@@ -1608,8 +1718,6 @@ fn a_key_after_a_percent_that_waits_drops_it() {
     let now = time_of_the_test();
     let mut response = session.handle(Event::Resized(WINDOW), now);
     let measuring = job_that_measures_every_chapter(&mut response);
-    let first_page = response.jobs.remove(0).run(&FixedWidthMeasurer);
-    session.handle(Event::WorkFinished(first_page), now);
     for key in ['9', '0', '%', 'j'] {
         session.handle(Event::Key(Key::Character(key)), now);
     }
@@ -1627,9 +1735,9 @@ fn the_book_is_measured_once_for_a_window_and_again_for_a_new_one() {
         height: Pixels(400.0),
     });
     let mut first = session.handle(Event::Resized(WINDOW), now);
-    let mut second = session.handle(narrow_window, now);
-    assert_eq!(first.jobs.len(), 2);
-    assert_eq!(second.jobs.len(), 1);
+    let second = session.handle(narrow_window, now);
+    assert_eq!(first.jobs.len(), 1);
+    assert!(second.jobs.is_empty());
     let measured_for_the_old_window =
         job_that_measures_every_chapter(&mut first).run(&FixedWidthMeasurer);
     let mut third = session.handle(Event::WorkFinished(measured_for_the_old_window), now);
@@ -1637,10 +1745,6 @@ fn the_book_is_measured_once_for_a_window_and_again_for_a_new_one() {
     let measured = job_that_measures_every_chapter(&mut third).run(&FixedWidthMeasurer);
     let fourth = session.handle(Event::WorkFinished(measured), now);
     assert!(fourth.jobs.is_empty());
-    let page = second.jobs.remove(0).run(&FixedWidthMeasurer);
-    session.handle(Event::WorkFinished(page), now);
-    let turned = session.handle(Event::Key(Key::Character('j')), now);
-    assert!(turned.jobs.is_empty());
 }
 
 #[test]
@@ -3172,8 +3276,11 @@ fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
         &reader.book_path,
     )
     .unwrap();
+    let (session, work) =
+        session_and_its_work_started_at(Start::LastBook, &reader.data_folder, time_of_the_test());
     let mut started_again = Reader {
-        session: session_started_with(Start::LastBook, &reader.data_folder),
+        session,
+        work,
         book_path: reader.book_path.clone(),
         data_folder: reader.data_folder.clone(),
         now: reader.now,

@@ -9,17 +9,14 @@ use layout::{
     lay_out_notice, length_of, page_holding, texts_of,
 };
 
+use laid_out_book::{PageCount, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ};
+
 use crate::chapter_lengths::ChapterLengths;
 use crate::link_labels::LinkNumber;
 use crate::search::{Match, SearchNumber, SearchedText};
 
-const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct LayoutGeneration(u64);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PageCount(pub(crate) usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ChapterCount(pub(crate) usize);
@@ -39,7 +36,6 @@ pub(crate) enum Landing {
     PagesAfterTheFirst(PageCount),
     PagesBeforeTheLast(PageCount),
     PageHolding(CharacterCount),
-    PageHoldingThePlaceToKeep(CharacterCount),
     FirstPageChaptersFurther(ChapterCount),
     FirstPageChaptersBack(ChapterCount),
 }
@@ -55,9 +51,7 @@ impl Landing {
             Landing::PagesBeforeTheLast(PageCount(pages_to_pass)) => {
                 last_page - pages_to_pass.min(last_page)
             }
-            Landing::PageHolding(characters) | Landing::PageHoldingThePlaceToKeep(characters) => {
-                page_holding(pages, characters)
-            }
+            Landing::PageHolding(characters) => page_holding(pages, characters),
             Landing::FirstPageChaptersFurther(_) | Landing::FirstPageChaptersBack(_) => 0,
         }
     }
@@ -97,9 +91,7 @@ impl Landing {
                     Landing::PagesBeforeTheLast(pages_left_to_pass),
                 ))
             }
-            Landing::PageHolding(_) | Landing::PageHoldingThePlaceToKeep(_) if is_empty => {
-                Some((following()?, Landing::FIRST_PAGE))
-            }
+            Landing::PageHolding(_) if is_empty => Some((following()?, Landing::FIRST_PAGE)),
             Landing::FirstPageChaptersFurther(_) if is_empty => Some((following()?, self)),
             Landing::FirstPageChaptersBack(_) if is_empty => Some((preceding()?, self)),
             Landing::FirstPageChaptersFurther(ChapterCount(chapters_to_pass))
@@ -126,9 +118,7 @@ impl Landing {
 
     fn turned_at_an_end_of_the_book(self) -> Landing {
         match self {
-            Landing::PagesAfterTheFirst(_)
-            | Landing::PageHolding(_)
-            | Landing::PageHoldingThePlaceToKeep(_) => Landing::LAST_PAGE,
+            Landing::PagesAfterTheFirst(_) | Landing::PageHolding(_) => Landing::LAST_PAGE,
             Landing::PagesBeforeTheLast(_) => Landing::FIRST_PAGE,
             Landing::FirstPageChaptersFurther(_) => Landing::FirstPageChaptersBack(ChapterCount(0)),
             Landing::FirstPageChaptersBack(_) => Landing::FirstPageChaptersFurther(ChapterCount(0)),

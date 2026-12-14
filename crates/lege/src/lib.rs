@@ -8,13 +8,45 @@ mod reader_window;
 mod shaped_words;
 mod theme;
 
+use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use gpui::{App, AppContext, WindowOptions};
-use session::{Folders, Session, Start, Time};
+use session::{
+    Folders, FontFamiliesOfThePage, Session, Signal, Start, Threads, Time, WorkOfLaidOutBooks,
+    Workers,
+};
+
+use fonts::FontsOfThePage;
+use gpui_measurer::GpuiMeasurer;
 
 pub use fonts::{font_families_of_the_system, load_fonts};
 pub use reader_window::ReaderWindow;
+
+const SIGNALS_KEPT_UNTIL_THE_WINDOW_WAKES: usize = 1;
+
+pub struct SignalsOfLaidOutBooks(pub(crate) async_channel::Receiver<()>);
+
+pub fn work_of_laid_out_books(
+    cx: &App,
+    workers: Arc<dyn Workers>,
+) -> (WorkOfLaidOutBooks, SignalsOfLaidOutBooks) {
+    let text_system = cx.text_system().clone();
+    let (raised_signals, signals) = async_channel::bounded(SIGNALS_KEPT_UNTIL_THE_WINDOW_WAKES);
+    let work = WorkOfLaidOutBooks {
+        measurers: Arc::new(move |families: &FontFamiliesOfThePage| {
+            Box::new(GpuiMeasurer::new(
+                text_system.clone(),
+                FontsOfThePage::of(families),
+            ))
+        }),
+        signal: Signal::raising(move || {
+            raised_signals.try_send(()).ok();
+        }),
+        workers,
+    };
+    (work, SignalsOfLaidOutBooks(signals))
+}
 
 pub fn run(start: Start, folders: Folders) {
     gpui_platform::application().run(move |cx: &mut App| {
@@ -23,7 +55,8 @@ pub fn run(start: Start, folders: Folders) {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
         };
-        let session = Session::start(start, &folders, font_families_of_the_system(cx), now);
+        let (work, signals) = work_of_laid_out_books(cx, Arc::new(Threads));
+        let session = Session::start(start, &folders, font_families_of_the_system(cx), work, now);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -31,7 +64,7 @@ pub fn run(start: Start, folders: Folders) {
         })
         .detach();
         let opened = cx.open_window(WindowOptions::default(), |window, cx| {
-            cx.new(|cx| ReaderWindow::new(session, window, cx))
+            cx.new(|cx| ReaderWindow::new(session, signals, window, cx))
         });
         cx.spawn(async move |cx| {
             if let Err(error) = opened.await {

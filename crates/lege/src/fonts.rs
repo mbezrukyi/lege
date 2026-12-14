@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use gpui::{App, SharedString};
-use session::{FontFamiliesOfTheSystem, Settings};
+use session::{FontFamiliesOfThePage, FontFamiliesOfTheSystem, Settings};
 
 const FONT_FILES: [&[u8]; 6] = [
     include_bytes!("../fonts/Literata-Regular.ttf"),
@@ -13,17 +13,33 @@ const FONT_FILES: [&[u8]; 6] = [
 ];
 
 #[derive(Clone)]
-pub(crate) struct Fonts {
+pub(crate) struct FontsOfThePage {
     pub(crate) reading: SharedString,
     pub(crate) code: SharedString,
+}
+
+#[derive(Clone)]
+pub(crate) struct Fonts {
+    pub(crate) of_the_page: FontsOfThePage,
     pub(crate) interface: SharedString,
+}
+
+impl FontsOfThePage {
+    pub(crate) fn of(families: &FontFamiliesOfThePage) -> FontsOfThePage {
+        FontsOfThePage {
+            reading: SharedString::new(families.reading.as_str()),
+            code: SharedString::new(families.code.as_str()),
+        }
+    }
 }
 
 impl Fonts {
     pub(crate) fn of(settings: &Settings) -> Fonts {
         Fonts {
-            reading: SharedString::new(settings.reading_font.0.as_str()),
-            code: SharedString::new(settings.code_font.0.as_str()),
+            of_the_page: FontsOfThePage {
+                reading: SharedString::new(settings.reading_font.0.as_str()),
+                code: SharedString::new(settings.code_font.0.as_str()),
+            },
             interface: SharedString::new(settings.interface_font.0.as_str()),
         }
     }

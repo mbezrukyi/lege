@@ -17,6 +17,7 @@ use session::{
     PointInTheWindow, PressCount, Session, Time, View, WheelDirection, WindowSize,
 };
 
+use crate::SignalsOfLaidOutBooks;
 use crate::boxes::box_over_the_dimmed_page;
 use crate::fonts::Fonts;
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
@@ -54,7 +55,25 @@ impl Clock {
 }
 
 impl ReaderWindow {
-    pub fn new(session: Session, window: &mut Window, cx: &mut Context<Self>) -> ReaderWindow {
+    pub fn new(
+        session: Session,
+        SignalsOfLaidOutBooks(signals): SignalsOfLaidOutBooks,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ReaderWindow {
+        cx.spawn_in(window, async move |reader, cx| {
+            while signals.recv().await.is_ok() {
+                let is_window_open = reader
+                    .update_in(cx, |reader, window, cx| {
+                        reader.handle(Event::LaidOutBookHasSomethingNew, window, cx);
+                    })
+                    .is_ok();
+                if !is_window_open {
+                    break;
+                }
+            }
+        })
+        .detach();
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let shown_title = session.view().title.to_string();
@@ -95,8 +114,9 @@ impl ReaderWindow {
         for job in response.jobs {
             let text_system = cx.text_system().clone();
             let fonts = Fonts::of(self.session.view().settings);
-            let work =
-                cx.background_spawn(async move { job.run(&GpuiMeasurer::new(text_system, fonts)) });
+            let work = cx.background_spawn(async move {
+                job.run(&GpuiMeasurer::new(text_system, fonts.of_the_page))
+            });
             cx.spawn_in(window, async move |reader, cx| {
                 let result = work.await;
                 reader
@@ -592,7 +612,7 @@ impl MarksOnThePage {
         if matches_on_the_page.is_empty() && selection.is_none() && cursor.is_none() {
             return marks;
         }
-        let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.clone());
+        let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.of_the_page.clone());
         if let Some(selection) = selection {
             marks.of_the_selection = marks_of(page, selection, &measurer);
         }
@@ -759,7 +779,7 @@ fn baseline_of_the_text(
             LETTER_THAT_MEASURES_A_LINE,
             style,
             Hsla::default(),
-            fonts,
+            &fonts.of_the_page,
         )],
         None,
     );
@@ -782,7 +802,7 @@ fn paint_underlines_of_the_links(
         return;
     }
     let Look { colours, fonts } = look;
-    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.clone());
+    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.of_the_page.clone());
     let colour_of_the_ground = |_: Tone| Hsla::from(colours.ground);
     for link in &page.links {
         for mark in marks_of(page, &link.characters, &measurer) {
@@ -852,7 +872,7 @@ fn paint_links_with_their_labels(
     cx: &mut gpui::App,
 ) {
     let Look { colours, fonts } = look;
-    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.clone());
+    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.of_the_page.clone());
     let colour_of_the_tone = |tone: Tone| colours.color_of(tone);
     let marks_of_each_link: Vec<Vec<Mark>> = link_labels
         .iter()
@@ -936,7 +956,7 @@ fn paint_line(
 ) {
     for word in &line.words {
         let shaped = shaped_words.shaped(&word.text, word.style, fonts, || {
-            let run = text_run(&word.text, word.style, Hsla::default(), fonts);
+            let run = text_run(&word.text, word.style, Hsla::default(), &fonts.of_the_page);
             window.text_system().layout_line(
                 SharedString::new(word.text.as_str()),
                 px(word.style.size.0),

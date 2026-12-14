@@ -5,7 +5,7 @@ use gpui::{LineLayout, SharedString};
 use layout::{Pixels, TextStyle};
 
 use super::{LARGEST_SIZE_IN_BYTES, ShapedWords, size_in_bytes_of};
-use crate::fonts::Fonts;
+use crate::fonts::{Fonts, FontsOfThePage};
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const LARGER_TEXT_SIZE: Pixels = Pixels(19.0);
@@ -31,8 +31,10 @@ impl CountedShaping {
 
 fn fonts_with_reading(reading: &'static str) -> Fonts {
     Fonts {
-        reading: SharedString::new(reading),
-        code: SharedString::new("JetBrains Mono"),
+        of_the_page: FontsOfThePage {
+            reading: SharedString::new(reading),
+            code: SharedString::new("JetBrains Mono"),
+        },
         interface: SharedString::new("Inter"),
     }
 }
