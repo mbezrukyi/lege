@@ -4,6 +4,8 @@ use std::sync::Arc;
 use content::{ChapterIndex, CharacterCount, Place};
 use layout::TextOfTheChapter;
 
+use crate::ChapterCount;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Match {
     pub chapter: ChapterIndex,
@@ -38,12 +40,11 @@ enum SearchOfAChapter {
 }
 
 pub(crate) struct SearchOfTheBook {
-    typed_text: String,
     text: SearchedText,
     from: Place,
     number: NumberOfTheSearch,
     chapters: Vec<SearchOfAChapter>,
-    chapters_searched_from_the_place: usize,
+    chapters_searched_from_the_place: ChapterCount,
     matches_so_far: Arc<[Match]>,
 }
 
@@ -72,7 +73,7 @@ impl MatchesSoFar {
 }
 
 impl NumberOfTheSearch {
-    pub(crate) const FIRST: NumberOfTheSearch = NumberOfTheSearch(0);
+    pub(crate) const OF_NO_SEARCH: NumberOfTheSearch = NumberOfTheSearch(0);
 
     pub(crate) fn next(self) -> NumberOfTheSearch {
         NumberOfTheSearch(self.0 + 1)
@@ -132,27 +133,25 @@ impl SearchedText {
 
 impl SearchOfTheBook {
     pub(crate) fn of(
-        typed_text: &str,
         text: SearchedText,
         from: Place,
         number: NumberOfTheSearch,
-        chapter_count: usize,
+        ChapterCount(chapter_count): ChapterCount,
     ) -> SearchOfTheBook {
         SearchOfTheBook {
-            typed_text: typed_text.to_string(),
             text,
             from,
             number,
             chapters: (0..chapter_count)
                 .map(|_| SearchOfAChapter::NotSearched)
                 .collect(),
-            chapters_searched_from_the_place: 0,
+            chapters_searched_from_the_place: ChapterCount(0),
             matches_so_far: Arc::from([]),
         }
     }
 
-    pub(crate) fn is_of(&self, typed_text: &str, from: Place) -> bool {
-        self.typed_text == typed_text && self.from == from
+    pub(crate) fn is_of(&self, text: &SearchedText, from: Place) -> bool {
+        self.text == *text && self.from == from
     }
 
     pub(crate) fn number(&self) -> NumberOfTheSearch {
@@ -173,7 +172,7 @@ impl SearchOfTheBook {
     }
 
     pub(crate) fn next_chapter_to_search(&self) -> Option<ChapterIndex> {
-        (self.chapters_searched_from_the_place..self.chapters.len())
+        (self.chapters_searched_from_the_place.0..self.chapters.len())
             .map(|number_in_the_order| self.chapter_searched_as(number_in_the_order))
             .find(|chapter| matches!(self.chapters[*chapter], SearchOfAChapter::NotSearched))
             .map(ChapterIndex)
@@ -195,13 +194,13 @@ impl SearchOfTheBook {
         };
         *search_of_the_chapter = SearchOfAChapter::Searched(matches);
         let searched_before = self.chapters_searched_from_the_place;
-        while self.chapters_searched_from_the_place < self.chapters.len()
+        while self.chapters_searched_from_the_place.0 < self.chapters.len()
             && matches!(
-                self.chapters[self.chapter_searched_as(self.chapters_searched_from_the_place)],
+                self.chapters[self.chapter_searched_as(self.chapters_searched_from_the_place.0)],
                 SearchOfAChapter::Searched(_)
             )
         {
-            self.chapters_searched_from_the_place += 1;
+            self.chapters_searched_from_the_place.0 += 1;
         }
         if self.chapters_searched_from_the_place == searched_before {
             return MatchesOfTheSearch::StayedAsTheyWere;
@@ -212,7 +211,7 @@ impl SearchOfTheBook {
             .enumerate()
             .filter(|(chapter, _)| {
                 self.number_in_the_order_of_the_search(*chapter)
-                    < self.chapters_searched_from_the_place
+                    < self.chapters_searched_from_the_place.0
             })
             .flat_map(|(_, search_of_the_chapter)| match search_of_the_chapter {
                 SearchOfAChapter::Searched(matches) => matches.as_slice(),
@@ -226,7 +225,7 @@ impl SearchOfTheBook {
     pub(crate) fn matches_so_far(&self) -> MatchesSoFar {
         MatchesSoFar {
             matches: self.matches_so_far.clone(),
-            is_the_whole_book_searched: self.chapters_searched_from_the_place
+            is_the_whole_book_searched: self.chapters_searched_from_the_place.0
                 == self.chapters.len(),
         }
     }

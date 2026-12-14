@@ -122,7 +122,7 @@ impl HeldChapters {
                 .collect(),
             chapter_asked_for: ChapterIndex(0),
             search: None,
-            number_of_the_latest_search: NumberOfTheSearch::FIRST,
+            number_of_the_latest_search: NumberOfTheSearch::OF_NO_SEARCH,
             is_closed: false,
         }
     }
@@ -221,6 +221,7 @@ impl HeldChapters {
     pub(crate) fn hold_searched(&mut self, searched: SearchedChapter) -> MatchesOfTheSearch {
         if let Some(content) = searched.content_read_for_the_search
             && let Some(held) = self.chapters.get_mut(searched.chapter.0)
+            && held.content.is_none()
         {
             held.content = Some(content);
         }
@@ -241,15 +242,14 @@ impl HeldChapters {
         let is_the_search_in_work = self
             .search
             .as_ref()
-            .is_some_and(|search| search.is_of(typed_text, from));
+            .is_some_and(|search| search.is_of(&text, from));
         if !is_the_search_in_work {
             self.number_of_the_latest_search = self.number_of_the_latest_search.next();
             self.search = Some(SearchOfTheBook::of(
-                typed_text,
                 text,
                 from,
                 self.number_of_the_latest_search,
-                self.chapters.len(),
+                ChapterCount(self.chapters.len()),
             ));
         }
         self.search
