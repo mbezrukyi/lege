@@ -93,11 +93,15 @@ pub(crate) fn text_run(text: &str, style: TextStyle, color: Hsla, fonts: &Fonts)
     }
 }
 
+pub(crate) fn font_family_of(style: TextStyle, fonts: &Fonts) -> &SharedString {
+    match style.typeface {
+        Typeface::Reading => &fonts.reading,
+        Typeface::Code => &fonts.code,
+    }
+}
+
 fn font_of(style: TextStyle, fonts: &Fonts) -> Font {
-    let mut font = font(match style.typeface {
-        Typeface::Reading => fonts.reading.clone(),
-        Typeface::Code => fonts.code.clone(),
-    });
+    let mut font = font(font_family_of(style, fonts).clone());
     if style.is_bold {
         font = font.bold();
     }

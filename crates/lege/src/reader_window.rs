@@ -392,8 +392,6 @@ impl Render for ReaderWindow {
                                 fonts: &fonts,
                             };
                             let shaped_words = &mut *shaped_words.borrow_mut();
-                            shaped_words
-                                .forget_words_of_other_fonts_or_another_text_size(&fonts, page);
                             paint_page(page, &marks, &pictures, look, shaped_words, window, cx);
                             if let Some(link_labels) = &link_labels {
                                 window.paint_quad(fill(
@@ -937,7 +935,7 @@ fn paint_line(
     cx: &mut gpui::App,
 ) {
     for word in &line.words {
-        let shaped = shaped_words.shaped(&word.text, word.style, || {
+        let shaped = shaped_words.shaped(&word.text, word.style, fonts, || {
             let run = text_run(&word.text, word.style, Hsla::default(), fonts);
             window.text_system().layout_line(
                 SharedString::new(word.text.as_str()),
