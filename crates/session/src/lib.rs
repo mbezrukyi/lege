@@ -28,11 +28,11 @@ use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
 pub use content::WebAddress;
 use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, PictureHref, Place};
 use laid_out_book::{
-    Answer, Direction, LaidOutBook, PageCount, PageOfTheBook, SettingsOfTheLayout,
+    Answer, Direction, EveryChapterIsEmpty, LaidOutBook, NoSuchChapter, PageCount, PageOfTheBook,
+    SettingsOfTheLayout,
 };
 pub use laid_out_book::{
-    ByHand, FontFamiliesOfThePage, MakerOfMeasurers, PieceOfWork, Signal, Threads,
-    WorkOfLaidOutBooks, Workers,
+    ByHand, FontFamiliesOfThePage, PieceOfWork, Signal, Threads, WorkOfLaidOutBooks, Workers,
 };
 use layout::{Page, PageSettings, Pixels, link_at, page_holding};
 
@@ -2027,27 +2027,22 @@ impl Session {
             Answer::Ready(place) => laid_out_book.page_holding(place),
             Answer::NotYet => Answer::NotYet,
         };
-        let page_and_the_pages_of_its_chapter = match page {
-            Answer::Ready(Some(page)) => match laid_out_book.pages_of(page.chapter) {
-                Answer::Ready(pages_of_its_chapter) => {
-                    Answer::Ready(Some((page, pages_of_its_chapter)))
-                }
-                Answer::NotYet => Answer::NotYet,
-            },
-            Answer::Ready(None) => Answer::Ready(None),
-            Answer::NotYet => Answer::NotYet,
-        };
-        match page_and_the_pages_of_its_chapter {
+        let page = match page {
+            Answer::Ready(Ok(page)) => page,
+            Answer::Ready(Err(EveryChapterIsEmpty)) => return self.leave_the_empty_book(),
             Answer::NotYet => {
                 self.awaited_question = Some(question);
-                Response::default()
+                return Response::default();
             }
-            Answer::Ready(None) => self.leave_the_empty_book(),
-            Answer::Ready(Some((page, pages_of_its_chapter))) => {
+        };
+        match laid_out_book.pages_of(page.chapter) {
+            Answer::Ready(Ok(pages_of_its_chapter)) => {
                 self.show(&page, pages_of_its_chapter, question);
-                Response::default()
             }
+            Answer::Ready(Err(NoSuchChapter)) => {}
+            Answer::NotYet => self.awaited_question = Some(question),
         }
+        Response::default()
     }
 
     fn show(&mut self, page: &PageOfTheBook, pages_of_its_chapter: Arc<[Page]>, asked: Question) {

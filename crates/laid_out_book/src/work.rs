@@ -19,7 +19,7 @@ pub enum PieceOfWork {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Wait {
+pub enum Wait {
     ThereIsWork,
     TheBookIsClosed,
 }
@@ -42,11 +42,11 @@ impl Work {
         }
     }
 
-    fn is_of_a_closed_book(&self) -> bool {
+    pub fn is_of_a_closed_book(&self) -> bool {
         self.shared.held_chapters().is_closed()
     }
 
-    fn wait_for_a_piece(&self) -> Wait {
+    pub fn wait_for_a_piece(&self) -> Wait {
         let mut held_chapters = self.shared.held_chapters();
         loop {
             if held_chapters.is_closed() {
@@ -63,7 +63,7 @@ impl Work {
         }
     }
 
-    fn do_the_next_piece(&mut self) -> PieceOfWork {
+    pub fn do_the_next_piece(&mut self) -> PieceOfWork {
         let Some(to_lay_out) = self
             .shared
             .held_chapters()

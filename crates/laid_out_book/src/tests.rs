@@ -9,8 +9,9 @@ use content::{ChapterIndex, CharacterCount, Place};
 use layout::{FixedWidthMeasurer, PageSettings, Pixels};
 
 use crate::{
-    Answer, ByHand, Direction, FontFamiliesOfThePage, LaidOutBook, PageCount, PageOfTheBook,
-    PieceOfWork, SettingsOfTheLayout, Signal, WorkOfLaidOutBooks,
+    Answer, ByHand, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage, LaidOutBook,
+    NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, SettingsOfTheLayout, Signal,
+    WorkOfLaidOutBooks,
 };
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
@@ -90,8 +91,8 @@ impl BookByHand {
 
     fn page_holding(&self, place: Place) -> PageOfTheBook {
         match self.laid_out_book.page_holding(place) {
-            Answer::Ready(Some(page)) => page,
-            Answer::Ready(None) => panic!("every chapter is empty"),
+            Answer::Ready(Ok(page)) => page,
+            Answer::Ready(Err(EveryChapterIsEmpty)) => panic!("every chapter is empty"),
             Answer::NotYet => panic!("the page is not laid out yet"),
         }
     }
@@ -105,7 +106,8 @@ impl BookByHand {
 
     fn page_count_of(&self, chapter: usize) -> usize {
         match self.laid_out_book.pages_of(ChapterIndex(chapter)) {
-            Answer::Ready(pages) => pages.len(),
+            Answer::Ready(Ok(pages)) => pages.len(),
+            Answer::Ready(Err(NoSuchChapter)) => panic!("the book has no such chapter"),
             Answer::NotYet => panic!("the chapter is not laid out yet"),
         }
     }
@@ -284,7 +286,7 @@ fn a_book_where_every_chapter_is_empty_has_no_page() {
     let book = BookByHand::laid_out_whole("every-chapter-empty");
     assert!(matches!(
         book.laid_out_book.page_holding(start_of(0)),
-        Answer::Ready(None)
+        Answer::Ready(Err(EveryChapterIsEmpty))
     ));
 }
 
@@ -332,4 +334,14 @@ fn no_work_is_left_for_a_closed_book() {
     let by_hand = book.by_hand.clone();
     drop(book);
     assert_eq!(by_hand.do_the_next_piece_of_work(), PieceOfWork::NoneToDo);
+}
+
+#[test]
+fn a_chapter_past_the_end_of_the_book_is_no_chapter() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    assert!(matches!(
+        book.laid_out_book
+            .pages_of(ChapterIndex(book.chapter_count)),
+        Answer::Ready(Err(NoSuchChapter))
+    ));
 }

@@ -174,6 +174,10 @@ impl HeldChapters {
         }
     }
 
+    pub(crate) fn has_chapter(&self, chapter: ChapterIndex) -> bool {
+        chapter.0 < self.chapters.len()
+    }
+
     pub(crate) fn pages_of(&self, chapter: ChapterIndex) -> Result<Arc<[Page]>, NotLaidOutYet> {
         match self.chapters.get(chapter.0).map(|held| &held.pages) {
             Some(Pages::LaidOut(pages)) => Ok(pages.clone()),

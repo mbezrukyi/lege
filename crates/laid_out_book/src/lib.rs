@@ -9,7 +9,7 @@ use content::{ChapterIndex, CharacterCount, Place};
 use layout::{Measurer, Page, PageSettings, Pixels};
 
 use held_chapters::{HeldChapters, NotLaidOutYet};
-pub use work::{ByHand, PieceOfWork, Threads, Work, Workers};
+pub use work::{ByHand, PieceOfWork, Threads, Wait, Work, Workers};
 
 pub const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
 
@@ -64,6 +64,12 @@ pub enum Direction {
     Forward,
     Back,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EveryChapterIsEmpty;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoSuchChapter;
 
 #[derive(Clone)]
 pub struct SharedPage {
@@ -130,21 +136,22 @@ impl LaidOutBook {
         held_chapters.answer(answer)
     }
 
-    pub fn page_holding(&self, place: Place) -> Answer<Option<PageOfTheBook>> {
+    pub fn page_holding(&self, place: Place) -> Answer<Result<PageOfTheBook, EveryChapterIsEmpty>> {
         self.answer(|held_chapters| {
-            Ok(held_chapters.page_holding(place)?.map(|page| {
-                let start_of_the_next_page = page
-                    .pages_of_the_chapter
-                    .get(page.index_in_the_chapter + 1)
-                    .map_or(CharacterCount(usize::MAX), |next_page| next_page.start);
-                PageOfTheBook {
-                    chapter: page.chapter,
-                    characters: page.start()..start_of_the_next_page,
-                    page: SharedPage {
-                        pages_of_the_chapter: page.pages_of_the_chapter,
-                        index_in_the_chapter: page.index_in_the_chapter,
-                    },
-                }
+            let Some(page) = held_chapters.page_holding(place)? else {
+                return Ok(Err(EveryChapterIsEmpty));
+            };
+            let start_of_the_next_page = page
+                .pages_of_the_chapter
+                .get(page.index_in_the_chapter + 1)
+                .map_or(CharacterCount(usize::MAX), |next_page| next_page.start);
+            Ok(Ok(PageOfTheBook {
+                chapter: page.chapter,
+                characters: page.start()..start_of_the_next_page,
+                page: SharedPage {
+                    pages_of_the_chapter: page.pages_of_the_chapter,
+                    index_in_the_chapter: page.index_in_the_chapter,
+                },
             }))
         })
     }
@@ -158,8 +165,13 @@ impl LaidOutBook {
         self.answer(|held_chapters| held_chapters.place_pages_away(place, pages, direction))
     }
 
-    pub fn pages_of(&self, chapter: ChapterIndex) -> Answer<Arc<[Page]>> {
-        self.answer(|held_chapters| held_chapters.pages_of(chapter))
+    pub fn pages_of(&self, chapter: ChapterIndex) -> Answer<Result<Arc<[Page]>, NoSuchChapter>> {
+        self.answer(|held_chapters| {
+            if !held_chapters.has_chapter(chapter) {
+                return Ok(Err(NoSuchChapter));
+            }
+            held_chapters.pages_of(chapter).map(Ok)
+        })
     }
 }
 
