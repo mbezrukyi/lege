@@ -4,6 +4,8 @@ use std::sync::{PoisonError, RwLock};
 
 use layout::{Measurer, Pixels, TextStyle, Typeface};
 
+use crate::{FontFamiliesOfThePage, SettingsOfTheLayout};
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct LookOfAWord {
     bits_of_the_size: u32,
@@ -23,12 +25,38 @@ impl LookOfAWord {
     }
 }
 
-#[derive(Default)]
+#[derive(PartialEq)]
+struct WhatWidthsDependOn {
+    fonts: FontFamiliesOfThePage,
+    text_size: Pixels,
+}
+
+impl WhatWidthsDependOn {
+    fn of(settings: &SettingsOfTheLayout) -> WhatWidthsDependOn {
+        WhatWidthsDependOn {
+            fonts: settings.fonts.clone(),
+            text_size: settings.text_size,
+        }
+    }
+}
+
 pub(crate) struct WidthsOfWords {
+    measured_with: WhatWidthsDependOn,
     widths_of_each_look: RwLock<HashMap<LookOfAWord, HashMap<Box<str>, Pixels>>>,
 }
 
 impl WidthsOfWords {
+    pub(crate) fn none_yet_for(settings: &SettingsOfTheLayout) -> WidthsOfWords {
+        WidthsOfWords {
+            measured_with: WhatWidthsDependOn::of(settings),
+            widths_of_each_look: RwLock::default(),
+        }
+    }
+
+    pub(crate) fn hold_for(&self, settings: &SettingsOfTheLayout) -> bool {
+        self.measured_with == WhatWidthsDependOn::of(settings)
+    }
+
     fn remembered(&self, text: &str, look: LookOfAWord) -> Option<Pixels> {
         self.widths_of_each_look
             .read()

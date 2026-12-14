@@ -72,7 +72,7 @@ pub(crate) enum Holding {
 pub(crate) struct HeldChapters {
     settings: Option<SettingsOfTheLayout>,
     number_of_the_settings: NumberOfTheSettings,
-    widths_of_words: Arc<WidthsOfWords>,
+    widths_of_words: Option<Arc<WidthsOfWords>>,
     chapters: Vec<HeldChapter>,
     chapter_asked_for: ChapterIndex,
     is_closed: bool,
@@ -83,7 +83,7 @@ impl HeldChapters {
         HeldChapters {
             settings: None,
             number_of_the_settings: NumberOfTheSettings(0),
-            widths_of_words: Arc::default(),
+            widths_of_words: None,
             chapters: (0..chapter_count)
                 .map(|_| HeldChapter {
                     content: None,
@@ -99,11 +99,12 @@ impl HeldChapters {
         if self.settings.as_ref() == Some(&settings) {
             return;
         }
-        let do_the_words_keep_their_widths = self.settings.as_ref().is_some_and(|held| {
-            held.fonts == settings.fonts && held.text_size == settings.text_size
-        });
-        if !do_the_words_keep_their_widths {
-            self.widths_of_words = Arc::default();
+        let do_the_held_widths_hold = self
+            .widths_of_words
+            .as_ref()
+            .is_some_and(|widths| widths.hold_for(&settings));
+        if !do_the_held_widths_hold {
+            self.widths_of_words = Some(Arc::new(WidthsOfWords::none_yet_for(&settings)));
         }
         self.settings = Some(settings);
         self.number_of_the_settings = NumberOfTheSettings(self.number_of_the_settings.0 + 1);
@@ -149,6 +150,7 @@ impl HeldChapters {
 
     pub(crate) fn take_the_next_chapter_to_lay_out(&mut self) -> Option<ChapterToLayOut> {
         let settings = self.settings.clone()?;
+        let widths_of_words = self.widths_of_words.clone()?;
         let chapter = self.next_chapter_to_lay_out()?;
         let held = self.chapters.get_mut(chapter)?;
         held.pages = Pages::InWork;
@@ -157,7 +159,7 @@ impl HeldChapters {
             settings,
             number_of_the_settings: self.number_of_the_settings,
             held_content: held.content.clone(),
-            widths_of_words: self.widths_of_words.clone(),
+            widths_of_words,
         })
     }
 
