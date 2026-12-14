@@ -155,6 +155,16 @@ A place in a book that the user saved under a letter, to jump back to it later. 
 
 _Avoid_: Bookmark, quickmark
 
+**Match**:
+A run of characters of the book that equals the searched text.
+
+_Avoid_: Hit, result, occurrence
+
+**Current match**:
+The match the reader was last taken to. It is drawn in the accent.
+
+_Avoid_: Selected match, active match
+
 **Link label**:
 The letters shown after a link while the user follows links from the keyboard. Typing them follows that link.
 
