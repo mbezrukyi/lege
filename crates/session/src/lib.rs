@@ -1740,9 +1740,6 @@ impl Session {
         search.are_matches_marked = true;
         search.is_first_match_awaited = false;
         self.is_match_count_shown = true;
-        if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.jump_to(place);
-        }
         self.jump_to_place(place)
     }
 
@@ -1820,6 +1817,9 @@ impl Session {
 
     fn jump_to_place(&mut self, place: Place) -> Response {
         self.leave_the_place_by_a_jump();
+        if let Some(visual_mode) = &mut self.visual_mode {
+            visual_mode.jump_to(place);
+        }
         self.go_to_place(place)
     }
 
@@ -1911,20 +1911,24 @@ impl Session {
         NotchCount(notches): NotchCount,
         held_key: KeyHeldWithTheWheel,
     ) -> Response {
-        let is_normal_mode = self.typed_command.is_none()
-            && self.kind_of_the_open_box().is_none()
-            && self.link_labels.is_none()
-            && self.visual_mode.is_none();
-        if !is_normal_mode {
+        let is_the_page_under_something = self.typed_command.is_some()
+            || self.kind_of_the_open_box().is_some()
+            || self.link_labels.is_some();
+        if is_the_page_under_something {
             return Response::default();
         }
         let change_of_the_text_size = TEXT_SIZE_STEP.0 * notches as f32;
         match (held_key, direction) {
-            (KeyHeldWithTheWheel::None, WheelDirection::TowardsTheUser) => {
-                self.turn(Direction::Forward, PageCount(notches))
-            }
-            (KeyHeldWithTheWheel::None, WheelDirection::AwayFromTheUser) => {
-                self.turn(Direction::Back, PageCount(notches))
+            (KeyHeldWithTheWheel::None, direction_of_the_wheel) => {
+                let direction = match direction_of_the_wheel {
+                    WheelDirection::TowardsTheUser => Direction::Forward,
+                    WheelDirection::AwayFromTheUser => Direction::Back,
+                };
+                if self.visual_mode.is_some() {
+                    self.turn_and_put_the_cursor_on_the_new_page(direction, PageCount(notches))
+                } else {
+                    self.turn(direction, PageCount(notches))
+                }
             }
             (KeyHeldWithTheWheel::Control, WheelDirection::AwayFromTheUser) => {
                 self.change_text_size(Pixels(self.text_size.0 + change_of_the_text_size))

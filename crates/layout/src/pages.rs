@@ -261,6 +261,12 @@ pub fn lay_out_notice(
     pages
 }
 
+pub fn rows_on_a_page(text_size: Pixels, settings: &PageSettings) -> usize {
+    let row_height = text_size * settings.line_spacing;
+    let margin = row_height * settings.vertical_margin_in_lines;
+    (((settings.window_height - margin * 2.0) / row_height).floor() as usize).max(1)
+}
+
 pub fn page_holding(pages: &[Page], characters_from_chapter_start: CharacterCount) -> usize {
     pages
         .iter()
@@ -271,9 +277,7 @@ pub fn page_holding(pages: &[Page], characters_from_chapter_start: CharacterCoun
 impl Geometry {
     fn new(column: Column, settings: &PageSettings) -> Geometry {
         let row_height = column.text_size * settings.line_spacing;
-        let margin = row_height * settings.vertical_margin_in_lines;
-        let rows_on_a_page =
-            (((settings.window_height - margin * 2.0) / row_height).floor() as usize).max(1);
+        let rows_on_a_page = rows_on_a_page(column.text_size, settings);
         Geometry {
             column_left: (settings.window_width - column.width) / 2.0,
             column_width: column.width,

@@ -216,7 +216,11 @@ fn a_motion_past_an_end_of_the_chapter_says_so() {
 
 #[test]
 fn the_cursor_lands_where_the_motion_that_left_the_next_chapter_asks() {
-    let landed = |on: CursorToLandOn| chapter().landing(on).map(|cursor| cursor.character);
+    let landed = |on: CursorToLandOn| {
+        chapter()
+            .landing(on, start_of_page(0))
+            .map(|cursor| cursor.character)
+    };
     assert_eq!(
         landed(CursorToLandOn::FirstCharacter),
         Some(CharacterCount(0))
@@ -235,8 +239,28 @@ fn the_cursor_lands_where_the_motion_that_left_the_next_chapter_asks() {
         Some(character_of("Nobody"))
     );
     assert_eq!(
-        ShownText::of(&[]).landing(CursorToLandOn::FirstCharacter),
+        ShownText::of(&[]).landing(CursorToLandOn::FirstCharacter, CharacterCount(0)),
         None
+    );
+}
+
+#[test]
+fn the_cursor_lands_on_the_first_character_of_the_page_that_the_wheel_turned_to() {
+    let landed_on_the_page = |page: usize| {
+        chapter()
+            .landing(
+                CursorToLandOn::FirstCharacterOfTheShownPage,
+                start_of_page(page),
+            )
+            .map(|cursor| (cursor.character, cursor.start_of_its_page))
+    };
+    assert_eq!(
+        landed_on_the_page(0),
+        Some((CharacterCount(0), start_of_page(0)))
+    );
+    assert_eq!(
+        landed_on_the_page(1),
+        Some((character_of("Nobody"), start_of_page(1)))
     );
 }
 

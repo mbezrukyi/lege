@@ -44,6 +44,10 @@ Cursor
   [j] [k]  line
   [0] [$]  ends of the line
   [{] [}]  paragraph
+  [Ctrl-d] [Ctrl-u]  half a page down, up
+  [gg] [G]  start, end of the book
+  []]] [[[]  next, previous chapter
+  [N%]  percent of the book
   [/] [n] [N]  search
 Selection
   [v]  select by character
@@ -51,6 +55,12 @@ Selection
   [o]  other end
   [y]  copy and leave
   [Esc]  leave
+Boxes
+  [Ctrl-g]  position
+Look
+  [+] [-]  larger, smaller text
+  [Ctrl-r]  switch the theme
+  [F]  fullscreen
 ";
 
 fn shown_rows(reader: &mut TestReader) -> Vec<String> {

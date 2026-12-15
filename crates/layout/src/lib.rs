@@ -18,7 +18,7 @@ pub use links::{LinkOfThePage, link_at};
 pub use marks::{Mark, marks_of};
 pub use pages::{
     HorizontalRule, Line, Page, PageSettings, PlacedPicture, TextOfTheChapter, Word,
-    column_of_window, lay_out, lay_out_notice, length_of, page_holding, texts_of,
+    column_of_window, lay_out, lay_out_notice, length_of, page_holding, rows_on_a_page, texts_of,
 };
 pub use pointing::{character_at, word_at, word_nearest_to};
 

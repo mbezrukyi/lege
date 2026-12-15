@@ -21,6 +21,7 @@ pub(crate) enum Motion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CursorToLandOn {
     FirstCharacter,
+    FirstCharacterOfTheShownPage,
     LastCharacter,
     StartOfTheLastWord,
     StartOfTheLastLine,
@@ -171,18 +172,21 @@ impl ShownText {
         &self,
         start_of_the_page: CharacterCount,
     ) -> Option<CursorOnAPage> {
-        let line = self
-            .lines
-            .iter()
-            .find(|line| line.start_of_its_page == start_of_the_page)?;
-        Some(self.on_its_page(self.start_of(line.words.start)))
+        Some(self.on_its_page(self.first_of_the_page_starting_at(start_of_the_page)?))
     }
 
-    pub(crate) fn landing(&self, on: CursorToLandOn) -> Option<CursorOnAPage> {
+    pub(crate) fn landing(
+        &self,
+        on: CursorToLandOn,
+        start_of_the_shown_page: CharacterCount,
+    ) -> Option<CursorOnAPage> {
         let last_word = self.words.len().checked_sub(1)?;
         let last_line = self.lines.len().checked_sub(1)?;
         let cursor = match on {
             CursorToLandOn::FirstCharacter => self.start_of(0),
+            CursorToLandOn::FirstCharacterOfTheShownPage => {
+                self.first_of_the_page_starting_at(start_of_the_shown_page)?
+            }
             CursorToLandOn::LastCharacter => self.end_of(last_word),
             CursorToLandOn::StartOfTheLastWord => {
                 self.start_of(self.first_piece_of_the_word(last_word))
@@ -310,6 +314,14 @@ impl ShownText {
                 Some(self.start_of(self.lines[first_line_before].words.start))
             }
         }
+    }
+
+    fn first_of_the_page_starting_at(&self, start_of_the_page: CharacterCount) -> Option<Cursor> {
+        let line = self
+            .lines
+            .iter()
+            .find(|line| line.start_of_its_page == start_of_the_page)?;
+        Some(self.start_of(line.words.start))
     }
 
     fn word_holding(&self, character: CharacterCount) -> Option<usize> {

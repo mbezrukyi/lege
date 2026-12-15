@@ -13,7 +13,7 @@ use layout::{FixedWidthMeasurer, Pixels};
 use crate::saved_state::SavedState;
 use crate::{
     ByHand, CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel,
-    NotchCount, PieceOfWork, Response, Session, ShownBox, Signal, Start, Theme, Time,
+    KeysBoxRow, NotchCount, PieceOfWork, Response, Session, ShownBox, Signal, Start, Theme, Time,
     WheelDirection, WindowSize, WorkOfLaidOutBooks,
 };
 
@@ -2982,13 +2982,286 @@ fn escape_leaves_visual_mode_at_any_step() {
 }
 
 #[test]
-fn a_key_of_normal_mode_does_nothing_in_visual_mode() {
+fn the_keys_of_normal_mode_left_out_of_visual_mode_do_nothing_in_it() {
     let mut reader = Reader::open();
-    reader.press("v");
-    assert!(!reader.press_key(Key::Character('q')).should_quit);
-    reader.press("tf+");
-    assert_eq!(reader.session.view().shown_box, None);
+    reader.press("Gggvwv");
+    let page = reader.lines();
+    let cursor = reader.session.view().cursor;
+    let selected = reader.selected_on_the_page();
+    let does_nothing = |reader: &mut Reader, response: Response| {
+        assert!(!response.should_quit);
+        assert_eq!(reader.session.view().shown_box, None);
+        assert_eq!(reader.session.view().link_labels, None);
+        assert_eq!(reader.command_box(), "closed");
+        assert_eq!(reader.lines(), page);
+        assert_eq!(reader.session.view().cursor, cursor);
+        assert_eq!(reader.selected_on_the_page(), selected);
+        assert_eq!(reader.marks(), "");
+    };
+    for keys in ["ma", "'a", "''", ":", "t", "f", "q"] {
+        let mut response = Response::default();
+        for character in keys.chars() {
+            response = reader.press_key(Key::Character(character));
+        }
+        does_nothing(&mut reader, response);
+    }
+    for character in ['o', 'i'] {
+        let response = reader.press_control(character);
+        does_nothing(&mut reader, response);
+    }
+}
+
+#[test]
+fn gg_capital_g_and_double_brackets_move_the_cursor_as_far_as_in_normal_mode() {
+    let mut reader = Reader::open();
+    reader.press("v3wG");
+    assert_eq!(reader.chapter(), 2);
+    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("sand."));
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("."));
+    reader.press("gg");
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
+    reader.press("]]");
+    assert_eq!(reader.chapter(), 1);
+    assert_eq!(reader.first_line(), "The Crossing");
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
+    reader.press("[[");
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
+    reader.press("3]]");
+    assert_eq!(reader.chapter(), 2);
+    assert_eq!(reader.first_line(), "The Island");
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
+}
+
+#[test]
+fn a_count_before_gg_or_capital_g_does_nothing_in_visual_mode() {
+    let mut reader = Reader::open();
+    reader.press("vw");
+    let cursor = reader.session.view().cursor;
+    reader.press("5G5gg");
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(reader.session.view().cursor, cursor);
+    assert_eq!(reader.pending_key_and_count(), None);
+}
+
+#[test]
+fn a_count_before_a_percent_sign_moves_the_cursor_to_that_percent_of_the_book() {
+    let mut in_normal_mode = Reader::open();
+    in_normal_mode.press("50%");
+    let mut reader = Reader::open();
+    reader.press("v50%");
+    assert_eq!(reader.place(), in_normal_mode.place());
+    assert_eq!(reader.lines(), in_normal_mode.lines());
+    let cursor = reader.session.view().cursor.unwrap();
+    assert!(cursor.start >= reader.place().characters_from_chapter_start);
+    reader.press("%101%");
+    assert_eq!(reader.session.view().cursor, Some(cursor));
+}
+
+#[test]
+fn v_capital_g_and_y_copy_everything_to_the_last_character_of_the_book() {
+    let mut reader = Reader::open();
+    reader.press("]]vvG");
+    let copied = reader.copy().unwrap();
+    assert!(
+        copied.starts_with("The Crossing\nParagraph 1 of the crossing."),
+        "{copied}"
+    );
+    assert!(
+        copied.ends_with("They found cafés where they had expected only sand."),
+        "{copied}"
+    );
+}
+
+#[test]
+fn a_far_motion_of_visual_mode_is_a_jump_that_ctrl_o_goes_back_from_after_escape() {
+    let mut reader = Reader::open();
+    reader.press("j");
+    let page_left = reader.lines();
+    reader.press("vG");
+    reader.press_key(Key::Escape);
+    reader.press_control('o');
+    assert_eq!(reader.lines(), page_left);
+    assert_eq!(reader.word_under_the_cursor(), None);
+}
+
+impl Reader {
+    fn half_the_rows_of_a_page(&self) -> usize {
+        let settings = self.session.settings_of_the_layout().unwrap();
+        layout::rows_on_a_page(settings.text_size, &settings.page) / 2
+    }
+}
+
+#[test]
+fn ctrl_d_and_ctrl_u_move_the_cursor_by_half_the_lines_of_a_page() {
+    let mut reader = Reader::open();
+    let half = reader.half_the_rows_of_a_page();
+    assert!(half > 1);
+    let mut by_lines = Reader::open();
+    let mut is_where_lines_take_it = |reader: &mut Reader, lines: &str| {
+        by_lines.press(lines);
+        assert_eq!(reader.session.view().cursor, by_lines.session.view().cursor);
+        assert_eq!(
+            reader.selected_on_the_page(),
+            by_lines.selected_on_the_page()
+        );
+        assert_eq!(reader.lines(), by_lines.lines());
+    };
+    reader.press("vv");
+    reader.press_control('d');
+    is_where_lines_take_it(&mut reader, &format!("vv{half}j"));
+    reader.press("2");
+    reader.press_control('d');
+    is_where_lines_take_it(&mut reader, &format!("{}j", 2 * half));
+    reader.press_control('u');
+    is_where_lines_take_it(&mut reader, &format!("{half}k"));
+}
+
+#[test]
+fn ctrl_d_past_the_end_of_a_chapter_stops_on_its_first_line_and_is_no_jump() {
+    let mut reader = Reader::open();
+    reader.press("v99");
+    reader.press_control('d');
+    assert_eq!(reader.chapter(), 1);
+    assert_eq!(reader.first_line(), "The Crossing");
     assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+    reader.press_control('u');
+    assert_eq!(reader.chapter(), 0);
+    assert_ne!(reader.word_under_the_cursor(), None);
+    reader.press_control('d');
+    reader.press_key(Key::Escape);
+    reader.press_control('o');
+    assert_eq!(reader.first_line(), "The Crossing");
+}
+
+#[test]
+fn the_wheel_in_visual_mode_turns_a_page_and_puts_the_cursor_on_its_first_character() {
+    let mut reader = Reader::open();
+    reader.press("vwv");
+    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    assert_eq!(
+        reader.first_line(),
+        "again, though everyone had an opinion."
+    );
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("a"));
+    assert_eq!(reader.selected_on_the_page().as_deref(), Some("a"));
+    reader.turn_the_wheel(WheelDirection::AwayFromTheUser, KeyHeldWithTheWheel::None);
+    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
+    assert_eq!(reader.selected_on_the_page().as_deref(), Some("The H"));
+    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    reader.press_key(Key::Escape);
+    reader.press_control('o');
+    assert_eq!(
+        reader.first_line(),
+        "again, though everyone had an opinion."
+    );
+}
+
+#[test]
+fn the_look_keys_and_the_wheel_with_control_keep_the_cursor_and_the_selection() {
+    let mut reader = Reader::open();
+    reader.press("vwv2w");
+    let cursor = reader.session.view().cursor;
+    let selected = reader.selected_on_the_page();
+    assert_eq!(selected.as_deref(), Some("Harbour Paragraph 1"));
+    let keeps_them = |reader: &Reader| {
+        assert_eq!(reader.session.view().cursor, cursor);
+        assert_eq!(reader.selected_on_the_page(), selected);
+    };
+    reader.press("+");
+    assert_eq!(reader.text_size(), Pixels(20.0));
+    keeps_them(&reader);
+    reader.press("-");
+    assert_eq!(reader.text_size(), Pixels(18.0));
+    keeps_them(&reader);
+    let theme = reader.session.theme;
+    reader.press_control('r');
+    assert_ne!(reader.session.theme, theme);
+    keeps_them(&reader);
+    assert!(
+        reader
+            .press_key(Key::Character('F'))
+            .should_toggle_fullscreen
+    );
+    keeps_them(&reader);
+    reader.press_control('g');
+    assert!(matches!(
+        reader.session.view().shown_box,
+        Some(ShownBox::Position(_))
+    ));
+    keeps_them(&reader);
+    reader.turn_the_wheel(
+        WheelDirection::AwayFromTheUser,
+        KeyHeldWithTheWheel::Control,
+    );
+    assert_eq!(reader.text_size(), Pixels(20.0));
+    keeps_them(&reader);
+}
+
+const WINDOW_TALL_ENOUGH_FOR_EVERY_KEY: WindowSize = WindowSize {
+    width: Pixels(900.0),
+    height: Pixels(1400.0),
+};
+
+fn rows_of_the_keys_box(reader: &Reader) -> Vec<String> {
+    let Some(ShownBox::Keys(keys_box)) = reader.session.view().shown_box else {
+        return Vec::new();
+    };
+    keys_box
+        .shown_rows
+        .iter()
+        .map(|row| match row {
+            KeysBoxRow::GroupName(name) => name.to_string(),
+            KeysBoxRow::Keys {
+                keys,
+                what_the_keys_do,
+            } => {
+                let squares: Vec<&str> = keys
+                    .iter()
+                    .map(|keys_of_a_binding| keys_of_a_binding.in_the_square.as_str())
+                    .collect();
+                format!("  {}: {what_the_keys_do}", squares.join(" "))
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn the_keys_box_of_visual_mode_lists_the_new_keys_in_their_groups() {
+    let mut reader = Reader::open();
+    reader.send(Event::Resized(WINDOW_TALL_ENOUGH_FOR_EVERY_KEY));
+    reader.press("v?");
+    assert_eq!(
+        rows_of_the_keys_box(&reader),
+        [
+            "Cursor",
+            "  h l: character",
+            "  w b e: word",
+            "  j k: line",
+            "  0 $: ends of the line",
+            "  { }: paragraph",
+            "  Ctrl-d Ctrl-u: half a page down, up",
+            "  gg G: start, end of the book",
+            "  ]] [[: next, previous chapter",
+            "  N%: percent of the book",
+            "  / n N: search",
+            "Selection",
+            "  v: select by character",
+            "  V: select by line",
+            "  o: other end",
+            "  y: copy and leave",
+            "  Esc: leave",
+            "Boxes",
+            "  Ctrl-g: position",
+            "Look",
+            "  + -: larger, smaller text",
+            "  Ctrl-r: switch the theme",
+            "  F: fullscreen",
+        ]
+    );
 }
 
 #[test]
@@ -3529,6 +3802,23 @@ fn a_motion_of_visual_mode_passes_over_empty_chapters_and_stays_in_the_book() {
     reader.press("999j");
     assert_eq!(reader.lines(), last_page);
     assert_eq!(reader.word_under_the_cursor(), last_word);
+}
+
+#[test]
+fn gg_and_capital_g_of_visual_mode_land_on_the_ends_of_the_text_that_shows() {
+    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    reader.press("G");
+    let last_page = reader.lines();
+    reader.press("ggvG");
+    assert_eq!(reader.lines(), last_page);
+    let cursor = reader.session.view().cursor;
+    assert_ne!(cursor, None);
+    reader.press("l");
+    assert_eq!(reader.session.view().cursor, cursor);
+    reader.press("gg");
+    assert_eq!(reader.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
+    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
 }
 
 #[test]

@@ -249,11 +249,13 @@ const fn listed(group: Group, what_the_keys_do: &'static str) -> ListedAs {
     }
 }
 
-const SIGN_OF_A_COUNT: char = 'N';
+pub(crate) const SIGN_OF_A_COUNT: char = 'N';
 const NEXT_AND_PREVIOUS_PAGE: ListedAs = listed(Group::Pages, "next, previous page");
-const START_AND_END_OF_THE_BOOK: ListedAs = listed(Group::Pages, "start, end of the book");
-const NEXT_AND_PREVIOUS_CHAPTER: ListedAs = listed(Group::Pages, "next, previous chapter");
-const PERCENT_OF_THE_BOOK: ListedAs = listed(Group::Pages, "percent of the book");
+pub(crate) const START_AND_END_OF_THE_BOOK: ListedAs =
+    listed(Group::Pages, "start, end of the book");
+pub(crate) const NEXT_AND_PREVIOUS_CHAPTER: ListedAs =
+    listed(Group::Pages, "next, previous chapter");
+pub(crate) const PERCENT_OF_THE_BOOK: ListedAs = listed(Group::Pages, "percent of the book");
 const SEARCH: ListedAs = listed(Group::Search, "search");
 const NEXT_AND_PREVIOUS_MATCH: ListedAs = listed(Group::Search, "next, previous match");
 const FOLLOW_A_LINK: ListedAs = listed(Group::Jumps, "follow a link");
@@ -265,12 +267,12 @@ const BACK_TO_THE_PLACE_BEFORE_THE_JUMP: ListedAs =
 const TABLE_OF_CONTENTS: ListedAs = listed(Group::Boxes, "table of contents");
 const RECENT_BOOKS: ListedAs = listed(Group::Boxes, "recent books");
 const OPEN_A_FILE: ListedAs = listed(Group::Boxes, "open a file");
-const POSITION: ListedAs = listed(Group::Boxes, "position");
+pub(crate) const POSITION: ListedAs = listed(Group::Boxes, "position");
 const COMMAND: ListedAs = listed(Group::Boxes, "command");
 const KEYS: ListedAs = listed(Group::Boxes, "keys");
-const LARGER_AND_SMALLER_TEXT: ListedAs = listed(Group::Look, "larger, smaller text");
-const SWITCH_THE_THEME: ListedAs = listed(Group::Look, "switch the theme");
-const FULLSCREEN: ListedAs = listed(Group::Look, "fullscreen");
+pub(crate) const LARGER_AND_SMALLER_TEXT: ListedAs = listed(Group::Look, "larger, smaller text");
+pub(crate) const SWITCH_THE_THEME: ListedAs = listed(Group::Look, "switch the theme");
+pub(crate) const FULLSCREEN: ListedAs = listed(Group::Look, "fullscreen");
 const VISUAL_MODE: ListedAs = listed(Group::Other, "visual mode");
 const CLEAR: ListedAs = listed(Group::Other, "clear");
 const QUIT: ListedAs = listed(Group::Other, "quit");

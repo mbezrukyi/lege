@@ -2,9 +2,14 @@ use std::ops::Range;
 
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{Answer, PageCount, PageOfTheBook, PointOfAWord};
-use layout::{Page, word_at, word_nearest_to};
+use layout::{Page, rows_on_a_page, word_at, word_nearest_to};
 
 use crate::Match;
+use crate::chapter_lengths::Percent;
+use crate::command::{
+    Command, FULLSCREEN, LARGER_AND_SMALLER_TEXT, NEXT_AND_PREVIOUS_CHAPTER, PERCENT_OF_THE_BOOK,
+    POSITION, SIGN_OF_A_COUNT, START_AND_END_OF_THE_BOOK, SWITCH_THE_THEME,
+};
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 use crate::typed_command::{Sign, TypedCommand};
@@ -51,9 +56,12 @@ pub(crate) struct Drag {
     newest_not_asked_for: Option<PointOfAWord>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ActionOfVisualMode {
     Move(Motion),
+    MoveByHalfAPage(Direction),
+    Run(Command),
+    GoToThePercentOfTheCount,
     Select(SelectionKind),
     GoToTheOtherEnd,
     CopyAndLeave,
@@ -62,6 +70,12 @@ enum ActionOfVisualMode {
     PreviousMatch,
     Leave,
     OpenKeysBox,
+}
+
+enum BoundInVisualMode {
+    Action(ActionOfVisualMode),
+    MoreKeysToCome,
+    Nothing,
 }
 
 const PRESSES_OF_A_CLICK: PressCount = PressCount(1);
@@ -74,11 +88,21 @@ const fn listed(group: Group, what_the_keys_do: &'static str) -> Option<ListedAs
     })
 }
 
+const fn moved_to_the_cursor(listed_as: ListedAs) -> Option<ListedAs> {
+    listed(Group::Cursor, listed_as.what_the_keys_do)
+}
+
 const BY_CHARACTER: Option<ListedAs> = listed(Group::Cursor, "character");
 const BY_WORD: Option<ListedAs> = listed(Group::Cursor, "word");
 const BY_LINE: Option<ListedAs> = listed(Group::Cursor, "line");
 const TO_THE_ENDS_OF_THE_LINE: Option<ListedAs> = listed(Group::Cursor, "ends of the line");
 const BY_PARAGRAPH: Option<ListedAs> = listed(Group::Cursor, "paragraph");
+const BY_HALF_A_PAGE: Option<ListedAs> = listed(Group::Cursor, "half a page down, up");
+const TO_THE_START_AND_THE_END_OF_THE_BOOK: Option<ListedAs> =
+    moved_to_the_cursor(START_AND_END_OF_THE_BOOK);
+const TO_THE_NEXT_AND_THE_PREVIOUS_CHAPTER: Option<ListedAs> =
+    moved_to_the_cursor(NEXT_AND_PREVIOUS_CHAPTER);
+const TO_A_PERCENT_OF_THE_BOOK: Option<ListedAs> = moved_to_the_cursor(PERCENT_OF_THE_BOOK);
 const SEARCH: Option<ListedAs> = listed(Group::Cursor, "search");
 const SELECT_BY_CHARACTER: Option<ListedAs> = listed(Group::Selection, "select by character");
 const SELECT_BY_LINE: Option<ListedAs> = listed(Group::Selection, "select by line");
@@ -88,126 +112,208 @@ const LEAVE: Option<ListedAs> = listed(Group::Selection, "leave");
 const NOT_LISTED: Option<ListedAs> = None;
 
 struct BindingOfVisualMode {
-    key: Key,
+    keys: &'static [Key],
     action: ActionOfVisualMode,
     listed_as: Option<ListedAs>,
 }
 
-static BINDINGS_OF_VISUAL_MODE: [BindingOfVisualMode; 20] = [
+const fn binding(
+    keys: &'static [Key],
+    action: ActionOfVisualMode,
+    listed_as: Option<ListedAs>,
+) -> BindingOfVisualMode {
     BindingOfVisualMode {
-        key: Key::Character('h'),
-        action: ActionOfVisualMode::Move(Motion::PreviousCharacter),
-        listed_as: BY_CHARACTER,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('l'),
-        action: ActionOfVisualMode::Move(Motion::NextCharacter),
-        listed_as: BY_CHARACTER,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('w'),
-        action: ActionOfVisualMode::Move(Motion::NextWord),
-        listed_as: BY_WORD,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('b'),
-        action: ActionOfVisualMode::Move(Motion::PreviousWord),
-        listed_as: BY_WORD,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('e'),
-        action: ActionOfVisualMode::Move(Motion::EndOfWord),
-        listed_as: BY_WORD,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('j'),
-        action: ActionOfVisualMode::Move(Motion::NextLine),
-        listed_as: BY_LINE,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('k'),
-        action: ActionOfVisualMode::Move(Motion::PreviousLine),
-        listed_as: BY_LINE,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('0'),
-        action: ActionOfVisualMode::Move(Motion::StartOfLine),
-        listed_as: TO_THE_ENDS_OF_THE_LINE,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('$'),
-        action: ActionOfVisualMode::Move(Motion::EndOfLine),
-        listed_as: TO_THE_ENDS_OF_THE_LINE,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('{'),
-        action: ActionOfVisualMode::Move(Motion::PreviousParagraph),
-        listed_as: BY_PARAGRAPH,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('}'),
-        action: ActionOfVisualMode::Move(Motion::NextParagraph),
-        listed_as: BY_PARAGRAPH,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('/'),
-        action: ActionOfVisualMode::OpenSearchBox,
-        listed_as: SEARCH,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('n'),
-        action: ActionOfVisualMode::NextMatch,
-        listed_as: SEARCH,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('N'),
-        action: ActionOfVisualMode::PreviousMatch,
-        listed_as: SEARCH,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('v'),
-        action: ActionOfVisualMode::Select(SelectionKind::ByCharacter),
-        listed_as: SELECT_BY_CHARACTER,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('V'),
-        action: ActionOfVisualMode::Select(SelectionKind::ByLine),
-        listed_as: SELECT_BY_LINE,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('o'),
-        action: ActionOfVisualMode::GoToTheOtherEnd,
-        listed_as: OTHER_END,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('y'),
-        action: ActionOfVisualMode::CopyAndLeave,
-        listed_as: COPY_AND_LEAVE,
-    },
-    BindingOfVisualMode {
-        key: Key::Escape,
-        action: ActionOfVisualMode::Leave,
-        listed_as: LEAVE,
-    },
-    BindingOfVisualMode {
-        key: Key::Character('?'),
-        action: ActionOfVisualMode::OpenKeysBox,
-        listed_as: NOT_LISTED,
-    },
+        keys,
+        action,
+        listed_as,
+    }
+}
+
+static BINDINGS_OF_VISUAL_MODE: [BindingOfVisualMode; 32] = [
+    binding(
+        &[Key::Character('h')],
+        ActionOfVisualMode::Move(Motion::PreviousCharacter),
+        BY_CHARACTER,
+    ),
+    binding(
+        &[Key::Character('l')],
+        ActionOfVisualMode::Move(Motion::NextCharacter),
+        BY_CHARACTER,
+    ),
+    binding(
+        &[Key::Character('w')],
+        ActionOfVisualMode::Move(Motion::NextWord),
+        BY_WORD,
+    ),
+    binding(
+        &[Key::Character('b')],
+        ActionOfVisualMode::Move(Motion::PreviousWord),
+        BY_WORD,
+    ),
+    binding(
+        &[Key::Character('e')],
+        ActionOfVisualMode::Move(Motion::EndOfWord),
+        BY_WORD,
+    ),
+    binding(
+        &[Key::Character('j')],
+        ActionOfVisualMode::Move(Motion::NextLine),
+        BY_LINE,
+    ),
+    binding(
+        &[Key::Character('k')],
+        ActionOfVisualMode::Move(Motion::PreviousLine),
+        BY_LINE,
+    ),
+    binding(
+        &[Key::Character('0')],
+        ActionOfVisualMode::Move(Motion::StartOfLine),
+        TO_THE_ENDS_OF_THE_LINE,
+    ),
+    binding(
+        &[Key::Character('$')],
+        ActionOfVisualMode::Move(Motion::EndOfLine),
+        TO_THE_ENDS_OF_THE_LINE,
+    ),
+    binding(
+        &[Key::Character('{')],
+        ActionOfVisualMode::Move(Motion::PreviousParagraph),
+        BY_PARAGRAPH,
+    ),
+    binding(
+        &[Key::Character('}')],
+        ActionOfVisualMode::Move(Motion::NextParagraph),
+        BY_PARAGRAPH,
+    ),
+    binding(
+        &[Key::Control('d')],
+        ActionOfVisualMode::MoveByHalfAPage(Direction::Forward),
+        BY_HALF_A_PAGE,
+    ),
+    binding(
+        &[Key::Control('u')],
+        ActionOfVisualMode::MoveByHalfAPage(Direction::Back),
+        BY_HALF_A_PAGE,
+    ),
+    binding(
+        &[Key::Character('g'), Key::Character('g')],
+        ActionOfVisualMode::Run(Command::Start),
+        TO_THE_START_AND_THE_END_OF_THE_BOOK,
+    ),
+    binding(
+        &[Key::Character('G')],
+        ActionOfVisualMode::Run(Command::End),
+        TO_THE_START_AND_THE_END_OF_THE_BOOK,
+    ),
+    binding(
+        &[Key::Character(']'), Key::Character(']')],
+        ActionOfVisualMode::Run(Command::NextChapter),
+        TO_THE_NEXT_AND_THE_PREVIOUS_CHAPTER,
+    ),
+    binding(
+        &[Key::Character('['), Key::Character('[')],
+        ActionOfVisualMode::Run(Command::PreviousChapter),
+        TO_THE_NEXT_AND_THE_PREVIOUS_CHAPTER,
+    ),
+    binding(
+        &[Key::Character('%')],
+        ActionOfVisualMode::GoToThePercentOfTheCount,
+        TO_A_PERCENT_OF_THE_BOOK,
+    ),
+    binding(
+        &[Key::Character('/')],
+        ActionOfVisualMode::OpenSearchBox,
+        SEARCH,
+    ),
+    binding(
+        &[Key::Character('n')],
+        ActionOfVisualMode::NextMatch,
+        SEARCH,
+    ),
+    binding(
+        &[Key::Character('N')],
+        ActionOfVisualMode::PreviousMatch,
+        SEARCH,
+    ),
+    binding(
+        &[Key::Character('v')],
+        ActionOfVisualMode::Select(SelectionKind::ByCharacter),
+        SELECT_BY_CHARACTER,
+    ),
+    binding(
+        &[Key::Character('V')],
+        ActionOfVisualMode::Select(SelectionKind::ByLine),
+        SELECT_BY_LINE,
+    ),
+    binding(
+        &[Key::Character('o')],
+        ActionOfVisualMode::GoToTheOtherEnd,
+        OTHER_END,
+    ),
+    binding(
+        &[Key::Character('y')],
+        ActionOfVisualMode::CopyAndLeave,
+        COPY_AND_LEAVE,
+    ),
+    binding(&[Key::Escape], ActionOfVisualMode::Leave, LEAVE),
+    binding(
+        &[Key::Control('g')],
+        ActionOfVisualMode::Run(Command::ShowPosition),
+        Some(POSITION),
+    ),
+    binding(
+        &[Key::Character('+')],
+        ActionOfVisualMode::Run(Command::Larger),
+        Some(LARGER_AND_SMALLER_TEXT),
+    ),
+    binding(
+        &[Key::Character('-')],
+        ActionOfVisualMode::Run(Command::Smaller),
+        Some(LARGER_AND_SMALLER_TEXT),
+    ),
+    binding(
+        &[Key::Control('r')],
+        ActionOfVisualMode::Run(Command::SwitchTheme),
+        Some(SWITCH_THE_THEME),
+    ),
+    binding(
+        &[Key::Character('F')],
+        ActionOfVisualMode::Run(Command::ToggleFullscreen),
+        Some(FULLSCREEN),
+    ),
+    binding(
+        &[Key::Character('?')],
+        ActionOfVisualMode::OpenKeysBox,
+        NOT_LISTED,
+    ),
 ];
 
-fn bound_in_visual_mode(key: Key) -> Option<ActionOfVisualMode> {
-    BINDINGS_OF_VISUAL_MODE
-        .iter()
-        .find(|binding| binding.key == key)
-        .map(|binding| binding.action)
+fn bound_in_visual_mode(keys: &[Key]) -> BoundInVisualMode {
+    let mut bound = BoundInVisualMode::Nothing;
+    for binding in BINDINGS_OF_VISUAL_MODE.iter() {
+        if !binding.keys.starts_with(keys) {
+            continue;
+        }
+        if binding.keys.len() == keys.len() {
+            return BoundInVisualMode::Action(binding.action.clone());
+        }
+        bound = BoundInVisualMode::MoreKeysToCome;
+    }
+    bound
 }
 
 pub(crate) fn listed_bindings_of_visual_mode() -> impl Iterator<Item = ListedBinding> {
     BINDINGS_OF_VISUAL_MODE.iter().filter_map(|binding| {
+        let mut in_the_square = String::new();
+        if binding.action == ActionOfVisualMode::GoToThePercentOfTheCount {
+            in_the_square.push(SIGN_OF_A_COUNT);
+        }
+        for key in binding.keys {
+            in_the_square.push_str(&name_of(*key));
+        }
         Some(ListedBinding {
             keys: KeysOfABinding {
-                in_the_square: name_of(binding.key),
+                in_the_square,
                 is_followed_by_the_letter_of_a_mark: false,
             },
             listed_as: binding.listed_as?,
@@ -323,9 +429,12 @@ impl VisualMode {
     ) -> Option<CharacterCount> {
         let text = ShownText::of(pages_of_the_chapter);
         let cursor = match self.cursor_to_land_on.take() {
-            Some(cursor_to_land_on) => text.landing(cursor_to_land_on),
+            Some(cursor_to_land_on) => text.landing(cursor_to_land_on, shown.characters.start),
             None if self.cursor.chapter == shown.chapter => {
                 text.at_or_after(self.cursor.characters_from_chapter_start)
+            }
+            None if self.cursor.chapter > shown.chapter => {
+                text.landing(CursorToLandOn::LastCharacter, shown.characters.start)
             }
             None => text.first_on_the_page_starting_at(shown.characters.start),
         };
@@ -398,16 +507,44 @@ impl Session {
     }
 
     pub(crate) fn press_in_visual_mode(&mut self, key: Key) -> Response {
+        if key == Key::Escape {
+            self.drop_the_pending_key_and_the_count();
+        }
         if self.takes_as_a_digit_of_the_count(key) {
             return Response::default();
         }
-        let repeats = self.digits_of_the_count.parse().unwrap_or(1);
-        self.drop_the_pending_key_and_the_count();
-        let Some(action) = bound_in_visual_mode(key) else {
-            return Response::default();
+        self.add_to_the_pending_keys(key);
+        let action = match bound_in_visual_mode(&self.pending_keys) {
+            BoundInVisualMode::MoreKeysToCome => return Response::default(),
+            BoundInVisualMode::Nothing => {
+                self.drop_the_pending_key_and_the_count();
+                return Response::default();
+            }
+            BoundInVisualMode::Action(action) => action,
         };
+        let count = self.digits_of_the_count.parse().ok();
+        let typed_keys = std::mem::take(&mut self.pending_key_and_count);
+        self.drop_the_pending_key_and_the_count();
+        let repeats = count.unwrap_or(1);
         match action {
             ActionOfVisualMode::Move(motion) => self.move_the_cursor(motion, repeats),
+            ActionOfVisualMode::MoveByHalfAPage(direction) => {
+                let motion = match direction {
+                    Direction::Forward => Motion::NextLine,
+                    Direction::Back => Motion::PreviousLine,
+                };
+                let lines = self.half_the_lines_of_a_page().saturating_mul(repeats);
+                self.move_the_cursor(motion, lines)
+            }
+            ActionOfVisualMode::Run(command) => {
+                self.run_or_show_the_mistake(command, count, typed_keys)
+            }
+            ActionOfVisualMode::GoToThePercentOfTheCount => match count.and_then(Percent::of) {
+                Some(percent) => {
+                    self.run_or_show_the_mistake(Command::Percent(percent), count, typed_keys)
+                }
+                None => Response::default(),
+            },
             ActionOfVisualMode::Select(kind) => {
                 if let Some(visual_mode) = &mut self.visual_mode {
                     visual_mode.select(kind);
@@ -437,6 +574,32 @@ impl Session {
                 Response::default()
             }
         }
+    }
+
+    fn half_the_lines_of_a_page(&self) -> usize {
+        self.settings_of_the_layout()
+            .map_or(1, |settings| {
+                rows_on_a_page(settings.text_size, &settings.page) / 2
+            })
+            .max(1)
+    }
+
+    pub(crate) fn turn_and_put_the_cursor_on_the_new_page(
+        &mut self,
+        direction: Direction,
+        pages: PageCount,
+    ) -> Response {
+        let has_a_shown_page = self
+            .open_book
+            .as_ref()
+            .is_some_and(|open_book| open_book.shown.is_some());
+        if self.is_a_page_awaited() || !has_a_shown_page {
+            return Response::default();
+        }
+        if let Some(visual_mode) = &mut self.visual_mode {
+            visual_mode.cursor_to_land_on = Some(CursorToLandOn::FirstCharacterOfTheShownPage);
+        }
+        self.turn(direction, pages)
     }
 
     fn move_the_cursor(&mut self, motion: Motion, repeats: usize) -> Response {
