@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Column, Place};
@@ -7,7 +8,10 @@ use crate::search::{
     Match, MatchesOfTheSearch, MatchesSoFar, NumberOfTheSearch, SearchOfTheBook, SearchedText,
 };
 use crate::widths_of_words::WidthsOfWords;
-use crate::{Answer, ChapterCount, Direction, PageCount, SettingsOfTheLayout};
+use crate::{
+    Answer, ChapterCount, Direction, FontFamiliesOfThePage, PageCount, PointOfAWord,
+    SettingsOfTheLayout,
+};
 
 pub(crate) struct NotLaidOutYet {
     chapter: ChapterIndex,
@@ -94,7 +98,36 @@ pub(crate) struct SearchedChapter {
     pub(crate) matches: Arc<[Match]>,
 }
 
+enum CharacterUnderThePoint {
+    NotLookedFor,
+    InWork,
+    Found(Option<CharacterCount>),
+}
+
+struct PointAskedFor {
+    point: PointOfAWord,
+    character: CharacterUnderThePoint,
+}
+
+pub(crate) struct PointToLookUnder {
+    pub(crate) point: PointOfAWord,
+    pub(crate) fonts: FontFamiliesOfThePage,
+    pub(crate) number_of_the_settings: NumberOfTheSettings,
+}
+
+pub(crate) struct CharacterFound {
+    pub(crate) point: PointOfAWord,
+    pub(crate) number_of_the_settings: NumberOfTheSettings,
+    pub(crate) character: Option<CharacterCount>,
+}
+
+pub(crate) struct ContentOfAChapter {
+    pub(crate) chapter: ChapterIndex,
+    pub(crate) content: Arc<Chapter>,
+}
+
 pub(crate) enum Piece {
+    LookUnderAPoint(PointToLookUnder),
     LayOut(ChapterToLayOut),
     Search(ChapterToSearch),
 }
@@ -110,7 +143,7 @@ pub(crate) struct LaidOutChapter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Holding {
     Held,
-    DroppedAsLaidOutForOtherSettings,
+    DroppedAsOutOfDate,
 }
 
 pub(crate) struct HeldChapters {
@@ -119,6 +152,7 @@ pub(crate) struct HeldChapters {
     widths_of_words: Option<Arc<WidthsOfWords>>,
     chapters: Vec<HeldChapter>,
     chapter_asked_for: ChapterIndex,
+    point_asked_for: Option<PointAskedFor>,
     search: Option<SearchOfTheBook>,
     number_of_the_latest_search: NumberOfTheSearch,
     is_closed: bool,
@@ -137,6 +171,7 @@ impl HeldChapters {
                 })
                 .collect(),
             chapter_asked_for: ChapterIndex(0),
+            point_asked_for: None,
             search: None,
             number_of_the_latest_search: NumberOfTheSearch::OF_NO_SEARCH,
             is_closed: false,
@@ -159,6 +194,7 @@ impl HeldChapters {
         for chapter in &mut self.chapters {
             chapter.pages = Pages::NotLaidOut;
         }
+        self.point_asked_for = None;
         if let Some(search) = self.search.take() {
             self.start_search(search.text().clone(), search.from());
         }
@@ -228,11 +264,71 @@ impl HeldChapters {
         self.search.as_ref()?.next_chapter_to_search()
     }
 
+    fn has_a_point_to_look_under(&self) -> bool {
+        self.settings.is_some()
+            && self.point_asked_for.as_ref().is_some_and(|asked_for| {
+                matches!(asked_for.character, CharacterUnderThePoint::NotLookedFor)
+            })
+    }
+
     pub(crate) fn has_a_piece_of_work(&self) -> bool {
-        self.next_chapter_to_lay_out().is_some() || self.next_chapter_to_search().is_some()
+        self.has_a_point_to_look_under()
+            || self.next_chapter_to_lay_out().is_some()
+            || self.next_chapter_to_search().is_some()
+    }
+
+    fn take_the_point_to_look_under(&mut self) -> Option<PointToLookUnder> {
+        if !self.has_a_point_to_look_under() {
+            return None;
+        }
+        let fonts = self.settings.as_ref()?.fonts.clone();
+        let asked_for = self.point_asked_for.as_mut()?;
+        asked_for.character = CharacterUnderThePoint::InWork;
+        Some(PointToLookUnder {
+            point: asked_for.point.clone(),
+            fonts,
+            number_of_the_settings: self.number_of_the_settings,
+        })
+    }
+
+    pub(crate) fn hold_character(&mut self, found: CharacterFound) -> Holding {
+        match self.point_asked_for.as_mut().filter(|asked_for| {
+            found.number_of_the_settings == self.number_of_the_settings
+                && asked_for.point == found.point
+        }) {
+            Some(asked_for) => {
+                asked_for.character = CharacterUnderThePoint::Found(found.character);
+                Holding::Held
+            }
+            None => Holding::DroppedAsOutOfDate,
+        }
+    }
+
+    pub(crate) fn character_under(
+        &mut self,
+        point: &PointOfAWord,
+    ) -> Answer<Option<CharacterCount>> {
+        match &self.point_asked_for {
+            Some(asked_for) if asked_for.point == *point => match asked_for.character {
+                CharacterUnderThePoint::Found(character) => Answer::Ready(character),
+                CharacterUnderThePoint::NotLookedFor | CharacterUnderThePoint::InWork => {
+                    Answer::NotYet
+                }
+            },
+            Some(_) | None => {
+                self.point_asked_for = Some(PointAskedFor {
+                    point: point.clone(),
+                    character: CharacterUnderThePoint::NotLookedFor,
+                });
+                Answer::NotYet
+            }
+        }
     }
 
     pub(crate) fn take_the_next_piece_of_work(&mut self) -> Option<Piece> {
+        if let Some(to_look_under) = self.take_the_point_to_look_under() {
+            return Some(Piece::LookUnderAPoint(to_look_under));
+        }
         let does_the_chapter_asked_for_wait = matches!(
             self.chapters
                 .get(self.chapter_asked_for.0)
@@ -296,10 +392,10 @@ impl HeldChapters {
 
     pub(crate) fn hold(&mut self, laid_out: LaidOutChapter) -> Holding {
         if laid_out.number_of_the_settings != self.number_of_the_settings {
-            return Holding::DroppedAsLaidOutForOtherSettings;
+            return Holding::DroppedAsOutOfDate;
         }
         let Some(held) = self.chapters.get_mut(laid_out.chapter.0) else {
-            return Holding::DroppedAsLaidOutForOtherSettings;
+            return Holding::DroppedAsOutOfDate;
         };
         held.pages = Pages::LaidOut {
             content: laid_out.content,
@@ -329,6 +425,28 @@ impl HeldChapters {
             Some(Pages::NotLaidOut | Pages::InWork) => Err(NotLaidOutYet { chapter }),
             None => Ok(Arc::from([])),
         }
+    }
+
+    pub(crate) fn contents_between(
+        &self,
+        places: &Range<Place>,
+    ) -> Result<Vec<ContentOfAChapter>, NotLaidOutYet> {
+        self.chapters
+            .iter()
+            .enumerate()
+            .take(places.end.chapter.0.saturating_add(1))
+            .skip(places.start.chapter.0)
+            .filter_map(|(index, held)| {
+                let chapter = ChapterIndex(index);
+                match &held.pages {
+                    Pages::LaidOut { content, .. } => {
+                        let content = content.clone()?;
+                        Some(Ok(ContentOfAChapter { chapter, content }))
+                    }
+                    Pages::NotLaidOut | Pages::InWork => Some(Err(NotLaidOutYet { chapter })),
+                }
+            })
+            .collect()
     }
 
     fn page_of_the_next_chapter_that_shows_something(

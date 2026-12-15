@@ -111,22 +111,6 @@ impl ReaderWindow {
     fn handle(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         let changes_nothing_to_draw = matches!(event, Event::Wake);
         let response = self.session.handle(event, self.clock.time(cx));
-        for job in response.jobs {
-            let text_system = cx.text_system().clone();
-            let fonts = Fonts::of(self.session.view().settings);
-            let work = cx.background_spawn(async move {
-                job.run(&GpuiMeasurer::new(text_system, fonts.of_the_page))
-            });
-            cx.spawn_in(window, async move |reader, cx| {
-                let result = work.await;
-                reader
-                    .update_in(cx, |reader, window, cx| {
-                        reader.handle(Event::WorkFinished(result), window, cx);
-                    })
-                    .ok();
-            })
-            .detach();
-        }
         if let Some(wake_at) = response.wake_at {
             let wait = wake_at.saturating_duration_since(cx.background_executor().now());
             let timer = cx.background_executor().timer(wait);

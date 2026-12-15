@@ -1,17 +1,15 @@
 use std::ops::Range;
 
 use content::{ChapterIndex, CharacterCount, Place};
-use laid_out_book::PageCount;
+use laid_out_book::{Answer, PageCount, PageOfTheBook, PointOfAWord};
 use layout::{Page, word_at, word_nearest_to};
 
 use crate::Match;
-use crate::job::{DragNumber, Job, WordUnderThePointer, Work};
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 use crate::typed_command::{Sign, TypedCommand};
 use crate::{
-    Direction, Key, PointInTheWindow, Question, Response, Session, ShownChapter, StepCount,
-    StepThroughTheMatches,
+    Direction, Key, PointInTheWindow, Question, Response, Session, StepCount, StepThroughTheMatches,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +41,14 @@ pub(crate) struct PressOfTheMouse {
     at: PointInTheWindow,
     count: PressCount,
     has_dragged: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Drag {
+    chapter: ChapterIndex,
+    character_of_the_press: Option<CharacterCount>,
+    asked_for: Option<PointOfAWord>,
+    newest_not_asked_for: Option<PointOfAWord>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,47 +306,46 @@ impl VisualMode {
         })
     }
 
-    fn put_the_cursor(
-        &mut self,
-        shown: &mut ShownChapter,
-        text: &ShownText,
-        cursor: CursorOnAPage,
-    ) {
+    fn put_the_cursor(&mut self, chapter: ChapterIndex, text: &ShownText, cursor: CursorOnAPage) {
         self.cursor = Place {
-            chapter: shown.index,
+            chapter,
             characters_from_chapter_start: cursor.character,
         };
         self.line_of_the_cursor = text
             .line_holding(cursor.character)
             .unwrap_or_else(|| one_character_at(self.cursor));
-        shown.page = cursor.page;
     }
 
-    pub(crate) fn rest_in(&mut self, shown: &mut ShownChapter) {
-        let text = ShownText::of(&shown.pages);
+    pub(crate) fn rest_on(
+        &mut self,
+        shown: &PageOfTheBook,
+        pages_of_the_chapter: &[Page],
+    ) -> Option<CharacterCount> {
+        let text = ShownText::of(pages_of_the_chapter);
         let cursor = match self.cursor_to_land_on.take() {
             Some(cursor_to_land_on) => text.landing(cursor_to_land_on),
-            None if self.cursor.chapter == shown.index => {
+            None if self.cursor.chapter == shown.chapter => {
                 text.at_or_after(self.cursor.characters_from_chapter_start)
             }
-            None => text.first_on_page(shown.page),
+            None => text.first_on_the_page_starting_at(shown.characters.start),
         };
         match cursor {
-            Some(cursor) => self.put_the_cursor(shown, &text, cursor),
+            Some(cursor) => self.put_the_cursor(shown.chapter, &text, cursor),
             None => {
                 self.cursor = Place {
-                    chapter: shown.index,
+                    chapter: shown.chapter,
                     characters_from_chapter_start: CharacterCount(0),
                 };
                 self.line_of_the_cursor = CharacterCount(0)..CharacterCount(0);
             }
         }
         if let Some(selection) = &mut self.selection
-            && selection.other_end.chapter == shown.index
+            && selection.other_end.chapter == shown.chapter
             && let Some(line) = text.line_holding(selection.other_end.characters_from_chapter_start)
         {
             selection.line_of_the_other_end = line;
         }
+        cursor.map(|cursor| cursor.start_of_its_page)
     }
 
     fn select(&mut self, kind: SelectionKind) {
@@ -372,21 +377,22 @@ impl Session {
             return;
         };
         let current_match = open_book.marked_matches().1.map(Match::place);
-        let Some(shown) = &mut open_book.shown else {
+        let (Some(shown), Some(pages)) = (&open_book.shown, open_book.pages_of_the_shown_chapter())
+        else {
             return;
         };
-        let text = ShownText::of(&shown.pages);
+        let text = ShownText::of(&pages);
         let first_place_of_the_cursor = current_match
             .and_then(|place| text.at_or_after(place.characters_from_chapter_start))
-            .or_else(|| text.first_on_page(shown.page));
+            .or_else(|| text.first_on_the_page_starting_at(shown.characters.start));
         let Some(cursor) = first_place_of_the_cursor else {
             return;
         };
         let mut visual_mode = VisualMode::with_the_cursor_at(Place {
-            chapter: shown.index,
+            chapter: shown.chapter,
             characters_from_chapter_start: cursor.character,
         });
-        visual_mode.rest_in(shown);
+        open_book.rest_the_cursor_of(&mut visual_mode);
         self.visual_mode = Some(visual_mode);
         self.link_labels = None;
     }
@@ -441,24 +447,23 @@ impl Session {
         else {
             return Response::default();
         };
-        let Some(shown) = &mut open_book.shown else {
+        let (Some(shown), Some(pages)) = (&open_book.shown, open_book.pages_of_the_shown_chapter())
+        else {
             return Response::default();
         };
-        let text = ShownText::of(&shown.pages);
+        let text = ShownText::of(&pages);
+        let chapter = shown.chapter;
         let start_of_a_page_of_the_shown_chapter = |page: Option<&Page>| Place {
-            chapter: shown.index,
+            chapter,
             characters_from_chapter_start: page.map_or(CharacterCount(0), |page| page.start),
         };
-        let start_of_the_first_page = start_of_a_page_of_the_shown_chapter(shown.pages.first());
-        let start_of_the_last_page = start_of_a_page_of_the_shown_chapter(shown.pages.last());
+        let start_of_the_first_page = start_of_a_page_of_the_shown_chapter(pages.first());
+        let start_of_the_last_page = start_of_a_page_of_the_shown_chapter(pages.last());
         let from = visual_mode.cursor.characters_from_chapter_start;
         let after_the_motion = match text.moved(from, motion, repeats) {
             Moved::To(cursor) => {
-                let page_before = shown.page;
-                visual_mode.put_the_cursor(shown, &text, cursor);
-                if shown.page != page_before {
-                    open_book.rest_on_the_shown_page();
-                }
+                visual_mode.put_the_cursor(chapter, &text, cursor);
+                open_book.show_the_page_of_the_chapter_starting_at(cursor.start_of_its_page);
                 AfterAMotion::Stay
             }
             Moved::PastTheEndOfTheChapter => {
@@ -509,18 +514,29 @@ impl Session {
             .visual_mode
             .take()
             .and_then(|visual_mode| visual_mode.ends_of_the_selection());
-        let (Some(selected), Some(settings), Some(open_book)) =
-            (selected, self.layout_settings(), &self.open_book)
-        else {
+        let (Some(selected), Some(open_book)) = (selected, &mut self.open_book) else {
             return Response::default();
         };
-        Response {
-            jobs: vec![Job {
-                book: open_book.book.clone(),
-                settings,
-                work: Work::CopyText { selected },
-            }],
-            ..Response::default()
+        open_book.awaited_text_to_copy = Some(selected);
+        self.copy_the_awaited_text()
+    }
+
+    pub(crate) fn copy_the_awaited_text(&mut self) -> Response {
+        let Some(open_book) = &mut self.open_book else {
+            return Response::default();
+        };
+        let Some(selected) = open_book.awaited_text_to_copy.take() else {
+            return Response::default();
+        };
+        match open_book.laid_out_book.text_between(&selected) {
+            Answer::Ready(text) => Response {
+                text_to_copy: Some(text).filter(|text| !text.is_empty()),
+                ..Response::default()
+            },
+            Answer::NotYet => {
+                open_book.awaited_text_to_copy = Some(selected);
+                Response::default()
+            }
         }
     }
 
@@ -534,6 +550,7 @@ impl Session {
         count: PressCount,
     ) -> Response {
         self.press_of_the_mouse = None;
+        self.drag = None;
         if self.is_the_page_under_a_box() {
             return Response::default();
         }
@@ -559,7 +576,8 @@ impl Session {
         }
         press.has_dragged = true;
         let pressed_at = press.at;
-        self.select_from_the_press_to(pressed_at, point)
+        self.drag_from_the_press_to(pressed_at, point);
+        Response::default()
     }
 
     pub(crate) fn release_the_mouse(&mut self, point: PointInTheWindow) -> Response {
@@ -579,10 +597,9 @@ impl Session {
             .open_book
             .as_ref()
             .and_then(|open_book| open_book.shown.as_ref());
-        let selected = shown.and_then(|shown| visual_mode.selected_in(shown.index));
+        let selected = shown.and_then(|shown| visual_mode.selected_in(shown.chapter));
         let clicked_characters = shown
-            .and_then(|shown| shown.pages.get(shown.page))
-            .and_then(|page| word_at(page, point.left, point.top))
+            .and_then(|shown| word_at(&shown.page, point.left, point.top))
             .and_then(|word| word.characters_of_the_chapter.clone());
         let is_the_click_inside = match (&selected, &clicked_characters) {
             (Some(selected), Some(clicked)) => {
@@ -606,24 +623,21 @@ impl Session {
         if self.is_a_page_awaited() {
             return;
         }
-        let Some(shown) = self
-            .open_book
-            .as_mut()
-            .and_then(|open_book| open_book.shown.as_mut())
+        let Some(open_book) = &self.open_book else {
+            return;
+        };
+        let (Some(shown), Some(pages)) = (&open_book.shown, open_book.pages_of_the_shown_chapter())
         else {
             return;
         };
-        let word = shown
-            .pages
-            .get(shown.page)
-            .and_then(|page| word_at(page, point.left, point.top))
+        let word = word_at(&shown.page, point.left, point.top)
             .and_then(|word| word.characters_of_the_chapter.clone())
-            .and_then(|of_word| ShownText::of(&shown.pages).word_around(of_word.start));
+            .and_then(|of_word| ShownText::of(&pages).word_around(of_word.start));
         let Some(word) = word else {
             return;
         };
         let last_character = CharacterCount(word.end.0.saturating_sub(1));
-        let chapter = shown.index;
+        let chapter = shown.chapter;
         self.select_by_character(chapter, word.start, last_character);
     }
 
@@ -633,12 +647,7 @@ impl Session {
         other_end: CharacterCount,
         cursor: CharacterCount,
     ) {
-        let Some(shown) = self
-            .open_book
-            .as_mut()
-            .and_then(|open_book| open_book.shown.as_mut())
-            .filter(|shown| shown.index == chapter)
-        else {
+        let Some(open_book) = &mut self.open_book else {
             return;
         };
         let mut visual_mode = VisualMode::with_the_cursor_at(Place {
@@ -654,71 +663,75 @@ impl Session {
             other_end,
             line_of_the_other_end: one_character_at(other_end),
         });
-        visual_mode.rest_in(shown);
+        open_book.rest_the_cursor_of(&mut visual_mode);
         self.visual_mode = Some(visual_mode);
         self.leave_what_the_mouse_interrupts();
     }
 
-    fn select_from_the_press_to(
+    fn drag_from_the_press_to(
         &mut self,
         pressed_at: PointInTheWindow,
         dragged_to: PointInTheWindow,
-    ) -> Response {
+    ) {
         if self.is_a_page_awaited() {
-            return Response::default();
+            return;
         }
-        let (Some(settings), Some(open_book)) = (self.layout_settings(), &self.open_book) else {
-            return Response::default();
+        let Some(shown) = self
+            .open_book
+            .as_ref()
+            .and_then(|open_book| open_book.shown.as_ref())
+        else {
+            return;
         };
-        let Some(shown) = &open_book.shown else {
-            return Response::default();
-        };
-        let word_nearest_to_the_point = |point: PointInTheWindow| {
-            let page = shown.pages.get(shown.page)?;
-            Some(WordUnderThePointer {
-                word: word_nearest_to(page, point.left, point.top)?.clone(),
+        let nearest_word_to = |point: PointInTheWindow| {
+            Some(PointOfAWord {
+                word: word_nearest_to(&shown.page, point.left, point.top)?.clone(),
                 left: point.left,
             })
         };
-        let (Some(word_of_the_press), Some(word_dragged_to)) = (
-            word_nearest_to_the_point(pressed_at),
-            word_nearest_to_the_point(dragged_to),
-        ) else {
-            return Response::default();
+        let Some(newest) = nearest_word_to(dragged_to) else {
+            return;
         };
-        self.latest_drag = self.latest_drag.next();
-        Response {
-            jobs: vec![Job {
-                book: open_book.book.clone(),
-                settings,
-                work: Work::FindTheEndsOfADrag {
-                    number: self.latest_drag,
-                    chapter: shown.index,
-                    word_of_the_press,
-                    word_dragged_to,
-                },
-            }],
-            ..Response::default()
-        }
+        let drag = self.drag.get_or_insert_with(|| Drag {
+            chapter: shown.chapter,
+            character_of_the_press: None,
+            asked_for: nearest_word_to(pressed_at),
+            newest_not_asked_for: None,
+        });
+        drag.newest_not_asked_for = Some(newest);
+        self.follow_the_drag();
     }
 
-    pub(crate) fn take_the_ends_of_a_drag(
-        &mut self,
-        number: DragNumber,
-        chapter: ChapterIndex,
-        ends: Option<(CharacterCount, CharacterCount)>,
-    ) -> Response {
-        let is_newer_than_the_shown_drag = self
-            .latest_drag_shown
-            .is_none_or(|latest_drag_shown| latest_drag_shown < number);
-        let Some((character_of_the_press, character_dragged_to)) = ends else {
-            return Response::default();
-        };
-        if !is_newer_than_the_shown_drag || self.is_a_page_awaited() {
-            return Response::default();
+    pub(crate) fn follow_the_drag(&mut self) {
+        if self.is_a_page_awaited() {
+            return;
         }
-        self.latest_drag_shown = Some(number);
-        self.select_by_character(chapter, character_of_the_press, character_dragged_to);
-        Response::default()
+        while let (Some(drag), Some(open_book)) = (&mut self.drag, &self.open_book) {
+            let next = drag
+                .asked_for
+                .take()
+                .or_else(|| drag.newest_not_asked_for.take());
+            let Some(point) = next else {
+                return;
+            };
+            let character = match open_book.laid_out_book.character_under(&point) {
+                Answer::Ready(Some(character)) => character,
+                Answer::Ready(None) => {
+                    self.drag = None;
+                    return;
+                }
+                Answer::NotYet => {
+                    drag.asked_for = Some(point);
+                    return;
+                }
+            };
+            match drag.character_of_the_press {
+                None => drag.character_of_the_press = Some(character),
+                Some(character_of_the_press) => {
+                    let chapter = drag.chapter;
+                    self.select_by_character(chapter, character_of_the_press, character);
+                }
+            }
+        }
     }
 }

@@ -15,7 +15,7 @@ fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
     let mut is_first_line = true;
     let mut pages = Vec::new();
     for lines_of_page in lines_of_pages {
-        let mut page = Page::default();
+        let mut lines = Vec::new();
         for (row, drawn_line) in lines_of_page.iter().enumerate() {
             let starts_a_block = drawn_line.starts_with(SIGN_OF_A_BLOCK_START);
             let is_joined_to_the_line_before =
@@ -54,7 +54,7 @@ fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
                 left += width;
             }
             does_a_hyphen_end_the_line_before = drawn_line.ends_with(HYPHEN_THAT_THE_LAYOUT_ADDED);
-            page.lines.push(Line {
+            lines.push(Line {
                 top: Pixels(row as f32 * LINE_HEIGHT),
                 height: Pixels(LINE_HEIGHT),
                 start,
@@ -63,7 +63,13 @@ fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
                 words,
             });
         }
-        pages.push(page);
+        pages.push(Page {
+            start: lines
+                .first()
+                .map_or(CharacterCount(characters), |line: &Line| line.start),
+            lines,
+            ..Page::default()
+        });
     }
     pages
 }
@@ -93,11 +99,12 @@ fn moved(from: &str, motion: Motion, repeats: usize) -> Moved {
     chapter().moved(character_of(from), motion, repeats)
 }
 
+fn start_of_page(page: usize) -> CharacterCount {
+    pages_of(CHAPTER)[page].start
+}
+
 fn to(word: &str, page: usize) -> Moved {
-    Moved::To(CursorOnAPage {
-        character: character_of(word),
-        page,
-    })
+    to_character(character_of(word).0, page)
 }
 
 #[test]
@@ -160,7 +167,7 @@ fn zero_and_dollar_go_to_the_ends_of_the_line_whatever_the_count() {
 fn to_character(character: usize, page: usize) -> Moved {
     Moved::To(CursorOnAPage {
         character: CharacterCount(character),
-        page,
+        start_of_its_page: start_of_page(page),
     })
 }
 
@@ -240,14 +247,14 @@ fn a_place_between_two_words_rests_on_the_word_after_it() {
         chapter().at_or_after(space_after_gulls),
         Some(CursorOnAPage {
             character: character_of("walked"),
-            page: 0
+            start_of_its_page: start_of_page(0)
         })
     );
     assert_eq!(
         chapter().at_or_after(CharacterCount(5000)),
         Some(CursorOnAPage {
             character: LAST_CHARACTER,
-            page: 1
+            start_of_its_page: start_of_page(1)
         })
     );
 }
@@ -264,7 +271,8 @@ fn a_line_and_a_word_give_their_characters() {
         Some(character_of("harbour")..character_of(" wall"))
     );
     assert_eq!(
-        text.first_on_page(1).map(|cursor| cursor.character),
+        text.first_on_the_page_starting_at(start_of_page(1))
+            .map(|cursor| cursor.character),
         Some(character_of("Nobody"))
     );
 }

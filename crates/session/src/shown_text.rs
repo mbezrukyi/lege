@@ -30,7 +30,7 @@ pub(crate) enum CursorToLandOn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CursorOnAPage {
     pub(crate) character: CharacterCount,
-    pub(crate) page: usize,
+    pub(crate) start_of_its_page: CharacterCount,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +48,7 @@ struct ShownWord {
 }
 
 struct ShownLine {
-    page: usize,
+    start_of_its_page: CharacterCount,
     words: Range<usize>,
     starts_a_block: bool,
 }
@@ -111,7 +111,7 @@ impl ShownText {
             lines: Vec::new(),
         };
         let mut does_a_block_start = false;
-        for (page_index, page) in pages.iter().enumerate() {
+        for page in pages {
             for line in &page.lines {
                 does_a_block_start |= line.starts_a_block;
                 let line_index = text.lines.len();
@@ -135,7 +135,7 @@ impl ShownText {
                 let first_word = text.words.len();
                 text.words.extend(words);
                 text.lines.push(ShownLine {
-                    page: page_index,
+                    start_of_its_page: page.start,
                     words: first_word..text.words.len(),
                     starts_a_block: does_a_block_start,
                 });
@@ -167,8 +167,14 @@ impl ShownText {
         Some(self.on_its_page(cursor))
     }
 
-    pub(crate) fn first_on_page(&self, page: usize) -> Option<CursorOnAPage> {
-        let line = self.lines.iter().find(|line| line.page == page)?;
+    pub(crate) fn first_on_the_page_starting_at(
+        &self,
+        start_of_the_page: CharacterCount,
+    ) -> Option<CursorOnAPage> {
+        let line = self
+            .lines
+            .iter()
+            .find(|line| line.start_of_its_page == start_of_the_page)?;
         Some(self.on_its_page(self.start_of(line.words.start)))
     }
 
@@ -329,7 +335,7 @@ impl ShownText {
     fn on_its_page(&self, cursor: Cursor) -> CursorOnAPage {
         CursorOnAPage {
             character: CharacterCount(cursor.character),
-            page: self.lines[self.words[cursor.word].line].page,
+            start_of_its_page: self.lines[self.words[cursor.word].line].start_of_its_page,
         }
     }
 

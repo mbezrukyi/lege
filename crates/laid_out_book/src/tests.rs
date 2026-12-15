@@ -10,12 +10,14 @@ use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Column, Place};
 use layout::{FixedWidthMeasurer, Measurer, PageSettings, Pixels, TextStyle};
 
-use crate::held_chapters::{ChapterToSearch, HeldChapters, Piece, SearchedChapter};
+use crate::held_chapters::{
+    ChapterToSearch, CharacterFound, HeldChapters, Holding, Piece, SearchedChapter,
+};
 use crate::search::{Match, MatchesOfTheSearch};
 use crate::{
     Answer, ByHand, ChapterCount, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage,
-    LaidOutBook, MatchesSoFar, NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, SearchedText,
-    SettingsOfTheLayout, Signal, Threads, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
+    LaidOutBook, MatchesSoFar, NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, PointOfAWord,
+    SearchedText, SettingsOfTheLayout, Signal, Threads, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
     WorkOfLaidOutBooks,
 };
 
@@ -698,6 +700,127 @@ fn asking_for_the_chapter_lengths_does_not_change_which_chapter_is_laid_out_firs
     assert!(!book.is_laid_out(0));
 }
 
+fn place_in(chapter: usize, characters_from_chapter_start: usize) -> Place {
+    Place {
+        chapter: ChapterIndex(chapter),
+        characters_from_chapter_start: CharacterCount(characters_from_chapter_start),
+    }
+}
+
+#[test]
+fn the_text_between_two_places_waits_for_every_chapter_it_runs_through() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    let from_the_harbour_to_the_island = place_in(0, "The ".len())..place_in(2, "The".len());
+    for _ in 0..book.chapter_count {
+        assert_eq!(
+            book.laid_out_book
+                .text_between(&from_the_harbour_to_the_island),
+            Answer::NotYet
+        );
+        assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    }
+    let Answer::Ready(text) = book
+        .laid_out_book
+        .text_between(&from_the_harbour_to_the_island)
+    else {
+        panic!("the chapters are not laid out yet");
+    };
+    assert!(text.starts_with("Harbour\nParagraph 1 of the harbour."));
+    assert!(text.contains(".\nThe Crossing\n"));
+    assert!(text.ends_with(".\nThe"));
+}
+
+#[test]
+fn the_text_between_two_places_in_one_chapter_waits_for_that_chapter_alone() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    let crossing = place_in(1, "The ".len())..place_in(1, "The Crossing".len());
+    assert_eq!(book.laid_out_book.text_between(&crossing), Answer::NotYet);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert_eq!(
+        book.laid_out_book.text_between(&crossing),
+        Answer::Ready("Crossing".to_string())
+    );
+}
+
+fn first_word_of(book: &BookByHand) -> PointOfAWord {
+    let word = book.page_holding(start_of(0)).page.lines[0].words[0].clone();
+    PointOfAWord {
+        left: word.left,
+        word,
+    }
+}
+
+fn end_of(point: &PointOfAWord) -> PointOfAWord {
+    PointOfAWord {
+        left: point.word.left + point.word.width,
+        word: point.word.clone(),
+    }
+}
+
+#[test]
+fn the_character_under_a_point_is_looked_for_before_any_other_work() {
+    let book = BookByHand::open("three-chapters");
+    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    let signals_before = book.raised_signals();
+    let start_of_the_word = first_word_of(&book);
+    assert_eq!(
+        book.laid_out_book.character_under(&start_of_the_word),
+        Answer::NotYet
+    );
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert_eq!(book.raised_signals(), signals_before + 1);
+    assert_eq!(
+        book.laid_out_book.character_under(&start_of_the_word),
+        Answer::Ready(Some(CharacterCount(0)))
+    );
+    assert!(!book.is_laid_out(1));
+}
+
+#[test]
+fn another_point_replaces_the_one_asked_for() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let start_of_the_word = first_word_of(&book);
+    let end_of_the_word = end_of(&start_of_the_word);
+    book.laid_out_book.character_under(&start_of_the_word);
+    book.laid_out_book.character_under(&end_of_the_word);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::NoneToDo);
+    let last_character = CharacterCount(start_of_the_word.word.text.chars().count() - 1);
+    assert_eq!(
+        book.laid_out_book.character_under(&end_of_the_word),
+        Answer::Ready(Some(last_character))
+    );
+}
+
+#[test]
+fn a_character_found_for_older_settings_is_dropped() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let point = first_word_of(&book);
+    let mut held_chapters = HeldChapters::of_chapters(1);
+    held_chapters.lay_out_for(settings_with(TEXT_SIZE));
+    held_chapters.character_under(&point);
+    let Some(Piece::LookUnderAPoint(to_look_under)) = held_chapters.take_the_next_piece_of_work()
+    else {
+        panic!("the point is not given out");
+    };
+    held_chapters.lay_out_for(settings_with(LARGER_TEXT_SIZE));
+    assert_eq!(held_chapters.character_under(&point), Answer::NotYet);
+    let holding = held_chapters.hold_character(CharacterFound {
+        point: to_look_under.point,
+        number_of_the_settings: to_look_under.number_of_the_settings,
+        character: Some(CharacterCount(0)),
+    });
+    assert_eq!(holding, Holding::DroppedAsOutOfDate);
+    assert_eq!(held_chapters.character_under(&point), Answer::NotYet);
+    assert!(matches!(
+        held_chapters.take_the_next_piece_of_work(),
+        Some(Piece::LookUnderAPoint(_))
+    ));
+}
+
 fn searched(text: &str) -> SearchedText {
     SearchedText::of(text).unwrap()
 }
@@ -847,7 +970,9 @@ fn chapters_with_work_started_on_the_first(chapter_count: usize) -> HeldChapters
 fn chapter_given_out_to_search(held_chapters: &mut HeldChapters) -> ChapterToSearch {
     match held_chapters.take_the_next_piece_of_work() {
         Some(Piece::Search(to_search)) => to_search,
-        Some(Piece::LayOut(_)) | None => panic!("no chapter is given out to search"),
+        Some(Piece::LayOut(_) | Piece::LookUnderAPoint(_)) | None => {
+            panic!("no chapter is given out to search")
+        }
     }
 }
 

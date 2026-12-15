@@ -1,5 +1,5 @@
 use book::{ContentsEntry, ContentsLevel};
-use content::{ChapterIndex, CharacterCount, Place};
+use content::{ChapterIndex, Place};
 
 use crate::OpenBook;
 use crate::book_strip::{BookStrip, PieceIndex};
@@ -7,8 +7,6 @@ use crate::file_picker::FilePickerBox;
 use crate::keys_box::KeysBox;
 use crate::list_box::{ListBox, RowCounts};
 use crate::recent_books::RecentBooksBox;
-
-const END_OF_THE_CHAPTER: CharacterCount = CharacterCount(usize::MAX);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShownBox<'a> {
@@ -96,21 +94,17 @@ impl OpenBook {
     }
 
     pub(crate) fn end_of_the_shown_page(&self) -> Place {
-        let Some(shown) = self
-            .shown
-            .as_ref()
-            .filter(|shown| shown.index == self.place.chapter)
-        else {
+        let Some(shown) = self.shown.as_ref().filter(|shown| {
+            shown.chapter == self.place.chapter
+                && shown
+                    .characters
+                    .contains(&self.place.characters_from_chapter_start)
+        }) else {
             return self.place;
         };
-        let start_of_the_next_page = shown
-            .pages
-            .iter()
-            .map(|page| page.start)
-            .find(|start| *start > self.place.characters_from_chapter_start);
         Place {
-            chapter: self.place.chapter,
-            characters_from_chapter_start: start_of_the_next_page.unwrap_or(END_OF_THE_CHAPTER),
+            chapter: shown.chapter,
+            characters_from_chapter_start: shown.characters.end,
         }
     }
 

@@ -3,7 +3,6 @@ mod chapter_lengths;
 mod command;
 mod config;
 mod file_picker;
-mod job;
 mod jump_list;
 mod keys_box;
 mod link_labels;
@@ -27,13 +26,14 @@ use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
 pub use content::WebAddress;
 use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, PictureHref, Place};
 use laid_out_book::{
-    Answer, ChapterCount, Direction, EveryChapterIsEmpty, LaidOutBook, MatchesSoFar, NoSuchChapter,
-    PageCount, PageOfTheBook, SearchedText, SettingsOfTheLayout,
+    Answer, ChapterCount, Direction, EveryChapterIsEmpty, LaidOutBook, MatchesSoFar, PageCount,
+    PageOfTheBook, SearchedText, SettingsOfTheLayout,
 };
 pub use laid_out_book::{
-    ByHand, FontFamiliesOfThePage, Match, PieceOfWork, Signal, Threads, WorkOfLaidOutBooks, Workers,
+    ByHand, FontFamiliesOfThePage, Match, PieceOfWork, SharedPage, Signal, Threads,
+    WorkOfLaidOutBooks, Workers,
 };
-use layout::{Page, PageSettings, Pixels, link_at, page_holding};
+use layout::{Page, PageSettings, Pixels, link_at};
 
 use book_strip::PiecesOfTheBook;
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
@@ -48,8 +48,6 @@ pub use config::{
 };
 use file_picker::{FilePicker, folder_to_start_in};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
-use job::{DragNumber, Finished, LayoutSettings};
-pub use job::{Job, WorkResult};
 use jump_list::{JumpList, StepCount};
 use keys_box::ListedKeys;
 pub use keys_box::{KeysBox, KeysBoxRow, KeysOfABinding};
@@ -66,7 +64,7 @@ pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
 use shown_box::{MarksOnTheStrip, entry_holding};
 use typed_command::{Meaning, Sign, TypedCommand};
 pub use visual_mode::PressCount;
-use visual_mode::{PressOfTheMouse, VisualMode, listed_bindings_of_visual_mode};
+use visual_mode::{Drag, PressOfTheMouse, VisualMode, listed_bindings_of_visual_mode};
 
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
@@ -218,7 +216,6 @@ pub enum Event {
     MouseMovedWhilePressed(PointInTheWindow),
     MouseReleased(PointInTheWindow),
     Resized(WindowSize),
-    WorkFinished(WorkResult),
     LaidOutBookHasSomethingNew,
     Wake,
     CloseRequested,
@@ -228,20 +225,17 @@ pub enum Event {
 pub struct Response {
     pub should_quit: bool,
     pub should_toggle_fullscreen: bool,
-    pub jobs: Vec<Job>,
     pub wake_at: Option<Instant>,
     pub web_address_to_open: Option<WebAddress>,
     pub text_to_copy: Option<String>,
 }
 
 impl Response {
-    fn and(mut self, other: Response) -> Response {
-        self.jobs.extend(other.jobs);
+    fn and(self, other: Response) -> Response {
         Response {
             should_quit: self.should_quit || other.should_quit,
             should_toggle_fullscreen: self.should_toggle_fullscreen
                 != other.should_toggle_fullscreen,
-            jobs: self.jobs,
             wake_at: self.wake_at.or(other.wake_at),
             web_address_to_open: self.web_address_to_open.or(other.web_address_to_open),
             text_to_copy: self.text_to_copy.or(other.text_to_copy),
@@ -251,7 +245,7 @@ impl Response {
 
 pub struct View<'a> {
     pub title: &'a str,
-    pub page: Option<&'a Page>,
+    pub page: Option<&'a SharedPage>,
     pub matches_on_the_page: &'a [Match],
     pub current_match: Option<&'a Match>,
     pub link_labels: Option<&'a [LinkLabel]>,
@@ -289,19 +283,14 @@ struct BehindTheOpenBook {
     is_the_open_book_the_last_book_at_the_start: bool,
 }
 
-struct ShownChapter {
-    index: ChapterIndex,
-    pages: Arc<[Page]>,
-    page: usize,
-}
-
 struct OpenBook {
     book: Arc<Book>,
     laid_out_book: LaidOutBook,
     title: String,
     contents: Vec<ContentsEntry>,
     pieces: PiecesOfTheBook,
-    shown: Option<ShownChapter>,
+    shown: Option<PageOfTheBook>,
+    awaited_text_to_copy: Option<Range<Place>>,
     place: Place,
     jump_list: JumpList,
     search: Option<Search>,
@@ -374,11 +363,6 @@ impl Search {
     }
 }
 
-struct ShownPage {
-    chapter: ChapterIndex,
-    characters: Range<CharacterCount>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Question {
     PageOfThePlace,
@@ -435,8 +419,7 @@ pub struct Session {
     link_labels: Option<LinkLabels>,
     visual_mode: Option<VisualMode>,
     press_of_the_mouse: Option<PressOfTheMouse>,
-    latest_drag: DragNumber,
-    latest_drag_shown: Option<DragNumber>,
+    drag: Option<Drag>,
     is_position_box_shown: bool,
     is_match_count_shown: bool,
     digits_of_the_count: String,
@@ -534,6 +517,7 @@ impl OpenBook {
             laid_out_book: LaidOutBook::of(book.clone(), work_of_laid_out_books),
             book,
             shown: None,
+            awaited_text_to_copy: None,
             place: saved_book.place,
             jump_list: JumpList::default(),
             search: None,
@@ -549,17 +533,38 @@ impl OpenBook {
         self.chapter_lengths.as_ref()
     }
 
-    fn shown_page(&self) -> Option<ShownPage> {
-        let shown = self.shown.as_ref()?;
-        let page = shown.pages.get(shown.page)?;
-        let end = shown
-            .pages
-            .get(shown.page + 1)
-            .map_or(CharacterCount(usize::MAX), |next_page| next_page.start);
-        Some(ShownPage {
-            chapter: shown.index,
-            characters: page.start..end,
-        })
+    fn pages_of_the_shown_chapter(&self) -> Option<Arc<[Page]>> {
+        match self.laid_out_book.pages_of(self.shown.as_ref()?.chapter) {
+            Answer::Ready(pages) => pages.ok(),
+            Answer::NotYet => None,
+        }
+    }
+
+    fn show_the_page_of_the_chapter_starting_at(&mut self, start: CharacterCount) {
+        let Some(shown) = self
+            .shown
+            .as_ref()
+            .filter(|shown| shown.characters.start != start)
+        else {
+            return;
+        };
+        let start_of_the_page = Place {
+            chapter: shown.chapter,
+            characters_from_chapter_start: start,
+        };
+        if let Answer::Ready(Ok(page)) = self.laid_out_book.page_holding(start_of_the_page) {
+            self.shown = Some(page);
+            self.rest_on_the_shown_page();
+        }
+    }
+
+    fn rest_the_cursor_of(&mut self, visual_mode: &mut VisualMode) {
+        let (Some(shown), Some(pages)) = (&self.shown, self.pages_of_the_shown_chapter()) else {
+            return;
+        };
+        if let Some(start_of_the_page) = visual_mode.rest_on(shown, &pages) {
+            self.show_the_page_of_the_chapter_starting_at(start_of_the_page);
+        }
     }
 
     fn marked_matches(&self) -> (&[Match], Option<&Match>) {
@@ -570,7 +575,7 @@ impl OpenBook {
         else {
             return (&[], None);
         };
-        let Some(page) = self.shown_page() else {
+        let Some(page) = &self.shown else {
             return (&[], None);
         };
         let of_the_chapter = search.so_far.matches.of_chapter(page.chapter);
@@ -590,13 +595,7 @@ impl OpenBook {
         let Some(shown) = &self.shown else {
             return;
         };
-        self.place = Place {
-            chapter: shown.index,
-            characters_from_chapter_start: shown
-                .pages
-                .get(shown.page)
-                .map_or(CharacterCount(0), |page| page.start),
-        };
+        self.place = shown.start();
         self.is_place_or_a_mark_unsaved = true;
     }
 }
@@ -627,8 +626,7 @@ impl Session {
             link_labels: None,
             visual_mode: None,
             press_of_the_mouse: None,
-            latest_drag: DragNumber::default(),
-            latest_drag_shown: None,
+            drag: None,
             is_position_box_shown: false,
             is_match_count_shown: false,
             digits_of_the_count: String::new(),
@@ -793,14 +791,18 @@ impl Session {
                 ..Response::default()
             },
             Event::Resized(window_size) => self.resize(window_size),
-            Event::WorkFinished(result) => self.take(result),
             Event::LaidOutBookHasSomethingNew => {
                 self.take_the_chapter_lengths_when_ready();
+                let response_to_the_text = self.copy_the_awaited_text();
                 let response_to_the_answer = match self.awaited_question.take() {
                     Some(question) => self.ask(question),
                     None => Response::default(),
                 };
-                response_to_the_answer.and(self.take_the_matches_so_far())
+                let response_to_the_matches = self.take_the_matches_so_far();
+                self.follow_the_drag();
+                response_to_the_text
+                    .and(response_to_the_answer)
+                    .and(response_to_the_matches)
             }
             Event::Wake => {
                 if self.write_due.is_some_and(|due| due <= now.monotonic) {
@@ -843,12 +845,12 @@ impl Session {
                 .visual_mode
                 .as_ref()
                 .zip(shown)
-                .and_then(|(visual_mode, shown)| visual_mode.shown_cursor(shown.index)),
+                .and_then(|(visual_mode, shown)| visual_mode.shown_cursor(shown.chapter)),
             selection: self
                 .visual_mode
                 .as_ref()
                 .zip(shown)
-                .and_then(|(visual_mode, shown)| visual_mode.selected_in(shown.index)),
+                .and_then(|(visual_mode, shown)| visual_mode.selected_in(shown.chapter)),
             title: self
                 .open_book
                 .as_ref()
@@ -859,7 +861,7 @@ impl Session {
                     .as_ref()
                     .and_then(|behind| behind.book.as_ref())
                     .and_then(|book_behind| book_behind.shown.as_ref()))
-                .and_then(|shown| shown.pages.get(shown.page)),
+                .map(|shown| &shown.page),
             theme: self.theme,
             settings: &self.settings,
             hints_of_the_empty_window: self
@@ -1384,8 +1386,7 @@ impl Session {
             .open_book
             .as_ref()
             .and_then(|open_book| open_book.shown.as_ref())
-            .and_then(|shown| shown.pages.get(shown.page))
-            .map_or(&[][..], |page| &page.links);
+            .map_or(&[][..], |shown| &shown.page.links);
         self.link_labels = LinkLabels::of(links_of_the_shown_page);
     }
 
@@ -1403,8 +1404,7 @@ impl Session {
             .open_book
             .as_ref()
             .and_then(|open_book| open_book.shown.as_ref())
-            .and_then(|shown| shown.pages.get(shown.page))
-            .and_then(|page| link_at(page, point.left, point.top))
+            .and_then(|shown| link_at(&shown.page, point.left, point.top))
             .map(|link| link.target.clone());
         let Some(target) = target else {
             return Response::default();
@@ -1752,7 +1752,7 @@ impl Session {
         let Some(open_book) = &mut self.open_book else {
             return Response::default();
         };
-        let shown_page = open_book.shown_page().filter(|_| !is_a_page_awaited);
+        let shown_page = open_book.shown.as_ref().filter(|_| !is_a_page_awaited);
         let Some(search) = &mut open_book.search else {
             return Response::default();
         };
@@ -1765,16 +1765,13 @@ impl Session {
         if match_count == 0 {
             return Response::default();
         }
-        let current_on_the_page = search.current.as_ref().filter(|found| match &shown_page {
+        let current_on_the_page = search.current.as_ref().filter(|found| match shown_page {
             Some(page) => {
                 found.chapter == page.chapter && page.characters.contains(&found.characters.start)
             }
             None => found.place() == open_book.place,
         });
-        let start_of_the_page = shown_page.as_ref().map_or(open_book.place, |page| Place {
-            chapter: page.chapter,
-            characters_from_chapter_start: page.characters.start,
-        });
+        let start_of_the_page = shown_page.map_or(open_book.place, PageOfTheBook::start);
         let stepped_from = cursor
             .or(current_on_the_page.map(Match::place))
             .unwrap_or(start_of_the_page);
@@ -1845,11 +1842,9 @@ impl Session {
         let open_book = self.open_book.as_ref()?;
         Some(
             open_book
-                .shown_page()
-                .map_or(open_book.place, |page| Place {
-                    chapter: page.chapter,
-                    characters_from_chapter_start: page.characters.start,
-                }),
+                .shown
+                .as_ref()
+                .map_or(open_book.place, PageOfTheBook::start),
         )
     }
 
@@ -1948,14 +1943,11 @@ impl Session {
         if self.is_a_page_awaited() {
             return Response::default();
         }
-        let start_of_the_shown_page =
-            self.open_book
-                .as_ref()
-                .and_then(OpenBook::shown_page)
-                .map(|page| Place {
-                    chapter: page.chapter,
-                    characters_from_chapter_start: page.characters.start,
-                });
+        let start_of_the_shown_page = self
+            .open_book
+            .as_ref()
+            .and_then(|open_book| open_book.shown.as_ref())
+            .map(PageOfTheBook::start);
         match start_of_the_shown_page {
             Some(from) => self.ask(Question::PageSomePagesAway {
                 from,
@@ -2017,19 +2009,9 @@ impl Session {
             Answer::Ready(place) => laid_out_book.page_holding(place),
             Answer::NotYet => Answer::NotYet,
         };
-        let page = match page {
-            Answer::Ready(Ok(page)) => page,
+        match page {
+            Answer::Ready(Ok(page)) => self.show(page, &question),
             Answer::Ready(Err(EveryChapterIsEmpty)) => return self.leave_the_empty_book(),
-            Answer::NotYet => {
-                self.awaited_question = Some(question);
-                return Response::default();
-            }
-        };
-        match laid_out_book.pages_of(page.chapter) {
-            Answer::Ready(Ok(pages_of_its_chapter)) => {
-                self.show(&page, pages_of_its_chapter, &question);
-            }
-            Answer::Ready(Err(NoSuchChapter)) => {}
             Answer::NotYet => self.awaited_question = Some(question),
         }
         Response::default()
@@ -2049,23 +2031,14 @@ impl Session {
         }
     }
 
-    fn show(&mut self, page: &PageOfTheBook, pages_of_its_chapter: Arc<[Page]>, asked: &Question) {
+    fn show(&mut self, page: PageOfTheBook, asked: &Question) {
         let Some(open_book) = &mut self.open_book else {
             return;
         };
         self.link_labels = None;
         self.behind_the_open_book_until_it_has_a_page = None;
         self.is_the_page_of_the_place_owed = false;
-        let index_of_the_page = page_holding(&pages_of_its_chapter, page.characters.start);
-        let shown = open_book.shown.insert(ShownChapter {
-            index: page.chapter,
-            pages: pages_of_its_chapter,
-            page: index_of_the_page,
-        });
-        if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.rest_in(shown);
-        }
-        let has_the_cursor_chosen_another_page = shown.page != index_of_the_page;
+        self.drag = None;
         let is_the_place_on_the_page = match asked {
             Question::PageOfThePlace => open_book.place.chapter == page.chapter,
             Question::PageHolding(_)
@@ -2074,8 +2047,12 @@ impl Session {
             | Question::PlaceOfAnAnchor { .. }
             | Question::PlaceAt(_) => false,
         };
-        if !is_the_place_on_the_page || has_the_cursor_chosen_another_page {
+        open_book.shown = Some(page);
+        if !is_the_place_on_the_page {
             open_book.rest_on_the_shown_page();
+        }
+        if let Some(visual_mode) = &mut self.visual_mode {
+            open_book.rest_the_cursor_of(visual_mode);
         }
     }
 
@@ -2147,9 +2124,9 @@ impl Session {
         response_to_the_page.and(self.take_the_matches_so_far())
     }
 
-    fn layout_settings(&self) -> Option<LayoutSettings> {
+    fn settings_of_the_layout(&self) -> Option<SettingsOfTheLayout> {
         let window_size = self.window_size?;
-        Some(LayoutSettings {
+        Some(SettingsOfTheLayout {
             page: PageSettings {
                 window_width: window_size.width,
                 window_height: window_size.height,
@@ -2158,15 +2135,6 @@ impl Session {
             },
             text_size: self.text_size,
             column_width_in_characters: self.settings.column_width_in_characters,
-        })
-    }
-
-    fn settings_of_the_layout(&self) -> Option<SettingsOfTheLayout> {
-        let settings = self.layout_settings()?;
-        Some(SettingsOfTheLayout {
-            page: settings.page,
-            text_size: settings.text_size,
-            column_width_in_characters: settings.column_width_in_characters,
             fonts: FontFamiliesOfThePage {
                 reading: self.settings.reading_font.0.clone(),
                 code: self.settings.code_font.0.clone(),
@@ -2212,24 +2180,6 @@ impl Session {
         }
         self.is_text_size_or_theme_unsaved = false;
         self.write_due = None;
-    }
-
-    fn take(&mut self, result: WorkResult) -> Response {
-        match result.finished {
-            Finished::CopiedText(text) => Response {
-                text_to_copy: Some(text).filter(|text| !text.is_empty()),
-                ..Response::default()
-            },
-            Finished::FoundTheEndsOfADrag {
-                number,
-                chapter,
-                character_of_the_press_and_character_dragged_to,
-            } => self.take_the_ends_of_a_drag(
-                number,
-                chapter,
-                character_of_the_press_and_character_dragged_to,
-            ),
-        }
     }
 }
 

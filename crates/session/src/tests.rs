@@ -162,17 +162,7 @@ impl Reader {
 
     fn finish_the_work_started_with(&mut self, mut response: Response) -> Response {
         self.wake_at = response.wake_at;
-        let mut jobs = std::mem::take(&mut response.jobs);
         loop {
-            while let Some(job) = jobs.pop() {
-                let result = job.run(&FixedWidthMeasurer);
-                let response_to_result = self.session.handle(Event::WorkFinished(result), self.now);
-                self.wake_at = response_to_result.wake_at;
-                jobs.extend(response_to_result.jobs);
-                if response_to_result.text_to_copy.is_some() {
-                    response.text_to_copy = response_to_result.text_to_copy;
-                }
-            }
             while self.work.do_the_next_piece() == PieceOfWork::Done {}
             if !self.work.take_the_signal() {
                 break;
@@ -181,7 +171,9 @@ impl Reader {
                 .session
                 .handle(Event::LaidOutBookHasSomethingNew, self.now);
             self.wake_at = response_to_the_signal.wake_at;
-            jobs.extend(response_to_the_signal.jobs);
+            if response_to_the_signal.text_to_copy.is_some() {
+                response.text_to_copy = response_to_the_signal.text_to_copy;
+            }
         }
         response
     }
@@ -1889,8 +1881,7 @@ fn the_keys_that_move_through_the_book_do_nothing_in_the_empty_window() {
     );
     let now = time_of_the_test();
     for key in "]][[Gggma'a''50%".chars() {
-        let response = session.handle(Event::Key(Key::Character(key)), now);
-        assert!(response.jobs.is_empty());
+        session.handle(Event::Key(Key::Character(key)), now);
     }
     session.handle(Event::Key(Key::Control('o')), now);
     session.handle(Event::Key(Key::Control('i')), now);
@@ -1983,8 +1974,8 @@ fn the_typed_search_shows_in_the_command_box_with_no_grey_part() {
 #[test]
 fn enter_with_no_text_searches_for_nothing() {
     let mut reader = Reader::open();
-    let response = reader.search("");
-    assert!(response.jobs.is_empty());
+    reader.search("");
+    assert!(reader.session.open_book.as_ref().unwrap().search.is_none());
     assert_eq!(reader.command_box(), "closed");
 }
 
@@ -2364,8 +2355,7 @@ fn a_change_of_settings_before_the_first_match_comes_still_shows_it_at_once() {
 fn a_search_in_the_empty_window_does_nothing() {
     let mut session = session_started_with(Start::LastBook, &test_folder::empty());
     for key in [Key::Character('/'), Key::Character('a'), Key::Enter] {
-        let response = session.handle(Event::Key(key), time_of_the_test());
-        assert!(response.jobs.is_empty());
+        session.handle(Event::Key(key), time_of_the_test());
     }
     assert!(session.view().command_box.is_none());
 }
@@ -3055,6 +3045,105 @@ fn a_drag_selects_from_the_character_of_the_press_to_the_character_under_the_poi
     assert_eq!(reader.character_under_the_cursor().as_deref(), Some("p"));
     reader.press("l");
     assert_eq!(reader.copy().as_deref(), Some("oy sat on a coil of rope"));
+}
+
+impl Reader {
+    fn send_while_the_work_waits(&mut self, event: Event) -> Response {
+        self.session.handle(event, self.now)
+    }
+
+    fn press_the_mouse_on_the_word_while_the_work_waits(&mut self, text: &str) {
+        let point = self.point_on_the_word(text);
+        self.send_while_the_work_waits(Event::MousePressed {
+            point,
+            press_count: crate::PressCount(1),
+        });
+    }
+
+    fn drag_to_the_word_while_the_work_waits(&mut self, text: &str) {
+        let point = self.point_on_the_word(text);
+        self.send_while_the_work_waits(Event::MouseMovedWhilePressed(point));
+    }
+}
+
+#[test]
+fn a_drag_selects_up_to_each_answered_point_and_then_up_to_the_newest() {
+    let mut reader = Reader::open();
+    reader.press_the_mouse_on_the_word_while_the_work_waits("boy");
+    reader.drag_to_the_word_while_the_work_waits("sat");
+    assert_eq!(reader.selected_on_the_page(), None);
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.selected_on_the_page(), None);
+    reader.drag_to_the_word_while_the_work_waits("coil");
+    reader.drag_to_the_word_while_the_work_waits("rope");
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.selected_on_the_page().as_deref(), Some("oy sa"));
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("oy sat on a coil of rop")
+    );
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::NoneToDo);
+}
+
+#[test]
+fn a_drag_released_before_its_answer_comes_still_selects() {
+    let mut reader = Reader::open();
+    reader.press_the_mouse_on_the_word_while_the_work_waits("boy");
+    reader.drag_to_the_word_while_the_work_waits("rope");
+    let point = reader.point_on_the_word("rope");
+    reader.send_while_the_work_waits(Event::MouseReleased(point));
+    reader.do_the_rest_of_the_work();
+    assert_eq!(
+        reader.selected_on_the_page().as_deref(),
+        Some("oy sat on a coil of rop")
+    );
+}
+
+#[test]
+fn a_drag_that_waits_is_dropped_by_another_press_and_by_another_page() {
+    let mut reader = Reader::open();
+    reader.press_the_mouse_on_the_word_while_the_work_waits("boy");
+    reader.drag_to_the_word_while_the_work_waits("rope");
+    reader.press_the_mouse_on_the_word_while_the_work_waits("gulls");
+    reader.do_the_rest_of_the_work();
+    assert_eq!(reader.selected_on_the_page(), None);
+
+    reader.drag_to_the_word_while_the_work_waits("rope");
+    reader.press_while_the_work_waits("j");
+    let second_page = reader.first_line();
+    reader.do_the_rest_of_the_work();
+    assert_eq!(reader.selected_on_the_page(), None);
+    assert_eq!(reader.first_line(), second_page);
+}
+
+#[test]
+fn a_change_of_the_window_drops_a_drag_that_waits() {
+    let mut reader = Reader::open();
+    reader.press_the_mouse_on_the_word_while_the_work_waits("boy");
+    reader.drag_to_the_word_while_the_work_waits("rope");
+    reader.send_while_the_work_waits(Event::Resized(NARROW_WINDOW));
+    reader.do_the_rest_of_the_work();
+    assert_eq!(reader.selected_on_the_page(), None);
+}
+
+#[test]
+fn a_text_copied_while_the_book_is_laid_out_again_comes_when_its_chapters_are() {
+    let mut reader = Reader::open();
+    reader.press("vwv999je");
+    reader.send_while_the_work_waits(Event::Resized(NARROW_WINDOW));
+    let response = reader.send_while_the_work_waits(Event::Key(Key::Character('y')));
+    assert_eq!(response.text_to_copy, None);
+    let response = reader.finish_the_work_started_with(response);
+    let copied = response.text_to_copy.unwrap();
+    assert!(
+        copied.starts_with("Harbour\nParagraph 1 of the harbour. A boy"),
+        "{copied}"
+    );
+    assert!(copied.ends_with(".\nThe"), "{copied}");
+    let response_to_a_later_signal =
+        reader.send_while_the_work_waits(Event::LaidOutBookHasSomethingNew);
+    assert_eq!(response_to_a_later_signal.text_to_copy, None);
 }
 
 #[test]

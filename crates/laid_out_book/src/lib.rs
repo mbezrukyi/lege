@@ -1,5 +1,6 @@
 mod held_chapters;
 mod search;
+mod text_between;
 mod widths_of_words;
 mod work;
 
@@ -8,13 +9,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use book::Book;
 use content::{AnchorName, ChapterIndex, CharacterCount, Place};
-use layout::{Measurer, Page, PageSettings, Pixels};
+use layout::{Measurer, Page, PageSettings, Pixels, Word};
 
 use held_chapters::{HeldChapters, NotLaidOutYet};
 pub use search::{Match, Matches, MatchesSoFar, SearchedText};
+use text_between::text_between;
 pub use work::{ByHand, PieceOfWork, Threads, Wait, Work, Workers};
 
-pub const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
+const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontFamiliesOfThePage {
@@ -96,6 +98,21 @@ pub struct PageOfTheBook {
     pub chapter: ChapterIndex,
     pub characters: Range<CharacterCount>,
     pub page: SharedPage,
+}
+
+impl PageOfTheBook {
+    pub fn start(&self) -> Place {
+        Place {
+            chapter: self.chapter,
+            characters_from_chapter_start: self.characters.start,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PointOfAWord {
+    pub word: Word,
+    pub left: Pixels,
 }
 
 pub struct LaidOutBook {
@@ -206,6 +223,21 @@ impl LaidOutBook {
             self.shared.has_work_or_is_closed.notify_all();
         }
         matches_so_far
+    }
+
+    pub fn text_between(&self, places: &Range<Place>) -> Answer<String> {
+        match self.answer(|held_chapters| held_chapters.contents_between(places)) {
+            Answer::Ready(contents) => Answer::Ready(text_between(places, &contents)),
+            Answer::NotYet => Answer::NotYet,
+        }
+    }
+
+    pub fn character_under(&self, point: &PointOfAWord) -> Answer<Option<CharacterCount>> {
+        let answer = self.shared.held_chapters().character_under(point);
+        if matches!(answer, Answer::NotYet) {
+            self.shared.has_work_or_is_closed.notify_all();
+        }
+        answer
     }
 
     pub fn pages_of(&self, chapter: ChapterIndex) -> Answer<Result<Arc<[Page]>, NoSuchChapter>> {

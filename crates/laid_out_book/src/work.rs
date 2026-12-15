@@ -3,10 +3,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use content::{Chapter, CharacterCount};
-use layout::{Measurer, Page, column_of_window, lay_out, lay_out_notice, length_of, texts_of};
+use layout::{
+    Measurer, Page, character_at, column_of_window, lay_out, lay_out_notice, length_of, texts_of,
+};
 
 use crate::held_chapters::{
-    ChapterToLayOut, ChapterToSearch, Holding, LaidOutChapter, Piece, SearchedChapter,
+    ChapterToLayOut, ChapterToSearch, CharacterFound, Holding, LaidOutChapter, Piece,
+    PointToLookUnder, SearchedChapter,
 };
 use crate::search::MatchesOfTheSearch;
 use crate::{
@@ -97,11 +100,30 @@ impl Work {
     pub fn do_the_next_piece(&mut self) -> PieceOfWork {
         let piece = self.shared.held_chapters().take_the_next_piece_of_work();
         match piece {
+            Some(Piece::LookUnderAPoint(to_look_under)) => self.look_under_a_point(to_look_under),
             Some(Piece::LayOut(to_lay_out)) => self.lay_out(to_lay_out),
             Some(Piece::Search(to_search)) => self.search(to_search),
             None => return PieceOfWork::NoneToDo,
         }
         PieceOfWork::Done
+    }
+
+    fn look_under_a_point(&mut self, to_look_under: PointToLookUnder) {
+        let measurer = measurer_of(
+            &to_look_under.fonts,
+            &mut self.measurer,
+            &self.shared.measurers,
+        );
+        let point = to_look_under.point;
+        let character = character_at(&point.word, point.left, measurer);
+        let holding = self.shared.held_chapters().hold_character(CharacterFound {
+            point,
+            number_of_the_settings: to_look_under.number_of_the_settings,
+            character,
+        });
+        if holding == Holding::Held {
+            self.shared.signal.raise();
+        }
     }
 
     fn search(&mut self, to_search: ChapterToSearch) {
