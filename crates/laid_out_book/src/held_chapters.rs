@@ -44,6 +44,11 @@ impl ContentForAColumn {
     }
 }
 
+pub(crate) struct HeldContent {
+    pub(crate) content: Arc<ContentForAColumn>,
+    pub(crate) content_of_another_column: Option<Arc<ContentForAColumn>>,
+}
+
 enum Pages {
     NotLaidOut,
     InWork,
@@ -237,17 +242,24 @@ impl HeldChapters {
         chapter: ChapterIndex,
         number_of_the_settings: NumberOfTheSettings,
         column: Column,
-    ) -> Option<Arc<ContentForAColumn>> {
+    ) -> Option<HeldContent> {
         if number_of_the_settings != self.number_of_the_settings {
             return None;
         }
         let held = self.chapters.get_mut(chapter.0)?;
-        let content = held
-            .content
-            .take()
-            .filter(|content| content.column == column)
-            .unwrap_or_else(|| Arc::new(ContentForAColumn::not_read_yet(column)));
-        Some(held.content.insert(content).clone())
+        if let Some(content) = &held.content
+            && content.column == column
+        {
+            return Some(HeldContent {
+                content: content.clone(),
+                content_of_another_column: None,
+            });
+        }
+        let content = Arc::new(ContentForAColumn::not_read_yet(column));
+        Some(HeldContent {
+            content_of_another_column: held.content.replace(content.clone()),
+            content,
+        })
     }
 
     pub(crate) fn close(&mut self) {

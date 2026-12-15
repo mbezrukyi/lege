@@ -139,11 +139,9 @@ impl Work {
             measurer,
         );
         let chapter_index = to_search.chapter;
-        let content = self.shared.held_chapters().content_for(
-            chapter_index,
-            to_search.number_of_the_settings,
-            column,
-        );
+        let content =
+            self.shared
+                .content_for(chapter_index, to_search.number_of_the_settings, column);
         let Some(content) = content else {
             return;
         };
@@ -192,11 +190,9 @@ impl Work {
             )
         };
         let chapter_index = to_lay_out.chapter;
-        let content = self.shared.held_chapters().content_for(
-            chapter_index,
-            to_lay_out.number_of_the_settings,
-            column,
-        );
+        let content =
+            self.shared
+                .content_for(chapter_index, to_lay_out.number_of_the_settings, column);
         let Some(content) = content else {
             return;
         };
@@ -212,7 +208,7 @@ impl Work {
         let did_the_layout_panic = laid_out.is_err();
         let (content, pages) = laid_out.unwrap_or_else(|_| (None, pages_of_the_notice()));
         let length = content.as_deref().map_or(CharacterCount(0), length_of);
-        let held_or_out_of_date = self.shared.held_chapters().hold(LaidOutChapter {
+        let held = self.shared.held_chapters().hold(LaidOutChapter {
             chapter: chapter_index,
             number_of_the_settings: to_lay_out.number_of_the_settings,
             content,
@@ -223,8 +219,9 @@ impl Work {
             self.measurer = None;
         }
         self.shared.has_work_or_is_closed.notify_all();
-        if held_or_out_of_date.is_ok() {
-            self.shared.signal.raise();
+        match held {
+            Ok(()) => self.shared.signal.raise(),
+            Err(out_of_date_chapter) => drop(out_of_date_chapter),
         }
     }
 }
