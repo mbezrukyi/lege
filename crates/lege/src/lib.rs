@@ -6,6 +6,7 @@ mod icons;
 mod pictures;
 mod reader_window;
 mod shaped_words;
+mod shapers;
 mod theme;
 
 use std::sync::Arc;
@@ -17,8 +18,9 @@ use session::{
     Workers,
 };
 
-use fonts::FontsOfThePage;
+use fonts::{Fonts, FontsOfThePage};
 use gpui_measurer::GpuiMeasurer;
+use shapers::{shaper_of_a_worker, warm};
 
 pub use fonts::{font_families_of_the_system, load_fonts};
 pub use reader_window::ReaderWindow;
@@ -28,15 +30,13 @@ const SIGNALS_KEPT_UNTIL_THE_WINDOW_WAKES: usize = 1;
 pub struct SignalsOfLaidOutBooks(pub(crate) async_channel::Receiver<()>);
 
 pub fn work_of_laid_out_books(
-    cx: &App,
     workers: Arc<dyn Workers>,
 ) -> (WorkOfLaidOutBooks, SignalsOfLaidOutBooks) {
-    let text_system = cx.text_system().clone();
     let (raised_signals, signals) = async_channel::bounded(SIGNALS_KEPT_UNTIL_THE_WINDOW_WAKES);
     let work = WorkOfLaidOutBooks {
-        measurers: Arc::new(move |families: &FontFamiliesOfThePage| {
+        measurers: Arc::new(|families: &FontFamiliesOfThePage| {
             Box::new(GpuiMeasurer::new(
-                text_system.clone(),
+                shaper_of_a_worker(),
                 FontsOfThePage::of(families),
             ))
         }),
@@ -55,8 +55,12 @@ pub fn run(start: Start, folders: Folders) {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
         };
-        let (work, signals) = work_of_laid_out_books(cx, Arc::new(Threads));
+        let (work, signals) = work_of_laid_out_books(Arc::new(Threads));
         let session = Session::start(start, &folders, font_families_of_the_system(cx), work, now);
+        let shaper_of_the_window = cx.text_system().clone();
+        let fonts_of_the_page = Fonts::of(session.view().settings).of_the_page;
+        cx.background_spawn(async move { warm(shaper_of_the_window, fonts_of_the_page) })
+            .detach();
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

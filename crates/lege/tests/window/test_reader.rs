@@ -87,8 +87,7 @@ impl TestReader {
         };
         let font_families = cx.update(|cx| lege::font_families_of_the_system(cx));
         let work_of_laid_out_books = Arc::new(ByHand::default());
-        let (work, signals) =
-            cx.update(|cx| lege::work_of_laid_out_books(cx, work_of_laid_out_books.clone()));
+        let (work, signals) = lege::work_of_laid_out_books(work_of_laid_out_books.clone());
         let session = Session::start(start.clone(), &folders, font_families, work, now);
         let window = cx
             .open_window(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), |window, cx| {

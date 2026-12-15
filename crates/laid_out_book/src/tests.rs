@@ -373,6 +373,24 @@ fn a_second_change_of_settings_replaces_the_first() {
 }
 
 #[test]
+fn the_pages_of_the_old_settings_are_dropped_by_a_worker_after_the_chapter_asked_for() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let Answer::Ready(Ok(pages)) = book.laid_out_book.pages_of(ChapterIndex(0)) else {
+        panic!("the chapter is not laid out yet");
+    };
+    let old_pages = Arc::downgrade(&pages);
+    drop(pages);
+    book.laid_out_book
+        .lay_out_for(settings_with(LARGER_TEXT_SIZE));
+    assert!(old_pages.upgrade().is_some());
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert!(book.is_laid_out(0));
+    assert!(old_pages.upgrade().is_some());
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert!(old_pages.upgrade().is_none());
+}
+
+#[test]
 fn no_work_is_left_for_a_closed_book() {
     let book = BookByHand::open("three-chapters");
     book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
@@ -970,7 +988,7 @@ fn chapters_with_work_started_on_the_first(chapter_count: usize) -> HeldChapters
 fn chapter_given_out_to_search(held_chapters: &mut HeldChapters) -> ChapterToSearch {
     match held_chapters.take_the_next_piece_of_work() {
         Some(Piece::Search(to_search)) => to_search,
-        Some(Piece::LayOut(_) | Piece::LookUnderAPoint(_)) | None => {
+        Some(Piece::LayOut(_) | Piece::LookUnderAPoint(_) | Piece::Drop(_)) | None => {
             panic!("no chapter is given out to search")
         }
     }

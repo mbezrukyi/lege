@@ -1,3 +1,4 @@
+use std::mem;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
@@ -126,9 +127,22 @@ pub(crate) struct ContentOfAChapter {
     pub(crate) content: Arc<Chapter>,
 }
 
+#[derive(Default)]
+pub(crate) struct OutOfDate {
+    pages_of_chapters: Vec<Pages>,
+    widths_of_words: Vec<Arc<WidthsOfWords>>,
+}
+
+impl OutOfDate {
+    fn is_empty(&self) -> bool {
+        self.pages_of_chapters.is_empty() && self.widths_of_words.is_empty()
+    }
+}
+
 pub(crate) enum Piece {
     LookUnderAPoint(PointToLookUnder),
     LayOut(ChapterToLayOut),
+    Drop(OutOfDate),
     Search(ChapterToSearch),
 }
 
@@ -151,6 +165,7 @@ pub(crate) struct HeldChapters {
     number_of_the_settings: NumberOfTheSettings,
     widths_of_words: Option<Arc<WidthsOfWords>>,
     chapters: Vec<HeldChapter>,
+    out_of_date: OutOfDate,
     chapter_asked_for: ChapterIndex,
     point_asked_for: Option<PointAskedFor>,
     search: Option<SearchOfTheBook>,
@@ -170,6 +185,7 @@ impl HeldChapters {
                     pages: Pages::NotLaidOut,
                 })
                 .collect(),
+            out_of_date: OutOfDate::default(),
             chapter_asked_for: ChapterIndex(0),
             point_asked_for: None,
             search: None,
@@ -187,13 +203,19 @@ impl HeldChapters {
             .as_ref()
             .is_some_and(|widths| widths.hold_for(&settings));
         if !do_the_held_widths_hold {
-            self.widths_of_words = Some(Arc::new(WidthsOfWords::none_yet_for(&settings)));
+            let widths_before = self
+                .widths_of_words
+                .replace(Arc::new(WidthsOfWords::none_yet_for(&settings)));
+            self.out_of_date.widths_of_words.extend(widths_before);
         }
         self.settings = Some(settings);
         self.number_of_the_settings = NumberOfTheSettings(self.number_of_the_settings.0 + 1);
-        for chapter in &mut self.chapters {
-            chapter.pages = Pages::NotLaidOut;
-        }
+        let pages_before = self
+            .chapters
+            .iter_mut()
+            .map(|chapter| mem::replace(&mut chapter.pages, Pages::NotLaidOut))
+            .filter(|pages| matches!(pages, Pages::LaidOut { .. }));
+        self.out_of_date.pages_of_chapters.extend(pages_before);
         self.point_asked_for = None;
         if let Some(search) = self.search.take() {
             self.start_search(search.text().clone(), search.from());
@@ -273,6 +295,7 @@ impl HeldChapters {
 
     pub(crate) fn has_a_piece_of_work(&self) -> bool {
         self.has_a_point_to_look_under()
+            || !self.out_of_date.is_empty()
             || self.next_chapter_to_lay_out().is_some()
             || self.next_chapter_to_search().is_some()
     }
@@ -335,10 +358,13 @@ impl HeldChapters {
                 .map(|chapter| &chapter.pages),
             Some(Pages::NotLaidOut)
         );
-        if !does_the_chapter_asked_for_wait
-            && let Some(to_search) = self.take_the_next_chapter_to_search()
-        {
-            return Some(Piece::Search(to_search));
+        if !does_the_chapter_asked_for_wait {
+            if let Some(to_search) = self.take_the_next_chapter_to_search() {
+                return Some(Piece::Search(to_search));
+            }
+            if !self.out_of_date.is_empty() {
+                return Some(Piece::Drop(mem::take(&mut self.out_of_date)));
+            }
         }
         self.take_the_next_chapter_to_lay_out().map(Piece::LayOut)
     }
@@ -390,19 +416,19 @@ impl HeldChapters {
         })
     }
 
-    pub(crate) fn hold(&mut self, laid_out: LaidOutChapter) -> Holding {
+    pub(crate) fn hold(&mut self, laid_out: LaidOutChapter) -> Result<(), LaidOutChapter> {
         if laid_out.number_of_the_settings != self.number_of_the_settings {
-            return Holding::DroppedAsOutOfDate;
+            return Err(laid_out);
         }
         let Some(held) = self.chapters.get_mut(laid_out.chapter.0) else {
-            return Holding::DroppedAsOutOfDate;
+            return Err(laid_out);
         };
         held.pages = Pages::LaidOut {
             content: laid_out.content,
             pages: laid_out.pages.into(),
             length: laid_out.length,
         };
-        Holding::Held
+        Ok(())
     }
 
     pub(crate) fn answer<T>(&mut self, answer: Result<T, NotLaidOutYet>) -> Answer<T> {
