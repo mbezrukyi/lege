@@ -102,6 +102,7 @@ impl Work {
         match piece {
             Some(Piece::LookUnderAPoint(to_look_under)) => self.look_under_a_point(to_look_under),
             Some(Piece::LayOut(to_lay_out)) => self.lay_out(to_lay_out),
+            Some(Piece::Drop(out_of_date)) => drop(out_of_date),
             Some(Piece::Search(to_search)) => self.search(to_search),
             None => return PieceOfWork::NoneToDo,
         }
@@ -138,11 +139,9 @@ impl Work {
             measurer,
         );
         let chapter_index = to_search.chapter;
-        let content = self.shared.held_chapters().content_for(
-            chapter_index,
-            to_search.number_of_the_settings,
-            column,
-        );
+        let content =
+            self.shared
+                .content_for(chapter_index, to_search.number_of_the_settings, column);
         let Some(content) = content else {
             return;
         };
@@ -191,11 +190,9 @@ impl Work {
             )
         };
         let chapter_index = to_lay_out.chapter;
-        let content = self.shared.held_chapters().content_for(
-            chapter_index,
-            to_lay_out.number_of_the_settings,
-            column,
-        );
+        let content =
+            self.shared
+                .content_for(chapter_index, to_lay_out.number_of_the_settings, column);
         let Some(content) = content else {
             return;
         };
@@ -211,7 +208,7 @@ impl Work {
         let did_the_layout_panic = laid_out.is_err();
         let (content, pages) = laid_out.unwrap_or_else(|_| (None, pages_of_the_notice()));
         let length = content.as_deref().map_or(CharacterCount(0), length_of);
-        let holding = self.shared.held_chapters().hold(LaidOutChapter {
+        let held = self.shared.held_chapters().hold(LaidOutChapter {
             chapter: chapter_index,
             number_of_the_settings: to_lay_out.number_of_the_settings,
             content,
@@ -222,8 +219,9 @@ impl Work {
             self.measurer = None;
         }
         self.shared.has_work_or_is_closed.notify_all();
-        if holding == Holding::Held {
-            self.shared.signal.raise();
+        match held {
+            Ok(()) => self.shared.signal.raise(),
+            Err(out_of_date_chapter) => drop(out_of_date_chapter),
         }
     }
 }

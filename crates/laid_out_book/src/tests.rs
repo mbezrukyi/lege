@@ -373,6 +373,24 @@ fn a_second_change_of_settings_replaces_the_first() {
 }
 
 #[test]
+fn a_worker_drops_the_old_pages_once_the_chapter_asked_for_is_given_out() {
+    let book = BookByHand::laid_out_whole("three-chapters");
+    let Answer::Ready(Ok(pages)) = book.laid_out_book.pages_of(ChapterIndex(0)) else {
+        panic!("the chapter is not laid out yet");
+    };
+    let old_pages = Arc::downgrade(&pages);
+    drop(pages);
+    book.laid_out_book
+        .lay_out_for(settings_with(LARGER_TEXT_SIZE));
+    assert!(old_pages.upgrade().is_some());
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert!(book.is_laid_out(0));
+    assert!(old_pages.upgrade().is_some());
+    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert!(old_pages.upgrade().is_none());
+}
+
+#[test]
 fn no_work_is_left_for_a_closed_book() {
     let book = BookByHand::open("three-chapters");
     book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
@@ -970,7 +988,7 @@ fn chapters_with_work_started_on_the_first(chapter_count: usize) -> HeldChapters
 fn chapter_given_out_to_search(held_chapters: &mut HeldChapters) -> ChapterToSearch {
     match held_chapters.take_the_next_piece_of_work() {
         Some(Piece::Search(to_search)) => to_search,
-        Some(Piece::LayOut(_) | Piece::LookUnderAPoint(_)) | None => {
+        Some(Piece::LayOut(_) | Piece::LookUnderAPoint(_) | Piece::Drop(_)) | None => {
             panic!("no chapter is given out to search")
         }
     }
@@ -1062,10 +1080,12 @@ fn a_layout_and_a_search_of_a_chapter_share_the_content_that_the_first_of_them_r
             to_lay_out.number_of_the_settings,
             COLUMN,
         )
-        .unwrap();
+        .unwrap()
+        .content;
     let for_the_search = held_chapters
         .content_for(to_search.chapter, to_search.number_of_the_settings, COLUMN)
-        .unwrap();
+        .unwrap()
+        .content;
     let times_read = AtomicUsize::new(0);
     let read = || {
         times_read.fetch_add(1, Ordering::Relaxed);
@@ -1097,11 +1117,14 @@ fn content_is_kept_for_the_same_column_and_read_again_for_another() {
             )
             .unwrap()
     };
-    let content = content_after_a_change_to(TEXT_SIZE, COLUMN);
+    let first = content_after_a_change_to(TEXT_SIZE, COLUMN);
     let of_the_same_column = content_after_a_change_to(LARGER_TEXT_SIZE, COLUMN);
     let of_another_column = content_after_a_change_to(TEXT_SIZE, OTHER_COLUMN);
-    assert!(Arc::ptr_eq(&content, &of_the_same_column));
-    assert!(!Arc::ptr_eq(&content, &of_another_column));
+    assert!(Arc::ptr_eq(&first.content, &of_the_same_column.content));
+    assert!(of_the_same_column.content_of_another_column.is_none());
+    assert!(!Arc::ptr_eq(&first.content, &of_another_column.content));
+    let handed_back = of_another_column.content_of_another_column.unwrap();
+    assert!(Arc::ptr_eq(&first.content, &handed_back));
 }
 
 #[test]

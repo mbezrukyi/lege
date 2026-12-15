@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use gpui::{App, SharedString};
+use gpui::{App, SharedString, TextSystem};
 use session::{FontFamiliesOfThePage, FontFamiliesOfTheSystem, Settings};
 
 const FONT_FILES: [&[u8]; 6] = [
@@ -46,8 +46,12 @@ impl Fonts {
 }
 
 pub fn load_fonts(cx: &App) {
+    add_the_shipped_fonts_to(cx.text_system());
+}
+
+pub(crate) fn add_the_shipped_fonts_to(text_system: &TextSystem) {
     let fonts = FONT_FILES.into_iter().map(Cow::Borrowed).collect();
-    if let Err(error) = cx.text_system().add_fonts(fonts) {
+    if let Err(error) = text_system.add_fonts(fonts) {
         eprintln!("lege: the fonts did not load: {error}");
     }
 }
