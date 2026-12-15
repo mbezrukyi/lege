@@ -14,7 +14,8 @@ use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 use crate::typed_command::{Sign, TypedCommand};
 use crate::{
-    Direction, Key, PointInTheWindow, Question, Response, Session, StepCount, StepThroughTheMatches,
+    Direction, Key, PointInTheWindow, Question, RequestsToTheWindow, Session, StepCount,
+    StepThroughTheMatches,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -506,19 +507,19 @@ impl Session {
         self.link_labels = None;
     }
 
-    pub(crate) fn press_in_visual_mode(&mut self, key: Key) -> Response {
+    pub(crate) fn press_in_visual_mode(&mut self, key: Key) -> RequestsToTheWindow {
         if key == Key::Escape {
             self.drop_the_pending_key_and_the_count();
         }
         if self.takes_as_a_digit_of_the_count(key) {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         self.add_to_the_pending_keys(key);
         let action = match bound_in_visual_mode(&self.pending_keys) {
-            BoundInVisualMode::MoreKeysToCome => return Response::default(),
+            BoundInVisualMode::MoreKeysToCome => return RequestsToTheWindow::default(),
             BoundInVisualMode::Nothing => {
                 self.drop_the_pending_key_and_the_count();
-                return Response::default();
+                return RequestsToTheWindow::default();
             }
             BoundInVisualMode::Action(action) => action,
         };
@@ -543,19 +544,19 @@ impl Session {
                 Some(percent) => {
                     self.run_or_show_the_mistake(Command::Percent(percent), count, typed_keys)
                 }
-                None => Response::default(),
+                None => RequestsToTheWindow::default(),
             },
             ActionOfVisualMode::Select(kind) => {
                 if let Some(visual_mode) = &mut self.visual_mode {
                     visual_mode.select(kind);
                 }
-                Response::default()
+                RequestsToTheWindow::default()
             }
             ActionOfVisualMode::GoToTheOtherEnd => self.go_to_the_other_end_of_the_selection(),
             ActionOfVisualMode::CopyAndLeave => self.copy_the_selection_and_leave(),
             ActionOfVisualMode::OpenSearchBox => {
                 self.typed_command = Some(TypedCommand::new(Sign::Search));
-                Response::default()
+                RequestsToTheWindow::default()
             }
             ActionOfVisualMode::NextMatch => self.move_to_a_match(StepThroughTheMatches {
                 direction: Direction::Forward,
@@ -567,11 +568,11 @@ impl Session {
             }),
             ActionOfVisualMode::Leave => {
                 self.visual_mode = None;
-                Response::default()
+                RequestsToTheWindow::default()
             }
             ActionOfVisualMode::OpenKeysBox => {
                 self.open_the_keys_box();
-                Response::default()
+                RequestsToTheWindow::default()
             }
         }
     }
@@ -588,13 +589,13 @@ impl Session {
         &mut self,
         direction: Direction,
         pages: PageCount,
-    ) -> Response {
+    ) -> RequestsToTheWindow {
         let has_a_shown_page = self
             .open_book
             .as_ref()
             .is_some_and(|open_book| open_book.shown.is_some());
         if self.is_a_page_awaited() || !has_a_shown_page {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         if let Some(visual_mode) = &mut self.visual_mode {
             visual_mode.cursor_to_land_on = Some(CursorToLandOn::FirstCharacterOfTheShownPage);
@@ -602,17 +603,17 @@ impl Session {
         self.turn(direction, pages)
     }
 
-    fn move_the_cursor(&mut self, motion: Motion, repeats: usize) -> Response {
+    fn move_the_cursor(&mut self, motion: Motion, repeats: usize) -> RequestsToTheWindow {
         if self.is_a_page_awaited() {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         let (Some(visual_mode), Some(open_book)) = (&mut self.visual_mode, &mut self.open_book)
         else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let (Some(shown), Some(pages)) = (&open_book.shown, open_book.pages_of_the_shown_chapter())
         else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let text = ShownText::of(&pages);
         let chapter = shown.chapter;
@@ -646,7 +647,7 @@ impl Session {
             }
         };
         match after_the_motion {
-            AfterAMotion::Stay => Response::default(),
+            AfterAMotion::Stay => RequestsToTheWindow::default(),
             AfterAMotion::Turn { from, direction } => self.ask(Question::PageSomePagesAway {
                 from,
                 pages: PageCount(1),
@@ -655,12 +656,12 @@ impl Session {
         }
     }
 
-    fn go_to_the_other_end_of_the_selection(&mut self) -> Response {
+    fn go_to_the_other_end_of_the_selection(&mut self) -> RequestsToTheWindow {
         let Some(visual_mode) = &mut self.visual_mode else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let Some(selection) = &mut visual_mode.selection else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         std::mem::swap(&mut selection.other_end, &mut visual_mode.cursor);
         std::mem::swap(
@@ -672,33 +673,33 @@ impl Session {
         self.go_to_place(cursor)
     }
 
-    fn copy_the_selection_and_leave(&mut self) -> Response {
+    fn copy_the_selection_and_leave(&mut self) -> RequestsToTheWindow {
         let selected = self
             .visual_mode
             .take()
             .and_then(|visual_mode| visual_mode.ends_of_the_selection());
         let (Some(selected), Some(open_book)) = (selected, &mut self.open_book) else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         open_book.awaited_text_to_copy = Some(selected);
         self.copy_the_awaited_text()
     }
 
-    pub(crate) fn copy_the_awaited_text(&mut self) -> Response {
+    pub(crate) fn copy_the_awaited_text(&mut self) -> RequestsToTheWindow {
         let Some(open_book) = &mut self.open_book else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let Some(selected) = open_book.awaited_text_to_copy.take() else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         match open_book.laid_out_book.text_between(&selected) {
-            Answer::Ready(text) => Response {
+            Answer::Ready(text) => RequestsToTheWindow {
                 text_to_copy: Some(text).filter(|text| !text.is_empty()),
-                ..Response::default()
+                ..RequestsToTheWindow::default()
             },
             Answer::NotYet => {
                 open_book.awaited_text_to_copy = Some(selected);
-                Response::default()
+                RequestsToTheWindow::default()
             }
         }
     }
@@ -711,11 +712,11 @@ impl Session {
         &mut self,
         point: PointInTheWindow,
         count: PressCount,
-    ) -> Response {
+    ) -> RequestsToTheWindow {
         self.press_of_the_mouse = None;
         self.drag = None;
         if self.is_the_page_under_a_box() {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         self.press_of_the_mouse = Some(PressOfTheMouse {
             at: point,
@@ -725,30 +726,33 @@ impl Session {
         if count == PRESSES_OF_A_DOUBLE_CLICK {
             self.select_the_word_at(point);
         }
-        Response::default()
+        RequestsToTheWindow::default()
     }
 
-    pub(crate) fn move_the_pressed_mouse(&mut self, point: PointInTheWindow) -> Response {
+    pub(crate) fn move_the_pressed_mouse(
+        &mut self,
+        point: PointInTheWindow,
+    ) -> RequestsToTheWindow {
         let Some(press) = &mut self.press_of_the_mouse else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let is_a_drag =
             press.count == PRESSES_OF_A_CLICK && (press.has_dragged || press.at != point);
         if !is_a_drag {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         press.has_dragged = true;
         let pressed_at = press.at;
         self.drag_from_the_press_to(pressed_at, point);
-        Response::default()
+        RequestsToTheWindow::default()
     }
 
-    pub(crate) fn release_the_mouse(&mut self, point: PointInTheWindow) -> Response {
+    pub(crate) fn release_the_mouse(&mut self, point: PointInTheWindow) -> RequestsToTheWindow {
         match self.press_of_the_mouse.take() {
             Some(press) if press.count == PRESSES_OF_A_CLICK && !press.has_dragged => {
                 self.click(point)
             }
-            _ => Response::default(),
+            _ => RequestsToTheWindow::default(),
         }
     }
 

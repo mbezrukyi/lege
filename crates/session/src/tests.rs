@@ -65,6 +65,17 @@ struct Reader {
     wake_at: Option<Instant>,
 }
 
+fn response_that_asks_nothing() -> Response {
+    Response {
+        should_quit: false,
+        should_toggle_fullscreen: false,
+        wake_at: None,
+        web_address_to_open: None,
+        text_to_copy: None,
+        view_change: ViewChange::Unchanged,
+    }
+}
+
 fn time_of_the_test() -> Time {
     Time {
         monotonic: Instant::now(),
@@ -850,7 +861,7 @@ fn a_held_plus_keeps_the_old_page_and_then_shows_the_newest_text_size() {
         smallest_text_size_on_the_page(&reader.session),
         Pixels(18.0)
     );
-    reader.finish_the_work_started_with(Response::default());
+    reader.finish_the_work_started_with(response_that_asks_nothing());
     assert_eq!(
         smallest_text_size_on_the_page(&reader.session),
         Pixels(24.0)
@@ -2444,7 +2455,7 @@ impl Reader {
 
     fn follow(&mut self, label: &str) -> Response {
         self.press("f");
-        let mut response = Response::default();
+        let mut response = response_that_asks_nothing();
         for letter in label.chars() {
             response = self.send(Event::Key(Key::Character(letter)));
         }
@@ -2999,7 +3010,7 @@ fn the_keys_of_normal_mode_left_out_of_visual_mode_do_nothing_in_it() {
         assert_eq!(reader.marks(), "");
     };
     for keys in ["ma", "'a", "''", ":", "t", "f", "q"] {
-        let mut response = Response::default();
+        let mut response = response_that_asks_nothing();
         for character in keys.chars() {
             response = reader.press_key(Key::Character(character));
         }
@@ -3904,7 +3915,7 @@ fn session_on_its_first_page(test_book_name: &str, now: Time) -> (Session, WorkB
     assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
     assert!(work.take_the_signal());
     let response = session.handle(Event::LaidOutBookHasSomethingNew, now);
-    assert_eq!(response.view, ViewChange::Changed);
+    assert_eq!(response.view_change, ViewChange::Changed);
     (session, work)
 }
 
@@ -3915,7 +3926,7 @@ fn a_signal_for_a_chapter_that_is_not_shown_changes_nothing_to_draw() {
     assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
     assert!(work.take_the_signal());
     let response = session.handle(Event::LaidOutBookHasSomethingNew, now);
-    assert_eq!(response.view, ViewChange::Unchanged);
+    assert_eq!(response.view_change, ViewChange::Unchanged);
 }
 
 #[test]
@@ -3926,7 +3937,7 @@ fn a_signal_that_completes_the_percent_of_the_shown_position_box_changes_the_vie
     while work.do_the_next_piece() == PieceOfWork::Done {}
     assert!(work.take_the_signal());
     let response = session.handle(Event::LaidOutBookHasSomethingNew, now);
-    assert_eq!(response.view, ViewChange::Changed);
+    assert_eq!(response.view_change, ViewChange::Changed);
     let Some(ShownBox::Position(position_box)) = session.view().shown_box else {
         panic!("the position box does not show");
     };
@@ -3938,7 +3949,7 @@ fn a_key_that_does_nothing_changes_nothing_to_draw() {
     let now = time_of_the_test();
     let (mut session, _work) = session_on_its_first_page("three-chapters", now);
     let response = session.handle(Event::Key(Key::Escape), now);
-    assert_eq!(response.view, ViewChange::Unchanged);
+    assert_eq!(response.view_change, ViewChange::Unchanged);
 }
 
 #[test]
@@ -3946,7 +3957,7 @@ fn a_page_turn_changes_the_view() {
     let now = time_of_the_test();
     let (mut session, _work) = session_on_its_first_page("three-chapters", now);
     let response = session.handle(Event::Key(Key::Character('j')), now);
-    assert_eq!(response.view, ViewChange::Changed);
+    assert_eq!(response.view_change, ViewChange::Changed);
 }
 
 #[test]
@@ -3960,5 +3971,13 @@ fn a_wake_that_writes_the_saved_state_changes_nothing_to_draw() {
         wall_clock: now.wall_clock + wake_at.saturating_duration_since(now.monotonic),
     };
     let response = session.handle(Event::Wake, later);
-    assert_eq!(response.view, ViewChange::Unchanged);
+    assert_eq!(response.view_change, ViewChange::Unchanged);
+}
+
+#[test]
+fn a_switch_of_the_theme_changes_the_view() {
+    let now = time_of_the_test();
+    let (mut session, _work) = session_on_its_first_page("three-chapters", now);
+    let response = session.handle(Event::Key(Key::Control('r')), now);
+    assert_eq!(response.view_change, ViewChange::Changed);
 }

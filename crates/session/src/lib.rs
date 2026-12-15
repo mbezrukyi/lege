@@ -64,8 +64,8 @@ use serde::{Deserialize, Serialize};
 pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
 use shown_box::{MarksOnTheStrip, entry_holding};
 use typed_command::{Meaning, Sign, TypedCommand};
-use view_change::LookOfTheView;
 pub use view_change::ViewChange;
+use view_change::ViewToCompare;
 pub use visual_mode::PressCount;
 use visual_mode::{Drag, PressOfTheMouse, VisualMode, listed_bindings_of_visual_mode};
 
@@ -224,26 +224,33 @@ pub enum Event {
     CloseRequested,
 }
 
-#[derive(Default)]
 pub struct Response {
     pub should_quit: bool,
     pub should_toggle_fullscreen: bool,
     pub wake_at: Option<Instant>,
     pub web_address_to_open: Option<WebAddress>,
     pub text_to_copy: Option<String>,
-    pub view: ViewChange,
+    pub view_change: ViewChange,
 }
 
-impl Response {
-    fn and(self, other: Response) -> Response {
-        Response {
+#[derive(Default)]
+pub(crate) struct RequestsToTheWindow {
+    pub(crate) should_quit: bool,
+    pub(crate) should_toggle_fullscreen: bool,
+    pub(crate) wake_at: Option<Instant>,
+    pub(crate) web_address_to_open: Option<WebAddress>,
+    pub(crate) text_to_copy: Option<String>,
+}
+
+impl RequestsToTheWindow {
+    fn and(self, other: RequestsToTheWindow) -> RequestsToTheWindow {
+        RequestsToTheWindow {
             should_quit: self.should_quit || other.should_quit,
             should_toggle_fullscreen: self.should_toggle_fullscreen
                 != other.should_toggle_fullscreen,
             wake_at: self.wake_at.or(other.wake_at),
             web_address_to_open: self.web_address_to_open.or(other.web_address_to_open),
             text_to_copy: self.text_to_copy.or(other.text_to_copy),
-            view: self.view.and(other.view),
         }
     }
 }
@@ -739,7 +746,7 @@ impl Session {
         }
     }
 
-    fn reload_the_config_file(&mut self) -> Response {
+    fn reload_the_config_file(&mut self) -> RequestsToTheWindow {
         let read_config = config::read_in(&self.config_folder, &self.font_families);
         let does_a_page_stay_as_laid_out = read_config.settings.lay_out_a_page_as(&self.settings);
         self.settings = read_config.settings;
@@ -747,21 +754,25 @@ impl Session {
             self.show_mistake_of_the_config_file(&mistake);
         }
         if does_a_page_stay_as_laid_out {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         self.lay_out_again()
     }
 
     pub fn handle(&mut self, event: Event, now: Time) -> Response {
-        let look_before = LookOfTheView::of(&self.view());
-        let response = self.respond_to(event, now);
+        let view_before = ViewToCompare::of(&self.view());
+        let requests = self.respond_to(event, now);
         Response {
-            view: look_before.change_to(&LookOfTheView::of(&self.view())),
-            ..response
+            should_quit: requests.should_quit,
+            should_toggle_fullscreen: requests.should_toggle_fullscreen,
+            wake_at: requests.wake_at,
+            web_address_to_open: requests.web_address_to_open,
+            text_to_copy: requests.text_to_copy,
+            view_change: view_before.change_to(&ViewToCompare::of(&self.view())),
         }
     }
 
-    fn respond_to(&mut self, event: Event, now: Time) -> Response {
+    fn respond_to(&mut self, event: Event, now: Time) -> RequestsToTheWindow {
         self.now = now;
         let is_key = matches!(event, Event::Key(_));
         let does_the_event_drop_the_remembered_step = matches!(
@@ -771,7 +782,7 @@ impl Session {
         if does_the_event_drop_the_remembered_step && let Some(search) = self.search_mut() {
             search.remembered_step = None;
         }
-        let mut response_to_the_owed_page = Response::default();
+        let mut response_to_the_owed_page = RequestsToTheWindow::default();
         if is_key {
             self.error = None;
             self.message = None;
@@ -800,9 +811,9 @@ impl Session {
                 notches,
                 held_key,
             } => self.turn_the_wheel(direction, notches, held_key),
-            Event::CloseRequested => Response {
+            Event::CloseRequested => RequestsToTheWindow {
                 should_quit: true,
-                ..Response::default()
+                ..RequestsToTheWindow::default()
             },
             Event::Resized(window_size) => self.resize(window_size),
             Event::LaidOutBookHasSomethingNew => {
@@ -810,7 +821,7 @@ impl Session {
                 let response_to_the_text = self.copy_the_awaited_text();
                 let response_to_the_answer = match self.awaited_question.take() {
                     Some(question) => self.ask(question),
-                    None => Response::default(),
+                    None => RequestsToTheWindow::default(),
                 };
                 let response_to_the_matches = self.take_the_matches_so_far();
                 self.follow_the_drag();
@@ -822,7 +833,7 @@ impl Session {
                 if self.write_due.is_some_and(|due| due <= now.monotonic) {
                     self.write_saved_state(now);
                 }
-                Response::default()
+                RequestsToTheWindow::default()
             }
         };
         let mut response = response_to_the_owed_page.and(response_to_the_event);
@@ -1032,9 +1043,9 @@ impl Session {
         }
     }
 
-    fn press_in_box_mode(&mut self, key: Key) -> Response {
+    fn press_in_box_mode(&mut self, key: Key) -> RequestsToTheWindow {
         let Some(kind) = self.kind_of_the_open_box() else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let rows_that_fit = self.rows_that_fit_in_a_box();
         if let Some(rows) = self
@@ -1045,23 +1056,23 @@ impl Session {
             if let Some(keys_box) = &mut self.keys_box {
                 keys_box.show_from_the_top();
             }
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         if key == Key::Escape {
             self.close_the_open_box(kind);
             self.drop_the_pending_key_and_the_count();
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         if self.takes_as_a_digit_of_the_count(key) {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         self.add_to_the_pending_keys(key);
         let count = self.digits_of_the_count.parse().ok();
         match bound_in_box_mode(&self.pending_keys, kind) {
-            BoundInBoxMode::MoreKeysToCome => Response::default(),
+            BoundInBoxMode::MoreKeysToCome => RequestsToTheWindow::default(),
             BoundInBoxMode::Nothing => {
                 self.drop_the_pending_key_and_the_count();
-                Response::default()
+                RequestsToTheWindow::default()
             }
             BoundInBoxMode::Action(action) => {
                 self.drop_the_pending_key_and_the_count();
@@ -1071,7 +1082,7 @@ impl Session {
                     KindOfBox::FilePicker => self.act_in_the_file_picker(action, count),
                     KindOfBox::Keys => {
                         self.act_in_the_keys_box(action, count);
-                        Response::default()
+                        RequestsToTheWindow::default()
                     }
                 }
             }
@@ -1117,25 +1128,29 @@ impl Session {
         }
     }
 
-    fn act_in_recent_books(&mut self, action: BoxAction, count: Option<usize>) -> Response {
+    fn act_in_recent_books(
+        &mut self,
+        action: BoxAction,
+        count: Option<usize>,
+    ) -> RequestsToTheWindow {
         let rows_that_fit = self.rows_that_fit_in_a_box();
         let is_nothing_behind = self.is_nothing_behind_recent_books();
         let Some(recent_books) = &mut self.recent_books else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         match action {
             BoxAction::Move(motion) => recent_books.rows.move_by(motion, count, rows_that_fit),
             BoxAction::Narrow => recent_books.rows.start_narrowing(rows_that_fit),
             BoxAction::GoUpAFolder => {}
             BoxAction::Quit => {
-                return Response {
+                return RequestsToTheWindow {
                     should_quit: is_nothing_behind,
-                    ..Response::default()
+                    ..RequestsToTheWindow::default()
                 };
             }
             BoxAction::RemoveTheSelectedRow => {
                 let Some(selected) = recent_books.selected() else {
-                    return Response::default();
+                    return RequestsToTheWindow::default();
                 };
                 let is_the_open_book = self
                     .open_book
@@ -1143,7 +1158,7 @@ impl Session {
                     .is_some_and(|open_book| open_book.saved_book.path == selected.path);
                 if is_the_open_book {
                     self.show_error(WORDS_FOR_REMOVING_THE_OPEN_BOOK);
-                    return Response::default();
+                    return RequestsToTheWindow::default();
                 }
                 if let Err(error) = self.saved_state.remove_book(selected) {
                     eprintln!("lege: a book was not removed from the saved state: {error}");
@@ -1155,7 +1170,7 @@ impl Session {
             }
             BoxAction::ChooseTheSelectedRow => {
                 let Some(selected) = recent_books.selected().cloned() else {
-                    return Response::default();
+                    return RequestsToTheWindow::default();
                 };
                 let is_the_open_book = self
                     .open_book
@@ -1171,13 +1186,17 @@ impl Session {
                 }
             }
         }
-        Response::default()
+        RequestsToTheWindow::default()
     }
 
-    fn act_in_the_file_picker(&mut self, action: BoxAction, count: Option<usize>) -> Response {
+    fn act_in_the_file_picker(
+        &mut self,
+        action: BoxAction,
+        count: Option<usize>,
+    ) -> RequestsToTheWindow {
         let rows_that_fit = self.rows_that_fit_in_a_box();
         let Some(file_picker) = &mut self.file_picker else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         match action {
             BoxAction::Move(motion) => file_picker.rows.move_by(motion, count, rows_that_fit),
@@ -1186,7 +1205,7 @@ impl Session {
             BoxAction::RemoveTheSelectedRow | BoxAction::Quit => {}
             BoxAction::ChooseTheSelectedRow => {
                 let Some(chosen) = file_picker.selected() else {
-                    return Response::default();
+                    return RequestsToTheWindow::default();
                 };
                 match chosen.kind {
                     KindOfFile::Folder => file_picker.go_into(&chosen.path, rows_that_fit),
@@ -1197,14 +1216,14 @@ impl Session {
                 }
             }
         }
-        Response::default()
+        RequestsToTheWindow::default()
     }
 
     fn open_from_a_box(
         &mut self,
         path: &Path,
         moved_book_whose_place_it_takes: Option<SavedBook>,
-    ) -> Response {
+    ) -> RequestsToTheWindow {
         match OpenBook::open(
             path,
             &self.saved_state,
@@ -1214,11 +1233,11 @@ impl Session {
             Opening::Book(open_book) => self.show_in_place_of_the_open_book(*open_book, None),
             Opening::Folder(_) => {
                 self.show_error(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB);
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Opening::Failure(reason) => {
                 self.show_error(reason);
-                Response::default()
+                RequestsToTheWindow::default()
             }
         }
     }
@@ -1227,7 +1246,7 @@ impl Session {
         &mut self,
         typed_path: &str,
         typed_text: &str,
-    ) -> Result<Response, &'static str> {
+    ) -> Result<RequestsToTheWindow, &'static str> {
         let path = match typed_path.strip_prefix(START_OF_A_PATH_IN_THE_HOME_FOLDER) {
             Some(inside_the_home_folder) => std::env::var_os(VARIABLE_OF_THE_HOME_FOLDER)
                 .map_or(PathBuf::from(typed_path), |home_folder| {
@@ -1244,7 +1263,7 @@ impl Session {
                     &folder,
                     self.rows_that_fit_in_a_box(),
                 ));
-                Ok(Response::default())
+                Ok(RequestsToTheWindow::default())
             }
             Opening::Failure(reason) => Err(reason),
         }
@@ -1254,7 +1273,7 @@ impl Session {
         &mut self,
         new_book: OpenBook,
         typed_text_that_opened_the_book: Option<String>,
-    ) -> Response {
+    ) -> RequestsToTheWindow {
         self.write_saved_state(self.now);
         let book_before = self.open_book.take();
         let behind_the_book_before = self.behind_the_open_book_until_it_has_a_page.take();
@@ -1288,12 +1307,12 @@ impl Session {
         self.lay_out_again()
     }
 
-    fn leave_the_empty_book(&mut self) -> Response {
+    fn leave_the_empty_book(&mut self) -> RequestsToTheWindow {
         let Some(behind) = self.behind_the_open_book_until_it_has_a_page.take() else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let Some(empty_book) = self.open_book.take() else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         eprintln!(
             "lege: {}: every chapter is empty",
@@ -1320,15 +1339,19 @@ impl Session {
         self.lay_out_again()
     }
 
-    fn act_in_the_contents_box(&mut self, action: BoxAction, count: Option<usize>) -> Response {
+    fn act_in_the_contents_box(
+        &mut self,
+        action: BoxAction,
+        count: Option<usize>,
+    ) -> RequestsToTheWindow {
         let rows = self.rows_of_the_contents_box();
         let Some(list_box) = &mut self.contents_box else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         match action {
             BoxAction::Move(motion) => {
                 list_box.move_by(motion, count, rows);
-                Response::default()
+                RequestsToTheWindow::default()
             }
             BoxAction::ChooseTheSelectedRow => {
                 let selected = list_box.selected();
@@ -1340,13 +1363,13 @@ impl Session {
                     .map(|entry| entry.chapter);
                 match chapter {
                     Some(chapter) => self.jump_to_the_start_of(chapter),
-                    None => Response::default(),
+                    None => RequestsToTheWindow::default(),
                 }
             }
             BoxAction::RemoveTheSelectedRow
             | BoxAction::GoUpAFolder
             | BoxAction::Narrow
-            | BoxAction::Quit => Response::default(),
+            | BoxAction::Quit => RequestsToTheWindow::default(),
         }
     }
 
@@ -1378,20 +1401,20 @@ impl Session {
         }
     }
 
-    fn press_in_link_mode(&mut self, key: Key) -> Response {
+    fn press_in_link_mode(&mut self, key: Key) -> RequestsToTheWindow {
         let Some(mut link_labels) = self.link_labels.take() else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let Key::Character(letter) = key else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         match link_labels.type_letter(letter) {
             AfterALetter::Follow(target) => self.follow(target),
             AfterALetter::MoreLettersToCome => {
                 self.link_labels = Some(link_labels);
-                Response::default()
+                RequestsToTheWindow::default()
             }
-            AfterALetter::NoLabelFits => Response::default(),
+            AfterALetter::NoLabelFits => RequestsToTheWindow::default(),
         }
     }
 
@@ -1404,15 +1427,15 @@ impl Session {
         self.link_labels = LinkLabels::of(links_of_the_shown_page);
     }
 
-    fn click(&mut self, point: PointInTheWindow) -> Response {
+    fn click(&mut self, point: PointInTheWindow) -> RequestsToTheWindow {
         let is_the_page_under_a_box =
             self.typed_command.is_some() || self.kind_of_the_open_box().is_some();
         if is_the_page_under_a_box {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         if self.visual_mode.is_some() {
             self.click_in_visual_mode(point);
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         let target = self
             .open_book
@@ -1421,7 +1444,7 @@ impl Session {
             .and_then(|shown| link_at(&shown.page, point.left, point.top))
             .map(|link| link.target.clone());
         let Some(target) = target else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         self.error = None;
         self.message = None;
@@ -1430,11 +1453,11 @@ impl Session {
         self.follow(target)
     }
 
-    fn follow(&mut self, target: LinkTarget) -> Response {
+    fn follow(&mut self, target: LinkTarget) -> RequestsToTheWindow {
         match target {
-            LinkTarget::Web(web_address) => Response {
+            LinkTarget::Web(web_address) => RequestsToTheWindow {
                 web_address_to_open: Some(web_address),
-                ..Response::default()
+                ..RequestsToTheWindow::default()
             },
             LinkTarget::InBook {
                 chapter,
@@ -1446,7 +1469,7 @@ impl Session {
             } => self.look_for_the_anchor(chapter, anchor),
             LinkTarget::Missing => {
                 self.show_that_the_link_has_no_target();
-                Response::default()
+                RequestsToTheWindow::default()
             }
         }
     }
@@ -1458,24 +1481,28 @@ impl Session {
         });
     }
 
-    fn look_for_the_anchor(&mut self, chapter: ChapterIndex, anchor: AnchorName) -> Response {
+    fn look_for_the_anchor(
+        &mut self,
+        chapter: ChapterIndex,
+        anchor: AnchorName,
+    ) -> RequestsToTheWindow {
         self.ask(Question::PlaceOfAnAnchor { chapter, anchor })
     }
 
-    fn press_in_normal_mode(&mut self, key: Key) -> Response {
+    fn press_in_normal_mode(&mut self, key: Key) -> RequestsToTheWindow {
         if key == Key::Escape {
             self.drop_the_pending_key_and_the_count();
         }
         if self.takes_as_a_digit_of_the_count(key) {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         self.add_to_the_pending_keys(key);
         let count = self.digits_of_the_count.parse().ok();
         match bound_in_normal_mode(&self.pending_keys, count) {
-            Bound::MoreKeysToCome => Response::default(),
+            Bound::MoreKeysToCome => RequestsToTheWindow::default(),
             Bound::Nothing => {
                 self.drop_the_pending_key_and_the_count();
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Bound::Command(command) => {
                 let typed_keys = std::mem::take(&mut self.pending_key_and_count);
@@ -1490,7 +1517,7 @@ impl Session {
         command: Command,
         count: Option<usize>,
         typed: String,
-    ) -> Response {
+    ) -> RequestsToTheWindow {
         match self.run(command, count, &typed) {
             Ok(response) => response,
             Err(reason) => {
@@ -1498,7 +1525,7 @@ impl Session {
                     typed: Some(typed),
                     reason: reason.into(),
                 });
-                Response::default()
+                RequestsToTheWindow::default()
             }
         }
     }
@@ -1509,9 +1536,9 @@ impl Session {
         self.pending_key_and_count.clear();
     }
 
-    fn press_in_command_mode(&mut self, key: Key) -> Response {
+    fn press_in_command_mode(&mut self, key: Key) -> RequestsToTheWindow {
         let Some(mut typed_command) = self.typed_command.take() else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         match key {
             Key::Escape => {}
@@ -1538,7 +1565,7 @@ impl Session {
                 self.typed_command = Some(typed_command);
             }
         }
-        Response::default()
+        RequestsToTheWindow::default()
     }
 
     fn run(
@@ -1546,12 +1573,12 @@ impl Session {
         command: Command,
         count: Option<usize>,
         typed: &str,
-    ) -> Result<Response, &'static str> {
+    ) -> Result<RequestsToTheWindow, &'static str> {
         let repeats = count.unwrap_or(1);
         Ok(match command {
             Command::NextPage => self.turn(Direction::Forward, PageCount(repeats)),
             Command::PreviousPage => self.turn(Direction::Back, PageCount(repeats)),
-            Command::Start | Command::End if count.is_some() => Response::default(),
+            Command::Start | Command::End if count.is_some() => RequestsToTheWindow::default(),
             Command::Start => self.jump_to_the_start_of(ChapterIndex(0)),
             Command::End => self.jump_to_the_end_of_the_book(),
             Command::NextChapter => {
@@ -1572,7 +1599,7 @@ impl Session {
                     .and_then(|open_book| open_book.jump_list.place_before_the_last_jump());
                 match place_before_the_last_jump {
                     Some(place) => self.jump_to_place(place),
-                    None => Response::default(),
+                    None => RequestsToTheWindow::default(),
                 }
             }
             Command::SetMark(letter) => {
@@ -1580,11 +1607,11 @@ impl Session {
                     open_book.saved_book.marks.insert(letter, open_book.place);
                     open_book.is_place_or_a_mark_unsaved = true;
                 }
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::JumpToMark(letter) => {
                 let Some(open_book) = &self.open_book else {
-                    return Ok(Response::default());
+                    return Ok(RequestsToTheWindow::default());
                 };
                 let place = *open_book
                     .saved_book
@@ -1601,58 +1628,58 @@ impl Session {
                         .retain(|letter, _| !letters.contains(*letter));
                     open_book.is_place_or_a_mark_unsaved = true;
                 }
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::OpenContents => {
                 self.open_the_contents_box();
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::OpenRecentBooks => {
                 self.open_recent_books();
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::OpenFilePicker => {
                 self.open_the_file_picker();
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::OpenKeysBox => {
                 self.open_the_keys_box();
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::Clear => {
                 if let Some(search) = self.search_mut() {
                     search.are_matches_marked = false;
                 }
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::Open(typed_path) => self.open_the_typed_path(&typed_path, typed)?,
             Command::ShowLinkLabels => {
                 self.show_link_labels();
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::ShowPosition => {
                 self.is_position_box_shown = self.open_book.is_some();
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
             Command::Smaller => self.change_text_size(self.text_size - TEXT_SIZE_STEP),
             Command::SwitchTheme => self.switch_theme(),
-            Command::ToggleFullscreen => Response {
+            Command::ToggleFullscreen => RequestsToTheWindow {
                 should_toggle_fullscreen: true,
-                ..Response::default()
+                ..RequestsToTheWindow::default()
             },
             Command::Reload => self.reload_the_config_file(),
             Command::Visual => {
                 self.enter_visual_mode();
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::OpenCommandBox => {
                 self.typed_command = Some(TypedCommand::new(Sign::Command));
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::OpenSearchBox => {
                 self.typed_command = Some(TypedCommand::new(Sign::Search));
-                Response::default()
+                RequestsToTheWindow::default()
             }
             Command::Search(text) => self.start_search(&text, typed),
             Command::NextMatch => self.move_to_a_match(StepThroughTheMatches {
@@ -1663,9 +1690,9 @@ impl Session {
                 direction: Direction::Back,
                 steps: StepCount(repeats),
             }),
-            Command::Quit => Response {
+            Command::Quit => RequestsToTheWindow {
                 should_quit: true,
-                ..Response::default()
+                ..RequestsToTheWindow::default()
             },
         })
     }
@@ -1674,12 +1701,12 @@ impl Session {
         self.open_book.as_mut()?.search.as_mut()
     }
 
-    fn start_search(&mut self, text: &str, typed: &str) -> Response {
+    fn start_search(&mut self, text: &str, typed: &str) -> RequestsToTheWindow {
         let Some(text) = SearchedText::of(text) else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let Some(open_book) = &mut self.open_book else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         open_book.search = Some(Search {
             typed: typed.to_string(),
@@ -1698,16 +1725,16 @@ impl Session {
         self.take_the_matches_so_far()
     }
 
-    fn take_the_matches_so_far(&mut self) -> Response {
+    fn take_the_matches_so_far(&mut self) -> RequestsToTheWindow {
         let Some(open_book) = &mut self.open_book else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let Some(search) = open_book
             .search
             .as_mut()
             .filter(|search| !search.has_every_match_of_the_current_settings())
         else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         search.take(
             open_book
@@ -1715,9 +1742,9 @@ impl Session {
                 .matches_of(&search.text, search.started_from),
         );
         if search.settings_of_the_matches == SettingsOfTheMatches::Before {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
-        let mut response = Response::default();
+        let mut response = RequestsToTheWindow::default();
         if search.is_first_match_awaited {
             match search.so_far.first_from_the_place.clone() {
                 Some(first_match) => response = self.show_match(first_match),
@@ -1735,20 +1762,20 @@ impl Session {
         response.and(self.take_the_remembered_step())
     }
 
-    fn take_the_remembered_step(&mut self) -> Response {
+    fn take_the_remembered_step(&mut self) -> RequestsToTheWindow {
         let remembered_step = self
             .search_mut()
             .and_then(|search| search.remembered_step.take());
         match remembered_step {
             Some(step) => self.move_to_a_match(step),
-            None => Response::default(),
+            None => RequestsToTheWindow::default(),
         }
     }
 
-    fn show_match(&mut self, found: Match) -> Response {
+    fn show_match(&mut self, found: Match) -> RequestsToTheWindow {
         let place = found.place();
         let Some(search) = self.search_mut() else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         search.current = Some(found);
         search.are_matches_marked = true;
@@ -1757,24 +1784,24 @@ impl Session {
         self.jump_to_place(place)
     }
 
-    fn move_to_a_match(&mut self, step: StepThroughTheMatches) -> Response {
+    fn move_to_a_match(&mut self, step: StepThroughTheMatches) -> RequestsToTheWindow {
         let is_a_page_awaited = self.is_a_page_awaited();
         let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
         let Some(open_book) = &mut self.open_book else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let shown_page = open_book.shown.as_ref().filter(|_| !is_a_page_awaited);
         let Some(search) = &mut open_book.search else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         if search.is_first_match_awaited {
             search.remembered_step = Some(step);
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         let matches = &search.so_far.matches;
         let match_count = matches.count() as i64;
         if match_count == 0 {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         let current_on_the_page = search.current.as_ref().filter(|found| match shown_page {
             Some(page) => {
@@ -1802,7 +1829,7 @@ impl Session {
         };
         let has_passed_an_end_of_the_matches = !(0..match_count).contains(&index);
         let Some(found) = matches.at(index.rem_euclid(match_count) as usize).cloned() else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let may_a_nearer_match_still_come = if has_passed_an_end_of_the_matches {
             !search.so_far.is_the_whole_book_searched
@@ -1811,7 +1838,7 @@ impl Session {
         };
         if may_a_nearer_match_still_come {
             search.remembered_step = Some(step);
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         let response = self.show_match(found);
         if has_passed_an_end_of_the_matches {
@@ -1829,7 +1856,7 @@ impl Session {
         }
     }
 
-    fn jump_to_place(&mut self, place: Place) -> Response {
+    fn jump_to_place(&mut self, place: Place) -> RequestsToTheWindow {
         self.leave_the_place_by_a_jump();
         if let Some(visual_mode) = &mut self.visual_mode {
             visual_mode.jump_to(place);
@@ -1837,16 +1864,16 @@ impl Session {
         self.go_to_place(place)
     }
 
-    fn jump_to_the_start_of(&mut self, chapter: ChapterIndex) -> Response {
+    fn jump_to_the_start_of(&mut self, chapter: ChapterIndex) -> RequestsToTheWindow {
         self.jump_to_place(Place {
             chapter,
             characters_from_chapter_start: CharacterCount(0),
         })
     }
 
-    fn jump_to_the_end_of_the_book(&mut self) -> Response {
+    fn jump_to_the_end_of_the_book(&mut self) -> RequestsToTheWindow {
         let Some(open_book) = &self.open_book else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let after_the_last_chapter = ChapterIndex(open_book.book.chapter_count());
         self.jump_to_the_start_of(after_the_last_chapter)
@@ -1866,18 +1893,18 @@ impl Session {
         &mut self,
         direction: Direction,
         chapters: ChapterCount,
-    ) -> Response {
+    ) -> RequestsToTheWindow {
         match self.start_of_the_shown_page() {
             Some(from) => self.ask(Question::FirstPageSomeChaptersAway {
                 from,
                 chapters,
                 direction,
             }),
-            None => Response::default(),
+            None => RequestsToTheWindow::default(),
         }
     }
 
-    fn jump_to_percent(&mut self, percent: Percent) -> Response {
+    fn jump_to_percent(&mut self, percent: Percent) -> RequestsToTheWindow {
         self.ask(Question::PlaceAt(percent))
     }
 
@@ -1885,19 +1912,19 @@ impl Session {
         &mut self,
         go: fn(&mut JumpList, Place, StepCount) -> Option<Place>,
         steps: StepCount,
-    ) -> Response {
+    ) -> RequestsToTheWindow {
         let Some(open_book) = &mut self.open_book else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         match go(&mut open_book.jump_list, open_book.place, steps) {
             Some(place) => self.go_to_place(place),
-            None => Response::default(),
+            None => RequestsToTheWindow::default(),
         }
     }
 
-    pub(crate) fn go_to_place(&mut self, place: Place) -> Response {
+    pub(crate) fn go_to_place(&mut self, place: Place) -> RequestsToTheWindow {
         let Some(open_book) = &mut self.open_book else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let is_the_place_in_the_book = place.chapter.0 < open_book.book.chapter_count();
         if is_the_place_in_the_book {
@@ -1924,12 +1951,12 @@ impl Session {
         direction: WheelDirection,
         NotchCount(notches): NotchCount,
         held_key: KeyHeldWithTheWheel,
-    ) -> Response {
+    ) -> RequestsToTheWindow {
         let is_the_page_under_something = self.typed_command.is_some()
             || self.kind_of_the_open_box().is_some()
             || self.link_labels.is_some();
         if is_the_page_under_something {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         let change_of_the_text_size = TEXT_SIZE_STEP.0 * notches as f32;
         match (held_key, direction) {
@@ -1957,9 +1984,9 @@ impl Session {
         self.awaited_question.is_some()
     }
 
-    fn turn(&mut self, direction: Direction, pages: PageCount) -> Response {
+    fn turn(&mut self, direction: Direction, pages: PageCount) -> RequestsToTheWindow {
         if self.is_a_page_awaited() {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         let start_of_the_shown_page = self
             .open_book
@@ -1972,13 +1999,13 @@ impl Session {
                 pages,
                 direction,
             }),
-            None => Response::default(),
+            None => RequestsToTheWindow::default(),
         }
     }
 
-    fn ask(&mut self, question: Question) -> Response {
+    fn ask(&mut self, question: Question) -> RequestsToTheWindow {
         let Some(open_book) = &mut self.open_book else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let laid_out_book = &open_book.laid_out_book;
         let place_of_the_page = match &question {
@@ -2032,20 +2059,20 @@ impl Session {
             Answer::Ready(Err(EveryChapterIsEmpty)) => return self.leave_the_empty_book(),
             Answer::NotYet => self.awaited_question = Some(question),
         }
-        Response::default()
+        RequestsToTheWindow::default()
     }
 
-    fn stay_on_the_place(&mut self) -> Response {
+    fn stay_on_the_place(&mut self) -> RequestsToTheWindow {
         if let Some(visual_mode) = &mut self.visual_mode {
             visual_mode.stay_in_the_shown_chapter();
         }
         self.show_the_owed_page()
     }
 
-    fn show_the_owed_page(&mut self) -> Response {
+    fn show_the_owed_page(&mut self) -> RequestsToTheWindow {
         match &self.open_book {
             Some(_) if self.is_the_page_of_the_place_owed => self.ask(Question::PageOfThePlace),
-            _ => Response::default(),
+            _ => RequestsToTheWindow::default(),
         }
     }
 
@@ -2074,9 +2101,9 @@ impl Session {
         }
     }
 
-    fn resize(&mut self, window_size: WindowSize) -> Response {
+    fn resize(&mut self, window_size: WindowSize) -> RequestsToTheWindow {
         if self.window_size == Some(window_size) {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         let is_first_size = self.window_size.is_none();
         self.window_size = Some(window_size);
@@ -2102,35 +2129,35 @@ impl Session {
         self.lay_out_again()
     }
 
-    fn change_text_size(&mut self, text_size: Pixels) -> Response {
+    fn change_text_size(&mut self, text_size: Pixels) -> RequestsToTheWindow {
         let text_size = Pixels(text_size.0.clamp(SMALLEST_TEXT_SIZE.0, LARGEST_TEXT_SIZE.0));
         if text_size == self.text_size {
-            return Response::default();
+            return RequestsToTheWindow::default();
         }
         self.text_size = text_size;
         self.is_text_size_or_theme_unsaved = true;
         self.lay_out_again()
     }
 
-    fn switch_theme(&mut self) -> Response {
+    fn switch_theme(&mut self) -> RequestsToTheWindow {
         self.theme = match self.theme {
             Theme::Dark => Theme::Light,
             Theme::Light => Theme::Dark,
         };
         self.is_text_size_or_theme_unsaved = true;
-        Response::default()
+        RequestsToTheWindow::default()
     }
 
-    fn lay_out_again(&mut self) -> Response {
+    fn lay_out_again(&mut self) -> RequestsToTheWindow {
         if let Some(visual_mode) = &mut self.visual_mode {
             visual_mode.stay_in_the_shown_chapter();
         }
         self.awaited_question = None;
         let Some(settings) = self.settings_of_the_layout() else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         let Some(open_book) = &self.open_book else {
-            return Response::default();
+            return RequestsToTheWindow::default();
         };
         open_book.laid_out_book.lay_out_for(settings);
         self.is_the_page_of_the_place_owed = true;

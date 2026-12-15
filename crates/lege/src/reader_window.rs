@@ -139,7 +139,7 @@ impl ReaderWindow {
         if response.should_quit {
             window.remove_window();
         }
-        if response.view == ViewChange::Changed {
+        if response.view_change == ViewChange::Changed {
             cx.notify();
         }
     }

@@ -1,30 +1,18 @@
-use layout::Page;
-
 use crate::{SharedPage, View};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewChange {
     Changed,
-    #[default]
     Unchanged,
 }
 
-impl ViewChange {
-    pub(crate) fn and(self, other: ViewChange) -> ViewChange {
-        match (self, other) {
-            (ViewChange::Unchanged, ViewChange::Unchanged) => ViewChange::Unchanged,
-            _ => ViewChange::Changed,
-        }
-    }
-}
-
-pub(crate) struct LookOfTheView {
+pub(crate) struct ViewToCompare {
     page: Option<SharedPage>,
     everything_but_the_page: String,
 }
 
-impl LookOfTheView {
-    pub(crate) fn of(view: &View<'_>) -> LookOfTheView {
+impl ViewToCompare {
+    pub(crate) fn of(view: &View<'_>) -> ViewToCompare {
         let View {
             title,
             page,
@@ -40,7 +28,7 @@ impl LookOfTheView {
             shown_box,
             pending_key_and_count,
         } = view;
-        LookOfTheView {
+        ViewToCompare {
             page: page.cloned(),
             everything_but_the_page: format!(
                 "{:?}",
@@ -62,11 +50,9 @@ impl LookOfTheView {
         }
     }
 
-    pub(crate) fn change_to(&self, later: &LookOfTheView) -> ViewChange {
+    pub(crate) fn change_to(&self, later: &ViewToCompare) -> ViewChange {
         let is_the_same_page = match (&self.page, &later.page) {
-            (Some(earlier_page), Some(later_page)) => {
-                std::ptr::eq::<Page>(&**earlier_page, &**later_page)
-            }
+            (Some(earlier_page), Some(later_page)) => earlier_page.is_the_same_page_as(later_page),
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
