@@ -11,7 +11,7 @@ use content::{AnchorName, ChapterIndex, CharacterCount, Place};
 use layout::{Measurer, Page, PageSettings, Pixels};
 
 use held_chapters::{HeldChapters, NotLaidOutYet};
-pub use search::{Match, MatchesSoFar};
+pub use search::{Match, Matches, MatchesSoFar, SearchedText};
 pub use work::{ByHand, PieceOfWork, Threads, Wait, Work, Workers};
 
 pub const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
@@ -200,7 +200,7 @@ impl LaidOutBook {
         }
     }
 
-    pub fn matches_of(&self, text: &str, from: Place) -> MatchesSoFar {
+    pub fn matches_of(&self, text: &SearchedText, from: Place) -> MatchesSoFar {
         let matches_so_far = self.shared.held_chapters().matches_of(text, from);
         if !matches_so_far.is_the_whole_book_searched {
             self.shared.has_work_or_is_closed.notify_all();

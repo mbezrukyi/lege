@@ -2,13 +2,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use content::CharacterCount;
-
+use content::{Chapter, CharacterCount};
 use layout::{Measurer, Page, column_of_window, lay_out, lay_out_notice, length_of, texts_of};
 
 use crate::held_chapters::{
-    ChapterToLayOut, ChapterToSearch, ContentForAColumn, Holding, LaidOutChapter, Piece,
-    SearchedChapter,
+    ChapterToLayOut, ChapterToSearch, Holding, LaidOutChapter, Piece, SearchedChapter,
 };
 use crate::search::MatchesOfTheSearch;
 use crate::{
@@ -117,32 +115,32 @@ impl Work {
             settings.column_width_in_characters,
             measurer,
         );
-        let book = &self.shared.book;
         let chapter_index = to_search.chapter;
-        let held_content = to_search
-            .held_content
-            .filter(|held_content| held_content.column == column);
-        let content_read_for_the_search = match held_content {
-            Some(_) => None,
-            None => catch_unwind(AssertUnwindSafe(|| ContentForAColumn {
-                column,
-                chapter: book.chapter(chapter_index, column).ok().map(Arc::new),
-            }))
-            .ok(),
+        let content = self.shared.held_chapters().content_for(
+            chapter_index,
+            to_search.number_of_the_settings,
+            column,
+        );
+        let Some(content) = content else {
+            return;
         };
-        let matches = held_content
-            .as_ref()
-            .or(content_read_for_the_search.as_ref())
-            .and_then(|content| content.chapter.as_deref())
-            .map_or_else(Vec::new, |chapter| {
-                to_search.text.matches_in(chapter_index, &texts_of(chapter))
-            });
-        let matches_of_the_search = self.shared.held_chapters().hold_searched(SearchedChapter {
+        let book = &self.shared.book;
+        let chapter = catch_unwind(AssertUnwindSafe(|| {
+            content.read_once_with(|| book.chapter(chapter_index, column).ok())
+        }))
+        .ok()
+        .flatten();
+        let matches = chapter.map_or_else(Vec::new, |chapter| {
+            to_search
+                .text
+                .matches_in(chapter_index, &texts_of(&chapter))
+        });
+        let searched = SearchedChapter {
             chapter: chapter_index,
             number_of_the_search: to_search.number_of_the_search,
-            matches,
-            content_read_for_the_search,
-        });
+            matches: matches.into(),
+        };
+        let matches_of_the_search = self.shared.held_chapters().hold_searched(searched);
         self.shared.has_work_or_is_closed.notify_all();
         if matches_of_the_search == MatchesOfTheSearch::Grew {
             self.shared.signal.raise();
@@ -170,36 +168,29 @@ impl Work {
                 measurer,
             )
         };
-        let held_content = to_lay_out.held_content;
-        let book = &self.shared.book;
         let chapter_index = to_lay_out.chapter;
-        let laid_out = catch_unwind(AssertUnwindSafe(|| -> (ContentForAColumn, Vec<Page>) {
-            let content = held_content
-                .filter(|held_content| held_content.column == column)
-                .unwrap_or_else(|| ContentForAColumn {
-                    column,
-                    chapter: book.chapter(chapter_index, column).ok().map(Arc::new),
-                });
-            let pages = match &content.chapter {
+        let content = self.shared.held_chapters().content_for(
+            chapter_index,
+            to_lay_out.number_of_the_settings,
+            column,
+        );
+        let Some(content) = content else {
+            return;
+        };
+        let book = &self.shared.book;
+        let laid_out = catch_unwind(AssertUnwindSafe(|| -> (Option<Arc<Chapter>>, Vec<Page>) {
+            let chapter = content.read_once_with(|| book.chapter(chapter_index, column).ok());
+            let pages = match &chapter {
                 Some(chapter) => lay_out(chapter, column, &settings.page, measurer),
                 None => pages_of_the_notice(),
             };
-            (content, pages)
+            (chapter, pages)
         }));
         let did_the_layout_panic = laid_out.is_err();
-        let (content, pages) = laid_out.unwrap_or_else(|_| {
-            let content_that_cannot_be_read = ContentForAColumn {
-                column,
-                chapter: None,
-            };
-            (content_that_cannot_be_read, pages_of_the_notice())
-        });
-        let length = content
-            .chapter
-            .as_deref()
-            .map_or(CharacterCount(0), length_of);
+        let (content, pages) = laid_out.unwrap_or_else(|_| (None, pages_of_the_notice()));
+        let length = content.as_deref().map_or(CharacterCount(0), length_of);
         let holding = self.shared.held_chapters().hold(LaidOutChapter {
-            chapter: to_lay_out.chapter,
+            chapter: chapter_index,
             number_of_the_settings: to_lay_out.number_of_the_settings,
             content,
             pages,

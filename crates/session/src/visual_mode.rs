@@ -9,7 +9,10 @@ use crate::job::{DragNumber, Job, WordUnderThePointer, Work};
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 use crate::typed_command::{Sign, TypedCommand};
-use crate::{Direction, Key, PointInTheWindow, Question, Response, Session, ShownChapter};
+use crate::{
+    Direction, Key, PointInTheWindow, Question, Response, Session, ShownChapter, StepCount,
+    StepThroughTheMatches,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SelectionKind {
@@ -411,8 +414,14 @@ impl Session {
                 self.typed_command = Some(TypedCommand::new(Sign::Search));
                 Response::default()
             }
-            ActionOfVisualMode::NextMatch => self.move_to_a_match(Direction::Forward, repeats),
-            ActionOfVisualMode::PreviousMatch => self.move_to_a_match(Direction::Back, repeats),
+            ActionOfVisualMode::NextMatch => self.move_to_a_match(StepThroughTheMatches {
+                direction: Direction::Forward,
+                steps: StepCount(repeats),
+            }),
+            ActionOfVisualMode::PreviousMatch => self.move_to_a_match(StepThroughTheMatches {
+                direction: Direction::Back,
+                steps: StepCount(repeats),
+            }),
             ActionOfVisualMode::Leave => {
                 self.visual_mode = None;
                 Response::default()

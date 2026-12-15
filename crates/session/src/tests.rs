@@ -1935,6 +1935,17 @@ impl Reader {
             .collect()
     }
 
+    fn press_while_the_work_waits(&mut self, keys: &str) {
+        for character in keys.chars() {
+            self.session
+                .handle(Event::Key(Key::Character(character)), self.now);
+        }
+    }
+
+    fn do_the_rest_of_the_work(&mut self) {
+        while self.do_the_next_piece_of_work() == PieceOfWork::Done {}
+    }
+
     fn start_a_search_whose_work_waits(&mut self, text: &str) {
         self.press("/");
         self.press(text);
@@ -2192,6 +2203,161 @@ fn the_matches_of_an_older_search_are_dropped() {
     reader.search("island");
     assert_eq!(reader.command_box(), "/island, match 1 of 2");
     assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+}
+
+const MATCHES_OF_QUAY_IN_THE_FIRST_CHAPTER: usize = 10;
+
+fn reader_on_the_last_match_found_so_far() -> Reader {
+    let mut reader = Reader::open();
+    reader.start_a_search_whose_work_waits("quay");
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    reader.press_while_the_work_waits(&format!("{}n", MATCHES_OF_QUAY_IN_THE_FIRST_CHAPTER - 1));
+    assert_eq!(reader.command_box(), "/quay, match 10 of 10");
+    reader
+}
+
+#[test]
+fn n_past_the_last_match_found_so_far_goes_on_when_more_matches_come() {
+    let mut reader = reader_on_the_last_match_found_so_far();
+    let place = reader.place();
+    reader.press_while_the_work_waits("n");
+    assert_eq!(reader.place(), place);
+    assert_eq!(reader.command_box(), "closed");
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.chapter(), 1);
+    assert_eq!(reader.command_box(), "/quay, match 11 of 16");
+    reader.do_the_rest_of_the_work();
+    assert_eq!(reader.command_box(), "/quay, match 11 of 16");
+}
+
+#[test]
+fn n_past_the_last_match_of_the_book_continues_from_the_start_once_the_book_is_searched_whole() {
+    let mut reader = reader_on_the_last_match_found_so_far();
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    reader.press_while_the_work_waits("6n");
+    assert_eq!(reader.command_box(), "/quay, match 16 of 16");
+    reader.press_while_the_work_waits("n");
+    assert_eq!(reader.command_box(), "closed");
+    assert_eq!(reader.chapter(), 1);
+    reader.do_the_rest_of_the_work();
+    assert_eq!(
+        reader.command_box(),
+        "message: search continued from the start"
+    );
+    assert_eq!(reader.chapter(), 0);
+}
+
+#[test]
+fn any_other_key_drops_an_n_that_waits() {
+    let mut reader = reader_on_the_last_match_found_so_far();
+    let place = reader.place();
+    reader.press_while_the_work_waits("nm");
+    reader.do_the_rest_of_the_work();
+    assert_eq!(reader.place(), place);
+}
+
+#[test]
+fn a_turn_of_the_wheel_drops_an_n_that_waits() {
+    let mut reader = reader_on_the_last_match_found_so_far();
+    reader.press_while_the_work_waits("n");
+    reader.session.handle(
+        Event::WheelTurned {
+            direction: WheelDirection::AwayFromTheUser,
+            notches: NotchCount(1),
+            held_key: KeyHeldWithTheWheel::None,
+        },
+        reader.now,
+    );
+    reader.do_the_rest_of_the_work();
+    assert_eq!(reader.command_box(), "closed");
+}
+
+#[test]
+fn capital_n_waits_for_the_chapters_that_are_searched_last() {
+    let mut reader = Reader::open();
+    reader.press("]]]]");
+    reader.start_a_search_whose_work_waits("the");
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.chapter(), 2);
+    reader.press_while_the_work_waits("N");
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.chapter(), 2);
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.chapter(), 1);
+}
+
+#[test]
+fn n_pressed_before_the_first_match_comes_goes_to_the_second() {
+    let mut reader = Reader::open();
+    reader.start_a_search_whose_work_waits("quay");
+    reader.press_while_the_work_waits("n");
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.command_box(), "/quay, match 2 of 10");
+}
+
+#[test]
+fn a_first_match_before_the_place_shows_as_soon_as_its_chapter_is_searched() {
+    let mut reader = Reader::open();
+    reader.press("G");
+    reader.start_a_search_whose_work_waits("Paragraph 1 of the harbour");
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.chapter(), 2);
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.chapter(), 0);
+    assert_eq!(
+        reader.command_box(),
+        "/Paragraph 1 of the harbour, match 1 of 1"
+    );
+}
+
+#[test]
+fn the_matches_of_the_settings_before_stay_until_the_book_is_searched_again() {
+    let mut reader = Reader::open();
+    reader.search("quay");
+    let lower_window = Event::Resized(WindowSize {
+        width: WINDOW.width,
+        height: Pixels(500.0),
+    });
+    reader.session.handle(lower_window, reader.now);
+    let is_searched_again = |reader: &Reader| {
+        let search = reader.session.open_book.as_ref().unwrap().search.as_ref();
+        search.unwrap().has_every_match_of_the_current_settings()
+    };
+    let mut pieces_before_the_new_search_is_whole = 0;
+    while !is_searched_again(&reader) {
+        assert_eq!(reader.command_box(), "/quay, match 1 of 16");
+        assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+        pieces_before_the_new_search_is_whole += 1;
+    }
+    assert!(pieces_before_the_new_search_is_whole >= 3);
+    assert_eq!(reader.command_box(), "/quay, match 1 of 16");
+}
+
+#[test]
+fn the_matches_mark_the_right_characters_after_a_change_of_the_column() {
+    let mut reader = Reader::open_book("css-short-list");
+    reader.search("pilot");
+    assert_eq!(reader.marked_matches(), ["pilot, current"]);
+    reader.send(Event::Resized(WindowSize {
+        width: Pixels(300.0),
+        height: WINDOW.height,
+    }));
+    assert!(reader.lines().join(" ").contains("the short table"));
+    assert_eq!(reader.marked_matches(), ["pi- lot"]);
+    reader.press("n");
+    assert_eq!(reader.marked_matches(), ["pi- lot, current"]);
+    assert_eq!(reader.command_box(), "/pilot, match 1 of 1");
+}
+
+#[test]
+fn a_change_of_settings_before_the_first_match_comes_still_shows_it_at_once() {
+    let mut reader = Reader::open();
+    reader.start_a_search_whose_work_waits("quay");
+    reader.press_while_the_work_waits("+");
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.command_box(), "closed");
+    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
+    assert_eq!(reader.command_box(), "/quay, match 1 of 10");
 }
 
 #[test]
