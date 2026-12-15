@@ -14,7 +14,7 @@ use crate::saved_state::SavedState;
 use crate::{
     ByHand, CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel,
     KeysBoxRow, NotchCount, PieceOfWork, Response, Session, ShownBox, Signal, Start, Theme, Time,
-    WheelDirection, WindowSize, WorkOfLaidOutBooks,
+    ViewChange, WheelDirection, WindowSize, WorkOfLaidOutBooks,
 };
 
 const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
@@ -3892,4 +3892,73 @@ fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
         .unwrap();
     assert_eq!(saved_book.path, reader.book_path);
     assert_eq!(saved_book.place, place_before);
+}
+
+fn session_on_its_first_page(test_book_name: &str, now: Time) -> (Session, WorkByHand) {
+    let (mut session, work) = session_and_its_work_started_at(
+        Start::Path(test_book::zipped(test_book_name)),
+        &test_folder::empty(),
+        now,
+    );
+    session.handle(Event::Resized(WINDOW), now);
+    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
+    assert!(work.take_the_signal());
+    let response = session.handle(Event::LaidOutBookHasSomethingNew, now);
+    assert_eq!(response.view, ViewChange::Changed);
+    (session, work)
+}
+
+#[test]
+fn a_signal_for_a_chapter_that_is_not_shown_changes_nothing_to_draw() {
+    let now = time_of_the_test();
+    let (mut session, work) = session_on_its_first_page("three-chapters", now);
+    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
+    assert!(work.take_the_signal());
+    let response = session.handle(Event::LaidOutBookHasSomethingNew, now);
+    assert_eq!(response.view, ViewChange::Unchanged);
+}
+
+#[test]
+fn a_signal_that_completes_the_percent_of_the_shown_position_box_changes_the_view() {
+    let now = time_of_the_test();
+    let (mut session, work) = session_on_its_first_page("three-chapters", now);
+    session.handle(Event::Key(Key::Control('g')), now);
+    while work.do_the_next_piece() == PieceOfWork::Done {}
+    assert!(work.take_the_signal());
+    let response = session.handle(Event::LaidOutBookHasSomethingNew, now);
+    assert_eq!(response.view, ViewChange::Changed);
+    let Some(ShownBox::Position(position_box)) = session.view().shown_box else {
+        panic!("the position box does not show");
+    };
+    assert!(position_box.percent.is_some());
+}
+
+#[test]
+fn a_key_that_does_nothing_changes_nothing_to_draw() {
+    let now = time_of_the_test();
+    let (mut session, _work) = session_on_its_first_page("three-chapters", now);
+    let response = session.handle(Event::Key(Key::Escape), now);
+    assert_eq!(response.view, ViewChange::Unchanged);
+}
+
+#[test]
+fn a_page_turn_changes_the_view() {
+    let now = time_of_the_test();
+    let (mut session, _work) = session_on_its_first_page("three-chapters", now);
+    let response = session.handle(Event::Key(Key::Character('j')), now);
+    assert_eq!(response.view, ViewChange::Changed);
+}
+
+#[test]
+fn a_wake_that_writes_the_saved_state_changes_nothing_to_draw() {
+    let now = time_of_the_test();
+    let (mut session, _work) = session_on_its_first_page("three-chapters", now);
+    let response = session.handle(Event::Key(Key::Character('j')), now);
+    let wake_at = response.wake_at.expect("the saved state is not due");
+    let later = Time {
+        monotonic: wake_at,
+        wall_clock: now.wall_clock + wake_at.saturating_duration_since(now.monotonic),
+    };
+    let response = session.handle(Event::Wake, later);
+    assert_eq!(response.view, ViewChange::Unchanged);
 }

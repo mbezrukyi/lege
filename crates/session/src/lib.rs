@@ -14,6 +14,7 @@ mod saved_state;
 mod shown_box;
 mod shown_text;
 mod typed_command;
+mod view_change;
 mod visual_mode;
 
 use std::borrow::Cow;
@@ -63,6 +64,8 @@ use serde::{Deserialize, Serialize};
 pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
 use shown_box::{MarksOnTheStrip, entry_holding};
 use typed_command::{Meaning, Sign, TypedCommand};
+use view_change::LookOfTheView;
+pub use view_change::ViewChange;
 pub use visual_mode::PressCount;
 use visual_mode::{Drag, PressOfTheMouse, VisualMode, listed_bindings_of_visual_mode};
 
@@ -228,6 +231,7 @@ pub struct Response {
     pub wake_at: Option<Instant>,
     pub web_address_to_open: Option<WebAddress>,
     pub text_to_copy: Option<String>,
+    pub view: ViewChange,
 }
 
 impl Response {
@@ -239,6 +243,7 @@ impl Response {
             wake_at: self.wake_at.or(other.wake_at),
             web_address_to_open: self.web_address_to_open.or(other.web_address_to_open),
             text_to_copy: self.text_to_copy.or(other.text_to_copy),
+            view: self.view.and(other.view),
         }
     }
 }
@@ -748,6 +753,15 @@ impl Session {
     }
 
     pub fn handle(&mut self, event: Event, now: Time) -> Response {
+        let look_before = LookOfTheView::of(&self.view());
+        let response = self.respond_to(event, now);
+        Response {
+            view: look_before.change_to(&LookOfTheView::of(&self.view())),
+            ..response
+        }
+    }
+
+    fn respond_to(&mut self, event: Event, now: Time) -> Response {
         self.now = now;
         let is_key = matches!(event, Event::Key(_));
         let does_the_event_drop_the_remembered_step = matches!(

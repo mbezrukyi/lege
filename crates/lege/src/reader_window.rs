@@ -14,7 +14,7 @@ use gpui::{
 use layout::{Line, Mark, Page, Pixels, Tone, Word, marks_of};
 use session::{
     CommandBox, Event, Key, KeyHeldWithTheWheel, KeyHint, LinkLabel, Match, NotchCount, Pictures,
-    PointInTheWindow, PressCount, Session, Time, View, WheelDirection, WindowSize,
+    PointInTheWindow, PressCount, Session, Time, View, ViewChange, WheelDirection, WindowSize,
 };
 
 use crate::SignalsOfLaidOutBooks;
@@ -109,7 +109,6 @@ impl ReaderWindow {
     }
 
     fn handle(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
-        let changes_nothing_to_draw = matches!(event, Event::Wake);
         let response = self.session.handle(event, self.clock.time(cx));
         if let Some(wake_at) = response.wake_at {
             let wait = wake_at.saturating_duration_since(cx.background_executor().now());
@@ -140,7 +139,7 @@ impl ReaderWindow {
         if response.should_quit {
             window.remove_window();
         }
-        if !changes_nothing_to_draw {
+        if response.view == ViewChange::Changed {
             cx.notify();
         }
     }
