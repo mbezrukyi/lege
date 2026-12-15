@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::time::{Duration, Instant};
 
-use crate::reference_books::{ReferenceBook, SizeOfBook};
+use crate::reference_books::ReferenceBook;
 use crate::running_lege::{FoldersOfARun, ProgramToStart, RunningLege};
 use crate::x_server::{KeyToPress, ProcessId, SizeInPixels, XServer};
 
@@ -202,19 +202,13 @@ struct Targets;
 
 impl Targets {
     const TURN_OR_BOX: Duration = Duration::from_millis(6);
-    const NEW_TEXT_SIZE: Duration = Duration::from_millis(30);
+    const NEW_TEXT_SIZE: Duration = Duration::from_millis(20);
     const JUMP: Duration = Duration::from_millis(50);
-    const WHOLE_BOOK: Duration = Duration::from_secs(1);
+    const WHOLE_BOOK: Duration = Duration::from_millis(700);
+    const FIRST_MATCH: Duration = Duration::from_millis(40);
     const START: Duration = Duration::from_millis(100);
     const MEMORY: Number = Number::Mebibytes(250.0);
     const CPU_AT_REST: Number = Number::PercentOfOneCpu(0.0);
-
-    fn first_match(size: SizeOfBook) -> Duration {
-        match size {
-            SizeOfBook::Typical => Duration::from_millis(50),
-            SizeOfBook::Large => Duration::from_millis(500),
-        }
-    }
 }
 
 pub struct Run<'a> {
@@ -373,7 +367,7 @@ impl<'a> Run<'a> {
             measured: vec![one_time(
                 "first match, at the end of the book",
                 time,
-                Targets::first_match(self.book.size),
+                Targets::FIRST_MATCH,
             )],
             size_of_the_window,
         })
