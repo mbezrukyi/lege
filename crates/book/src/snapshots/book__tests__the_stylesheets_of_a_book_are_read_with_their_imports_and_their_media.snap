@@ -9,7 +9,7 @@ expression: "book.chapter(ChapterIndex(0), COLUMN).unwrap().blocks"
             alignment: Start,
             spans: [
                 Span {
-                    text: "The Signal Book",
+                    text: "The Beacon Book",
                     is_italic: false,
                     is_bold: true,
                     link: None,

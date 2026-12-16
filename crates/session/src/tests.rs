@@ -595,7 +595,7 @@ fn text_that_the_book_hides_is_not_on_the_page() {
 #[test]
 fn an_element_that_starts_a_new_page_is_at_the_top_of_a_page() {
     let mut reader = Reader::open_book("css-short-list");
-    assert_eq!(reader.first_line(), "The Signal Book");
+    assert_eq!(reader.first_line(), "The Beacon Book");
     reader.press("j");
     assert_eq!(
         reader.first_line(),
