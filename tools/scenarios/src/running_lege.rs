@@ -71,6 +71,28 @@ impl ProgramToStart {
     }
 }
 
+enum AwaitedPicture {
+    ShownAt(MonotonicTime),
+    NotShown { frames_after_the_earliest: usize },
+}
+
+impl AwaitedPicture {
+    fn shown_at(&self) -> Option<MonotonicTime> {
+        match self {
+            AwaitedPicture::ShownAt(shown_at) => Some(*shown_at),
+            AwaitedPicture::NotShown { .. } => None,
+        }
+    }
+}
+
+fn words_for_a_change(has_the_picture_changed: bool) -> &'static str {
+    if has_the_picture_changed {
+        "differs from the picture before the key"
+    } else {
+        "is still the picture before the key"
+    }
+}
+
 struct KeyAndItsPicture {
     pressed_at: MonotonicTime,
     shown_at: MonotonicTime,
@@ -120,11 +142,13 @@ impl<'a> RunningLege<'a> {
         lege.window = wait_until(PATIENCE_FOR_THE_WINDOW, || x_server.window_of(process_id))
             .ok_or("lege opened no window")?;
         x_server.watch_the_frames_of(lege.window)?;
-        lege.first_page_at = lege.time_of_the_first_frame_after(
-            started_at,
-            PATIENCE_FOR_THE_FIRST_PAGE,
-            |picture, parts| !picture.is_of_one_colour_in(parts),
-        );
+        lege.first_page_at = lege
+            .time_of_the_first_frame_after(
+                started_at,
+                PATIENCE_FOR_THE_FIRST_PAGE,
+                |picture, parts| !picture.is_of_one_colour_in(parts),
+            )
+            .shown_at();
         Ok(lege)
     }
 
@@ -140,15 +164,20 @@ impl<'a> RunningLege<'a> {
         earliest: MonotonicTime,
         patience: Duration,
         mut is_the_awaited_picture: impl FnMut(&PictureSamples, &PartsOfAPicture) -> bool,
-    ) -> Option<MonotonicTime> {
+    ) -> AwaitedPicture {
         let mut frames_not_yet_read: Vec<FrameShown> = Vec::new();
-        wait_until(patience, || {
+        let mut frames_after_the_earliest = 0;
+        let shown_at = wait_until(patience, || {
+            let frames_before = frames_not_yet_read.len();
             frames_not_yet_read.extend(self.new_frames_since(earliest));
+            frames_after_the_earliest += frames_not_yet_read.len() - frames_before;
             if frames_not_yet_read.is_empty() {
                 return None;
             }
             let picture = self.x_server.samples_of(self.window)?;
+            let frames_before = frames_not_yet_read.len();
             frames_not_yet_read.extend(self.new_frames_since(earliest));
+            frames_after_the_earliest += frames_not_yet_read.len() - frames_before;
             let mut frames_read = 0;
             for (index, frame) in frames_not_yet_read.iter().enumerate() {
                 let parts = picture.parts_that_saw(frame, frames_not_yet_read.get(index + 1));
@@ -162,7 +191,13 @@ impl<'a> RunningLege<'a> {
             }
             frames_not_yet_read.drain(..frames_read);
             None
-        })
+        });
+        match shown_at {
+            Some(shown_at) => AwaitedPicture::ShownAt(shown_at),
+            None => AwaitedPicture::NotShown {
+                frames_after_the_earliest,
+            },
+        }
     }
 
     fn picture_between_two_frames(&self) -> Result<PictureSamples, Box<dyn Error>> {
@@ -244,16 +279,26 @@ impl<'a> RunningLege<'a> {
         );
         std::thread::sleep(shift_inside_a_frame);
         let pressed_at = self.press(key)?;
-        let shown_at = self
-            .time_of_the_first_frame_after(pressed_at, patience, |picture, parts| {
-                picture.differs_in(parts, &picture_before)
-            })
-            .ok_or_else(|| {
-                format!(
-                    "the picture did not change after {key:?}, key number {} of the run",
-                    self.keys_pressed
+        let awaited = self.time_of_the_first_frame_after(pressed_at, patience, |picture, parts| {
+            picture.differs_in(parts, &picture_before)
+        });
+        let shown_at = match awaited {
+            AwaitedPicture::ShownAt(shown_at) => shown_at,
+            AwaitedPicture::NotShown {
+                frames_after_the_earliest,
+            } => {
+                let has_the_picture_changed = self
+                    .x_server
+                    .samples_of(self.window)
+                    .is_some_and(|picture_now| picture_now != picture_before);
+                return Err(format!(
+                    "the picture did not change after {key:?}, key number {} of the run; frames shown after the key: {frames_after_the_earliest}; the picture now {}",
+                    self.keys_pressed,
+                    words_for_a_change(has_the_picture_changed)
                 )
-            })?;
+                .into());
+            }
+        };
         Ok(KeyAndItsPicture {
             pressed_at,
             shown_at,
