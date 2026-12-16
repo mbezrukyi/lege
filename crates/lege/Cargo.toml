@@ -14,6 +14,8 @@ layout.workspace = true
 session.workspace = true
 
 [dev-dependencies]
+book.workspace = true
+laid_out_book.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_wgpu = { workspace = true, features = ["test-support"] }

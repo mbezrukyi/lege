@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use content::{CharacterCount, PictureHref};
@@ -576,7 +577,11 @@ impl MarksOnThePage {
         if matches_on_the_page.is_empty() && selection.is_none() && cursor.is_none() {
             return marks;
         }
-        let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.of_the_page.clone());
+        let measurer = GpuiMeasurer::new(
+            cx.text_system().clone(),
+            fonts.of_the_page.clone(),
+            Arc::default(),
+        );
         if let Some(selection) = selection {
             marks.of_the_selection = marks_of(page, selection, &measurer);
         }
@@ -766,7 +771,11 @@ fn paint_underlines_of_the_links(
         return;
     }
     let Look { colours, fonts } = look;
-    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.of_the_page.clone());
+    let measurer = GpuiMeasurer::new(
+        cx.text_system().clone(),
+        fonts.of_the_page.clone(),
+        Arc::default(),
+    );
     let colour_of_the_ground = |_: Tone| Hsla::from(colours.ground);
     for link in &page.links {
         for mark in marks_of(page, &link.characters, &measurer) {
@@ -836,7 +845,11 @@ fn paint_links_with_their_labels(
     cx: &mut gpui::App,
 ) {
     let Look { colours, fonts } = look;
-    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.of_the_page.clone());
+    let measurer = GpuiMeasurer::new(
+        cx.text_system().clone(),
+        fonts.of_the_page.clone(),
+        Arc::default(),
+    );
     let colour_of_the_tone = |tone: Tone| colours.color_of(tone);
     let marks_of_each_link: Vec<Vec<Mark>> = link_labels
         .iter()

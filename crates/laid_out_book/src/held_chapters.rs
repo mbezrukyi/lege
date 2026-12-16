@@ -5,7 +5,6 @@ use content::{Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{Page, page_holding};
 
 use crate::search::{SearchOfTheBook, SearchedText};
-use crate::widths_of_words::WidthsOfWords;
 use crate::{ChapterCount, Direction, FontFamiliesOfThePage, PageCount, SettingsOfTheLayout};
 
 pub(crate) struct NotLaidOutYet {
@@ -51,7 +50,6 @@ pub(crate) struct ChapterToLayOut {
     pub(crate) chapter: ChapterIndex,
     pub(crate) settings: SettingsOfTheLayout,
     pub(crate) number_of_the_settings: NumberOfTheSettings,
-    pub(crate) widths_of_words: Arc<WidthsOfWords>,
 }
 
 pub(crate) struct ChapterToSearch {
@@ -62,12 +60,11 @@ pub(crate) struct ChapterToSearch {
 #[derive(Default)]
 pub(crate) struct OutOfDate {
     pages_of_chapters: Vec<Pages>,
-    widths_of_words: Vec<Arc<WidthsOfWords>>,
 }
 
 impl OutOfDate {
     fn is_empty(&self) -> bool {
-        self.pages_of_chapters.is_empty() && self.widths_of_words.is_empty()
+        self.pages_of_chapters.is_empty()
     }
 }
 
@@ -93,7 +90,6 @@ pub(crate) struct LaidOutChapter {
 pub(crate) struct HeldChapters {
     settings: Option<SettingsOfTheLayout>,
     number_of_the_settings: NumberOfTheSettings,
-    widths_of_words: Option<Arc<WidthsOfWords>>,
     chapters: Vec<HeldChapter>,
     out_of_date: OutOfDate,
     chapter_asked_for: ChapterIndex,
@@ -106,7 +102,6 @@ impl HeldChapters {
         HeldChapters {
             settings: None,
             number_of_the_settings: NumberOfTheSettings(0),
-            widths_of_words: None,
             chapters: (0..chapter_count)
                 .map(|_| HeldChapter {
                     content: Arc::new(OnceLock::new()),
@@ -124,16 +119,6 @@ impl HeldChapters {
     pub(crate) fn lay_out_for(&mut self, settings: SettingsOfTheLayout) {
         if self.settings.as_ref() == Some(&settings) {
             return;
-        }
-        let do_the_held_widths_hold = self
-            .widths_of_words
-            .as_ref()
-            .is_some_and(|widths| widths.hold_for(&settings));
-        if !do_the_held_widths_hold {
-            let widths_before = self
-                .widths_of_words
-                .replace(Arc::new(WidthsOfWords::none_yet_for(&settings)));
-            self.out_of_date.widths_of_words.extend(widths_before);
         }
         self.settings = Some(settings);
         self.number_of_the_settings = NumberOfTheSettings(self.number_of_the_settings.0 + 1);
@@ -239,7 +224,6 @@ impl HeldChapters {
 
     fn take_chapter_to_lay_out(&mut self, chapter: usize) -> Option<ChapterToLayOut> {
         let settings = self.settings.clone()?;
-        let widths_of_words = self.widths_of_words.clone()?;
         let held = self.chapters.get_mut(chapter)?;
         if !matches!(held.pages, Pages::NotLaidOut) {
             return None;
@@ -250,7 +234,6 @@ impl HeldChapters {
             chapter: ChapterIndex(chapter),
             settings,
             number_of_the_settings: self.number_of_the_settings,
-            widths_of_words,
         })
     }
 

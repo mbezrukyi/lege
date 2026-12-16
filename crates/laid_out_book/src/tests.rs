@@ -24,35 +24,13 @@ use crate::{
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const LARGER_TEXT_SIZE: Pixels = Pixels(30.0);
 const ONE_PAGE: PageCount = PageCount(1);
-const WINDOW_WIDER_THAN_THE_COLUMN: Pixels = Pixels(1000.0);
-const WINDOW_HEIGHT: Pixels = Pixels(300.0);
-const OTHER_WINDOW_HEIGHT: Pixels = Pixels(700.0);
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const ONE_WORKER: ThreadCount = ThreadCount(1);
 const FOUR_WORKERS: ThreadCount = ThreadCount(4);
 
-struct MeasurerThatCounts {
-    widths_asked: Arc<AtomicUsize>,
-}
-
-impl Measurer for MeasurerThatCounts {
-    fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
-        self.widths_asked.fetch_add(1, Ordering::Relaxed);
-        FixedWidthMeasurer.width_of(text, style)
-    }
-}
-
 struct BookOnOneThread {
     laid_out_book: LaidOutBook,
-    widths_asked_of_the_measurer: Arc<AtomicUsize>,
     chapter_count: usize,
-}
-
-fn settings_in_a_wide_window(window_height: Pixels, text_size: Pixels) -> SettingsOfTheLayout {
-    let mut settings = settings_with(text_size);
-    settings.page.window_width = WINDOW_WIDER_THAN_THE_COLUMN;
-    settings.page.window_height = window_height;
-    settings
 }
 
 fn settings_with(text_size: Pixels) -> SettingsOfTheLayout {
@@ -96,20 +74,9 @@ fn work_with(
 impl BookOnOneThread {
     fn open(test_book_name: &str) -> BookOnOneThread {
         let book = opened(test_book_name);
-        let widths_asked_of_the_measurer = Arc::new(AtomicUsize::new(0));
-        let widths_asked = widths_asked_of_the_measurer.clone();
-        let work = WorkOfLaidOutBooks {
-            measurers: Arc::new(move |_| {
-                Box::new(MeasurerThatCounts {
-                    widths_asked: widths_asked.clone(),
-                })
-            }),
-            threads: NO_WORKER,
-        };
         BookOnOneThread {
             chapter_count: book.chapter_count(),
-            laid_out_book: LaidOutBook::of(book, &work),
-            widths_asked_of_the_measurer,
+            laid_out_book: LaidOutBook::of(book, &work_with(FixedWidthMeasurer, NO_WORKER)),
         }
     }
 
@@ -124,10 +91,6 @@ impl BookOnOneThread {
         for chapter in 0..self.chapter_count {
             self.page_count_of(chapter);
         }
-    }
-
-    fn widths_asked_of_the_measurer(&self) -> usize {
-        self.widths_asked_of_the_measurer.load(Ordering::Relaxed)
     }
 
     fn page_holding(&self, place: Place) -> PageOfTheBook {
@@ -390,49 +353,6 @@ fn a_chapter_past_the_end_of_the_book_is_no_chapter() {
             .pages_of(ChapterIndex(book.chapter_count)),
         Err(NoSuchChapter)
     ));
-}
-
-#[test]
-fn a_change_of_the_window_asks_the_measurer_for_no_width() {
-    let book = BookOnOneThread::open("three-chapters");
-    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
-    let page_count_before = book.page_count_of(0);
-    let widths_asked_before = book.widths_asked_of_the_measurer();
-    assert!(widths_asked_before > 0);
-    book.lay_out_whole_for(settings_in_a_wide_window(OTHER_WINDOW_HEIGHT, TEXT_SIZE));
-    assert_ne!(book.page_count_of(0), page_count_before);
-    assert_eq!(book.widths_asked_of_the_measurer(), widths_asked_before);
-}
-
-#[test]
-fn a_change_of_the_text_size_asks_the_measurer_for_widths() {
-    let book = BookOnOneThread::open("three-chapters");
-    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
-    let widths_asked_before = book.widths_asked_of_the_measurer();
-    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, LARGER_TEXT_SIZE));
-    assert!(book.widths_asked_of_the_measurer() > widths_asked_before);
-}
-
-#[test]
-fn the_widths_of_a_text_size_are_forgotten_when_it_changes() {
-    let book = BookOnOneThread::open("three-chapters");
-    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
-    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, LARGER_TEXT_SIZE));
-    let widths_asked_before = book.widths_asked_of_the_measurer();
-    book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
-    assert!(book.widths_asked_of_the_measurer() > widths_asked_before);
-}
-
-#[test]
-fn a_change_of_the_fonts_asks_the_measurer_for_widths() {
-    let book = BookOnOneThread::open("three-chapters");
-    let settings = settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE);
-    book.lay_out_whole_for(settings.clone());
-    let widths_asked_before = book.widths_asked_of_the_measurer();
-    let mut settings_with_another_font = settings;
-    settings_with_another_font.fonts.reading = "Another Reading Font".to_string();
-    book.lay_out_whole_for(settings_with_another_font);
-    assert!(book.widths_asked_of_the_measurer() > widths_asked_before);
 }
 
 fn asked_for(chapter: usize) -> NotLaidOutYet {

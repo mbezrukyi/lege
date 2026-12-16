@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::mem::size_of;
 use std::sync::Arc;
 
-use gpui::{LineLayout, ShapedGlyph, ShapedRun, SharedString};
+use gpui::{LineLayout, ShapedGlyph, ShapedRun};
 use layout::TextStyle;
 
 use crate::fonts::Fonts;
-use crate::gpui_measurer::font_family_of;
+use crate::gpui_measurer::LookOfAWord;
 
 const LARGEST_SIZE_IN_BYTES: usize = 10 * 1024 * 1024;
 const BYTES_OF_AN_ENTRY_BESIDE_ITS_WORD: usize = 64;
@@ -17,25 +17,6 @@ pub(crate) struct ShapedWords {
     size_in_bytes: usize,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct LookOfAWord {
-    font_family: SharedString,
-    bits_of_the_size: u32,
-    is_italic: bool,
-    is_bold: bool,
-}
-
-impl LookOfAWord {
-    fn of(style: TextStyle, fonts: &Fonts) -> LookOfAWord {
-        LookOfAWord {
-            font_family: font_family_of(style, &fonts.of_the_page).clone(),
-            bits_of_the_size: style.size.0.to_bits(),
-            is_italic: style.is_italic,
-            is_bold: style.is_bold,
-        }
-    }
-}
-
 impl ShapedWords {
     pub(crate) fn shaped(
         &mut self,
@@ -44,7 +25,7 @@ impl ShapedWords {
         fonts: &Fonts,
         shape: impl FnOnce() -> Arc<LineLayout>,
     ) -> Arc<LineLayout> {
-        let look = LookOfAWord::of(style, fonts);
+        let look = LookOfAWord::of(style, &fonts.of_the_page);
         if let Some(shaped) = self
             .words_of_each_look
             .get(&look)

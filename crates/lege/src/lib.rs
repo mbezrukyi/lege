@@ -6,7 +6,6 @@ mod icons;
 mod pictures;
 mod reader_window;
 mod shaped_words;
-mod shapers;
 mod theme;
 
 use std::sync::Arc;
@@ -18,8 +17,7 @@ use session::{
 };
 
 use fonts::{Fonts, FontsOfThePage};
-use gpui_measurer::GpuiMeasurer;
-use shapers::{shaper_of_a_worker, warm};
+use gpui_measurer::{GpuiMeasurer, WordWidths, shaper_of_a_worker, warm};
 
 pub use fonts::{font_families_of_the_system, load_fonts};
 pub use reader_window::ReaderWindow;
@@ -27,11 +25,16 @@ pub use reader_window::ReaderWindow;
 const LAID_OUT_BOOK_WORKERS: ThreadCount = ThreadCount(4);
 
 pub fn work_of_laid_out_books(threads: ThreadCount) -> WorkOfLaidOutBooks {
+    work_sharing(Arc::default(), threads)
+}
+
+fn work_sharing(widths: Arc<WordWidths>, threads: ThreadCount) -> WorkOfLaidOutBooks {
     WorkOfLaidOutBooks {
-        measurers: Arc::new(|families: &FontFamiliesOfThePage| {
+        measurers: Arc::new(move |families: &FontFamiliesOfThePage| {
             Box::new(GpuiMeasurer::new(
                 shaper_of_a_worker(),
                 FontsOfThePage::of(families),
+                widths.clone(),
             ))
         }),
         threads,
@@ -70,3 +73,6 @@ pub fn run(start: Start, folders: Folders) {
         cx.activate(true);
     });
 }
+
+#[cfg(test)]
+mod tests;

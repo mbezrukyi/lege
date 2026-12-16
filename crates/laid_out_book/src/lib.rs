@@ -1,7 +1,6 @@
 mod held_chapters;
 mod search;
 mod text_between;
-mod widths_of_words;
 mod workers;
 
 use std::ops::{Deref, Range};
@@ -219,10 +218,7 @@ impl Shared {
         held_measurer: &mut Option<MeasurerOfFonts>,
     ) -> Vec<Page> {
         let settings = &to_lay_out.settings;
-        let measurer_of_the_fonts = measurer_of(&settings.fonts, held_measurer, &self.measurers);
-        let measurer = &to_lay_out
-            .widths_of_words
-            .remembering(measurer_of_the_fonts);
+        let measurer = measurer_of(&settings.fonts, held_measurer, &self.measurers);
         let column = column_of_window(
             settings.page.window_width,
             settings.text_size,
