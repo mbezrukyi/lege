@@ -1,0 +1,9 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_with_the_place_of_each_word(vec![paragraph(\"Before.\"),\ntable(&[&[\"Ship\", \"Day\"], &[\"Arrow\", \"Thursday\"], &[\"Gull\", \"Monday\"]]),\nparagraph(\"After.\"),])"
+---
+top    20  Before.@137
+top    60  Ship@125 Day@160
+top    80  Arrow@125 Thursday@160
+top   100  Gull@125 Monday@160
+top   140  After.@137

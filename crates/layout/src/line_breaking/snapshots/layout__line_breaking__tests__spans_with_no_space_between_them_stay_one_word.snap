@@ -1,0 +1,8 @@
+---
+source: crates/layout/src/line_breaking/tests.rs
+expression: "lines_of(&[plain(\"an un\"), italic(\"break\"), plain(\"able word\")],\nevery_line(70.0), no_language())"
+---
+[
+    "an@0 un_break_able@3",
+    "word@15 <end>",
+]

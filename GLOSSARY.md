@@ -11,10 +11,50 @@ An EPUB file the application opens to read.
 
 _Avoid_: Document, file
 
+**Reflowable book**:
+A book made of text that the application breaks into lines and pages itself, to fit the window and the text size.
+
+_Avoid_: Flowing book, normal book
+
+**Fixed-layout book**:
+A book whose maker gave every page a fixed size and every picture and word an exact position on it, as in a comic or a picture book. The book says so itself.
+
+_Avoid_: Pre-paginated book, picture book, comic
+
+**Reading order**:
+The list inside a book that names its files in the order they are read.
+
+_Avoid_: Spine, itemref list
+
+**Chapter**:
+One entry of the reading order that names a file of the book. An entry that names no file is no chapter.
+
+_Avoid_: Section, spine item, document
+
+**Empty chapter**:
+A chapter that gives nothing to show on a page: no text and no picture that the application can show.
+
+_Avoid_: Blank chapter, blank page, chapter with nothing to show
+
 **Content**:
-A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks and pictures, with spans of italic, bold and link. It holds no HTML and no CSS.
+A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks, pictures, blank lines, horizontal rules and page breaks, with spans of italic, bold and link. It holds no HTML and no CSS.
 
 _Avoid_: Document, tree, markup, DOM
+
+**Blank line**:
+An empty row that the book puts between two blocks of text, to set apart an example, a stanza or a scene.
+
+_Avoid_: Empty line, spacer, gap, scene break
+
+**Horizontal rule**:
+A short line that the book draws between two blocks of text, most often between two scenes.
+
+_Avoid_: Rule, divider, separator, scene break
+
+**Page break**:
+A point in a chapter where the book asks that what follows start at the top of a new page.
+
+_Avoid_: Forced break, new page, section break
 
 **Last book**:
 The book the user read most recently. The application opens it when it starts with no file.
@@ -30,6 +70,11 @@ _Avoid_: State, session data, history
 The list of every book the user has opened, most recent first. It opens on a key over the page.
 
 _Avoid_: History, library, switcher, pop-up
+
+**State mark**:
+The small sign at the end of a row of recent books that shows how far the book is read: an empty ring, a ring filled to the percent, a check mark, or a dashed ring for a moved book.
+
+_Avoid_: Progress icon, badge, status
 
 **Moved book**:
 A book in recent books whose file is no longer at its saved path.
@@ -59,14 +104,24 @@ The window with no book in it, which shows only key hints. It appears when there
 _Avoid_: Start screen, welcome screen
 
 **Page**:
-The unit in which a book is read: one screen of text, laid out for the window and the font size.
+The unit in which a book is read: one screen of text, laid out for the window and the text size.
 
 _Avoid_: Screen, sheet, slide
+
+**Laid-out book**:
+A book broken into pages for the window, the text size and the settings of the moment.
+
+_Avoid_: Paged book, pagination, page cache
 
 **Column**:
 The one centred block of text on a page. Its width is a setting, counted in characters, and the rest of the window beside it stays empty.
 
 _Avoid_: Text block, text area, line width
+
+**Text size**:
+The size of the body text of a book, which the user chooses and which holds for all books. Every other size on the page is counted from it, and so is a length that a book gives in `em`.
+
+_Avoid_: Font size, zoom, scale
 
 **Place**:
 A point in a book that the application can return to. The reading position, a mark and an entry of the jump list each hold one, and it stays the same when the pages change.
@@ -79,7 +134,7 @@ One set of colours for the page and the interface. The first version has a light
 _Avoid_: Colour scheme, night mode, skin
 
 **Accent**:
-The one colour of a theme that marks what the user acts on: the current match, the cursor, the selection and link labels.
+The one colour of a theme that marks what the user acts on, the current match, the cursor, the selection and link labels, and how far a book is read, the state mark.
 
 _Avoid_: Highlight colour, primary colour
 
@@ -99,6 +154,16 @@ _Avoid_: History, back stack
 A place in a book that the user saved under a letter, to jump back to it later. Marks are kept for each book.
 
 _Avoid_: Bookmark, quickmark
+
+**Match**:
+A run of characters of the book that equals the searched text.
+
+_Avoid_: Hit, result, occurrence
+
+**Current match**:
+The match the reader was last taken to. It is drawn in the accent.
+
+_Avoid_: Selected match, active match
 
 **Link label**:
 The letters shown after a link while the user follows links from the keyboard. Typing them follows that link.

@@ -1,0 +1,30 @@
+@import "flags.css";
+
+h1 + p { font-style: italic; }
+section > h2 { page-break-before: always; }
+.colophon { break-after: page; }
+.editor-note, [hidden] { display: none; }
+.invisible { visibility: hidden; }
+.invisible .shown { visibility: visible; }
+
+@media print {
+  .chart { display: none; }
+}
+
+@media (max-width: 400px) {
+  .only-wide { display: none; }
+}
+
+@media (min-width: 401px) {
+  .only-narrow { display: none; }
+}
+
+@supports (font-size: 0) {
+  .motto { display: none; }
+}
+
+@supports (display: none) {
+  .motto { text-align: center !important; }
+}
+
+p.motto { text-align: left; }

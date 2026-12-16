@@ -1,0 +1,9 @@
+---
+source: crates/layout/src/line_breaking/tests.rs
+expression: "lines_of(&[plain(\"a extraordinarily b\")], every_line(40.0), no_language())"
+---
+[
+    "a@0",
+    "extraordinarily@2",
+    "b@18 <end>",
+]

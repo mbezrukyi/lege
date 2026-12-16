@@ -1,0 +1,26 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+#[path = "../../../../tests/test_book.rs"]
+mod test_book;
+#[path = "../../../../tests/test_folder.rs"]
+mod test_folder;
+
+mod boxes;
+mod command_box;
+mod config;
+mod file_picker;
+mod fullscreen;
+mod keys_box;
+mod links;
+mod moving;
+mod page;
+mod page_turns;
+mod recent_books;
+mod reference_picture;
+mod saved_state;
+mod search;
+mod starts;
+mod test_reader;
+mod visual_mode;
+mod wheel;
+mod window_title;

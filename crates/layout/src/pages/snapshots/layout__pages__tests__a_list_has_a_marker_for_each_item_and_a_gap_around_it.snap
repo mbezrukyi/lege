@@ -1,0 +1,19 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_in_a_tall_window(vec![paragraph(SENTENCE),\nlist(ListKind::Bulleted,\nvec![vec![paragraph(\"Rope\")], vec![paragraph(SENTENCE)]],),\nlist(ListKind::Numbered,\nvec![vec![paragraph(\"Sails\"),\nlist(ListKind::Bulleted,\nvec![vec![paragraph(\"Main\")], vec![paragraph(\"Jib\")]],),],\nvec![paragraph(\"Oars\")],],), paragraph(SENTENCE),])"
+---
+page 0, from character 0
+  top    20 from   137 to   275  The gulls walked along the
+  top    40 from   125 to   275  harbour wall as if they owned
+  top    60 from   125 to   140  it.
+  top   100 from 134.75 to 163.75  • Rope
+  top   120 from 134.75 to   275  • The gulls walked along the
+  top   140 from 143.75 to   275  harbour wall as if they
+  top   160 from 143.75 to 188.75  owned it.
+  top   200 from 129.75 to 168.75  1. Sails
+  top   220 from 151.15625 to 180.15625  • Main
+  top   240 from 151.15625 to 175.15625  • Jib
+  top   260 from 129.75 to 163.75  2. Oars
+  top   300 from   137 to   275  The gulls walked along the
+  top   320 from   125 to   275  harbour wall as if they owned
+  top   340 from   125 to   140  it.

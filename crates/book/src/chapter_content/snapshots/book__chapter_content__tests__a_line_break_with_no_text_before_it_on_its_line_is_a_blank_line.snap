@@ -1,0 +1,14 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p>Between two blocks.</p><br/><p>A line,<br/>the next line.<br/> <br/>A line apart.<br/></p>\\\n         <p><br/>After its own blank line.</p>\\\n         <img src=\\\"lighthouse.png\\\" alt=\\\"A lighthouse\\\"/><br/><p>Under the picture.</p>\")"
+---
+paragraph Start: Between two blocks.
+blank line
+paragraph Start: A line,
+paragraph Start: the next line.
+blank line
+paragraph Start: A line apart.
+blank line
+paragraph Start: After its own blank line.
+picture Some(("lighthouse.png", 240, 160)), described as Some("A lighthouse")
+paragraph Start: Under the picture.

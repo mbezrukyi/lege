@@ -1,0 +1,10 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: with_blank_lines
+---
+page 0, from character 0
+  top    20 from   137 to   232  Before the heading.
+  top    60 from   125 to   165  Gulls
+  top   120 from   152 to   187  Quoted.
+  top   160 from 134.75 to 163.75  • Rope
+  top   200 from   137 to   212  After the list.

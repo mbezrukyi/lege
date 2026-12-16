@@ -1,0 +1,9 @@
+---
+source: crates/layout/src/line_breaking/tests.rs
+expression: "lines_of(&[plain(\"so extra\"), italic(\"ordinarily\"), plain(\" far\")],\nevery_line(50.0), english())"
+---
+[
+    "so@0 extra-@3",
+    "_ordinarily_@8",
+    "far@19 <end>",
+]

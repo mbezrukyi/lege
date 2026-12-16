@@ -1,0 +1,8 @@
+---
+source: crates/layout/src/line_breaking/tests.rs
+expression: "lines_of(&[plain(\"the old sea-dog\")], every_line(60.0), no_language())"
+---
+[
+    "the@0 old@4 sea-@8",
+    "dog@12 <end>",
+]

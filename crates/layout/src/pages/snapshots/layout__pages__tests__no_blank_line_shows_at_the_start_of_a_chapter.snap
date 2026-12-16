@@ -1,0 +1,7 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_in_a_tall_window(vec![Block::BlankLine,\nBlock::BlockQuote(BlockQuote\n{ blocks: vec![Block::BlankLine, paragraph(\"Quoted first.\")], }),\nparagraph(\"Then the text.\"),])"
+---
+page 0, from character 0
+  top    20 from   152 to   217  Quoted first.
+  top    60 from   137 to   207  Then the text.

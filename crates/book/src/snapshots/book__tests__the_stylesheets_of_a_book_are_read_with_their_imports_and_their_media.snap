@@ -1,0 +1,152 @@
+---
+source: crates/book/src/tests.rs
+expression: "book.chapter(ChapterIndex(0), COLUMN).unwrap().blocks"
+---
+[
+    Heading(
+        Heading {
+            level: One,
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "The Signal Book",
+                    is_italic: false,
+                    is_bold: true,
+                    link: None,
+                },
+            ],
+        },
+    ),
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "Every ship that passed the island was written down with its flags.",
+                    is_italic: true,
+                    is_bold: false,
+                    link: None,
+                },
+            ],
+        },
+    ),
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "The chart of flags hangs beside the lamp.",
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                },
+            ],
+        },
+    ),
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "A wide column shows the long table of signals.",
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                },
+            ],
+        },
+    ),
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "The ",
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                },
+                Span {
+                    text: "blue flag",
+                    is_italic: false,
+                    is_bold: true,
+                    link: None,
+                },
+                Span {
+                    text: " means a pilot is wanted, they say.",
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                },
+            ],
+        },
+    ),
+    Paragraph(
+        Paragraph {
+            alignment: Centred,
+            spans: [
+                Span {
+                    text: "ALL IS WELL",
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                },
+            ],
+        },
+    ),
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "Kept by the keeper.",
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                },
+            ],
+        },
+    ),
+    PageBreak,
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "The second book of signals begins here.",
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                },
+            ],
+        },
+    ),
+    PageBreak,
+    Heading(
+        Heading {
+            level: Two,
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "Night Signals",
+                    is_italic: false,
+                    is_bold: true,
+                    link: None,
+                },
+            ],
+        },
+    ),
+    Paragraph(
+        Paragraph {
+            alignment: Start,
+            spans: [
+                Span {
+                    text: "At night the lamp speaks in long and short flashes.",
+                    is_italic: false,
+                    is_bold: false,
+                    link: None,
+                },
+            ],
+        },
+    ),
+]

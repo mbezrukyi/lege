@@ -1,0 +1,6 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_with_the_place_of_each_word(vec![paragraph(HEBREW_SENTENCE)])"
+---
+top    20  הנמל@125 חומת@150.75 לאורך@176.5 הלכו@207.25 השחפים@233
+top    40  שלהם.@135 היא@165 כאילו@185 Harbour@215 Wall@255
