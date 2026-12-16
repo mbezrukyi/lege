@@ -1,5 +1,5 @@
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use content::{BlockText, ChapterIndex, CharacterCount, Place};
 
@@ -15,16 +15,6 @@ pub struct Match {
 pub struct Matches {
     of_each_chapter: Arc<[Arc<[Match]>]>,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MatchesSoFar {
-    pub matches: Matches,
-    pub first_from_the_place: Option<Match>,
-    pub is_the_whole_book_searched: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NumberOfTheSearch(u64);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchedText {
@@ -46,18 +36,8 @@ enum SearchOfAChapter {
 
 pub(crate) struct SearchOfTheBook {
     text: SearchedText,
-    from: Place,
-    number: NumberOfTheSearch,
-    chapters: Vec<SearchOfAChapter>,
-    chapters_searched_from_the_place: ChapterCount,
-    matches: Matches,
-    first_match_from_the_place: Option<Match>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MatchesOfTheSearch {
-    Grew,
-    StayedAsTheyWere,
+    chapters: Mutex<Vec<SearchOfAChapter>>,
+    has_searched_chapter: Condvar,
 }
 
 impl Match {
@@ -70,12 +50,6 @@ impl Match {
 }
 
 impl Matches {
-    pub fn none_yet() -> Matches {
-        Matches {
-            of_each_chapter: Arc::from([]),
-        }
-    }
-
     pub fn count(&self) -> usize {
         self.of_each_chapter
             .iter()
@@ -117,23 +91,9 @@ impl Matches {
         let index = self.count_before(searched.place());
         (self.at(index) == Some(searched)).then_some(index)
     }
-}
 
-impl MatchesSoFar {
-    pub fn none_yet() -> MatchesSoFar {
-        MatchesSoFar {
-            matches: Matches::none_yet(),
-            first_from_the_place: None,
-            is_the_whole_book_searched: false,
-        }
-    }
-}
-
-impl NumberOfTheSearch {
-    pub(crate) const OF_NO_SEARCH: NumberOfTheSearch = NumberOfTheSearch(0);
-
-    pub(crate) fn next(self) -> NumberOfTheSearch {
-        NumberOfTheSearch(self.0 + 1)
+    pub fn first_from(&self, place: Place) -> Option<&Match> {
+        self.at(self.count_before(place)).or_else(|| self.at(0))
     }
 }
 
@@ -187,140 +147,66 @@ impl SearchedText {
 impl SearchOfTheBook {
     pub(crate) fn of(
         text: SearchedText,
-        from: Place,
-        number: NumberOfTheSearch,
         ChapterCount(chapter_count): ChapterCount,
     ) -> SearchOfTheBook {
         SearchOfTheBook {
             text,
-            from,
-            number,
-            chapters: (0..chapter_count)
-                .map(|_| SearchOfAChapter::NotSearched)
-                .collect(),
-            chapters_searched_from_the_place: ChapterCount(0),
-            matches: Matches::none_yet(),
-            first_match_from_the_place: None,
+            chapters: Mutex::new(
+                (0..chapter_count)
+                    .map(|_| SearchOfAChapter::NotSearched)
+                    .collect(),
+            ),
+            has_searched_chapter: Condvar::new(),
         }
-    }
-
-    pub(crate) fn is_of(&self, text: &SearchedText, from: Place) -> bool {
-        self.text == *text && self.from == from
-    }
-
-    pub(crate) fn number(&self) -> NumberOfTheSearch {
-        self.number
     }
 
     pub(crate) fn text(&self) -> &SearchedText {
         &self.text
     }
 
-    pub(crate) fn from(&self) -> Place {
-        self.from
+    fn chapters(&self) -> MutexGuard<'_, Vec<SearchOfAChapter>> {
+        self.chapters.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn chapter_searched_as(&self, number_in_the_order_of_the_search: usize) -> usize {
-        (self.from.chapter.0 + number_in_the_order_of_the_search) % self.chapters.len()
-    }
-
-    fn number_in_the_order_of_the_search(&self, chapter: usize) -> usize {
-        let chapter_count = self.chapters.len();
-        (chapter + chapter_count - self.from.chapter.0 % chapter_count) % chapter_count
-    }
-
-    pub(crate) fn next_chapter_to_search(&self) -> Option<ChapterIndex> {
-        (self.chapters_searched_from_the_place.0..self.chapters.len())
-            .map(|number_in_the_order| self.chapter_searched_as(number_in_the_order))
-            .find(|chapter| matches!(self.chapters[*chapter], SearchOfAChapter::NotSearched))
-            .map(ChapterIndex)
-    }
-
-    pub(crate) fn take_the_next_chapter_to_search(&mut self) -> Option<ChapterIndex> {
-        let chapter = self.next_chapter_to_search()?;
-        self.chapters[chapter.0] = SearchOfAChapter::InWork;
-        Some(chapter)
-    }
-
-    pub(crate) fn hold(
-        &mut self,
-        chapter: ChapterIndex,
-        matches: Arc<[Match]>,
-    ) -> MatchesOfTheSearch {
-        let Some(search_of_the_chapter) = self.chapters.get_mut(chapter.0) else {
-            return MatchesOfTheSearch::StayedAsTheyWere;
-        };
-        *search_of_the_chapter = SearchOfAChapter::Searched(matches);
-        let searched_before = self.chapters_searched_from_the_place;
-        while self.chapters_searched_from_the_place.0 < self.chapters.len()
-            && matches!(
-                self.chapters[self.chapter_searched_as(self.chapters_searched_from_the_place.0)],
-                SearchOfAChapter::Searched(_)
-            )
-        {
-            self.chapters_searched_from_the_place.0 += 1;
-        }
-        if self.chapters_searched_from_the_place == searched_before {
-            return MatchesOfTheSearch::StayedAsTheyWere;
-        }
-        self.matches = self.matches_of_the_chapters_searched_from_the_place();
-        if self.first_match_from_the_place.is_none() {
-            self.first_match_from_the_place = self.find_the_first_match_from_the_place();
-        }
-        MatchesOfTheSearch::Grew
-    }
-
-    fn is_the_whole_book_searched(&self) -> bool {
-        self.chapters_searched_from_the_place.0 == self.chapters.len()
-    }
-
-    fn matches_found_in(&self, chapter: usize) -> Arc<[Match]> {
-        match &self.chapters[chapter] {
-            SearchOfAChapter::Searched(matches) => matches.clone(),
-            SearchOfAChapter::NotSearched | SearchOfAChapter::InWork => Arc::from([]),
-        }
-    }
-
-    fn matches_of_the_chapters_searched_from_the_place(&self) -> Matches {
-        let of_each_chapter = (0..self.chapters.len())
-            .map(|chapter| {
-                let is_searched_without_a_gap = self.number_in_the_order_of_the_search(chapter)
-                    < self.chapters_searched_from_the_place.0;
-                if is_searched_without_a_gap {
-                    self.matches_found_in(chapter)
-                } else {
-                    Arc::from([])
-                }
-            })
-            .collect();
-        Matches { of_each_chapter }
-    }
-
-    fn find_the_first_match_from_the_place(&self) -> Option<Match> {
-        let matches_of_the_chapter_of_the_place = self.matches.of_chapter(self.from.chapter);
-        let first_before_the_place = matches_of_the_chapter_of_the_place
-            .first()
-            .filter(|_| self.is_the_whole_book_searched());
-        matches_of_the_chapter_of_the_place
+    pub(crate) fn has_chapter_to_search(&self) -> bool {
+        self.chapters()
             .iter()
-            .find(|found| found.place() >= self.from)
-            .or_else(|| {
-                (0..self.chapters_searched_from_the_place.0)
-                    .map(|number_in_the_order| {
-                        ChapterIndex(self.chapter_searched_as(number_in_the_order))
-                    })
-                    .filter(|chapter| *chapter != self.from.chapter)
-                    .find_map(|chapter| self.matches.of_chapter(chapter).first())
-            })
-            .or(first_before_the_place)
-            .cloned()
+            .any(|chapter| matches!(chapter, SearchOfAChapter::NotSearched))
     }
 
-    pub(crate) fn matches_so_far(&self) -> MatchesSoFar {
-        MatchesSoFar {
-            matches: self.matches.clone(),
-            first_from_the_place: self.first_match_from_the_place.clone(),
-            is_the_whole_book_searched: self.is_the_whole_book_searched(),
+    pub(crate) fn take_chapter_to_search(&self) -> Option<ChapterIndex> {
+        let mut chapters = self.chapters();
+        let index = chapters
+            .iter()
+            .position(|chapter| matches!(chapter, SearchOfAChapter::NotSearched))?;
+        chapters[index] = SearchOfAChapter::InWork;
+        Some(ChapterIndex(index))
+    }
+
+    pub(crate) fn hold(&self, chapter: ChapterIndex, matches: Arc<[Match]>) {
+        if let Some(search_of_the_chapter) = self.chapters().get_mut(chapter.0) {
+            *search_of_the_chapter = SearchOfAChapter::Searched(matches);
+        }
+        self.has_searched_chapter.notify_all();
+    }
+
+    pub(crate) fn wait_for_every_chapter(&self) -> Matches {
+        let mut chapters = self.chapters();
+        loop {
+            let of_each_chapter: Option<Arc<[Arc<[Match]>]>> = chapters
+                .iter()
+                .map(|chapter| match chapter {
+                    SearchOfAChapter::Searched(matches) => Some(matches.clone()),
+                    SearchOfAChapter::NotSearched | SearchOfAChapter::InWork => None,
+                })
+                .collect();
+            if let Some(of_each_chapter) = of_each_chapter {
+                return Matches { of_each_chapter };
+            }
+            chapters = self
+                .has_searched_chapter
+                .wait(chapters)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 }

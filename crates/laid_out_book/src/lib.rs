@@ -5,6 +5,7 @@ mod widths_of_words;
 mod work;
 
 use std::ops::{Deref, Range};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use book::Book;
@@ -12,7 +13,8 @@ use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{Measurer, Page, PageSettings, Pixels, Word};
 
 use held_chapters::{HeldChapters, NotLaidOutYet};
-pub use search::{Match, Matches, MatchesSoFar, SearchedText};
+use search::SearchOfTheBook;
+pub use search::{Match, Matches, SearchedText};
 use text_between::text_between;
 pub use work::{ByHand, PieceOfWork, Threads, Wait, Work, Workers};
 
@@ -147,6 +149,16 @@ impl Shared {
             .get_or_init(|| self.book.chapter(chapter).ok().map(Arc::new))
             .clone()
     }
+
+    pub(crate) fn search_chapter(&self, search: &SearchOfTheBook, chapter: ChapterIndex) {
+        let matches = catch_unwind(AssertUnwindSafe(|| {
+            self.read(chapter).map_or_else(Vec::new, |content| {
+                search.text().matches_in(chapter, &content.block_texts())
+            })
+        }))
+        .unwrap_or_default();
+        search.hold(chapter, matches.into());
+    }
 }
 
 impl LaidOutBook {
@@ -231,12 +243,15 @@ impl LaidOutBook {
         }
     }
 
-    pub fn matches_of(&self, text: &SearchedText, from: Place) -> MatchesSoFar {
-        let matches_so_far = self.shared.held_chapters().matches_of(text, from);
-        if !matches_so_far.is_the_whole_book_searched {
-            self.shared.has_work_or_is_closed.notify_all();
+    pub fn matches_of(&self, text: &SearchedText) -> Matches {
+        let search = self.shared.held_chapters().start_search(text.clone());
+        self.shared.has_work_or_is_closed.notify_all();
+        while let Some(chapter) = search.take_chapter_to_search() {
+            self.shared.search_chapter(&search, chapter);
         }
-        matches_so_far
+        let matches = search.wait_for_every_chapter();
+        self.shared.held_chapters().end_search(&search);
+        matches
     }
 
     pub fn text_between(&self, places: &Range<Place>) -> Answer<String> {

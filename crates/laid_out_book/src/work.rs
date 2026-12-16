@@ -7,9 +7,8 @@ use layout::{Measurer, Page, character_at, column_of_window, lay_out, lay_out_no
 
 use crate::held_chapters::{
     ChapterToLayOut, ChapterToSearch, CharacterFound, Holding, LaidOutChapter, Piece,
-    PointToLookUnder, SearchedChapter,
+    PointToLookUnder,
 };
-use crate::search::MatchesOfTheSearch;
 use crate::{
     FontFamiliesOfThePage, MakerOfMeasurers, Shared, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
 };
@@ -125,26 +124,9 @@ impl Work {
         }
     }
 
-    fn search(&mut self, to_search: ChapterToSearch) {
-        let chapter_index = to_search.chapter;
-        let chapter = catch_unwind(AssertUnwindSafe(|| self.shared.read(chapter_index)))
-            .ok()
-            .flatten();
-        let matches = chapter.map_or_else(Vec::new, |chapter| {
-            to_search
-                .text
-                .matches_in(chapter_index, &chapter.block_texts())
-        });
-        let searched = SearchedChapter {
-            chapter: chapter_index,
-            number_of_the_search: to_search.number_of_the_search,
-            matches: matches.into(),
-        };
-        let matches_of_the_search = self.shared.held_chapters().hold_searched(searched);
-        self.shared.has_work_or_is_closed.notify_all();
-        if matches_of_the_search == MatchesOfTheSearch::Grew {
-            self.shared.signal.raise();
-        }
+    fn search(&self, to_search: ChapterToSearch) {
+        self.shared
+            .search_chapter(&to_search.search, to_search.chapter);
     }
 
     fn lay_out(&mut self, to_lay_out: ChapterToLayOut) {

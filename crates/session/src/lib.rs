@@ -27,7 +27,7 @@ use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
 pub use content::WebAddress;
 use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, PictureHref, Place};
 use laid_out_book::{
-    Answer, ChapterCount, Direction, EveryChapterIsEmpty, LaidOutBook, MatchesSoFar, PageCount,
+    Answer, ChapterCount, Direction, EveryChapterIsEmpty, LaidOutBook, Matches, PageCount,
     PageOfTheBook, SearchedText, SettingsOfTheLayout,
 };
 pub use laid_out_book::{
@@ -314,12 +314,6 @@ struct OpenBook {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SettingsOfTheMatches {
-    Current,
-    Before,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct StepThroughTheMatches {
     direction: Direction,
     steps: StepCount,
@@ -327,52 +321,9 @@ struct StepThroughTheMatches {
 
 struct Search {
     typed: String,
-    text: SearchedText,
-    started_from: Place,
-    so_far: MatchesSoFar,
-    settings_of_the_matches: SettingsOfTheMatches,
+    matches: Matches,
     current: Option<Match>,
     are_matches_marked: bool,
-    is_first_match_awaited: bool,
-    remembered_step: Option<StepThroughTheMatches>,
-}
-
-impl Search {
-    fn has_every_match_of_the_current_settings(&self) -> bool {
-        self.settings_of_the_matches == SettingsOfTheMatches::Current
-            && self.so_far.is_the_whole_book_searched
-    }
-
-    fn keep_the_matches_until_the_book_is_searched_again(&mut self) {
-        if self.is_first_match_awaited {
-            self.so_far = MatchesSoFar::none_yet();
-        } else {
-            self.settings_of_the_matches = SettingsOfTheMatches::Before;
-        }
-    }
-
-    fn take(&mut self, so_far: MatchesSoFar) {
-        let are_the_matches_before_kept = self.settings_of_the_matches
-            == SettingsOfTheMatches::Before
-            && !so_far.is_the_whole_book_searched;
-        if are_the_matches_before_kept {
-            return;
-        }
-        self.so_far = so_far;
-        self.settings_of_the_matches = SettingsOfTheMatches::Current;
-        self.current = self
-            .current
-            .take()
-            .filter(|current| self.so_far.matches.index_of(current).is_some());
-    }
-
-    fn are_chapters_not_searched_between(&self, one: Place, other: Place) -> bool {
-        let is_searched_after_the_end_of_the_book =
-            |place: Place| place.chapter < self.started_from.chapter;
-        !self.so_far.is_the_whole_book_searched
-            && is_searched_after_the_end_of_the_book(one)
-                != is_searched_after_the_end_of_the_book(other)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -590,7 +541,7 @@ impl OpenBook {
         let Some(page) = &self.shown else {
             return (&[], None);
         };
-        let of_the_chapter = search.so_far.matches.of_chapter(page.chapter);
+        let of_the_chapter = search.matches.of_chapter(page.chapter);
         let first =
             of_the_chapter.partition_point(|found| found.characters.end <= page.characters.start);
         let after_the_last =
@@ -775,13 +726,6 @@ impl Session {
     fn respond_to(&mut self, event: Event, now: Time) -> RequestsToTheWindow {
         self.now = now;
         let is_key = matches!(event, Event::Key(_));
-        let does_the_event_drop_the_remembered_step = matches!(
-            event,
-            Event::Key(_) | Event::WheelTurned { .. } | Event::MousePressed { .. }
-        );
-        if does_the_event_drop_the_remembered_step && let Some(search) = self.search_mut() {
-            search.remembered_step = None;
-        }
         let mut response_to_the_owed_page = RequestsToTheWindow::default();
         if is_key {
             self.error = None;
@@ -823,11 +767,8 @@ impl Session {
                     Some(question) => self.ask(question),
                     None => RequestsToTheWindow::default(),
                 };
-                let response_to_the_matches = self.take_the_matches_so_far();
                 self.follow_the_drag();
-                response_to_the_text
-                    .and(response_to_the_answer)
-                    .and(response_to_the_matches)
+                response_to_the_text.and(response_to_the_answer)
             }
             Event::Wake => {
                 if self.write_due.is_some_and(|due| due <= now.monotonic) {
@@ -923,8 +864,8 @@ impl Session {
             .filter(|_| self.is_match_count_shown)?;
         Some(CommandBox::Search {
             typed: &search.typed,
-            number_of_the_current_match: search.so_far.matches.index_of(current)? + 1,
-            match_count: search.so_far.matches.count(),
+            number_of_the_current_match: search.matches.index_of(current)? + 1,
+            match_count: search.matches.count(),
         })
     }
 
@@ -1705,70 +1646,29 @@ impl Session {
         let Some(text) = SearchedText::of(text) else {
             return RequestsToTheWindow::default();
         };
+        let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
         let Some(open_book) = &mut self.open_book else {
             return RequestsToTheWindow::default();
         };
+        let matches = open_book.laid_out_book.matches_of(&text);
+        let first_match = matches
+            .first_from(cursor.unwrap_or(open_book.place))
+            .cloned();
         open_book.search = Some(Search {
             typed: typed.to_string(),
-            text,
-            started_from: self
-                .visual_mode
-                .as_ref()
-                .map_or(open_book.place, VisualMode::cursor),
-            so_far: MatchesSoFar::none_yet(),
-            settings_of_the_matches: SettingsOfTheMatches::Current,
+            matches,
             current: None,
             are_matches_marked: true,
-            is_first_match_awaited: true,
-            remembered_step: None,
         });
-        self.take_the_matches_so_far()
-    }
-
-    fn take_the_matches_so_far(&mut self) -> RequestsToTheWindow {
-        let Some(open_book) = &mut self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        let Some(search) = open_book
-            .search
-            .as_mut()
-            .filter(|search| !search.has_every_match_of_the_current_settings())
-        else {
-            return RequestsToTheWindow::default();
-        };
-        search.take(
-            open_book
-                .laid_out_book
-                .matches_of(&search.text, search.started_from),
-        );
-        if search.settings_of_the_matches == SettingsOfTheMatches::Before {
-            return RequestsToTheWindow::default();
-        }
-        let mut response = RequestsToTheWindow::default();
-        if search.is_first_match_awaited {
-            match search.so_far.first_from_the_place.clone() {
-                Some(first_match) => response = self.show_match(first_match),
-                None if search.so_far.is_the_whole_book_searched => {
-                    search.is_first_match_awaited = false;
-                    search.remembered_step = None;
-                    self.error = Some(ShownError {
-                        typed: Some(search.typed.clone()),
-                        reason: WORDS_FOR_A_SEARCH_WITH_NO_MATCH.into(),
-                    });
-                }
-                None => {}
+        match first_match {
+            Some(first_match) => self.show_match(first_match),
+            None => {
+                self.error = Some(ShownError {
+                    typed: Some(typed.to_string()),
+                    reason: WORDS_FOR_A_SEARCH_WITH_NO_MATCH.into(),
+                });
+                RequestsToTheWindow::default()
             }
-        }
-        response.and(self.take_the_remembered_step())
-    }
-
-    fn take_the_remembered_step(&mut self) -> RequestsToTheWindow {
-        let remembered_step = self
-            .search_mut()
-            .and_then(|search| search.remembered_step.take());
-        match remembered_step {
-            Some(step) => self.move_to_a_match(step),
-            None => RequestsToTheWindow::default(),
         }
     }
 
@@ -1779,7 +1679,6 @@ impl Session {
         };
         search.current = Some(found);
         search.are_matches_marked = true;
-        search.is_first_match_awaited = false;
         self.is_match_count_shown = true;
         self.jump_to_place(place)
     }
@@ -1791,14 +1690,10 @@ impl Session {
             return RequestsToTheWindow::default();
         };
         let shown_page = open_book.shown.as_ref().filter(|_| !is_a_page_awaited);
-        let Some(search) = &mut open_book.search else {
+        let Some(search) = &open_book.search else {
             return RequestsToTheWindow::default();
         };
-        if search.is_first_match_awaited {
-            search.remembered_step = Some(step);
-            return RequestsToTheWindow::default();
-        }
-        let matches = &search.so_far.matches;
+        let matches = &search.matches;
         let match_count = matches.count() as i64;
         if match_count == 0 {
             return RequestsToTheWindow::default();
@@ -1831,15 +1726,6 @@ impl Session {
         let Some(found) = matches.at(index.rem_euclid(match_count) as usize).cloned() else {
             return RequestsToTheWindow::default();
         };
-        let may_a_nearer_match_still_come = if has_passed_an_end_of_the_matches {
-            !search.so_far.is_the_whole_book_searched
-        } else {
-            search.are_chapters_not_searched_between(stepped_from, found.place())
-        };
-        if may_a_nearer_match_still_come {
-            search.remembered_step = Some(step);
-            return RequestsToTheWindow::default();
-        }
         let response = self.show_match(found);
         if has_passed_an_end_of_the_matches {
             self.message = Some(match step.direction {
@@ -2161,12 +2047,8 @@ impl Session {
         };
         open_book.laid_out_book.lay_out_for(settings);
         self.is_the_page_of_the_place_owed = true;
-        if let Some(search) = self.search_mut() {
-            search.keep_the_matches_until_the_book_is_searched_again();
-        }
         self.take_the_chapter_lengths_when_ready();
-        let response_to_the_page = self.ask(Question::PageOfThePlace);
-        response_to_the_page.and(self.take_the_matches_so_far())
+        self.ask(Question::PageOfThePlace)
     }
 
     fn settings_of_the_layout(&self) -> Option<SettingsOfTheLayout> {

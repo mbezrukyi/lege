@@ -1,6 +1,13 @@
-use content::{BlockText, ChapterIndex, CharacterCount};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
-use super::SearchedText;
+use content::{BlockText, ChapterIndex, CharacterCount, Place};
+
+use super::{Match, Matches, SearchOfTheBook, SearchedText};
+use crate::ChapterCount;
+
+const TIME_FOR_WAIT_TO_END: Duration = Duration::from_millis(20);
 
 fn starts_of(searched: &str, text: &str) -> Vec<usize> {
     let texts = [BlockText {
@@ -81,4 +88,69 @@ fn matches_do_not_overlap() {
 #[test]
 fn an_empty_text_is_searched_for_nothing() {
     assert_eq!(SearchedText::of(""), None);
+}
+
+fn match_at(chapter: usize, start: usize) -> Match {
+    Match {
+        chapter: ChapterIndex(chapter),
+        characters: CharacterCount(start)..CharacterCount(start + 4),
+    }
+}
+
+fn matches_by_chapter(of_each_chapter: Vec<Vec<Match>>) -> Matches {
+    Matches {
+        of_each_chapter: of_each_chapter.into_iter().map(Arc::from).collect(),
+    }
+}
+
+fn place(chapter: usize, characters_from_chapter_start: usize) -> Place {
+    Place {
+        chapter: ChapterIndex(chapter),
+        characters_from_chapter_start: CharacterCount(characters_from_chapter_start),
+    }
+}
+
+fn matches_in_first_and_last_chapter() -> Matches {
+    matches_by_chapter(vec![
+        vec![match_at(0, 10)],
+        vec![],
+        vec![match_at(2, 5), match_at(2, 50)],
+    ])
+}
+
+#[test]
+fn first_match_from_place_is_first_at_or_after_it() {
+    let matches = matches_in_first_and_last_chapter();
+    assert_eq!(matches.first_from(place(0, 10)), Some(&match_at(0, 10)));
+    assert_eq!(matches.first_from(place(0, 11)), Some(&match_at(2, 5)));
+    assert_eq!(matches.first_from(place(1, 0)), Some(&match_at(2, 5)));
+    assert_eq!(matches.first_from(place(2, 6)), Some(&match_at(2, 50)));
+}
+
+#[test]
+fn first_match_from_place_after_every_match_is_first_of_book() {
+    let matches = matches_in_first_and_last_chapter();
+    assert_eq!(matches.first_from(place(2, 51)), Some(&match_at(0, 10)));
+}
+
+#[test]
+fn search_with_no_match_has_no_first_match() {
+    let matches = matches_by_chapter(vec![vec![], vec![]]);
+    assert_eq!(matches.first_from(place(0, 0)), None);
+}
+
+#[test]
+fn every_match_waits_for_chapter_in_work() {
+    let search = SearchOfTheBook::of(SearchedText::of("quay").unwrap(), ChapterCount(2));
+    let in_work = search.take_chapter_to_search().unwrap();
+    let other = search.take_chapter_to_search().unwrap();
+    assert_eq!(search.take_chapter_to_search(), None);
+    search.hold(other, Arc::from([]));
+    thread::scope(|scope| {
+        let every_match = scope.spawn(|| search.wait_for_every_chapter());
+        thread::sleep(TIME_FOR_WAIT_TO_END);
+        assert!(!every_match.is_finished());
+        search.hold(in_work, Arc::from([match_at(0, 0)]));
+        assert_eq!(every_match.join().unwrap().count(), 1);
+    });
 }
