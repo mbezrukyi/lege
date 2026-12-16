@@ -104,7 +104,7 @@ The application's rectangle on the screen, in which the book shows. It shows exa
 _Avoid_: Viewport, screen, view
 
 **Empty window**:
-The window with no book in it, which shows only key hints. It appears when there is no last book.
+The window when no book is open, which shows only key hints.
 
 _Avoid_: Start screen, welcome screen
 
