@@ -1,0 +1,17 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_in_a_tall_window(vec![paragraph(SENTENCE),\ncode(\"fn main() {\\n    let keeper = Keeper::of(lighthouse);\\n\\n    keeper.light();\\n}\"),\nparagraph(SENTENCE),])"
+---
+page 0, from character 0
+  top    20 from   137 to   275  The gulls walked along the
+  top    40 from   125 to   275  harbour wall as if they owned
+  top    60 from   125 to   140  it.
+  top   100 from   125 to 174.5  fn main() {
+  top   120 from   125 to   197      let keeper =
+  top   140 from   125 to 228.5  Keeper::of(lighthouse);
+  top   160 from     0 to     0  
+  top   180 from   125 to 210.5      keeper.light();
+  top   200 from   125 to 129.5  }
+  top   240 from   137 to   275  The gulls walked along the
+  top   260 from   125 to   275  harbour wall as if they owned
+  top   280 from   125 to   140  it.

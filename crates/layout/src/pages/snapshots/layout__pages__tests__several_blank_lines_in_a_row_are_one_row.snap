@@ -1,0 +1,8 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_in_a_tall_window(vec![paragraph(\"All men are mortal.\"),\nBlock::BlankLine, Block::BlankLine, Block::BlankLine,\nparagraph(\"Socrates is a man.\"), paragraph(\"Socrates is mortal.\"),])"
+---
+page 0, from character 0
+  top    20 from   137 to   232  All men are mortal.
+  top    60 from   137 to   227  Socrates is a man.
+  top    80 from   137 to   232  Socrates is mortal.

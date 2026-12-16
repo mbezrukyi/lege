@@ -1,0 +1,14 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn(&lay_out(&english(vec![paragraph(SENTENCE), picture(60, 110),\nparagraph(SENTENCE)]), &SETTINGS, &FixedWidthMeasurer))"
+---
+page 0, from character 0
+  top    20 from   137 to   275  The gulls walked along the
+  top    40 from   125 to   275  harbour wall as if they owned
+  top    60 from   125 to   140  it.
+page 1, from character 60
+  top   160 from   137 to   275  The gulls walked along the
+  top    25 from   170 to   230  picture 110 high, pictures/60x110.png
+page 2, from character 88
+  top    20 from   125 to   275  harbour wall as if they owned
+  top    40 from   125 to   140  it.

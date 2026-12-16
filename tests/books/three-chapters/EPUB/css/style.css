@@ -1,0 +1,3 @@
+/* The names of ships are set in italic by a class. */
+.ship { font-style: italic; }
+p.warning { font-weight: bold; }
