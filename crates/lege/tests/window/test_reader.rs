@@ -13,8 +13,8 @@ use gpui::{
 use image::RgbaImage;
 use lege::ReaderWindow;
 use session::{
-    BookStrip, ByHand, CommandBox, Folders, KeysBoxRow, KindOfFile, Narrowing, PieceOfWork,
-    Session, ShownBox, Start, StateMark, Theme, Time,
+    BookStrip, CommandBox, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, ShownBox, Start,
+    StateMark, Theme, ThreadCount, Time,
 };
 
 use crate::{test_book, test_folder};
@@ -24,6 +24,7 @@ const WINDOW_HEIGHT: f32 = 700.0;
 const LINES_OF_A_NOTCH_OF_THE_WHEEL: f32 = 3.0;
 const FALLBACK_FONT_FAMILY: &str = "Literata";
 const NAME_OF_THE_CONFIG_FILE: &str = "config.toml";
+const NO_WORKER: ThreadCount = ThreadCount(0);
 
 fn folders_of_a_first_start() -> Folders {
     Folders {
@@ -35,7 +36,6 @@ fn folders_of_a_first_start() -> Folders {
 pub struct TestReader {
     cx: HeadlessAppContext,
     window: WindowHandle<ReaderWindow>,
-    work_of_laid_out_books: Arc<ByHand>,
     start: Start,
     data_folder: PathBuf,
     config_folder: PathBuf,
@@ -86,18 +86,16 @@ impl TestReader {
             wall_clock: SystemTime::now(),
         };
         let font_families = cx.update(|cx| lege::font_families_of_the_system(cx));
-        let work_of_laid_out_books = Arc::new(ByHand::default());
-        let (work, signals) = lege::work_of_laid_out_books(work_of_laid_out_books.clone());
+        let work = lege::work_of_laid_out_books(NO_WORKER);
         let session = Session::start(start.clone(), &folders, font_families, work, now);
         let window = cx
             .open_window(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), |window, cx| {
-                cx.new(|cx| ReaderWindow::new(session, signals, window, cx))
+                cx.new(|cx| ReaderWindow::new(session, window, cx))
             })
             .unwrap();
         let mut reader = TestReader {
             cx,
             window,
-            work_of_laid_out_books,
             start,
             data_folder: folders.data,
             config_folder: folders.config,
@@ -386,11 +384,8 @@ impl TestReader {
                     }
                     Some(ShownBox::Position(position_box)) => {
                         words.push_str(&format!(
-                            "position box: {}, {}\n",
-                            position_box.chapter_name,
-                            position_box
-                                .percent
-                                .map_or("no percent".to_string(), |percent| format!("{percent}%"))
+                            "position box: {}, {}%\n",
+                            position_box.chapter_name, position_box.percent
                         ));
                         words.push_str(&words_of_the_book_strip(&position_box.book_strip));
                     }
@@ -607,9 +602,6 @@ impl TestReader {
     fn settle(&mut self) {
         for _ in 0..DRAWS_TO_SETTLE {
             self.cx.run_until_parked();
-            while self.work_of_laid_out_books.do_the_next_piece_of_work() == PieceOfWork::Done {
-                self.cx.run_until_parked();
-            }
             self.cx
                 .update_window(self.window.into(), |_, window, cx| {
                     window.draw(cx).clear(cx);

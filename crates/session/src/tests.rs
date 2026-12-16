@@ -5,16 +5,15 @@ pub(crate) mod test_folder;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use layout::{FixedWidthMeasurer, Pixels};
 
 use crate::saved_state::SavedState;
 use crate::{
-    ByHand, CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel,
-    KeysBoxRow, NotchCount, PieceOfWork, Response, Session, ShownBox, Signal, Start, Theme, Time,
-    ViewChange, WheelDirection, WindowSize, WorkOfLaidOutBooks,
+    CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel, KeysBoxRow,
+    NotchCount, Response, Session, ShownBox, Start, Theme, ThreadCount, Time, ViewChange,
+    WheelDirection, WindowSize, WorkOfLaidOutBooks,
 };
 
 const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
@@ -23,42 +22,17 @@ const WINDOW: WindowSize = WindowSize {
     height: Pixels(700.0),
 };
 
-struct WorkByHand {
-    by_hand: Arc<ByHand>,
-    is_signal_raised: Arc<AtomicBool>,
-}
+const NO_WORKER: ThreadCount = ThreadCount(0);
 
-impl WorkByHand {
-    fn for_laid_out_books() -> (WorkOfLaidOutBooks, WorkByHand) {
-        let by_hand = Arc::new(ByHand::default());
-        let is_signal_raised = Arc::new(AtomicBool::new(false));
-        let raised = is_signal_raised.clone();
-        let work_of_laid_out_books = WorkOfLaidOutBooks {
-            measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
-            signal: Signal::raising(move || raised.store(true, Ordering::Relaxed)),
-            workers: by_hand.clone(),
-        };
-        (
-            work_of_laid_out_books,
-            WorkByHand {
-                by_hand,
-                is_signal_raised,
-            },
-        )
-    }
-
-    fn do_the_next_piece(&self) -> PieceOfWork {
-        self.by_hand.do_the_next_piece_of_work()
-    }
-
-    fn take_the_signal(&self) -> bool {
-        self.is_signal_raised.swap(false, Ordering::Relaxed)
+fn work_on_one_thread() -> WorkOfLaidOutBooks {
+    WorkOfLaidOutBooks {
+        measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
+        threads: NO_WORKER,
     }
 }
 
 struct Reader {
     session: Session,
-    work: WorkByHand,
     book_path: PathBuf,
     data_folder: PathBuf,
     now: Time,
@@ -101,27 +75,17 @@ fn write_config_file(data_folder: &Path, text: &str) {
 }
 
 fn session_started_at(start: Start, data_folder: &Path, now: Time) -> Session {
-    session_and_its_work_started_at(start, data_folder, now).0
-}
-
-fn session_and_its_work_started_at(
-    start: Start,
-    data_folder: &Path,
-    now: Time,
-) -> (Session, WorkByHand) {
-    let (work_of_laid_out_books, work) = WorkByHand::for_laid_out_books();
     let folders = Folders {
         data: data_folder.to_path_buf(),
         config: config_folder_of(data_folder),
     };
-    let session = Session::start(
+    Session::start(
         start,
         &folders,
         FontFamiliesOfTheSystem(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
-        work_of_laid_out_books,
+        work_on_one_thread(),
         now,
-    );
-    (session, work)
+    )
 }
 
 fn last_book(data_folder: &Path) -> Option<PathBuf> {
@@ -168,11 +132,9 @@ impl Reader {
     }
 
     fn open_at(book_path: &Path, data_folder: &Path, now: Time) -> Reader {
-        let (session, work) =
-            session_and_its_work_started_at(Start::Path(book_path.to_path_buf()), data_folder, now);
+        let session = session_started_at(Start::Path(book_path.to_path_buf()), data_folder, now);
         let mut reader = Reader {
             session,
-            work,
             book_path: book_path.to_path_buf(),
             data_folder: data_folder.to_path_buf(),
             now,
@@ -192,24 +154,7 @@ impl Reader {
 
     fn send(&mut self, event: Event) -> Response {
         let response = self.session.handle(event, self.now);
-        self.finish_the_work_started_with(response)
-    }
-
-    fn finish_the_work_started_with(&mut self, mut response: Response) -> Response {
         self.wake_at = response.wake_at;
-        loop {
-            while self.work.do_the_next_piece() == PieceOfWork::Done {}
-            if !self.work.take_the_signal() {
-                break;
-            }
-            let response_to_the_signal = self
-                .session
-                .handle(Event::LaidOutBookHasSomethingNew, self.now);
-            self.wake_at = response_to_the_signal.wake_at;
-            if response_to_the_signal.text_to_copy.is_some() {
-                response.text_to_copy = response_to_the_signal.text_to_copy;
-            }
-        }
         response
     }
 
@@ -347,7 +292,7 @@ fn the_table_of_contents_shows_only_the_rows_that_fit_in_the_window() {
 }
 
 #[test]
-fn the_position_box_has_no_percent_until_every_chapter_is_measured() {
+fn position_box_shows_percent_and_lengths_of_pieces_right_after_book_opens() {
     let mut session = session_with_no_window("nested-contents");
     let now = time_of_the_test();
     session.handle(Event::Resized(WINDOW), now);
@@ -355,14 +300,14 @@ fn the_position_box_has_no_percent_until_every_chapter_is_measured() {
     let Some(ShownBox::Position(position_box)) = session.view().shown_box else {
         panic!("the position box does not show");
     };
-    assert_eq!(position_box.percent, None);
     let shares: Vec<f32> = position_box
         .book_strip
         .pieces
         .iter()
         .map(|piece| piece.share_of_the_book)
         .collect();
-    assert_eq!(shares, [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]);
+    assert_eq!(position_box.percent, 0);
+    assert!(shares[0] > shares[1] && shares[1] > shares[2]);
 }
 
 #[test]
@@ -470,68 +415,13 @@ fn right_edge_of_the_widest_line(session: &Session) -> Pixels {
 
 #[test]
 fn a_second_change_of_the_window_replaces_the_first() {
-    let now = time_of_the_test();
-    let (mut session, work) = session_and_its_work_started_at(
-        Start::Path(test_book::zipped("three-chapters")),
-        &test_folder::empty(),
-        now,
-    );
+    let mut reader = Reader::open();
     let narrow_window = WindowSize {
         width: Pixels(500.0),
         height: Pixels(400.0),
     };
-    session.handle(Event::Resized(WINDOW), now);
-    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
-    session.handle(Event::Resized(narrow_window), now);
-    assert!(work.take_the_signal());
-    session.handle(Event::LaidOutBookHasSomethingNew, now);
-    assert!(session.view().page.is_none());
-    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
-    assert!(work.take_the_signal());
-    session.handle(Event::LaidOutBookHasSomethingNew, now);
-    assert!(right_edge_of_the_widest_line(&session) <= narrow_window.width);
-}
-
-#[test]
-fn the_old_page_stays_until_the_next_chapter_is_laid_out() {
-    let now = time_of_the_test();
-    let (mut session, work) = session_and_its_work_started_at(
-        Start::Path(test_book::zipped("three-chapters")),
-        &test_folder::empty(),
-        now,
-    );
-    let lines = |session: &Session| session.view().page.map(|page| page.lines.clone());
-    let chapter = |session: &Session| session.open_book.as_ref().unwrap().place.chapter.0;
-    let turn = Event::Key(Key::Character('j'));
-    session.handle(Event::Resized(WINDOW), now);
-    assert!(session.view().page.is_none());
-    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
-    assert!(work.take_the_signal());
-    session.handle(Event::LaidOutBookHasSomethingNew, now);
-    assert!(session.view().page.is_some());
-    let mut page_before_the_turn = None;
-    while lines(&session) != page_before_the_turn {
-        page_before_the_turn = lines(&session);
-        session.handle(Event::Key(Key::Character('j')), now);
-    }
-    session.handle(turn, now);
-    assert_eq!(chapter(&session), 0);
-    assert!(!work.take_the_signal());
-    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
-    assert!(work.take_the_signal());
-    assert_eq!(lines(&session), page_before_the_turn);
-    session.handle(Event::LaidOutBookHasSomethingNew, now);
-    assert_ne!(lines(&session), page_before_the_turn);
-    assert_eq!(chapter(&session), 1);
-    assert_eq!(
-        session
-            .open_book
-            .as_ref()
-            .unwrap()
-            .place
-            .characters_from_chapter_start,
-        content::CharacterCount(0)
-    );
+    reader.send(Event::Resized(narrow_window));
+    assert!(right_edge_of_the_widest_line(&reader.session) <= narrow_window.width);
 }
 
 #[test]
@@ -838,21 +728,15 @@ fn smallest_text_size_on_the_page(session: &Session) -> Pixels {
 }
 
 #[test]
-fn a_held_plus_keeps_the_old_page_and_then_shows_the_newest_text_size() {
+fn each_held_plus_shows_its_text_size_at_once() {
     let mut reader = Reader::open();
-    let now = reader.now;
-    for _ in 0..3 {
-        reader.session.handle(Event::Key(Key::Character('+')), now);
+    for text_size in [20.0, 22.0, 24.0] {
+        reader.press("+");
+        assert_eq!(
+            smallest_text_size_on_the_page(&reader.session),
+            Pixels(text_size)
+        );
     }
-    assert_eq!(
-        smallest_text_size_on_the_page(&reader.session),
-        Pixels(18.0)
-    );
-    reader.finish_the_work_started_with(response_that_asks_nothing());
-    assert_eq!(
-        smallest_text_size_on_the_page(&reader.session),
-        Pixels(24.0)
-    );
 }
 
 fn error_in_the_command_box(session: &Session) -> Option<&str> {
@@ -1673,144 +1557,6 @@ fn a_percent_sign_with_no_count_or_a_count_past_100_does_nothing() {
     assert_eq!(reader.command_box(), "closed");
 }
 
-struct ReaderWhoseWorkWaits {
-    session: Session,
-    work: WorkByHand,
-    now: Time,
-}
-
-impl ReaderWhoseWorkWaits {
-    fn open_with_the_first_chapter_laid_out(test_book_name: &str) -> ReaderWhoseWorkWaits {
-        let now = time_of_the_test();
-        let (session, work) = session_and_its_work_started_at(
-            Start::Path(test_book::zipped(test_book_name)),
-            &test_folder::empty(),
-            now,
-        );
-        let mut reader = ReaderWhoseWorkWaits { session, work, now };
-        reader.session.handle(Event::Resized(WINDOW), now);
-        reader.do_the_next_piece_of_work();
-        reader
-    }
-
-    fn do_the_next_piece_of_work(&mut self) -> PieceOfWork {
-        let piece = self.work.do_the_next_piece();
-        if self.work.take_the_signal() {
-            self.session
-                .handle(Event::LaidOutBookHasSomethingNew, self.now);
-        }
-        piece
-    }
-
-    fn do_all_the_work(&mut self) {
-        while self.do_the_next_piece_of_work() == PieceOfWork::Done {}
-    }
-
-    fn press(&mut self, keys: &str) {
-        for character in keys.chars() {
-            self.session
-                .handle(Event::Key(Key::Character(character)), self.now);
-        }
-    }
-
-    fn chapter(&self) -> usize {
-        self.session.open_book.as_ref().unwrap().place.chapter.0
-    }
-
-    fn lines(&self) -> Option<Vec<layout::Line>> {
-        self.session.view().page.map(|page| page.lines.clone())
-    }
-
-    fn percent_in_the_position_box(&mut self) -> Option<usize> {
-        self.session.handle(Event::Key(Key::Control('g')), self.now);
-        match self.session.view().shown_box {
-            Some(ShownBox::Position(position_box)) => position_box.percent,
-            _ => None,
-        }
-    }
-}
-
-#[test]
-fn a_jump_into_a_chapter_not_laid_out_yet_keeps_the_old_page_until_the_work_is_done() {
-    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
-    let page_before_the_jump = reader.lines();
-    assert!(page_before_the_jump.is_some());
-    reader.press("]]");
-    assert_eq!(reader.lines(), page_before_the_jump);
-    assert_eq!(reader.chapter(), 0);
-    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
-    assert_ne!(reader.lines(), page_before_the_jump);
-    assert_eq!(reader.chapter(), 1);
-}
-
-#[test]
-fn a_jump_to_the_end_of_the_book_waits_for_the_last_chapter_alone() {
-    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
-    reader.press("G");
-    assert_eq!(reader.chapter(), 0);
-    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
-    assert_eq!(reader.chapter(), 2);
-}
-
-#[test]
-fn a_percent_asked_before_the_book_is_laid_out_is_reached_when_it_is() {
-    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
-    reader.press("90%");
-    assert_eq!(reader.chapter(), 0);
-    reader.do_all_the_work();
-    assert_eq!(reader.chapter(), 1);
-}
-
-#[test]
-fn a_key_after_a_percent_that_waits_drops_it() {
-    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
-    let page_before_the_percent = reader.lines();
-    reader.press("90%");
-    reader.session.handle(Event::Key(Key::Escape), reader.now);
-    reader.do_all_the_work();
-    assert_eq!(reader.chapter(), 0);
-    assert_eq!(reader.lines(), page_before_the_percent);
-}
-
-#[test]
-fn a_percent_that_waits_and_is_dropped_before_the_first_page_still_gets_the_first_page() {
-    let now = time_of_the_test();
-    let (session, work) = session_and_its_work_started_at(
-        Start::Path(test_book::zipped("three-chapters")),
-        &test_folder::empty(),
-        now,
-    );
-    let mut reader = ReaderWhoseWorkWaits { session, work, now };
-    reader.session.handle(Event::Resized(WINDOW), now);
-    reader.press("90%");
-    reader.session.handle(Event::Key(Key::Escape), now);
-    assert!(reader.lines().is_none());
-    reader.do_all_the_work();
-    assert!(reader.lines().is_some());
-    assert_eq!(reader.chapter(), 0);
-}
-
-#[test]
-fn the_position_box_has_no_percent_until_the_whole_book_is_laid_out() {
-    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
-    assert_eq!(reader.percent_in_the_position_box(), None);
-    reader.do_all_the_work();
-    assert!(reader.percent_in_the_position_box().is_some());
-}
-
-#[test]
-fn the_percent_of_the_old_window_stays_until_the_book_is_laid_out_for_the_new_one() {
-    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
-    reader.do_all_the_work();
-    let percent = reader.percent_in_the_position_box();
-    let narrow_window = Event::Resized(WindowSize {
-        width: Pixels(500.0),
-        height: Pixels(400.0),
-    });
-    reader.session.handle(narrow_window, reader.now);
-    assert_eq!(reader.percent_in_the_position_box(), percent);
-}
-
 #[test]
 fn the_commands_that_move_through_the_book_run_by_their_names() {
     let mut reader = Reader::open();
@@ -1922,26 +1668,6 @@ impl Reader {
                 )
             })
             .collect()
-    }
-
-    fn press_while_the_work_waits(&mut self, keys: &str) {
-        for character in keys.chars() {
-            self.session
-                .handle(Event::Key(Key::Character(character)), self.now);
-        }
-    }
-
-    fn do_the_rest_of_the_work(&mut self) {
-        while self.do_the_next_piece_of_work() == PieceOfWork::Done {}
-    }
-
-    fn do_the_next_piece_of_work(&mut self) -> PieceOfWork {
-        let piece = self.work.do_the_next_piece();
-        if self.work.take_the_signal() {
-            self.session
-                .handle(Event::LaidOutBookHasSomethingNew, self.now);
-        }
-        piece
     }
 }
 
@@ -2140,10 +1866,9 @@ fn search_runs_by_its_name_with_its_text() {
 
 #[test]
 fn first_match_and_count_of_every_match_show_right_after_enter() {
-    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out("three-chapters");
-    reader.press("/quay");
-    reader.session.handle(Event::Key(Key::Enter), reader.now);
-    assert_eq!(command_box_of(&reader.session), "/quay, match 1 of 16");
+    let mut reader = Reader::open();
+    reader.search("quay");
+    assert_eq!(reader.command_box(), "/quay, match 1 of 16");
 }
 
 #[test]
@@ -2439,24 +2164,6 @@ fn a_click_on_a_link_while_link_labels_show_follows_it_and_leaves_link_mode() {
     reader.click_on_the_word("gazetteer");
     assert_eq!(reader.link_labels(), None);
     assert_eq!(reader.chapter(), CHAPTER_OF_THE_GAZETTEER);
-}
-
-#[test]
-fn a_link_to_an_anchor_in_a_chapter_not_laid_out_yet_is_followed_when_it_is() {
-    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out(BOOK_OF_LINKS);
-    reader.press("fa");
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
-    reader.do_all_the_work();
-    assert_ne!(reader.chapter(), CHAPTER_OF_THE_INDEX);
-}
-
-#[test]
-fn a_key_pressed_before_the_anchor_of_a_link_is_found_drops_the_link() {
-    let mut reader = ReaderWhoseWorkWaits::open_with_the_first_chapter_laid_out(BOOK_OF_LINKS);
-    reader.press("fa");
-    reader.session.handle(Event::Key(Key::Escape), reader.now);
-    reader.do_all_the_work();
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
 }
 
 #[test]
@@ -3149,103 +2856,20 @@ fn a_drag_selects_from_the_character_of_the_press_to_the_character_under_the_poi
     assert_eq!(reader.copy().as_deref(), Some("oy sat on a coil of rope"));
 }
 
-impl Reader {
-    fn send_while_the_work_waits(&mut self, event: Event) -> Response {
-        self.session.handle(event, self.now)
-    }
-
-    fn press_the_mouse_on_the_word_while_the_work_waits(&mut self, text: &str) {
-        let point = self.point_on_the_word(text);
-        self.send_while_the_work_waits(Event::MousePressed {
-            point,
-            press_count: crate::PressCount(1),
-        });
-    }
-
-    fn drag_to_the_word_while_the_work_waits(&mut self, text: &str) {
-        let point = self.point_on_the_word(text);
-        self.send_while_the_work_waits(Event::MouseMovedWhilePressed(point));
-    }
-}
-
 #[test]
-fn a_drag_selects_up_to_each_answered_point_and_then_up_to_the_newest() {
-    let mut reader = Reader::open();
-    reader.press_the_mouse_on_the_word_while_the_work_waits("boy");
-    reader.drag_to_the_word_while_the_work_waits("sat");
-    assert_eq!(reader.selected_on_the_page(), None);
-    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
-    assert_eq!(reader.selected_on_the_page(), None);
-    reader.drag_to_the_word_while_the_work_waits("coil");
-    reader.drag_to_the_word_while_the_work_waits("rope");
-    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
-    assert_eq!(reader.selected_on_the_page().as_deref(), Some("oy sa"));
-    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::Done);
-    assert_eq!(
-        reader.selected_on_the_page().as_deref(),
-        Some("oy sat on a coil of rop")
-    );
-    assert_eq!(reader.do_the_next_piece_of_work(), PieceOfWork::NoneToDo);
-}
-
-#[test]
-fn a_drag_released_before_its_answer_comes_still_selects() {
-    let mut reader = Reader::open();
-    reader.press_the_mouse_on_the_word_while_the_work_waits("boy");
-    reader.drag_to_the_word_while_the_work_waits("rope");
-    let point = reader.point_on_the_word("rope");
-    reader.send_while_the_work_waits(Event::MouseReleased(point));
-    reader.do_the_rest_of_the_work();
-    assert_eq!(
-        reader.selected_on_the_page().as_deref(),
-        Some("oy sat on a coil of rop")
-    );
-}
-
-#[test]
-fn a_drag_that_waits_is_dropped_by_another_press_and_by_another_page() {
-    let mut reader = Reader::open();
-    reader.press_the_mouse_on_the_word_while_the_work_waits("boy");
-    reader.drag_to_the_word_while_the_work_waits("rope");
-    reader.press_the_mouse_on_the_word_while_the_work_waits("gulls");
-    reader.do_the_rest_of_the_work();
-    assert_eq!(reader.selected_on_the_page(), None);
-
-    reader.drag_to_the_word_while_the_work_waits("rope");
-    reader.press_while_the_work_waits("j");
-    let second_page = reader.first_line();
-    reader.do_the_rest_of_the_work();
-    assert_eq!(reader.selected_on_the_page(), None);
-    assert_eq!(reader.first_line(), second_page);
-}
-
-#[test]
-fn a_change_of_the_window_drops_a_drag_that_waits() {
-    let mut reader = Reader::open();
-    reader.press_the_mouse_on_the_word_while_the_work_waits("boy");
-    reader.drag_to_the_word_while_the_work_waits("rope");
-    reader.send_while_the_work_waits(Event::Resized(NARROW_WINDOW));
-    reader.do_the_rest_of_the_work();
-    assert_eq!(reader.selected_on_the_page(), None);
-}
-
-#[test]
-fn a_text_copied_while_the_book_is_laid_out_again_comes_when_its_chapters_are() {
+fn text_copied_after_new_window_size_is_whole_selection() {
     let mut reader = Reader::open();
     reader.press("vwv999je");
-    reader.send_while_the_work_waits(Event::Resized(NARROW_WINDOW));
-    let response = reader.send_while_the_work_waits(Event::Key(Key::Character('y')));
-    assert_eq!(response.text_to_copy, None);
-    let response = reader.finish_the_work_started_with(response);
-    let copied = response.text_to_copy.unwrap();
+    reader.send(Event::Resized(NARROW_WINDOW));
+    let copied = reader
+        .send(Event::Key(Key::Character('y')))
+        .text_to_copy
+        .unwrap();
     assert!(
         copied.starts_with("Harbour\nParagraph 1 of the harbour. A boy"),
         "{copied}"
     );
     assert!(copied.ends_with(".\nThe"), "{copied}");
-    let response_to_a_later_signal =
-        reader.send_while_the_work_waits(Event::LaidOutBookHasSomethingNew);
-    assert_eq!(response_to_a_later_signal.text_to_copy, None);
 }
 
 #[test]
@@ -3270,15 +2894,13 @@ fn a_plain_click_on_text_does_nothing() {
 }
 
 #[test]
-fn the_page_of_the_book_before_stays_until_the_new_book_has_a_page() {
+fn new_book_shows_its_page_in_event_that_opens_it() {
     let mut reader = Reader::open();
     let first_line_of_the_book_before = reader.first_line();
     let another_book = test_book::zipped("nested-contents");
     reader.press(&format!(":open {}", another_book.display()));
-    let response = reader.session.handle(Event::Key(Key::Enter), reader.now);
+    reader.press_key(Key::Enter);
     assert_eq!(reader.session.view().title, "A Year at the Harbour");
-    assert_eq!(reader.first_line(), first_line_of_the_book_before);
-    reader.finish_the_work_started_with(response);
     assert_ne!(reader.first_line(), first_line_of_the_book_before);
 }
 
@@ -3699,11 +3321,9 @@ fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
         &reader.book_path,
     )
     .unwrap();
-    let (session, work) =
-        session_and_its_work_started_at(Start::LastBook, &reader.data_folder, time_of_the_test());
+    let session = session_started_at(Start::LastBook, &reader.data_folder, time_of_the_test());
     let mut started_again = Reader {
         session,
-        work,
         book_path: reader.book_path.clone(),
         data_folder: reader.data_folder.clone(),
         now: reader.now,
@@ -3723,49 +3343,22 @@ fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
     assert_eq!(saved_book.place, place_before);
 }
 
-fn session_on_its_first_page(test_book_name: &str, now: Time) -> (Session, WorkByHand) {
-    let (mut session, work) = session_and_its_work_started_at(
+fn session_on_its_first_page(test_book_name: &str, now: Time) -> Session {
+    let mut session = session_started_at(
         Start::Path(test_book::zipped(test_book_name)),
         &test_folder::empty(),
         now,
     );
-    session.handle(Event::Resized(WINDOW), now);
-    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
-    assert!(work.take_the_signal());
-    let response = session.handle(Event::LaidOutBookHasSomethingNew, now);
+    let response = session.handle(Event::Resized(WINDOW), now);
     assert_eq!(response.view_change, ViewChange::Changed);
-    (session, work)
-}
-
-#[test]
-fn a_signal_for_a_chapter_that_is_not_shown_changes_nothing_to_draw() {
-    let now = time_of_the_test();
-    let (mut session, work) = session_on_its_first_page("three-chapters", now);
-    assert_eq!(work.do_the_next_piece(), PieceOfWork::Done);
-    assert!(work.take_the_signal());
-    let response = session.handle(Event::LaidOutBookHasSomethingNew, now);
-    assert_eq!(response.view_change, ViewChange::Unchanged);
-}
-
-#[test]
-fn a_signal_that_completes_the_percent_of_the_shown_position_box_changes_the_view() {
-    let now = time_of_the_test();
-    let (mut session, work) = session_on_its_first_page("three-chapters", now);
-    session.handle(Event::Key(Key::Control('g')), now);
-    while work.do_the_next_piece() == PieceOfWork::Done {}
-    assert!(work.take_the_signal());
-    let response = session.handle(Event::LaidOutBookHasSomethingNew, now);
-    assert_eq!(response.view_change, ViewChange::Changed);
-    let Some(ShownBox::Position(position_box)) = session.view().shown_box else {
-        panic!("the position box does not show");
-    };
-    assert!(position_box.percent.is_some());
+    assert!(session.view().page.is_some());
+    session
 }
 
 #[test]
 fn a_key_that_does_nothing_changes_nothing_to_draw() {
     let now = time_of_the_test();
-    let (mut session, _work) = session_on_its_first_page("three-chapters", now);
+    let mut session = session_on_its_first_page("three-chapters", now);
     let response = session.handle(Event::Key(Key::Escape), now);
     assert_eq!(response.view_change, ViewChange::Unchanged);
 }
@@ -3773,7 +3366,7 @@ fn a_key_that_does_nothing_changes_nothing_to_draw() {
 #[test]
 fn a_page_turn_changes_the_view() {
     let now = time_of_the_test();
-    let (mut session, _work) = session_on_its_first_page("three-chapters", now);
+    let mut session = session_on_its_first_page("three-chapters", now);
     let response = session.handle(Event::Key(Key::Character('j')), now);
     assert_eq!(response.view_change, ViewChange::Changed);
 }
@@ -3781,7 +3374,7 @@ fn a_page_turn_changes_the_view() {
 #[test]
 fn a_wake_that_writes_the_saved_state_changes_nothing_to_draw() {
     let now = time_of_the_test();
-    let (mut session, _work) = session_on_its_first_page("three-chapters", now);
+    let mut session = session_on_its_first_page("three-chapters", now);
     let response = session.handle(Event::Key(Key::Character('j')), now);
     let wake_at = response.wake_at.expect("the saved state is not due");
     let later = Time {
@@ -3795,7 +3388,7 @@ fn a_wake_that_writes_the_saved_state_changes_nothing_to_draw() {
 #[test]
 fn a_switch_of_the_theme_changes_the_view() {
     let now = time_of_the_test();
-    let (mut session, _work) = session_on_its_first_page("three-chapters", now);
+    let mut session = session_on_its_first_page("three-chapters", now);
     let response = session.handle(Event::Key(Key::Control('r')), now);
     assert_eq!(response.view_change, ViewChange::Changed);
 }

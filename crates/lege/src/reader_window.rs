@@ -17,7 +17,6 @@ use session::{
     PointInTheWindow, PressCount, Session, Time, View, ViewChange, WheelDirection, WindowSize,
 };
 
-use crate::SignalsOfLaidOutBooks;
 use crate::boxes::box_over_the_dimmed_page;
 use crate::fonts::Fonts;
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
@@ -55,25 +54,7 @@ impl Clock {
 }
 
 impl ReaderWindow {
-    pub fn new(
-        session: Session,
-        SignalsOfLaidOutBooks(signals): SignalsOfLaidOutBooks,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> ReaderWindow {
-        cx.spawn_in(window, async move |reader, cx| {
-            while signals.recv().await.is_ok() {
-                let is_window_open = reader
-                    .update_in(cx, |reader, window, cx| {
-                        reader.handle(Event::LaidOutBookHasSomethingNew, window, cx);
-                    })
-                    .is_ok();
-                if !is_window_open {
-                    break;
-                }
-            }
-        })
-        .detach();
+    pub fn new(session: Session, window: &mut Window, cx: &mut Context<Self>) -> ReaderWindow {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let shown_title = session.view().title.to_string();

@@ -10,13 +10,15 @@ use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{FixedWidthMeasurer, Measurer, PageSettings, Pixels, TextStyle};
 
-use crate::held_chapters::{ChapterToSearch, CharacterFound, HeldChapters, Holding, Piece};
+use crate::held_chapters::{
+    AskedChapter, ChapterToLayOut, ChapterToSearch, HeldChapters, LaidOutChapter, NotLaidOutYet,
+    Piece,
+};
 use crate::search::Match;
 use crate::{
-    Answer, ByHand, ChapterCount, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage,
-    LaidOutBook, Matches, NoSuchChapter, PageCount, PageOfTheBook, PieceOfWork, PointOfAWord,
-    SearchedText, SettingsOfTheLayout, Signal, Threads, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
-    WorkOfLaidOutBooks,
+    ChapterCount, Direction, EveryChapterIsEmpty, FontFamiliesOfThePage, LaidOutBook, Matches,
+    NoSuchChapter, PageCount, PageOfTheBook, PointOfAWord, SearchedText, SettingsOfTheLayout,
+    ThreadCount, WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ, WorkOfLaidOutBooks,
 };
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
@@ -25,6 +27,9 @@ const ONE_PAGE: PageCount = PageCount(1);
 const WINDOW_WIDER_THAN_THE_COLUMN: Pixels = Pixels(1000.0);
 const WINDOW_HEIGHT: Pixels = Pixels(300.0);
 const OTHER_WINDOW_HEIGHT: Pixels = Pixels(700.0);
+const NO_WORKER: ThreadCount = ThreadCount(0);
+const ONE_WORKER: ThreadCount = ThreadCount(1);
+const FOUR_WORKERS: ThreadCount = ThreadCount(4);
 
 struct MeasurerThatCounts {
     widths_asked: Arc<AtomicUsize>,
@@ -37,10 +42,8 @@ impl Measurer for MeasurerThatCounts {
     }
 }
 
-struct BookByHand {
+struct BookOnOneThread {
     laid_out_book: LaidOutBook,
-    by_hand: Arc<ByHand>,
-    raised_signals: Arc<AtomicUsize>,
     widths_asked_of_the_measurer: Arc<AtomicUsize>,
     chapter_count: usize,
 }
@@ -76,12 +79,23 @@ fn start_of(chapter: usize) -> Place {
     }
 }
 
-impl BookByHand {
-    fn open(test_book_name: &str) -> BookByHand {
-        let book = Arc::new(Book::open(&test_book::zipped(test_book_name)).unwrap());
-        let by_hand = Arc::new(ByHand::default());
-        let raised_signals = Arc::new(AtomicUsize::new(0));
-        let raised = raised_signals.clone();
+fn opened(test_book_name: &str) -> Arc<Book> {
+    Arc::new(Book::open(&test_book::zipped(test_book_name)).unwrap())
+}
+
+fn work_with(
+    measurer: impl Measurer + Clone + Send + Sync + 'static,
+    threads: ThreadCount,
+) -> WorkOfLaidOutBooks {
+    WorkOfLaidOutBooks {
+        measurers: Arc::new(move |_| Box::new(measurer.clone())),
+        threads,
+    }
+}
+
+impl BookOnOneThread {
+    fn open(test_book_name: &str) -> BookOnOneThread {
+        let book = opened(test_book_name);
         let widths_asked_of_the_measurer = Arc::new(AtomicUsize::new(0));
         let widths_asked = widths_asked_of_the_measurer.clone();
         let work = WorkOfLaidOutBooks {
@@ -90,79 +104,56 @@ impl BookByHand {
                     widths_asked: widths_asked.clone(),
                 })
             }),
-            signal: Signal::raising(move || {
-                raised.fetch_add(1, Ordering::Relaxed);
-            }),
-            workers: by_hand.clone(),
+            threads: NO_WORKER,
         };
-        BookByHand {
+        BookOnOneThread {
             chapter_count: book.chapter_count(),
             laid_out_book: LaidOutBook::of(book, &work),
-            by_hand,
-            raised_signals,
             widths_asked_of_the_measurer,
         }
     }
 
-    fn laid_out_whole(test_book_name: &str) -> BookByHand {
-        let book = BookByHand::open(test_book_name);
-        book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-        book.do_all_the_work();
+    fn laid_out_whole(test_book_name: &str) -> BookOnOneThread {
+        let book = BookOnOneThread::open(test_book_name);
+        book.lay_out_whole_for(settings_with(TEXT_SIZE));
         book
     }
 
-    fn do_the_next_piece(&self) -> PieceOfWork {
-        self.by_hand.do_the_next_piece_of_work()
-    }
-
-    fn do_all_the_work(&self) {
-        while self.do_the_next_piece() == PieceOfWork::Done {}
+    fn lay_out_whole_for(&self, settings: SettingsOfTheLayout) {
+        self.laid_out_book.lay_out_for(settings);
+        for chapter in 0..self.chapter_count {
+            self.page_count_of(chapter);
+        }
     }
 
     fn widths_asked_of_the_measurer(&self) -> usize {
         self.widths_asked_of_the_measurer.load(Ordering::Relaxed)
     }
 
-    fn lay_out_whole_for(&self, settings: SettingsOfTheLayout) {
-        self.laid_out_book.lay_out_for(settings);
-        self.do_all_the_work();
-    }
-
-    fn raised_signals(&self) -> usize {
-        self.raised_signals.load(Ordering::Relaxed)
-    }
-
     fn page_holding(&self, place: Place) -> PageOfTheBook {
         match self.laid_out_book.page_holding(place) {
-            Answer::Ready(Ok(page)) => page,
-            Answer::Ready(Err(EveryChapterIsEmpty)) => panic!("every chapter is empty"),
-            Answer::NotYet => panic!("the page is not laid out yet"),
+            Ok(page) => page,
+            Err(EveryChapterIsEmpty) => panic!("every chapter is empty"),
         }
     }
 
     fn is_laid_out(&self, chapter: usize) -> bool {
-        matches!(
-            self.laid_out_book.pages_of(ChapterIndex(chapter)),
-            Answer::Ready(_)
-        )
+        self.laid_out_book
+            .shared
+            .held_chapters()
+            .is_laid_out(ChapterIndex(chapter))
     }
 
     fn page_count_of(&self, chapter: usize) -> usize {
         match self.laid_out_book.pages_of(ChapterIndex(chapter)) {
-            Answer::Ready(Ok(pages)) => pages.len(),
-            Answer::Ready(Err(NoSuchChapter)) => panic!("the book has no such chapter"),
-            Answer::NotYet => panic!("the chapter is not laid out yet"),
+            Ok(pages) => pages.len(),
+            Err(NoSuchChapter) => panic!("the book has no such chapter"),
         }
     }
 
     fn place_one_page(&self, direction: Direction, place: Place) -> Place {
-        match self
-            .laid_out_book
+        self.laid_out_book
             .place_pages_away(place, ONE_PAGE, direction)
-        {
-            Answer::Ready(place) => place,
-            Answer::NotYet => panic!("the page is not laid out yet"),
-        }
     }
 
     fn start_of_the_last_page_of(&self, chapter: usize) -> Place {
@@ -186,23 +177,22 @@ impl BookByHand {
             })
             .unwrap()
     }
+
+    fn place_chapters_away(&self, place: Place, chapters: usize, direction: Direction) -> Place {
+        self.laid_out_book
+            .place_chapters_away(place, ChapterCount(chapters), direction)
+    }
+
+    fn place_of_anchor(&self, chapter: usize, name: &str) -> Option<Place> {
+        self.laid_out_book
+            .place_of_anchor(ChapterIndex(chapter), &AnchorName(name.to_string()))
+    }
 }
 
 #[test]
-fn a_question_answers_not_yet_until_the_next_piece_of_work_is_done() {
-    let book = BookByHand::open("three-chapters");
-    assert!(matches!(
-        book.laid_out_book.page_holding(start_of(0)),
-        Answer::NotYet
-    ));
+fn page_of_place_is_laid_out_on_calling_thread() {
+    let book = BookOnOneThread::open("three-chapters");
     book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    assert!(matches!(
-        book.laid_out_book.page_holding(start_of(0)),
-        Answer::NotYet
-    ));
-    assert_eq!(book.raised_signals(), 0);
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    assert_eq!(book.raised_signals(), 1);
     let page = book.page_holding(start_of(0));
     assert_eq!(page.chapter, ChapterIndex(0));
     assert_eq!(page.characters.start, CharacterCount(0));
@@ -210,46 +200,21 @@ fn a_question_answers_not_yet_until_the_next_piece_of_work_is_done() {
 }
 
 #[test]
-fn a_signal_is_raised_for_each_chapter_that_becomes_ready() {
-    let book = BookByHand::open("three-chapters");
+fn answer_lays_out_only_chapter_it_needs() {
+    let book = BookOnOneThread::open("three-chapters");
     book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    book.do_all_the_work();
-    assert_eq!(book.raised_signals(), book.chapter_count);
-    assert!((0..book.chapter_count).all(|chapter| book.is_laid_out(chapter)));
-}
-
-#[test]
-fn the_work_starts_with_the_chapter_that_was_asked_for() {
-    let book = BookByHand::open("three-chapters");
-    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    assert!(matches!(
-        book.laid_out_book.page_holding(start_of(2)),
-        Answer::NotYet
-    ));
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert_eq!(book.page_holding(start_of(2)).chapter, ChapterIndex(2));
     assert!(book.is_laid_out(2));
     assert!(!book.is_laid_out(0));
+    assert!(!book.is_laid_out(1));
 }
 
 #[test]
-fn a_turn_past_the_last_page_of_a_chapter_waits_for_the_next_chapter() {
-    let book = BookByHand::open("three-chapters");
+fn turn_past_last_page_of_chapter_lays_out_next_chapter() {
+    let book = BookOnOneThread::open("three-chapters");
     book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    assert!(matches!(
-        book.laid_out_book.page_holding(start_of(0)),
-        Answer::NotYet
-    ));
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
     let last_page_of_the_first_chapter = book.start_of_the_last_page_of(0);
-    assert!(matches!(
-        book.laid_out_book.place_pages_away(
-            last_page_of_the_first_chapter,
-            ONE_PAGE,
-            Direction::Forward
-        ),
-        Answer::NotYet
-    ));
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
+    assert!(!book.is_laid_out(1));
     assert_eq!(
         book.place_one_page(Direction::Forward, last_page_of_the_first_chapter),
         start_of(1)
@@ -262,7 +227,7 @@ fn a_turn_past_the_last_page_of_a_chapter_waits_for_the_next_chapter() {
 
 #[test]
 fn a_turn_passes_an_empty_chapter() {
-    let book = BookByHand::laid_out_whole("empty-chapters");
+    let book = BookOnOneThread::laid_out_whole("empty-chapters");
     let empty_chapter = book.empty_chapter_between_two_that_show_something();
     let last_page_before = book.start_of_the_last_page_of(empty_chapter - 1);
     assert_eq!(
@@ -277,7 +242,7 @@ fn a_turn_passes_an_empty_chapter() {
 
 #[test]
 fn a_place_in_an_empty_chapter_is_on_the_first_page_of_the_next_chapter_that_shows_something() {
-    let book = BookByHand::laid_out_whole("empty-chapters");
+    let book = BookOnOneThread::laid_out_whole("empty-chapters");
     let empty_chapter = book.empty_chapter_between_two_that_show_something();
     let page = book.page_holding(start_of(empty_chapter));
     assert_eq!(page.chapter, ChapterIndex(empty_chapter + 1));
@@ -286,7 +251,7 @@ fn a_place_in_an_empty_chapter_is_on_the_first_page_of_the_next_chapter_that_sho
 
 #[test]
 fn a_turn_stops_at_the_ends_of_the_book() {
-    let book = BookByHand::laid_out_whole("three-chapters");
+    let book = BookOnOneThread::laid_out_whole("three-chapters");
     let first_page = book.page_holding(start_of(0));
     let start_of_the_book = Place {
         chapter: first_page.chapter,
@@ -308,13 +273,13 @@ fn a_turn_stops_at_the_ends_of_the_book() {
             far_more_pages_than_the_book_has,
             Direction::Forward
         ),
-        Answer::Ready(last_page)
+        last_page
     );
 }
 
 #[test]
 fn a_place_past_the_last_chapter_is_on_the_last_page_of_the_book() {
-    let book = BookByHand::laid_out_whole("three-chapters");
+    let book = BookOnOneThread::laid_out_whole("three-chapters");
     let last_page = book.start_of_the_last_page_of(book.chapter_count - 1);
     let page = book.page_holding(start_of(book.chapter_count + 5));
     assert_eq!(page.chapter, last_page.chapter);
@@ -326,30 +291,21 @@ fn a_place_past_the_last_chapter_is_on_the_last_page_of_the_book() {
 
 #[test]
 fn a_book_where_every_chapter_is_empty_has_no_page() {
-    let book = BookByHand::laid_out_whole("every-chapter-empty");
+    let book = BookOnOneThread::laid_out_whole("every-chapter-empty");
     assert!(matches!(
         book.laid_out_book.page_holding(start_of(0)),
-        Answer::Ready(Err(EveryChapterIsEmpty))
+        Err(EveryChapterIsEmpty)
     ));
 }
 
 #[test]
 fn a_second_change_of_settings_replaces_the_first() {
-    let book = BookByHand::open("three-chapters");
+    let book = BookOnOneThread::open("three-chapters");
     book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    book.laid_out_book
-        .lay_out_for(settings_with(LARGER_TEXT_SIZE));
-    assert!(matches!(
-        book.laid_out_book.page_holding(start_of(0)),
-        Answer::NotYet
-    ));
-    book.do_all_the_work();
-    let book_laid_out_once = BookByHand::open("three-chapters");
-    book_laid_out_once
-        .laid_out_book
-        .lay_out_for(settings_with(LARGER_TEXT_SIZE));
-    book_laid_out_once.do_all_the_work();
+    book.page_holding(start_of(0));
+    book.lay_out_whole_for(settings_with(LARGER_TEXT_SIZE));
+    let book_laid_out_once = BookOnOneThread::open("three-chapters");
+    book_laid_out_once.lay_out_whole_for(settings_with(LARGER_TEXT_SIZE));
     for chapter in 0..book.chapter_count {
         assert_eq!(
             book.page_count_of(chapter),
@@ -360,7 +316,7 @@ fn a_second_change_of_settings_replaces_the_first() {
         book.page_holding(start_of(0)).page.lines,
         book_laid_out_once.page_holding(start_of(0)).page.lines
     );
-    let book_of_the_first_settings = BookByHand::laid_out_whole("three-chapters");
+    let book_of_the_first_settings = BookOnOneThread::laid_out_whole("three-chapters");
     assert_ne!(
         book.page_holding(start_of(0)).page.lines,
         book_of_the_first_settings
@@ -370,46 +326,75 @@ fn a_second_change_of_settings_replaces_the_first() {
     );
 }
 
-#[test]
-fn a_worker_drops_the_old_pages_once_the_chapter_asked_for_is_given_out() {
-    let book = BookByHand::laid_out_whole("three-chapters");
-    let Answer::Ready(Ok(pages)) = book.laid_out_book.pages_of(ChapterIndex(0)) else {
-        panic!("the chapter is not laid out yet");
+fn laid_out_by_hand(held_chapters: &mut HeldChapters) -> ChapterIndex {
+    let Some(Piece::LayOut(to_lay_out)) = held_chapters.take_the_next_piece_of_work() else {
+        panic!("no chapter is given out to lay out");
     };
-    let old_pages = Arc::downgrade(&pages);
-    drop(pages);
-    book.laid_out_book
-        .lay_out_for(settings_with(LARGER_TEXT_SIZE));
-    assert!(old_pages.upgrade().is_some());
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    assert!(book.is_laid_out(0));
-    assert!(old_pages.upgrade().is_some());
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    assert!(old_pages.upgrade().is_none());
+    let chapter = to_lay_out.chapter;
+    let held = held_chapters.hold(LaidOutChapter {
+        chapter,
+        number_of_the_settings: to_lay_out.number_of_the_settings,
+        pages: Vec::new(),
+    });
+    assert!(held.is_ok());
+    chapter
 }
 
 #[test]
-fn no_work_is_left_for_a_closed_book() {
-    let book = BookByHand::open("three-chapters");
-    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    let by_hand = book.by_hand.clone();
-    drop(book);
-    assert_eq!(by_hand.do_the_next_piece_of_work(), PieceOfWork::NoneToDo);
+fn worker_drops_old_pages_once_chapter_asked_for_is_given_out() {
+    let mut held_chapters = HeldChapters::of_chapters(3);
+    held_chapters.lay_out_for(settings_with(TEXT_SIZE));
+    assert_eq!(laid_out_by_hand(&mut held_chapters), ChapterIndex(0));
+    held_chapters.lay_out_for(settings_with(LARGER_TEXT_SIZE));
+    assert!(matches!(
+        held_chapters.take_the_next_piece_of_work(),
+        Some(Piece::LayOut(ChapterToLayOut {
+            chapter: ChapterIndex(0),
+            ..
+        }))
+    ));
+    assert!(matches!(
+        held_chapters.take_the_next_piece_of_work(),
+        Some(Piece::Drop(_))
+    ));
+}
+
+fn does_it_come_true(mut is_it_true: impl FnMut() -> bool) -> bool {
+    let asked_at = Instant::now();
+    while asked_at.elapsed() < PATIENCE_FOR_A_WORKER {
+        if is_it_true() {
+            return true;
+        }
+        thread::sleep(TIME_BETWEEN_TWO_LOOKS);
+    }
+    false
+}
+
+#[test]
+fn workers_end_when_book_is_dropped() {
+    let laid_out_book = LaidOutBook::of(
+        opened("three-chapters"),
+        &work_with(FixedWidthMeasurer, FOUR_WORKERS),
+    );
+    laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    let shared = Arc::downgrade(&laid_out_book.shared);
+    drop(laid_out_book);
+    assert!(does_it_come_true(|| shared.upgrade().is_none()));
 }
 
 #[test]
 fn a_chapter_past_the_end_of_the_book_is_no_chapter() {
-    let book = BookByHand::laid_out_whole("three-chapters");
+    let book = BookOnOneThread::laid_out_whole("three-chapters");
     assert!(matches!(
         book.laid_out_book
             .pages_of(ChapterIndex(book.chapter_count)),
-        Answer::Ready(Err(NoSuchChapter))
+        Err(NoSuchChapter)
     ));
 }
 
 #[test]
 fn a_change_of_the_window_asks_the_measurer_for_no_width() {
-    let book = BookByHand::open("three-chapters");
+    let book = BookOnOneThread::open("three-chapters");
     book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
     let page_count_before = book.page_count_of(0);
     let widths_asked_before = book.widths_asked_of_the_measurer();
@@ -421,7 +406,7 @@ fn a_change_of_the_window_asks_the_measurer_for_no_width() {
 
 #[test]
 fn a_change_of_the_text_size_asks_the_measurer_for_widths() {
-    let book = BookByHand::open("three-chapters");
+    let book = BookOnOneThread::open("three-chapters");
     book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
     let widths_asked_before = book.widths_asked_of_the_measurer();
     book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, LARGER_TEXT_SIZE));
@@ -430,7 +415,7 @@ fn a_change_of_the_text_size_asks_the_measurer_for_widths() {
 
 #[test]
 fn the_widths_of_a_text_size_are_forgotten_when_it_changes() {
-    let book = BookByHand::open("three-chapters");
+    let book = BookOnOneThread::open("three-chapters");
     book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE));
     book.lay_out_whole_for(settings_in_a_wide_window(WINDOW_HEIGHT, LARGER_TEXT_SIZE));
     let widths_asked_before = book.widths_asked_of_the_measurer();
@@ -440,7 +425,7 @@ fn the_widths_of_a_text_size_are_forgotten_when_it_changes() {
 
 #[test]
 fn a_change_of_the_fonts_asks_the_measurer_for_widths() {
-    let book = BookByHand::open("three-chapters");
+    let book = BookOnOneThread::open("three-chapters");
     let settings = settings_in_a_wide_window(WINDOW_HEIGHT, TEXT_SIZE);
     book.lay_out_whole_for(settings.clone());
     let widths_asked_before = book.widths_asked_of_the_measurer();
@@ -450,27 +435,73 @@ fn a_change_of_the_fonts_asks_the_measurer_for_widths() {
     assert!(book.widths_asked_of_the_measurer() > widths_asked_before);
 }
 
+fn asked_for(chapter: usize) -> NotLaidOutYet {
+    NotLaidOutYet {
+        chapter: ChapterIndex(chapter),
+    }
+}
+
 #[test]
-fn no_other_chapter_is_given_out_while_the_chapter_asked_for_is_in_work() {
+fn no_other_chapter_is_given_out_to_lay_out_while_chapter_asked_for_is_in_work() {
     let chapter_count = 3;
     let mut held_chapters = HeldChapters::of_chapters(chapter_count);
     held_chapters.lay_out_for(settings_with(TEXT_SIZE));
-    let asked_for = held_chapters.pages_of(ChapterIndex(1));
-    assert_eq!(held_chapters.answer(asked_for), Answer::NotYet);
-    let Some(Piece::LayOut(given_out)) = held_chapters.take_the_next_piece_of_work() else {
+    let AskedChapter::ToLayOut(given_out) = held_chapters.take_chapter_asked_for(asked_for(1))
+    else {
         panic!("the chapter asked for is not given out");
     };
     assert_eq!(given_out.chapter, ChapterIndex(1));
-    assert!(held_chapters.take_the_next_piece_of_work().is_none());
-    assert!(!held_chapters.has_a_piece_of_work());
+    while let Some(piece) = held_chapters.take_the_next_piece_of_work() {
+        assert!(!matches!(piece, Piece::LayOut(_)));
+    }
+}
+
+#[test]
+fn chapter_asked_for_while_in_work_is_awaited() {
+    let mut held_chapters = HeldChapters::of_chapters(3);
+    held_chapters.lay_out_for(settings_with(TEXT_SIZE));
+    assert!(matches!(
+        held_chapters.take_chapter_asked_for(asked_for(1)),
+        AskedChapter::ToLayOut(_)
+    ));
+    assert!(matches!(
+        held_chapters.take_chapter_asked_for(asked_for(1)),
+        AskedChapter::InWork
+    ));
+}
+
+#[test]
+#[should_panic(expected = "before it is laid out for any settings")]
+fn pages_asked_for_before_any_settings_are_a_mistake_of_the_caller() {
+    let book = BookOnOneThread::open("three-chapters");
+    book.page_holding(start_of(0));
 }
 
 const PATIENCE_FOR_A_WORKER: Duration = Duration::from_secs(5);
 const TIME_BETWEEN_TWO_LOOKS: Duration = Duration::from_millis(1);
+const TIME_A_WAITING_CALLER_IS_WATCHED: Duration = Duration::from_millis(50);
 
+#[derive(Clone)]
 struct MeasurerThatWaitsAtAGate {
     is_the_gate_open: Arc<AtomicBool>,
     workers_at_the_gate: Arc<AtomicUsize>,
+}
+
+impl MeasurerThatWaitsAtAGate {
+    fn closed() -> MeasurerThatWaitsAtAGate {
+        MeasurerThatWaitsAtAGate {
+            is_the_gate_open: Arc::new(AtomicBool::new(false)),
+            workers_at_the_gate: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn open(&self) {
+        self.is_the_gate_open.store(true, Ordering::SeqCst);
+    }
+
+    fn do_threads_reach_it(&self, thread_count: usize) -> bool {
+        does_it_come_true(|| self.workers_at_the_gate.load(Ordering::SeqCst) == thread_count)
+    }
 }
 
 impl Measurer for MeasurerThatWaitsAtAGate {
@@ -484,43 +515,46 @@ impl Measurer for MeasurerThatWaitsAtAGate {
     }
 }
 
-fn do_workers_reach_the_gate(workers_at_the_gate: &AtomicUsize, worker_count: usize) -> bool {
-    let asked_at = Instant::now();
-    while asked_at.elapsed() < PATIENCE_FOR_A_WORKER {
-        if workers_at_the_gate.load(Ordering::SeqCst) == worker_count {
-            return true;
-        }
-        thread::sleep(TIME_BETWEEN_TWO_LOOKS);
-    }
-    false
+#[test]
+fn chapter_asked_for_while_worker_lays_out_another_is_laid_out_on_calling_thread() {
+    let gate = MeasurerThatWaitsAtAGate::closed();
+    let laid_out_book = LaidOutBook::of(
+        opened("three-chapters"),
+        &work_with(gate.clone(), ONE_WORKER),
+    );
+    laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+    let is_the_first_chapter_in_work = gate.do_threads_reach_it(1);
+    let (pages, is_the_chapter_asked_for_in_work) = thread::scope(|scope| {
+        let asked = scope.spawn(|| laid_out_book.pages_of(ChapterIndex(2)));
+        let is_in_work = gate.do_threads_reach_it(2);
+        gate.open();
+        (asked.join().unwrap(), is_in_work)
+    });
+    assert!(is_the_first_chapter_in_work);
+    assert!(is_the_chapter_asked_for_in_work);
+    assert!(!pages.unwrap().is_empty());
 }
 
 #[test]
-fn a_chapter_asked_for_while_another_is_in_work_starts_at_once() {
-    let book = Arc::new(Book::open(&test_book::zipped("three-chapters")).unwrap());
-    let is_the_gate_open = Arc::new(AtomicBool::new(false));
-    let workers_at_the_gate = Arc::new(AtomicUsize::new(0));
-    let gate = is_the_gate_open.clone();
-    let at_the_gate = workers_at_the_gate.clone();
-    let work = WorkOfLaidOutBooks {
-        measurers: Arc::new(move |_| {
-            Box::new(MeasurerThatWaitsAtAGate {
-                is_the_gate_open: gate.clone(),
-                workers_at_the_gate: at_the_gate.clone(),
-            })
-        }),
-        signal: Signal::raising(|| {}),
-        workers: Arc::new(Threads),
-    };
-    let laid_out_book = LaidOutBook::of(book, &work);
+fn answer_waits_for_worker_that_lays_out_its_chapter() {
+    let gate = MeasurerThatWaitsAtAGate::closed();
+    let laid_out_book = LaidOutBook::of(
+        opened("three-chapters"),
+        &work_with(gate.clone(), ONE_WORKER),
+    );
     laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    let is_the_first_chapter_in_work = do_workers_reach_the_gate(&workers_at_the_gate, 1);
-    let answer = laid_out_book.pages_of(ChapterIndex(2));
-    let is_the_chapter_asked_for_in_work = do_workers_reach_the_gate(&workers_at_the_gate, 2);
-    is_the_gate_open.store(true, Ordering::SeqCst);
+    let is_the_first_chapter_in_work = gate.do_threads_reach_it(1);
+    let (pages, threads_at_the_gate_while_it_waits) = thread::scope(|scope| {
+        let asked = scope.spawn(|| laid_out_book.pages_of(ChapterIndex(0)));
+        thread::sleep(TIME_A_WAITING_CALLER_IS_WATCHED);
+        let at_the_gate = gate.workers_at_the_gate.load(Ordering::SeqCst);
+        let is_still_waiting = !asked.is_finished();
+        gate.open();
+        (asked.join().unwrap(), (at_the_gate, is_still_waiting))
+    });
     assert!(is_the_first_chapter_in_work);
-    assert!(matches!(answer, Answer::NotYet));
-    assert!(is_the_chapter_asked_for_in_work);
+    assert_eq!(threads_at_the_gate_while_it_waits, (1, true));
+    assert!(!pages.unwrap().is_empty());
 }
 
 const WIDTHS_ASKED_BEFORE_THE_LAYOUT_OF_A_CHAPTER: usize = 1;
@@ -542,9 +576,8 @@ impl Measurer for MeasurerThatPanicsOnce {
 
 #[test]
 fn a_chapter_whose_layout_panics_shows_that_it_cannot_be_read_and_the_work_goes_on() {
-    let book = Arc::new(Book::open(&test_book::zipped("three-chapters")).unwrap());
+    let book = opened("three-chapters");
     let chapter_count = book.chapter_count();
-    let by_hand = Arc::new(ByHand::default());
     let widths_asked = Arc::new(AtomicUsize::new(0));
     let work = WorkOfLaidOutBooks {
         measurers: Arc::new(move |_| {
@@ -552,14 +585,11 @@ fn a_chapter_whose_layout_panics_shows_that_it_cannot_be_read_and_the_work_goes_
                 widths_asked: widths_asked.clone(),
             })
         }),
-        signal: Signal::raising(|| {}),
-        workers: by_hand.clone(),
+        threads: NO_WORKER,
     };
     let laid_out_book = LaidOutBook::of(book, &work);
     laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    while by_hand.do_the_next_piece_of_work() == PieceOfWork::Done {}
-    let Answer::Ready(Ok(pages_of_the_first_chapter)) = laid_out_book.pages_of(ChapterIndex(0))
-    else {
+    let Ok(pages_of_the_first_chapter) = laid_out_book.pages_of(ChapterIndex(0)) else {
         panic!("the first chapter is not laid out");
     };
     let words_of_the_first_chapter: Vec<&str> = pages_of_the_first_chapter
@@ -573,33 +603,16 @@ fn a_chapter_whose_layout_panics_shows_that_it_cannot_be_read_and_the_work_goes_
         WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ
     );
     for chapter in 1..chapter_count {
-        let Answer::Ready(Ok(pages)) = laid_out_book.pages_of(ChapterIndex(chapter)) else {
+        let Ok(pages) = laid_out_book.pages_of(ChapterIndex(chapter)) else {
             panic!("a later chapter is not laid out");
         };
         assert!(!pages.is_empty());
     }
 }
 
-impl BookByHand {
-    fn place_chapters_away(&self, place: Place, chapters: usize, direction: Direction) -> Place {
-        match self
-            .laid_out_book
-            .place_chapters_away(place, ChapterCount(chapters), direction)
-        {
-            Answer::Ready(place) => place,
-            Answer::NotYet => panic!("the chapters are not laid out yet"),
-        }
-    }
-
-    fn place_of_anchor(&self, chapter: usize, name: &str) -> Answer<Option<Place>> {
-        self.laid_out_book
-            .place_of_anchor(ChapterIndex(chapter), &AnchorName(name.to_string()))
-    }
-}
-
 #[test]
 fn the_place_some_chapters_away_is_the_start_of_that_chapter() {
-    let book = BookByHand::laid_out_whole("three-chapters");
+    let book = BookOnOneThread::laid_out_whole("three-chapters");
     let last_page_of_the_first_chapter = book.start_of_the_last_page_of(0);
     assert_eq!(
         book.place_chapters_away(last_page_of_the_first_chapter, 2, Direction::Forward),
@@ -614,7 +627,7 @@ fn the_place_some_chapters_away_is_the_start_of_that_chapter() {
 
 #[test]
 fn chapters_away_count_only_the_chapters_that_show_something() {
-    let book = BookByHand::laid_out_whole("empty-chapters");
+    let book = BookOnOneThread::laid_out_whole("empty-chapters");
     let empty_chapter = book.empty_chapter_between_two_that_show_something();
     assert_eq!(
         book.place_chapters_away(start_of(empty_chapter - 1), 1, Direction::Forward),
@@ -628,7 +641,7 @@ fn chapters_away_count_only_the_chapters_that_show_something() {
 
 #[test]
 fn chapters_away_stop_at_the_ends_of_the_book() {
-    let book = BookByHand::laid_out_whole("three-chapters");
+    let book = BookOnOneThread::laid_out_whole("three-chapters");
     let more_chapters_than_the_book_has = 9;
     assert_eq!(
         book.place_chapters_away(
@@ -650,28 +663,9 @@ fn chapters_away_stop_at_the_ends_of_the_book() {
 }
 
 #[test]
-fn the_place_some_chapters_away_waits_for_every_chapter_on_the_way() {
-    let book = BookByHand::open("three-chapters");
-    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    let two_chapters_on = || {
-        book.laid_out_book
-            .place_chapters_away(start_of(0), ChapterCount(2), Direction::Forward)
-    };
-    assert_eq!(two_chapters_on(), Answer::NotYet);
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    assert!(book.is_laid_out(1));
-    assert_eq!(two_chapters_on(), Answer::NotYet);
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    assert_eq!(two_chapters_on(), Answer::Ready(start_of(2)));
-}
-
-#[test]
-fn an_anchor_has_its_place_once_its_chapter_is_laid_out() {
-    let book = BookByHand::open("links");
-    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    assert_eq!(book.place_of_anchor(1, "lighthouse"), Answer::NotYet);
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    let Answer::Ready(Some(place)) = book.place_of_anchor(1, "lighthouse") else {
+fn anchor_has_its_place_before_any_layout() {
+    let book = BookOnOneThread::open("links");
+    let Some(place) = book.place_of_anchor(1, "lighthouse") else {
         panic!("the anchor has no place");
     };
     assert_eq!(place.chapter, ChapterIndex(1));
@@ -680,40 +674,27 @@ fn an_anchor_has_its_place_once_its_chapter_is_laid_out() {
 
 #[test]
 fn an_anchor_that_its_chapter_does_not_hold_has_no_place() {
-    let book = BookByHand::laid_out_whole("links");
-    assert_eq!(book.place_of_anchor(1, "torn-note"), Answer::Ready(None));
+    let book = BookOnOneThread::laid_out_whole("links");
+    assert_eq!(book.place_of_anchor(1, "torn-note"), None);
 }
 
 #[test]
-fn the_chapter_lengths_come_when_the_whole_book_is_laid_out() {
-    let book = BookByHand::open("empty-chapters");
-    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    for _ in 1..book.chapter_count {
-        assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-        assert_eq!(book.laid_out_book.chapter_lengths(), Answer::NotYet);
-    }
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    let Answer::Ready(chapter_lengths) = book.laid_out_book.chapter_lengths() else {
-        panic!("the book is not laid out whole yet");
-    };
+fn chapter_lengths_come_before_any_layout() {
+    let book = BookOnOneThread::open("empty-chapters");
+    let chapter_lengths = book.laid_out_book.chapter_lengths();
     assert_eq!(chapter_lengths.len(), book.chapter_count);
+    book.lay_out_whole_for(settings_with(TEXT_SIZE));
     let empty_chapter = book.empty_chapter_between_two_that_show_something();
     assert_eq!(chapter_lengths[empty_chapter], CharacterCount(0));
     assert!(chapter_lengths[empty_chapter + 1] > CharacterCount(0));
 }
 
 #[test]
-fn asking_for_the_chapter_lengths_does_not_change_which_chapter_is_laid_out_first() {
-    let book = BookByHand::open("three-chapters");
+fn chapter_lengths_lay_out_no_chapter() {
+    let book = BookOnOneThread::open("three-chapters");
     book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    assert!(matches!(
-        book.laid_out_book.page_holding(start_of(2)),
-        Answer::NotYet
-    ));
-    assert_eq!(book.laid_out_book.chapter_lengths(), Answer::NotYet);
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    assert!(book.is_laid_out(2));
-    assert!(!book.is_laid_out(0));
+    book.laid_out_book.chapter_lengths();
+    assert!((0..book.chapter_count).all(|chapter| !book.is_laid_out(chapter)));
 }
 
 fn place_in(chapter: usize, characters_from_chapter_start: usize) -> Place {
@@ -724,43 +705,25 @@ fn place_in(chapter: usize, characters_from_chapter_start: usize) -> Place {
 }
 
 #[test]
-fn the_text_between_two_places_waits_for_every_chapter_it_runs_through() {
-    let book = BookByHand::open("three-chapters");
-    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+fn text_between_places_in_several_chapters_needs_no_layout() {
+    let book = BookOnOneThread::open("three-chapters");
     let from_the_harbour_to_the_island = place_in(0, "The ".len())..place_in(2, "The".len());
-    for _ in 0..book.chapter_count {
-        assert_eq!(
-            book.laid_out_book
-                .text_between(&from_the_harbour_to_the_island),
-            Answer::NotYet
-        );
-        assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    }
-    let Answer::Ready(text) = book
+    let text = book
         .laid_out_book
-        .text_between(&from_the_harbour_to_the_island)
-    else {
-        panic!("the chapters are not laid out yet");
-    };
+        .text_between(&from_the_harbour_to_the_island);
     assert!(text.starts_with("Harbour\nParagraph 1 of the harbour."));
     assert!(text.contains(".\nThe Crossing\n"));
     assert!(text.ends_with(".\nThe"));
 }
 
 #[test]
-fn the_text_between_two_places_in_one_chapter_waits_for_that_chapter_alone() {
-    let book = BookByHand::open("three-chapters");
-    book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
+fn text_between_places_in_one_chapter() {
+    let book = BookOnOneThread::open("three-chapters");
     let crossing = place_in(1, "The ".len())..place_in(1, "The Crossing".len());
-    assert_eq!(book.laid_out_book.text_between(&crossing), Answer::NotYet);
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    assert_eq!(
-        book.laid_out_book.text_between(&crossing),
-        Answer::Ready("Crossing".to_string())
-    );
+    assert_eq!(book.laid_out_book.text_between(&crossing), "Crossing");
 }
 
-fn first_word_of(book: &BookByHand) -> PointOfAWord {
+fn first_word_of(book: &BookOnOneThread) -> PointOfAWord {
     let word = book.page_holding(start_of(0)).page.lines[0].words[0].clone();
     PointOfAWord {
         left: word.left,
@@ -776,65 +739,27 @@ fn end_of(point: &PointOfAWord) -> PointOfAWord {
 }
 
 #[test]
-fn the_character_under_a_point_is_looked_for_before_any_other_work() {
-    let book = BookByHand::open("three-chapters");
+fn character_under_point_is_measured_on_calling_thread() {
+    let book = BookOnOneThread::open("three-chapters");
     book.laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    let signals_before = book.raised_signals();
     let start_of_the_word = first_word_of(&book);
     assert_eq!(
         book.laid_out_book.character_under(&start_of_the_word),
-        Answer::NotYet
-    );
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    assert_eq!(book.raised_signals(), signals_before + 1);
-    assert_eq!(
-        book.laid_out_book.character_under(&start_of_the_word),
-        Answer::Ready(Some(CharacterCount(0)))
+        Some(CharacterCount(0))
     );
     assert!(!book.is_laid_out(1));
 }
 
 #[test]
-fn another_point_replaces_the_one_asked_for() {
-    let book = BookByHand::laid_out_whole("three-chapters");
+fn character_under_end_of_word_is_its_last_character() {
+    let book = BookOnOneThread::laid_out_whole("three-chapters");
     let start_of_the_word = first_word_of(&book);
     let end_of_the_word = end_of(&start_of_the_word);
-    book.laid_out_book.character_under(&start_of_the_word);
-    book.laid_out_book.character_under(&end_of_the_word);
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::Done);
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::NoneToDo);
     let last_character = CharacterCount(start_of_the_word.word.text.chars().count() - 1);
     assert_eq!(
         book.laid_out_book.character_under(&end_of_the_word),
-        Answer::Ready(Some(last_character))
+        Some(last_character)
     );
-}
-
-#[test]
-fn a_character_found_for_older_settings_is_dropped() {
-    let book = BookByHand::laid_out_whole("three-chapters");
-    let point = first_word_of(&book);
-    let mut held_chapters = HeldChapters::of_chapters(1);
-    held_chapters.lay_out_for(settings_with(TEXT_SIZE));
-    held_chapters.character_under(&point);
-    let Some(Piece::LookUnderAPoint(to_look_under)) = held_chapters.take_the_next_piece_of_work()
-    else {
-        panic!("the point is not given out");
-    };
-    held_chapters.lay_out_for(settings_with(LARGER_TEXT_SIZE));
-    assert_eq!(held_chapters.character_under(&point), Answer::NotYet);
-    let holding = held_chapters.hold_character(CharacterFound {
-        point: to_look_under.point,
-        number_of_the_settings: to_look_under.number_of_the_settings,
-        character: Some(CharacterCount(0)),
-    });
-    assert_eq!(holding, Holding::DroppedAsOutOfDate);
-    assert_eq!(held_chapters.character_under(&point), Answer::NotYet);
-    assert!(matches!(
-        held_chapters.take_the_next_piece_of_work(),
-        Some(Piece::LookUnderAPoint(_))
-    ));
 }
 
 fn searched(text: &str) -> SearchedText {
@@ -858,17 +783,15 @@ fn chapters_with_match(matches: &Matches) -> Vec<usize> {
 
 #[test]
 fn search_finds_every_match_of_book_before_any_layout() {
-    let book = BookByHand::open("three-chapters");
+    let book = BookOnOneThread::open("three-chapters");
     let matches = book.laid_out_book.matches_of(&searched("the"));
     assert_eq!(chapters_with_match(&matches), [0, 1, 2]);
     assert!(every_match(&matches).is_sorted_by_key(Match::place));
-    assert_eq!(book.raised_signals(), 0);
-    assert_eq!(book.do_the_next_piece(), PieceOfWork::NoneToDo);
 }
 
 #[test]
 fn text_that_book_does_not_hold_has_no_match() {
-    let book = BookByHand::laid_out_whole("three-chapters");
+    let book = BookOnOneThread::laid_out_whole("three-chapters");
     let matches = book.laid_out_book.matches_of(&searched("Jabberwock"));
     assert_eq!(matches.count(), 0);
     assert_eq!(matches.first_from(start_of(0)), None);
@@ -887,25 +810,46 @@ fn match_in(chapter: usize) -> Match {
 fn chapter_given_out_to_search(held_chapters: &mut HeldChapters) -> ChapterToSearch {
     match held_chapters.take_the_next_piece_of_work() {
         Some(Piece::Search(to_search)) => to_search,
-        Some(Piece::LayOut(_) | Piece::LookUnderAPoint(_) | Piece::Drop(_)) | None => {
+        Some(Piece::LayOut(_) | Piece::Drop(_) | Piece::Read(_)) | None => {
             panic!("no chapter is given out to search")
         }
     }
 }
 
 #[test]
-fn worker_searches_chapter_before_any_settings() {
+fn worker_searches_chapters_and_then_reads_them_before_any_settings() {
     let mut held_chapters = HeldChapters::of_chapters(2);
     held_chapters.start_search(searched(SEARCHED_TEXT));
-    assert!(held_chapters.has_a_piece_of_work());
     for chapter in 0..2 {
         assert_eq!(
             chapter_given_out_to_search(&mut held_chapters).chapter,
             ChapterIndex(chapter)
         );
     }
-    assert!(!held_chapters.has_a_piece_of_work());
+    for chapter in 0..2 {
+        assert!(matches!(
+            held_chapters.take_the_next_piece_of_work(),
+            Some(Piece::Read(read)) if read == ChapterIndex(chapter)
+        ));
+    }
     assert!(held_chapters.take_the_next_piece_of_work().is_none());
+}
+
+#[test]
+fn workers_read_every_chapter_before_they_lay_out_rest() {
+    let mut held_chapters = HeldChapters::of_chapters(3);
+    held_chapters.lay_out_for(settings_with(TEXT_SIZE));
+    assert_eq!(laid_out_by_hand(&mut held_chapters), ChapterIndex(0));
+    for chapter in 1..3 {
+        assert!(matches!(
+            held_chapters.take_the_next_piece_of_work(),
+            Some(Piece::Read(read)) if read == ChapterIndex(chapter)
+        ));
+    }
+    assert!(matches!(
+        held_chapters.take_the_next_piece_of_work(),
+        Some(Piece::LayOut(_))
+    ));
 }
 
 const NARROW_WINDOW_WIDTH: Pixels = Pixels(300.0);
@@ -968,32 +912,23 @@ fn content_is_kept_through_every_change_of_settings() {
 
 #[test]
 fn a_place_shows_the_same_text_after_a_new_text_size_and_in_a_narrow_window() {
-    let book = BookByHand::laid_out_whole("css-short-list");
+    let book = BookOnOneThread::laid_out_whole("css-short-list");
     let around_the_hidden_paragraph = place_in(0, 100)..place_in(0, 200);
     let text = || {
-        let Answer::Ready(text) = book
-            .laid_out_book
+        book.laid_out_book
             .text_between(&around_the_hidden_paragraph)
-        else {
-            panic!("the chapter is not laid out yet");
-        };
-        text
     };
     let first_text = text();
     assert!(first_text.contains("A wide column shows"));
-    book.laid_out_book
-        .lay_out_for(settings_with(LARGER_TEXT_SIZE));
-    book.do_all_the_work();
+    book.lay_out_whole_for(settings_with(LARGER_TEXT_SIZE));
     assert_eq!(text(), first_text);
-    book.laid_out_book
-        .lay_out_for(settings_in_a_narrow_window());
-    book.do_all_the_work();
+    book.lay_out_whole_for(settings_in_a_narrow_window());
     assert_eq!(text(), first_text);
 }
 
 #[test]
 fn search_finds_same_matches_after_new_settings() {
-    let book = BookByHand::laid_out_whole("css-short-list");
+    let book = BookOnOneThread::laid_out_whole("css-short-list");
     let pilot = searched("pilot");
     let first_matches = every_match(&book.laid_out_book.matches_of(&pilot));
     assert_eq!(first_matches.len(), 1);
@@ -1007,7 +942,7 @@ fn search_finds_same_matches_after_new_settings() {
 
 #[test]
 fn match_is_found_by_index_and_index_by_place() {
-    let book = BookByHand::laid_out_whole("three-chapters");
+    let book = BookOnOneThread::laid_out_whole("three-chapters");
     let matches = book.laid_out_book.matches_of(&searched(SEARCHED_TEXT));
     assert_eq!(matches.count(), MATCH_COUNT_OF_SEARCHED_TEXT);
     for (index, found) in every_match(&matches).iter().enumerate() {
@@ -1022,7 +957,7 @@ fn match_is_found_by_index_and_index_by_place() {
 
 #[test]
 fn first_match_from_place_after_every_match_is_first_of_book() {
-    let book = BookByHand::laid_out_whole("three-chapters");
+    let book = BookOnOneThread::laid_out_whole("three-chapters");
     let matches = book.laid_out_book.matches_of(&searched("island"));
     let end_of_last_chapter = Place {
         chapter: ChapterIndex(2),
@@ -1032,38 +967,53 @@ fn first_match_from_place_after_every_match_is_first_of_book() {
     assert_eq!(matches.first_from(end_of_last_chapter), matches.at(0));
 }
 
-fn does_it_come_true(mut is_it_true: impl FnMut() -> bool) -> bool {
-    let asked_at = Instant::now();
-    while asked_at.elapsed() < PATIENCE_FOR_A_WORKER {
-        if is_it_true() {
-            return true;
-        }
-        thread::sleep(TIME_BETWEEN_TWO_LOOKS);
-    }
-    false
-}
-
 #[test]
 fn search_on_worker_threads_finds_every_match_during_and_after_layout() {
-    let book = Arc::new(Book::open(&test_book::zipped("three-chapters")).unwrap());
-    let work = WorkOfLaidOutBooks {
-        measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
-        signal: Signal::raising(|| {}),
-        workers: Arc::new(Threads),
-    };
-    let laid_out_book = LaidOutBook::of(book, &work);
+    let laid_out_book = LaidOutBook::of(
+        opened("three-chapters"),
+        &work_with(FixedWidthMeasurer, FOUR_WORKERS),
+    );
     let text = searched(SEARCHED_TEXT);
     laid_out_book.lay_out_for(settings_with(TEXT_SIZE));
     assert_eq!(
         laid_out_book.matches_of(&text).count(),
         MATCH_COUNT_OF_SEARCHED_TEXT
     );
-    assert!(does_it_come_true(|| matches!(
-        laid_out_book.chapter_lengths(),
-        Answer::Ready(_)
-    )));
+    for chapter in 0..3 {
+        assert!(laid_out_book.pages_of(ChapterIndex(chapter)).is_ok());
+    }
     assert_eq!(
         laid_out_book.matches_of(&text).count(),
         MATCH_COUNT_OF_SEARCHED_TEXT
     );
+}
+
+#[test]
+fn every_answer_comes_with_worker_threads() {
+    let on_workers = LaidOutBook::of(
+        opened("links"),
+        &work_with(FixedWidthMeasurer, FOUR_WORKERS),
+    );
+    let on_one_thread = LaidOutBook::of(opened("links"), &work_with(FixedWidthMeasurer, NO_WORKER));
+    let lighthouse = AnchorName("lighthouse".to_string());
+    for book in [&on_workers, &on_one_thread] {
+        book.lay_out_for(settings_with(TEXT_SIZE));
+    }
+    let answers = |book: &LaidOutBook| {
+        let page = book.page_holding(start_of(1)).ok().map(|page| page.start());
+        let turned = book.place_pages_away(start_of(0), PageCount(3), Direction::Forward);
+        let chapters_away =
+            book.place_chapters_away(start_of(0), ChapterCount(1), Direction::Forward);
+        let anchor = book.place_of_anchor(ChapterIndex(1), &lighthouse);
+        let text = book.text_between(&(place_in(0, 0)..place_in(1, 40)));
+        (
+            page,
+            turned,
+            chapters_away,
+            anchor,
+            text,
+            book.chapter_lengths(),
+        )
+    };
+    assert_eq!(answers(&on_workers), answers(&on_one_thread));
 }

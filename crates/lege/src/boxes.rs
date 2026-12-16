@@ -308,12 +308,13 @@ fn parts_of_the_position_box(
     colours: &Colours,
     width_inside: f32,
 ) -> Vec<Div> {
-    let percent = position_box.percent.map(|percent| {
-        div()
-            .flex_none()
-            .text_color(colours.grey_text)
-            .child(SharedString::new(format!("{percent}{SIGN_OF_PERCENT}")))
-    });
+    let percent = div()
+        .flex_none()
+        .text_color(colours.grey_text)
+        .child(SharedString::new(format!(
+            "{}{SIGN_OF_PERCENT}",
+            position_box.percent
+        )));
     let chapter_and_percent = div()
         .flex()
         .items_center()
@@ -328,7 +329,7 @@ fn parts_of_the_position_box(
                 .truncate()
                 .child(SharedString::new(position_box.chapter_name)),
         )
-        .children(percent);
+        .child(percent);
     vec![
         chapter_and_percent,
         book_strip(&position_box.book_strip, colours, width_inside),

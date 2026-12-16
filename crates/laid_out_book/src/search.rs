@@ -168,12 +168,6 @@ impl SearchOfTheBook {
         self.chapters.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn has_chapter_to_search(&self) -> bool {
-        self.chapters()
-            .iter()
-            .any(|chapter| matches!(chapter, SearchOfAChapter::NotSearched))
-    }
-
     pub(crate) fn take_chapter_to_search(&self) -> Option<ChapterIndex> {
         let mut chapters = self.chapters();
         let index = chapters

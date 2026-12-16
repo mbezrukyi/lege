@@ -71,7 +71,7 @@ impl PiecesOfTheBook {
 
     pub(crate) fn strip(
         &self,
-        chapter_lengths: Option<&ChapterLengths>,
+        chapter_lengths: &ChapterLengths,
         place: Place,
         selected: Option<PieceIndex>,
         marks: impl Iterator<Item = (char, Place)>,
@@ -113,11 +113,8 @@ impl PiecesOfTheBook {
         BookStrip { pieces, marks }
     }
 
-    fn length_of_each_piece(&self, chapter_lengths: Option<&ChapterLengths>) -> Vec<usize> {
+    fn length_of_each_piece(&self, chapter_lengths: &ChapterLengths) -> Vec<usize> {
         let mut length_of_each_piece = vec![0; self.piece_count];
-        let Some(chapter_lengths) = chapter_lengths else {
-            return length_of_each_piece;
-        };
         for (piece, length) in self.piece_of_each_chapter.iter().zip(&chapter_lengths.0) {
             if let Some(length_of_the_piece) = length_of_each_piece.get_mut(piece.0) {
                 *length_of_the_piece += length.0;
@@ -126,14 +123,7 @@ impl PiecesOfTheBook {
         length_of_each_piece
     }
 
-    fn characters_into_its_piece(
-        &self,
-        chapter_lengths: Option<&ChapterLengths>,
-        place: Place,
-    ) -> usize {
-        let Some(chapter_lengths) = chapter_lengths else {
-            return 0;
-        };
+    fn characters_into_its_piece(&self, chapter_lengths: &ChapterLengths, place: Place) -> usize {
         let piece = self.piece_holding(place.chapter);
         let characters_in_earlier_chapters: usize = self
             .piece_of_each_chapter

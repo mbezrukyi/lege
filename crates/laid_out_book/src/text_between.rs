@@ -1,10 +1,14 @@
 use std::ops::Range;
+use std::sync::Arc;
 
-use content::{CharacterCount, Place};
-
-use crate::held_chapters::ContentOfAChapter;
+use content::{Chapter, ChapterIndex, CharacterCount, Place};
 
 const BREAK_BETWEEN_BLOCKS: &str = "\n";
+
+pub(crate) struct ContentOfAChapter {
+    pub(crate) chapter: ChapterIndex,
+    pub(crate) content: Arc<Chapter>,
+}
 
 pub(crate) fn text_between(places: &Range<Place>, contents: &[ContentOfAChapter]) -> String {
     let texts_of_the_blocks: Vec<String> = contents

@@ -1,19 +1,15 @@
 use std::mem;
-use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
-use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
+use content::{Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{Page, page_holding};
 
 use crate::search::{SearchOfTheBook, SearchedText};
 use crate::widths_of_words::WidthsOfWords;
-use crate::{
-    Answer, ChapterCount, Direction, FontFamiliesOfThePage, PageCount, PointOfAWord,
-    SettingsOfTheLayout,
-};
+use crate::{ChapterCount, Direction, FontFamiliesOfThePage, PageCount, SettingsOfTheLayout};
 
 pub(crate) struct NotLaidOutYet {
-    chapter: ChapterIndex,
+    pub(crate) chapter: ChapterIndex,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,14 +20,12 @@ pub(crate) type ContentIfItCanBeRead = OnceLock<Option<Arc<Chapter>>>;
 enum Pages {
     NotLaidOut,
     InWork,
-    LaidOut {
-        pages: Arc<[Page]>,
-        length: CharacterCount,
-    },
+    LaidOut(Arc<[Page]>),
 }
 
 struct HeldChapter {
     content: Arc<ContentIfItCanBeRead>,
+    is_reading_given_out: bool,
     pages: Pages,
 }
 
@@ -65,34 +59,6 @@ pub(crate) struct ChapterToSearch {
     pub(crate) chapter: ChapterIndex,
 }
 
-enum CharacterUnderThePoint {
-    NotLookedFor,
-    InWork,
-    Found(Option<CharacterCount>),
-}
-
-struct PointAskedFor {
-    point: PointOfAWord,
-    character: CharacterUnderThePoint,
-}
-
-pub(crate) struct PointToLookUnder {
-    pub(crate) point: PointOfAWord,
-    pub(crate) fonts: FontFamiliesOfThePage,
-    pub(crate) number_of_the_settings: NumberOfTheSettings,
-}
-
-pub(crate) struct CharacterFound {
-    pub(crate) point: PointOfAWord,
-    pub(crate) number_of_the_settings: NumberOfTheSettings,
-    pub(crate) character: Option<CharacterCount>,
-}
-
-pub(crate) struct ContentOfAChapter {
-    pub(crate) chapter: ChapterIndex,
-    pub(crate) content: Arc<Chapter>,
-}
-
 #[derive(Default)]
 pub(crate) struct OutOfDate {
     pages_of_chapters: Vec<Pages>,
@@ -106,23 +72,22 @@ impl OutOfDate {
 }
 
 pub(crate) enum Piece {
-    LookUnderAPoint(PointToLookUnder),
     LayOut(ChapterToLayOut),
-    Drop(OutOfDate),
     Search(ChapterToSearch),
+    Drop(OutOfDate),
+    Read(ChapterIndex),
+}
+
+pub(crate) enum AskedChapter {
+    ToLayOut(ChapterToLayOut),
+    InWork,
+    WithNoSettings,
 }
 
 pub(crate) struct LaidOutChapter {
     pub(crate) chapter: ChapterIndex,
     pub(crate) number_of_the_settings: NumberOfTheSettings,
     pub(crate) pages: Vec<Page>,
-    pub(crate) length: CharacterCount,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Holding {
-    Held,
-    DroppedAsOutOfDate,
 }
 
 pub(crate) struct HeldChapters {
@@ -132,7 +97,6 @@ pub(crate) struct HeldChapters {
     chapters: Vec<HeldChapter>,
     out_of_date: OutOfDate,
     chapter_asked_for: ChapterIndex,
-    point_asked_for: Option<PointAskedFor>,
     search: Option<Arc<SearchOfTheBook>>,
     is_closed: bool,
 }
@@ -146,12 +110,12 @@ impl HeldChapters {
             chapters: (0..chapter_count)
                 .map(|_| HeldChapter {
                     content: Arc::new(OnceLock::new()),
+                    is_reading_given_out: false,
                     pages: Pages::NotLaidOut,
                 })
                 .collect(),
             out_of_date: OutOfDate::default(),
             chapter_asked_for: ChapterIndex(0),
-            point_asked_for: None,
             search: None,
             is_closed: false,
         }
@@ -177,9 +141,12 @@ impl HeldChapters {
             .chapters
             .iter_mut()
             .map(|chapter| mem::replace(&mut chapter.pages, Pages::NotLaidOut))
-            .filter(|pages| matches!(pages, Pages::LaidOut { .. }));
+            .filter(|pages| matches!(pages, Pages::LaidOut(_)));
         self.out_of_date.pages_of_chapters.extend(pages_before);
-        self.point_asked_for = None;
+    }
+
+    pub(crate) fn fonts(&self) -> Option<FontFamiliesOfThePage> {
+        Some(self.settings.as_ref()?.fonts.clone())
     }
 
     pub(crate) fn start_search(&mut self, text: SearchedText) -> Arc<SearchOfTheBook> {
@@ -216,7 +183,7 @@ impl HeldChapters {
         match self.chapters.get(asked_for).map(|chapter| &chapter.pages) {
             Some(Pages::NotLaidOut) => return Some(asked_for),
             Some(Pages::InWork) => return None,
-            Some(Pages::LaidOut { .. }) | None => {}
+            Some(Pages::LaidOut(_)) | None => {}
         }
         (0..self.chapters.len())
             .flat_map(|distance| {
@@ -233,78 +200,7 @@ impl HeldChapters {
             })
     }
 
-    fn has_chapter_to_search(&self) -> bool {
-        self.search
-            .as_ref()
-            .is_some_and(|search| search.has_chapter_to_search())
-    }
-
-    fn has_a_point_to_look_under(&self) -> bool {
-        self.settings.is_some()
-            && self.point_asked_for.as_ref().is_some_and(|asked_for| {
-                matches!(asked_for.character, CharacterUnderThePoint::NotLookedFor)
-            })
-    }
-
-    pub(crate) fn has_a_piece_of_work(&self) -> bool {
-        self.has_a_point_to_look_under()
-            || !self.out_of_date.is_empty()
-            || self.next_chapter_to_lay_out().is_some()
-            || self.has_chapter_to_search()
-    }
-
-    fn take_the_point_to_look_under(&mut self) -> Option<PointToLookUnder> {
-        if !self.has_a_point_to_look_under() {
-            return None;
-        }
-        let fonts = self.settings.as_ref()?.fonts.clone();
-        let asked_for = self.point_asked_for.as_mut()?;
-        asked_for.character = CharacterUnderThePoint::InWork;
-        Some(PointToLookUnder {
-            point: asked_for.point.clone(),
-            fonts,
-            number_of_the_settings: self.number_of_the_settings,
-        })
-    }
-
-    pub(crate) fn hold_character(&mut self, found: CharacterFound) -> Holding {
-        match self.point_asked_for.as_mut().filter(|asked_for| {
-            found.number_of_the_settings == self.number_of_the_settings
-                && asked_for.point == found.point
-        }) {
-            Some(asked_for) => {
-                asked_for.character = CharacterUnderThePoint::Found(found.character);
-                Holding::Held
-            }
-            None => Holding::DroppedAsOutOfDate,
-        }
-    }
-
-    pub(crate) fn character_under(
-        &mut self,
-        point: &PointOfAWord,
-    ) -> Answer<Option<CharacterCount>> {
-        match &self.point_asked_for {
-            Some(asked_for) if asked_for.point == *point => match asked_for.character {
-                CharacterUnderThePoint::Found(character) => Answer::Ready(character),
-                CharacterUnderThePoint::NotLookedFor | CharacterUnderThePoint::InWork => {
-                    Answer::NotYet
-                }
-            },
-            Some(_) | None => {
-                self.point_asked_for = Some(PointAskedFor {
-                    point: point.clone(),
-                    character: CharacterUnderThePoint::NotLookedFor,
-                });
-                Answer::NotYet
-            }
-        }
-    }
-
     pub(crate) fn take_the_next_piece_of_work(&mut self) -> Option<Piece> {
-        if let Some(to_look_under) = self.take_the_point_to_look_under() {
-            return Some(Piece::LookUnderAPoint(to_look_under));
-        }
         let does_the_chapter_asked_for_wait =
             self.next_chapter_to_lay_out() == Some(self.chapter_asked_for.0);
         if !does_the_chapter_asked_for_wait {
@@ -314,8 +210,12 @@ impl HeldChapters {
             if !self.out_of_date.is_empty() {
                 return Some(Piece::Drop(mem::take(&mut self.out_of_date)));
             }
+            if let Some(to_read) = self.take_chapter_to_read() {
+                return Some(Piece::Read(to_read));
+            }
         }
-        self.take_the_next_chapter_to_lay_out().map(Piece::LayOut)
+        let chapter = self.next_chapter_to_lay_out()?;
+        self.take_chapter_to_lay_out(chapter).map(Piece::LayOut)
     }
 
     fn take_the_next_chapter_to_search(&mut self) -> Option<ChapterToSearch> {
@@ -327,18 +227,45 @@ impl HeldChapters {
         })
     }
 
-    fn take_the_next_chapter_to_lay_out(&mut self) -> Option<ChapterToLayOut> {
+    pub(crate) fn take_chapter_to_read(&mut self) -> Option<ChapterIndex> {
+        let (index, held) = self
+            .chapters
+            .iter_mut()
+            .enumerate()
+            .find(|(_, held)| !held.is_reading_given_out && held.content.get().is_none())?;
+        held.is_reading_given_out = true;
+        Some(ChapterIndex(index))
+    }
+
+    fn take_chapter_to_lay_out(&mut self, chapter: usize) -> Option<ChapterToLayOut> {
         let settings = self.settings.clone()?;
         let widths_of_words = self.widths_of_words.clone()?;
-        let chapter = self.next_chapter_to_lay_out()?;
         let held = self.chapters.get_mut(chapter)?;
+        if !matches!(held.pages, Pages::NotLaidOut) {
+            return None;
+        }
         held.pages = Pages::InWork;
+        held.is_reading_given_out = true;
         Some(ChapterToLayOut {
             chapter: ChapterIndex(chapter),
             settings,
             number_of_the_settings: self.number_of_the_settings,
             widths_of_words,
         })
+    }
+
+    pub(crate) fn take_chapter_asked_for(
+        &mut self,
+        NotLaidOutYet { chapter }: NotLaidOutYet,
+    ) -> AskedChapter {
+        if self.settings.is_none() {
+            return AskedChapter::WithNoSettings;
+        }
+        self.chapter_asked_for = chapter;
+        match self.take_chapter_to_lay_out(chapter.0) {
+            Some(to_lay_out) => AskedChapter::ToLayOut(to_lay_out),
+            None => AskedChapter::InWork,
+        }
     }
 
     pub(crate) fn hold(&mut self, laid_out: LaidOutChapter) -> Result<(), LaidOutChapter> {
@@ -348,55 +275,27 @@ impl HeldChapters {
         let Some(held) = self.chapters.get_mut(laid_out.chapter.0) else {
             return Err(laid_out);
         };
-        held.pages = Pages::LaidOut {
-            pages: laid_out.pages.into(),
-            length: laid_out.length,
-        };
+        held.pages = Pages::LaidOut(laid_out.pages.into());
         Ok(())
-    }
-
-    pub(crate) fn answer<T>(&mut self, answer: Result<T, NotLaidOutYet>) -> Answer<T> {
-        match answer {
-            Ok(answer) => Answer::Ready(answer),
-            Err(not_laid_out_yet) => {
-                self.chapter_asked_for = not_laid_out_yet.chapter;
-                Answer::NotYet
-            }
-        }
     }
 
     pub(crate) fn has_chapter(&self, chapter: ChapterIndex) -> bool {
         chapter.0 < self.chapters.len()
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_laid_out(&self, chapter: ChapterIndex) -> bool {
+        self.chapters
+            .get(chapter.0)
+            .is_some_and(|held| matches!(held.pages, Pages::LaidOut(_)))
+    }
+
     pub(crate) fn pages_of(&self, chapter: ChapterIndex) -> Result<Arc<[Page]>, NotLaidOutYet> {
         match self.chapters.get(chapter.0).map(|held| &held.pages) {
-            Some(Pages::LaidOut { pages, .. }) => Ok(pages.clone()),
+            Some(Pages::LaidOut(pages)) => Ok(pages.clone()),
             Some(Pages::NotLaidOut | Pages::InWork) => Err(NotLaidOutYet { chapter }),
             None => Ok(Arc::from([])),
         }
-    }
-
-    pub(crate) fn contents_between(
-        &self,
-        places: &Range<Place>,
-    ) -> Result<Vec<ContentOfAChapter>, NotLaidOutYet> {
-        self.chapters
-            .iter()
-            .enumerate()
-            .take(places.end.chapter.0.saturating_add(1))
-            .skip(places.start.chapter.0)
-            .filter_map(|(index, held)| {
-                let chapter = ChapterIndex(index);
-                match &held.pages {
-                    Pages::LaidOut { .. } => {
-                        let content = held.content.get()?.clone()?;
-                        Some(Ok(ContentOfAChapter { chapter, content }))
-                    }
-                    Pages::NotLaidOut | Pages::InWork => Some(Err(NotLaidOutYet { chapter })),
-                }
-            })
-            .collect()
     }
 
     fn page_of_the_next_chapter_that_shows_something(
@@ -525,43 +424,5 @@ impl HeldChapters {
                 characters_from_chapter_start: page.start(),
             }),
         )
-    }
-
-    pub(crate) fn place_of_anchor(
-        &self,
-        chapter: ChapterIndex,
-        anchor: &AnchorName,
-    ) -> Result<Option<Place>, NotLaidOutYet> {
-        let start_of_the_chapter = Place {
-            chapter,
-            characters_from_chapter_start: CharacterCount(0),
-        };
-        let Some(held) = self.chapters.get(chapter.0) else {
-            return Ok(Some(start_of_the_chapter));
-        };
-        if matches!(held.pages, Pages::NotLaidOut | Pages::InWork) {
-            return Err(NotLaidOutYet { chapter });
-        }
-        let Some(Some(content)) = held.content.get() else {
-            return Ok(Some(start_of_the_chapter));
-        };
-        Ok(content
-            .anchors
-            .iter()
-            .find(|anchor_of_the_chapter| anchor_of_the_chapter.name == *anchor)
-            .map(|anchor_of_the_chapter| Place {
-                chapter,
-                characters_from_chapter_start: anchor_of_the_chapter.characters_from_chapter_start,
-            }))
-    }
-
-    pub(crate) fn chapter_lengths(&self) -> Option<Vec<CharacterCount>> {
-        self.chapters
-            .iter()
-            .map(|held| match held.pages {
-                Pages::LaidOut { length, .. } => Some(length),
-                Pages::NotLaidOut | Pages::InWork => None,
-            })
-            .collect()
     }
 }

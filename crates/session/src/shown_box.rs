@@ -34,7 +34,7 @@ pub struct ContentsRow<'a> {
 pub struct PositionBox<'a> {
     pub chapter_name: &'a str,
     pub book_strip: BookStrip,
-    pub percent: Option<usize>,
+    pub percent: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,7 +84,7 @@ impl OpenBook {
             .collect();
         TableOfContents {
             book_strip: self.pieces.strip(
-                self.chapter_lengths(),
+                &self.chapter_lengths(),
                 self.place,
                 Some(selected_piece),
                 std::iter::empty(),
@@ -113,12 +113,13 @@ impl OpenBook {
             MarksOnTheStrip::Shown => Some(&self.saved_book.marks),
             MarksOnTheStrip::Hidden => None,
         };
+        let chapter_lengths = self.chapter_lengths();
         PositionBox {
             chapter_name: entry_holding(&self.contents, self.place.chapter)
                 .and_then(|index| self.contents.get(index))
                 .map_or(self.title.as_str(), |entry| entry.name.as_str()),
             book_strip: self.pieces.strip(
-                self.chapter_lengths(),
+                &chapter_lengths,
                 self.place,
                 None,
                 marks_to_show
@@ -126,9 +127,7 @@ impl OpenBook {
                     .flatten()
                     .map(|(letter, place)| (letter.character(), *place)),
             ),
-            percent: self
-                .chapter_lengths()
-                .map(|chapter_lengths| chapter_lengths.percent_at(self.end_of_the_shown_page())),
+            percent: chapter_lengths.percent_at(self.end_of_the_shown_page()),
         }
     }
 }
