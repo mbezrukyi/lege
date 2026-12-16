@@ -6,6 +6,11 @@ A minimalistic, Vim-driven reader of EPUB books for Linux, built to be fast and 
 
 ### Books
 
+**User**:
+The person who reads books with the application.
+
+_Avoid_: Reader
+
 **Book**:
 An EPUB file the application opens to read.
 
@@ -161,7 +166,7 @@ A run of characters of the book that equals the searched text.
 _Avoid_: Hit, result, occurrence
 
 **Current match**:
-The match the reader was last taken to. It is drawn in the accent.
+The match the user was last taken to. It is drawn in the accent.
 
 _Avoid_: Selected match, active match
 
