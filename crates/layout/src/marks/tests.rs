@@ -1,7 +1,7 @@
-use content::{Alignment, Block, Chapter, CharacterCount, Column, LanguageTag, Paragraph, Span};
+use content::{Alignment, Block, Chapter, CharacterCount, LanguageTag, Paragraph, Span};
 
 use super::marks_of;
-use crate::{FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out, texts_of};
+use crate::{Column, FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -121,7 +121,8 @@ fn the_text_of_a_chapter_starts_where_the_layout_counts_it() {
             }),
         ],
     };
-    let texts: Vec<(usize, String)> = texts_of(&chapter)
+    let texts: Vec<(usize, String)> = chapter
+        .block_texts()
         .into_iter()
         .map(|text| (text.start.0, text.text))
         .collect();

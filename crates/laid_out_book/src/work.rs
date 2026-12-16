@@ -3,9 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use content::{Chapter, CharacterCount};
-use layout::{
-    Measurer, Page, character_at, column_of_window, lay_out, lay_out_notice, length_of, texts_of,
-};
+use layout::{Measurer, Page, character_at, column_of_window, lay_out, lay_out_notice};
 
 use crate::held_chapters::{
     ChapterToLayOut, ChapterToSearch, CharacterFound, Holding, LaidOutChapter, Piece,
@@ -128,33 +126,14 @@ impl Work {
     }
 
     fn search(&mut self, to_search: ChapterToSearch) {
-        let settings = &to_search.settings;
-        let measurer_of_the_fonts =
-            measurer_of(&settings.fonts, &mut self.measurer, &self.shared.measurers);
-        let measurer = &to_search.widths_of_words.remembering(measurer_of_the_fonts);
-        let column = column_of_window(
-            settings.page.window_width,
-            settings.text_size,
-            settings.column_width_in_characters,
-            measurer,
-        );
         let chapter_index = to_search.chapter;
-        let content =
-            self.shared
-                .content_for(chapter_index, to_search.number_of_the_settings, column);
-        let Some(content) = content else {
-            return;
-        };
-        let book = &self.shared.book;
-        let chapter = catch_unwind(AssertUnwindSafe(|| {
-            content.read_once_with(|| book.chapter(chapter_index, column).ok())
-        }))
-        .ok()
-        .flatten();
+        let chapter = catch_unwind(AssertUnwindSafe(|| self.shared.read(chapter_index)))
+            .ok()
+            .flatten();
         let matches = chapter.map_or_else(Vec::new, |chapter| {
             to_search
                 .text
-                .matches_in(chapter_index, &texts_of(&chapter))
+                .matches_in(chapter_index, &chapter.block_texts())
         });
         let searched = SearchedChapter {
             chapter: chapter_index,
@@ -190,15 +169,8 @@ impl Work {
             )
         };
         let chapter_index = to_lay_out.chapter;
-        let content =
-            self.shared
-                .content_for(chapter_index, to_lay_out.number_of_the_settings, column);
-        let Some(content) = content else {
-            return;
-        };
-        let book = &self.shared.book;
         let laid_out = catch_unwind(AssertUnwindSafe(|| -> (Option<Arc<Chapter>>, Vec<Page>) {
-            let chapter = content.read_once_with(|| book.chapter(chapter_index, column).ok());
+            let chapter = self.shared.read(chapter_index);
             let pages = match &chapter {
                 Some(chapter) => lay_out(chapter, column, &settings.page, measurer),
                 None => pages_of_the_notice(),
@@ -207,11 +179,12 @@ impl Work {
         }));
         let did_the_layout_panic = laid_out.is_err();
         let (content, pages) = laid_out.unwrap_or_else(|_| (None, pages_of_the_notice()));
-        let length = content.as_deref().map_or(CharacterCount(0), length_of);
+        let length = content
+            .as_deref()
+            .map_or(CharacterCount(0), Chapter::length);
         let held = self.shared.held_chapters().hold(LaidOutChapter {
             chapter: chapter_index,
             number_of_the_settings: to_lay_out.number_of_the_settings,
-            content,
             pages,
             length,
         });

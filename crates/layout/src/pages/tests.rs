@@ -1,12 +1,12 @@
 use content::{
-    Alignment, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Column, Heading,
-    HeadingLevel, LanguageTag, List, ListItem, ListKind, Paragraph, Picture, PictureFile,
-    PictureHref, PictureSize, Span, Table, TableCell, TableRow,
+    Alignment, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading, HeadingLevel,
+    LanguageTag, List, ListItem, ListKind, Paragraph, Picture, PictureFile, PictureHref,
+    PictureSize, Span, Table, TableCell, TableRow,
 };
 
 use super::{
-    FirstParagraph, Flow, Geometry, Page, PageSettings, column_of_window, lay_out, lay_out_notice,
-    length_of, page_holding,
+    Column, FirstParagraph, Flow, Geometry, Page, PageSettings, column_of_window, lay_out,
+    lay_out_notice, page_holding,
 };
 use crate::{FixedWidthMeasurer, Pixels, Tone, Typeface};
 
@@ -778,7 +778,7 @@ fn a_horizontal_rule_holds_no_characters() {
         Block::HorizontalRule,
         paragraph("Two."),
     ]);
-    assert_eq!(length_of(&chapter), CharacterCount(8));
+    assert_eq!(chapter.length(), CharacterCount(8));
     let pages = lay_out(&chapter, COLUMN, &TALL_WINDOW, &FixedWidthMeasurer);
     assert_eq!(pages[0].lines[1].start, CharacterCount(4));
 }
@@ -849,18 +849,8 @@ fn the_length_of_a_chapter_is_the_count_that_the_pages_are_laid_out_by() {
     let geometry = Geometry::new(COLUMN, &SETTINGS);
     let mut flow = Flow::new(&SETTINGS, &geometry, &FixedWidthMeasurer, None);
     flow.add_blocks(&chapter.blocks, geometry.column(), FirstParagraph::Indented);
-    assert_eq!(length_of(&chapter), flow.characters);
-    assert!(length_of(&chapter) > CharacterCount(SENTENCE.len() * 2));
-}
-
-#[test]
-fn a_chapter_with_nothing_to_read_has_no_length() {
-    let chapter = english(vec![
-        missing_picture(None),
-        Block::BlankLine,
-        Block::PageBreak,
-    ]);
-    assert_eq!(length_of(&chapter), CharacterCount(0));
+    assert_eq!(chapter.length(), flow.characters);
+    assert!(chapter.length() > CharacterCount(SENTENCE.len() * 2));
 }
 
 #[test]

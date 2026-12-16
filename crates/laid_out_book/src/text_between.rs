@@ -1,7 +1,6 @@
 use std::ops::Range;
 
 use content::{CharacterCount, Place};
-use layout::texts_of;
 
 use crate::held_chapters::ContentOfAChapter;
 
@@ -21,7 +20,9 @@ pub(crate) fn text_between(places: &Range<Place>, contents: &[ContentOfAChapter]
             } else {
                 CharacterCount(usize::MAX)
             };
-            texts_of(&of_a_chapter.content)
+            of_a_chapter
+                .content
+                .block_texts()
                 .into_iter()
                 .map(move |block| {
                     let first_in_the_block = first.max(block.start);

@@ -1,10 +1,9 @@
-use content::{ChapterIndex, CharacterCount};
-use layout::TextOfTheChapter;
+use content::{BlockText, ChapterIndex, CharacterCount};
 
 use super::SearchedText;
 
 fn starts_of(searched: &str, text: &str) -> Vec<usize> {
-    let texts = [TextOfTheChapter {
+    let texts = [BlockText {
         start: CharacterCount(0),
         text: text.to_string(),
     }];
@@ -41,7 +40,7 @@ fn a_match_counts_characters_and_not_bytes() {
 
 #[test]
 fn a_match_ends_where_the_text_ends() {
-    let texts = [TextOfTheChapter {
+    let texts = [BlockText {
         start: CharacterCount(100),
         text: "the quay".to_string(),
     }];
@@ -59,11 +58,11 @@ fn a_match_ends_where_the_text_ends() {
 #[test]
 fn no_match_runs_from_one_block_into_the_next() {
     let texts = [
-        TextOfTheChapter {
+        BlockText {
             start: CharacterCount(0),
             text: "the quay".to_string(),
         },
-        TextOfTheChapter {
+        BlockText {
             start: CharacterCount(8),
             text: "side".to_string(),
         },

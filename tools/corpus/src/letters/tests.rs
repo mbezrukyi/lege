@@ -1,8 +1,7 @@
 use content::{
-    Alignment, Block, Chapter, Column, LanguageTag, List, ListItem, ListKind, Paragraph, Picture,
-    Span,
+    Alignment, Block, Chapter, LanguageTag, List, ListItem, ListKind, Paragraph, Picture, Span,
 };
-use layout::{FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
+use layout::{Column, FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
 
 use super::Letters;
 

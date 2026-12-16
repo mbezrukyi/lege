@@ -1,18 +1,23 @@
 mod pixels;
 
+use std::iter::Sum;
+use std::ops::{Add, AddAssign};
+
 pub use pixels::Pixels;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Column {
-    pub width: Pixels,
-    pub text_size: Pixels,
-}
+const CHARACTERS_OF_A_PICTURE: CharacterCount = CharacterCount(1);
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Chapter {
     pub language: Option<LanguageTag>,
     pub blocks: Vec<Block>,
     pub anchors: Vec<Anchor>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockText {
+    pub start: CharacterCount,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +172,124 @@ pub struct CharacterCount(pub usize);
 pub struct Place {
     pub chapter: ChapterIndex,
     pub characters_from_chapter_start: CharacterCount,
+}
+
+impl Chapter {
+    pub fn length(&self) -> CharacterCount {
+        length_of_blocks(&self.blocks)
+    }
+
+    pub fn block_texts(&self) -> Vec<BlockText> {
+        let mut texts = Vec::new();
+        let mut characters = CharacterCount(0);
+        add_block_texts(&self.blocks, &mut characters, &mut texts);
+        texts
+    }
+}
+
+impl Block {
+    pub fn length(&self) -> CharacterCount {
+        match self {
+            Block::Heading(heading) => length_of(&heading.spans),
+            Block::Paragraph(paragraph) => length_of(&paragraph.spans),
+            Block::BlockQuote(quote) => length_of_blocks(&quote.blocks),
+            Block::List(list) => list
+                .items
+                .iter()
+                .map(|item| length_of_blocks(&item.blocks))
+                .sum(),
+            Block::CodeBlock(code) => code.length(),
+            Block::Table(table) => table
+                .rows
+                .iter()
+                .flat_map(|row| &row.cells)
+                .map(|cell| length_of(&cell.spans))
+                .sum(),
+            Block::Picture(picture) => picture.length(),
+            Block::BlankLine | Block::HorizontalRule | Block::PageBreak => CharacterCount(0),
+        }
+    }
+}
+
+impl CodeBlock {
+    pub fn length(&self) -> CharacterCount {
+        CharacterCount(self.text.chars().count())
+    }
+}
+
+impl Picture {
+    pub fn length(&self) -> CharacterCount {
+        if self.file.is_some() || self.description.is_some() {
+            CHARACTERS_OF_A_PICTURE
+        } else {
+            CharacterCount(0)
+        }
+    }
+}
+
+impl Add for CharacterCount {
+    type Output = CharacterCount;
+
+    fn add(self, other: CharacterCount) -> CharacterCount {
+        CharacterCount(self.0 + other.0)
+    }
+}
+
+impl AddAssign for CharacterCount {
+    fn add_assign(&mut self, other: CharacterCount) {
+        self.0 += other.0;
+    }
+}
+
+impl Sum for CharacterCount {
+    fn sum<I: Iterator<Item = CharacterCount>>(counts: I) -> CharacterCount {
+        CharacterCount(counts.map(|count| count.0).sum())
+    }
+}
+
+pub fn length_of(spans: &[Span]) -> CharacterCount {
+    CharacterCount(spans.iter().map(|span| span.text.chars().count()).sum())
+}
+
+fn length_of_blocks(blocks: &[Block]) -> CharacterCount {
+    blocks.iter().map(Block::length).sum()
+}
+
+fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mut Vec<BlockText>) {
+    for block in blocks {
+        match block {
+            Block::Heading(heading) => add_text_of_spans(&heading.spans, characters, texts),
+            Block::Paragraph(paragraph) => add_text_of_spans(&paragraph.spans, characters, texts),
+            Block::BlockQuote(quote) => add_block_texts(&quote.blocks, characters, texts),
+            Block::List(list) => {
+                for item in &list.items {
+                    add_block_texts(&item.blocks, characters, texts);
+                }
+            }
+            Block::CodeBlock(code) => {
+                texts.push(BlockText {
+                    start: *characters,
+                    text: code.text.clone(),
+                });
+                *characters += code.length();
+            }
+            Block::Table(table) => {
+                for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                    add_text_of_spans(&cell.spans, characters, texts);
+                }
+            }
+            Block::Picture(picture) => *characters += picture.length(),
+            Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
+        }
+    }
+}
+
+fn add_text_of_spans(spans: &[Span], characters: &mut CharacterCount, texts: &mut Vec<BlockText>) {
+    texts.push(BlockText {
+        start: *characters,
+        text: spans.iter().map(|span| span.text.as_str()).collect(),
+    });
+    *characters += length_of(spans);
 }
 
 #[cfg(test)]

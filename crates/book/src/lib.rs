@@ -10,8 +10,8 @@ use std::fmt;
 use std::path::Path;
 
 use content::{
-    AnchorName, Block, Chapter, ChapterIndex, Column, LanguageTag, LinkTarget, Picture,
-    PictureFile, PictureHref, PictureSize, WebAddress,
+    AnchorName, Block, Chapter, ChapterIndex, LanguageTag, LinkTarget, Picture, PictureFile,
+    PictureHref, PictureSize, WebAddress,
 };
 use css::Stylesheet;
 use imagesize::ImageType;
@@ -204,7 +204,7 @@ impl Book {
             .collect()
     }
 
-    pub fn chapter(&self, index: ChapterIndex, column: Column) -> Result<Chapter, ChapterError> {
+    pub fn chapter(&self, index: ChapterIndex) -> Result<Chapter, ChapterError> {
         let (files, source) = self.source_of_chapter(index)?;
         Ok(match source {
             ChapterSource::Picture(file) => Chapter {
@@ -216,7 +216,7 @@ impl Book {
                 anchors: Vec::new(),
             },
             ChapterSource::Markup(markup) => {
-                chapter_content::read_chapter(&markup, self.language(), column, &files)
+                chapter_content::read_chapter(&markup, self.language(), &files)
             }
         })
     }

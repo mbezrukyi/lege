@@ -1,11 +1,11 @@
 use content::{
-    Alignment, Anchor, AnchorName, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Column,
-    Heading, HeadingLevel, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
-    PictureFile, Span, Table, TableCell, TableRow,
+    Alignment, Anchor, AnchorName, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading,
+    HeadingLevel, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
+    PictureFile, Span, Table, TableCell, TableRow, length_of,
 };
 use std::collections::HashMap;
 
-use css::{Element, Imports, Screen, Style, Styles, Stylesheet, TextAlign};
+use css::{Element, Imports, Style, Styles, Stylesheet, TextAlign};
 
 use crate::tree::{NodeId, NodeKind, Tree};
 
@@ -54,7 +54,6 @@ const ELEMENT_OF_A_LINK: &str = "a";
 const ATTRIBUTE_WITH_THE_TARGET_OF_A_LINK: &str = "href";
 const ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR: &str = "id";
 const OLD_ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR: &str = "name";
-const CHARACTERS_OF_A_PICTURE: usize = 1;
 const NON_BREAKING_SPACE: char = '\u{a0}';
 const ELEMENT_OF_A_LINE_BREAK: &str = "br";
 const ELEMENT_OF_A_HORIZONTAL_RULE: &str = "hr";
@@ -133,7 +132,7 @@ struct ContentBuilder<'a> {
     open_heading: Option<HeadingLevel>,
     open_link: Option<LinkTarget>,
     is_picture_on_open_line: bool,
-    characters_of_closed_blocks: usize,
+    characters_of_closed_blocks: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
 }
@@ -141,14 +140,10 @@ struct ContentBuilder<'a> {
 pub(crate) fn read_chapter(
     markup: &str,
     language_of_book: Option<LanguageTag>,
-    column: Column,
     files: &dyn FilesOfBook,
 ) -> Chapter {
     let tree = Tree::parse(markup);
-    let mut styles = Styles::for_screen(Screen {
-        width_in_pixels: column.width.0,
-        text_size_in_pixels: column.text_size.0,
-    });
+    let mut styles = Styles::default();
     add_stylesheets(&tree, tree.root(), &mut styles, files);
     let mut builder = ContentBuilder {
         tree: &tree,
@@ -162,7 +157,7 @@ pub(crate) fn read_chapter(
         open_heading: None,
         open_link: None,
         is_picture_on_open_line: false,
-        characters_of_closed_blocks: 0,
+        characters_of_closed_blocks: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
     };
@@ -302,13 +297,18 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn place_the_waiting_anchors_at(&mut self, characters_from_chapter_start: usize) {
+    fn place_the_waiting_anchors_at(&mut self, characters_from_chapter_start: CharacterCount) {
         for name in self.anchors_waiting_for_content.drain(..) {
             self.anchors.push(Anchor {
                 name,
-                characters_from_chapter_start: CharacterCount(characters_from_chapter_start),
+                characters_from_chapter_start,
             });
         }
+    }
+
+    fn add_closed(&mut self, block: Block) {
+        self.characters_of_closed_blocks += block.length();
+        self.blocks.push(block);
     }
 
     fn visit_link(&mut self, id: NodeId) {
@@ -427,8 +427,7 @@ impl ContentBuilder<'_> {
             .replace('\r', "");
         if !text.trim().is_empty() {
             self.place_the_waiting_anchors_at(self.characters_of_closed_blocks);
-            self.characters_of_closed_blocks += text.chars().count();
-            self.blocks.push(Block::CodeBlock(CodeBlock { text }));
+            self.add_closed(Block::CodeBlock(CodeBlock { text }));
         }
     }
 
@@ -504,10 +503,9 @@ impl ContentBuilder<'_> {
         let mut flattened = TableCell::default();
         flatten_into_cell(self.blocks_inside(cell), &mut flattened);
         for anchor in &mut self.anchors[anchors_before_the_cell..] {
-            anchor.characters_from_chapter_start = CharacterCount(characters_before_the_cell);
+            anchor.characters_from_chapter_start = characters_before_the_cell;
         }
-        self.characters_of_closed_blocks =
-            characters_before_the_cell + character_count_of(&flattened.spans);
+        self.characters_of_closed_blocks = characters_before_the_cell + length_of(&flattened.spans);
         flattened
     }
 
@@ -540,9 +538,7 @@ impl ContentBuilder<'_> {
             .filter(|description| !description.is_empty());
         if file.is_some() || description.is_some() {
             self.place_the_waiting_anchors_at(self.characters_of_closed_blocks);
-            self.characters_of_closed_blocks += CHARACTERS_OF_A_PICTURE;
-            self.blocks
-                .push(Block::Picture(Picture { file, description }));
+            self.add_closed(Block::Picture(Picture { file, description }));
             self.is_picture_on_open_line = true;
         }
     }
@@ -579,10 +575,10 @@ impl ContentBuilder<'_> {
             return;
         }
         if collapsed != " " {
-            let spaces_before_the_text = usize::from(collapsed.starts_with(' '));
+            let spaces_before_the_text = CharacterCount(usize::from(collapsed.starts_with(' ')));
             self.place_the_waiting_anchors_at(
                 self.characters_of_closed_blocks
-                    + character_count_of(&self.open_spans)
+                    + length_of(&self.open_spans)
                     + spaces_before_the_text,
             );
         }
@@ -632,9 +628,8 @@ impl ContentBuilder<'_> {
             self.blocks.push(Block::BlankLine);
             return;
         }
-        self.characters_of_closed_blocks += character_count_of(&spans);
         let alignment = self.open_alignment;
-        self.blocks.push(match self.open_heading {
+        self.add_closed(match self.open_heading {
             Some(level) => Block::Heading(Heading {
                 level,
                 alignment,
@@ -694,10 +689,6 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
             Block::Picture(_) | Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
         }
     }
-}
-
-fn character_count_of(spans: &[Span]) -> usize {
-    spans.iter().map(|span| span.text.chars().count()).sum()
 }
 
 fn heading_level(name: &str) -> Option<HeadingLevel> {

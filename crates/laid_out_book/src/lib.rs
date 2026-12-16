@@ -8,12 +8,10 @@ use std::ops::{Deref, Range};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use book::Book;
-use content::{AnchorName, ChapterIndex, CharacterCount, Column, Place};
+use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{Measurer, Page, PageSettings, Pixels, Word};
 
-use held_chapters::{
-    ContentForAColumn, HeldChapters, HeldContent, NotLaidOutYet, NumberOfTheSettings,
-};
+use held_chapters::{HeldChapters, NotLaidOutYet};
 pub use search::{Match, Matches, MatchesSoFar, SearchedText};
 use text_between::text_between;
 pub use work::{ByHand, PieceOfWork, Threads, Wait, Work, Workers};
@@ -143,21 +141,11 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn content_for(
-        &self,
-        chapter: ChapterIndex,
-        number_of_the_settings: NumberOfTheSettings,
-        column: Column,
-    ) -> Option<Arc<ContentForAColumn>> {
-        let held_content =
-            self.held_chapters()
-                .content_for(chapter, number_of_the_settings, column);
-        let HeldContent {
-            content,
-            content_of_another_column,
-        } = held_content?;
-        drop(content_of_another_column);
-        Some(content)
+    pub(crate) fn read(&self, chapter: ChapterIndex) -> Option<Arc<Chapter>> {
+        let content = self.held_chapters().content_of(chapter)?;
+        content
+            .get_or_init(|| self.book.chapter(chapter).ok().map(Arc::new))
+            .clone()
     }
 }
 

@@ -1,6 +1,6 @@
 use content::{
-    AnchorName, Block, Chapter, ChapterIndex, Column, LanguageTag, LinkTarget, PictureFile,
-    PictureHref, PictureSize, Pixels, WebAddress,
+    AnchorName, Block, Chapter, ChapterIndex, LanguageTag, LinkTarget, PictureFile, PictureHref,
+    PictureSize, WebAddress,
 };
 use css::Stylesheet;
 
@@ -58,19 +58,11 @@ const STYLESHEET: &str = "@import 'verse.css'; .ship { font-style: italic }
     .note, .aside > p { display: none } .veiled { visibility: hidden }
     .part { page-break-before: always } .colophon { page-break-after: always }
     .empty-line { height: 1em; margin: 0 } .anchor { height: 0 }
-    @media (max-width: 400px) { .only-wide { display: none } }";
+    @media (max-width: 600px) { .hidden-under-600 { display: none } }
+    @media (max-width: 500px) { .hidden-under-500 { display: none } }";
 const IMPORTED_STYLESHEET: &str = ".verse { text-align: center }";
 const STYLESHEET_FOR_PRINT: &str = "p { font-weight: bold }";
-const WIDE_COLUMN: Column = Column {
-    width: Pixels(600.0),
-    text_size: Pixels(18.0),
-};
-const NARROW_COLUMN: Column = Column {
-    width: Pixels(300.0),
-    text_size: Pixels(18.0),
-};
-
-fn chapter_in(column: Column, html_attributes: &str, body: &str) -> Chapter {
+fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
     let markup = format!(
         "<html xmlns=\"http://www.w3.org/1999/xhtml\"{html_attributes}><head><title>Hidden</title>\
          <link rel=\"stylesheet\" href=\"style.css\"/>\
@@ -78,22 +70,7 @@ fn chapter_in(column: Column, html_attributes: &str, body: &str) -> Chapter {
          <link rel=\"alternate stylesheet\" href=\"print.css\"/></head>\
          <body>{body}</body></html>"
     );
-    read_chapter(
-        &markup,
-        Some(LanguageTag("en".to_string())),
-        column,
-        &TestFiles,
-    )
-}
-
-fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
-    chapter_in(WIDE_COLUMN, html_attributes, body)
-}
-
-fn outline_in(column: Column, body: &str) -> String {
-    let mut outline = String::new();
-    write_outline(&chapter_in(column, "", body).blocks, 0, &mut outline);
-    outline
+    read_chapter(&markup, Some(LanguageTag("en".to_string())), &TestFiles)
 }
 
 fn content_of(body: &str) -> String {
@@ -355,16 +332,10 @@ fn a_blank_line_holds_no_characters() {
 }
 
 #[test]
-fn a_rule_for_a_narrow_column_holds_only_in_a_narrow_column() {
-    let body = "<p class=\"only-wide\">The long table.</p><p>The short table.</p>";
-    assert_eq!(
-        outline_in(WIDE_COLUMN, body),
-        "paragraph Start: The long table.\nparagraph Start: The short table.\n"
-    );
-    assert_eq!(
-        outline_in(NARROW_COLUMN, body),
-        "paragraph Start: The short table.\n"
-    );
+fn a_width_rule_under_600_pixels_holds_and_one_under_500_pixels_does_not() {
+    let body = "<p class=\"hidden-under-600\">The long table.</p>\
+                <p class=\"hidden-under-500\">The short table.</p>";
+    assert_eq!(outline_of(body), "paragraph Start: The short table.\n");
 }
 
 fn links_of(body: &str) -> Vec<(String, LinkTarget)> {

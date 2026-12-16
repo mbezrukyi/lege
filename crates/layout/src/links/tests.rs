@@ -1,10 +1,10 @@
 use content::{
-    Alignment, Block, Chapter, ChapterIndex, CharacterCount, Column, LinkTarget, Paragraph, Span,
-    Table, TableCell, TableRow,
+    Alignment, Block, Chapter, ChapterIndex, CharacterCount, LinkTarget, Paragraph, Span, Table,
+    TableCell, TableRow,
 };
 
 use super::link_at;
-use crate::{FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
+use crate::{Column, FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),

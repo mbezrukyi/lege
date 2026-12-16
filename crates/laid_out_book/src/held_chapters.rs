@@ -2,7 +2,7 @@ use std::mem;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
-use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Column, Place};
+use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{Page, page_holding};
 
 use crate::search::{
@@ -21,46 +21,19 @@ pub(crate) struct NotLaidOutYet {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NumberOfTheSettings(u64);
 
-pub(crate) struct ContentForAColumn {
-    column: Column,
-    chapter_if_it_can_be_read: OnceLock<Option<Arc<Chapter>>>,
-}
-
-impl ContentForAColumn {
-    fn not_read_yet(column: Column) -> ContentForAColumn {
-        ContentForAColumn {
-            column,
-            chapter_if_it_can_be_read: OnceLock::new(),
-        }
-    }
-
-    pub(crate) fn read_once_with(
-        &self,
-        read: impl FnOnce() -> Option<Chapter>,
-    ) -> Option<Arc<Chapter>> {
-        self.chapter_if_it_can_be_read
-            .get_or_init(|| read().map(Arc::new))
-            .clone()
-    }
-}
-
-pub(crate) struct HeldContent {
-    pub(crate) content: Arc<ContentForAColumn>,
-    pub(crate) content_of_another_column: Option<Arc<ContentForAColumn>>,
-}
+pub(crate) type ContentIfItCanBeRead = OnceLock<Option<Arc<Chapter>>>;
 
 enum Pages {
     NotLaidOut,
     InWork,
     LaidOut {
-        content: Option<Arc<Chapter>>,
         pages: Arc<[Page]>,
         length: CharacterCount,
     },
 }
 
 struct HeldChapter {
-    content: Option<Arc<ContentForAColumn>>,
+    content: Arc<ContentIfItCanBeRead>,
     pages: Pages,
 }
 
@@ -93,9 +66,6 @@ pub(crate) struct ChapterToSearch {
     pub(crate) chapter: ChapterIndex,
     pub(crate) text: SearchedText,
     pub(crate) number_of_the_search: NumberOfTheSearch,
-    pub(crate) settings: SettingsOfTheLayout,
-    pub(crate) number_of_the_settings: NumberOfTheSettings,
-    pub(crate) widths_of_words: Arc<WidthsOfWords>,
 }
 
 pub(crate) struct SearchedChapter {
@@ -154,7 +124,6 @@ pub(crate) enum Piece {
 pub(crate) struct LaidOutChapter {
     pub(crate) chapter: ChapterIndex,
     pub(crate) number_of_the_settings: NumberOfTheSettings,
-    pub(crate) content: Option<Arc<Chapter>>,
     pub(crate) pages: Vec<Page>,
     pub(crate) length: CharacterCount,
 }
@@ -186,7 +155,7 @@ impl HeldChapters {
             widths_of_words: None,
             chapters: (0..chapter_count)
                 .map(|_| HeldChapter {
-                    content: None,
+                    content: Arc::new(OnceLock::new()),
                     pages: Pages::NotLaidOut,
                 })
                 .collect(),
@@ -237,29 +206,8 @@ impl HeldChapters {
         ))
     }
 
-    pub(crate) fn content_for(
-        &mut self,
-        chapter: ChapterIndex,
-        number_of_the_settings: NumberOfTheSettings,
-        column: Column,
-    ) -> Option<HeldContent> {
-        if number_of_the_settings != self.number_of_the_settings {
-            return None;
-        }
-        let held = self.chapters.get_mut(chapter.0)?;
-        if let Some(content) = &held.content
-            && content.column == column
-        {
-            return Some(HeldContent {
-                content: content.clone(),
-                content_of_another_column: None,
-            });
-        }
-        let content = Arc::new(ContentForAColumn::not_read_yet(column));
-        Some(HeldContent {
-            content_of_another_column: held.content.replace(content.clone()),
-            content,
-        })
+    pub(crate) fn content_of(&self, chapter: ChapterIndex) -> Option<Arc<ContentIfItCanBeRead>> {
+        Some(self.chapters.get(chapter.0)?.content.clone())
     }
 
     pub(crate) fn close(&mut self) {
@@ -382,17 +330,13 @@ impl HeldChapters {
     }
 
     fn take_the_next_chapter_to_search(&mut self) -> Option<ChapterToSearch> {
-        let settings = self.settings.clone()?;
-        let widths_of_words = self.widths_of_words.clone()?;
+        self.settings.as_ref()?;
         let search = self.search.as_mut()?;
         let chapter = search.take_the_next_chapter_to_search()?;
         Some(ChapterToSearch {
             chapter,
             text: search.text().clone(),
             number_of_the_search: search.number(),
-            settings,
-            number_of_the_settings: self.number_of_the_settings,
-            widths_of_words,
         })
     }
 
@@ -436,7 +380,6 @@ impl HeldChapters {
             return Err(laid_out);
         };
         held.pages = Pages::LaidOut {
-            content: laid_out.content,
             pages: laid_out.pages.into(),
             length: laid_out.length,
         };
@@ -477,8 +420,8 @@ impl HeldChapters {
             .filter_map(|(index, held)| {
                 let chapter = ChapterIndex(index);
                 match &held.pages {
-                    Pages::LaidOut { content, .. } => {
-                        let content = content.clone()?;
+                    Pages::LaidOut { .. } => {
+                        let content = held.content.get()?.clone()?;
                         Some(Ok(ContentOfAChapter { chapter, content }))
                     }
                     Pages::NotLaidOut | Pages::InWork => Some(Err(NotLaidOutYet { chapter })),
@@ -627,13 +570,11 @@ impl HeldChapters {
         let Some(held) = self.chapters.get(chapter.0) else {
             return Ok(Some(start_of_the_chapter));
         };
-        let content = match &held.pages {
-            Pages::LaidOut {
-                content: Some(content),
-                ..
-            } => content,
-            Pages::LaidOut { content: None, .. } => return Ok(Some(start_of_the_chapter)),
-            Pages::NotLaidOut | Pages::InWork => return Err(NotLaidOutYet { chapter }),
+        if matches!(held.pages, Pages::NotLaidOut | Pages::InWork) {
+            return Err(NotLaidOutYet { chapter });
+        }
+        let Some(Some(content)) = held.content.get() else {
+            return Ok(Some(start_of_the_chapter));
         };
         Ok(content
             .anchors

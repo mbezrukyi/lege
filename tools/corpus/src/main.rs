@@ -136,7 +136,7 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
     for index in 0..book.chapter_count() {
         report.chapter_count += 1;
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let chapter = match book.chapter(ChapterIndex(index), column) {
+            let chapter = match book.chapter(ChapterIndex(index)) {
                 Ok(chapter) => chapter,
                 Err(error) => {
                     return Outcome::CannotBeRead {

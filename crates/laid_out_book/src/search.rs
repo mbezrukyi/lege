@@ -1,8 +1,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use content::{ChapterIndex, CharacterCount, Place};
-use layout::TextOfTheChapter;
+use content::{BlockText, ChapterIndex, CharacterCount, Place};
 
 use crate::ChapterCount;
 
@@ -152,21 +151,17 @@ impl SearchedText {
         Some(SearchedText { characters, case })
     }
 
-    pub(crate) fn matches_in(
-        &self,
-        chapter: ChapterIndex,
-        texts: &[TextOfTheChapter],
-    ) -> Vec<Match> {
+    pub(crate) fn matches_in(&self, chapter: ChapterIndex, texts: &[BlockText]) -> Vec<Match> {
         let mut matches = Vec::new();
-        for text_of_the_chapter in texts {
-            let text: Vec<char> = text_of_the_chapter.text.chars().collect();
+        for block_text in texts {
+            let text: Vec<char> = block_text.text.chars().collect();
             let mut offset = 0;
             while offset + self.characters.len() <= text.len() {
                 if !self.is_at(&text[offset..]) {
                     offset += 1;
                     continue;
                 }
-                let start = text_of_the_chapter.start.0 + offset;
+                let start = block_text.start.0 + offset;
                 matches.push(Match {
                     chapter,
                     characters: CharacterCount(start)

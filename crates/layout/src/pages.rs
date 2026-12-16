@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 use content::{
-    Alignment, Block, Chapter, CharacterCount, CodeBlock, Column, HeadingLevel, LanguageTag,
-    ListItem, ListKind, Picture, PictureHref, Span, Table,
+    Alignment, Block, Chapter, CharacterCount, CodeBlock, HeadingLevel, LanguageTag, ListItem,
+    ListKind, Picture, PictureHref, Span, Table, length_of,
 };
 
 use crate::code::wrapped_lines;
@@ -25,8 +25,13 @@ const BULLET: &str = "\u{2022}";
 const CODE_SIZE_IN_TEXT_SIZES: f32 = 0.9;
 const CHARACTER_THAT_MEASURES_CODE: &str = "m";
 const GAP_BETWEEN_COLUMNS_IN_TEXT_SIZES: f32 = 1.0;
-const CHARACTERS_OF_A_PICTURE: usize = 1;
 const HORIZONTAL_RULE_IN_COLUMN_WIDTHS: f32 = 0.25;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Column {
+    pub width: Pixels,
+    pub text_size: Pixels,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageSettings {
@@ -43,12 +48,6 @@ pub struct Word {
     pub text: String,
     pub style: TextStyle,
     pub characters_of_the_chapter: Option<Range<CharacterCount>>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TextOfTheChapter {
-    pub start: CharacterCount,
-    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -131,96 +130,6 @@ pub fn lay_out(
     let mut pages = pages_of(flow.rows, &geometry);
     put_links_on_their_pages(&mut pages, &flow.links);
     pages
-}
-
-pub fn length_of(chapter: &Chapter) -> CharacterCount {
-    CharacterCount(blocks_character_count(&chapter.blocks))
-}
-
-pub fn texts_of(chapter: &Chapter) -> Vec<TextOfTheChapter> {
-    let mut texts = Vec::new();
-    let mut characters = 0;
-    add_texts_of_blocks(&chapter.blocks, &mut characters, &mut texts);
-    texts
-}
-
-fn add_texts_of_blocks(
-    blocks: &[Block],
-    characters: &mut usize,
-    texts: &mut Vec<TextOfTheChapter>,
-) {
-    for block in blocks {
-        match block {
-            Block::Heading(heading) => add_text_of_spans(&heading.spans, characters, texts),
-            Block::Paragraph(paragraph) => add_text_of_spans(&paragraph.spans, characters, texts),
-            Block::BlockQuote(quote) => add_texts_of_blocks(&quote.blocks, characters, texts),
-            Block::List(list) => {
-                for item in &list.items {
-                    add_texts_of_blocks(&item.blocks, characters, texts);
-                }
-            }
-            Block::CodeBlock(code) => {
-                texts.push(TextOfTheChapter {
-                    start: CharacterCount(*characters),
-                    text: code.text.clone(),
-                });
-                *characters += code_character_count(code);
-            }
-            Block::Table(table) => {
-                for cell in table.rows.iter().flat_map(|row| &row.cells) {
-                    add_text_of_spans(&cell.spans, characters, texts);
-                }
-            }
-            Block::Picture(picture) => *characters += picture_character_count(picture),
-            Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
-        }
-    }
-}
-
-fn add_text_of_spans(spans: &[Span], characters: &mut usize, texts: &mut Vec<TextOfTheChapter>) {
-    texts.push(TextOfTheChapter {
-        start: CharacterCount(*characters),
-        text: spans.iter().map(|span| span.text.as_str()).collect(),
-    });
-    *characters += character_count_of(spans);
-}
-
-fn blocks_character_count(blocks: &[Block]) -> usize {
-    blocks.iter().map(block_character_count).sum()
-}
-
-fn block_character_count(block: &Block) -> usize {
-    match block {
-        Block::Heading(heading) => character_count_of(&heading.spans),
-        Block::Paragraph(paragraph) => character_count_of(&paragraph.spans),
-        Block::BlockQuote(quote) => blocks_character_count(&quote.blocks),
-        Block::List(list) => list
-            .items
-            .iter()
-            .map(|item| blocks_character_count(&item.blocks))
-            .sum(),
-        Block::CodeBlock(code) => code_character_count(code),
-        Block::Table(table) => table
-            .rows
-            .iter()
-            .flat_map(|row| &row.cells)
-            .map(|cell| character_count_of(&cell.spans))
-            .sum(),
-        Block::Picture(picture) => picture_character_count(picture),
-        Block::BlankLine | Block::HorizontalRule | Block::PageBreak => 0,
-    }
-}
-
-fn code_character_count(code: &CodeBlock) -> usize {
-    code.text.chars().count()
-}
-
-fn picture_character_count(picture: &Picture) -> usize {
-    if picture.file.is_some() || picture.description.is_some() {
-        CHARACTERS_OF_A_PICTURE
-    } else {
-        0
-    }
 }
 
 pub fn column_of_window(
@@ -532,7 +441,7 @@ impl<'a> Flow<'a> {
             });
         }
         self.add_gap();
-        self.characters.0 += code_character_count(code);
+        self.characters += code.length();
     }
 
     fn add_table(&mut self, table: &Table, frame: Frame) {
@@ -554,7 +463,7 @@ impl<'a> Flow<'a> {
                     .line_breaker
                     .words_of(&cell.spans, style, self.characters);
                 add_links_of(&cell.spans, self.characters, &mut self.links);
-                self.characters.0 += character_count_of(&cell.spans);
+                self.characters += length_of(&cell.spans);
                 let mut natural_width = space_width * words.len().saturating_sub(1) as f32;
                 for word in &words {
                     natural_width += word.width();
@@ -664,7 +573,7 @@ impl<'a> Flow<'a> {
             }
             (None, None) => return,
         }
-        self.characters = CharacterCount(start.0 + picture_character_count(picture));
+        self.characters = start + picture.length();
     }
 
     fn one_grey_centred_line(&self, text: &str, frame: Frame, start: CharacterCount) -> Line {
@@ -831,7 +740,7 @@ impl<'a> Flow<'a> {
             is_first_line_of_the_block = false;
         }
         add_links_of(block.spans, self.characters, &mut self.links);
-        self.characters.0 += character_count_of(block.spans);
+        self.characters += length_of(block.spans);
     }
 }
 
@@ -839,10 +748,6 @@ fn hold_no_characters_of_the_chapter(words: &mut [Word]) {
     for word in words {
         word.characters_of_the_chapter = None;
     }
-}
-
-fn character_count_of(spans: &[Span]) -> usize {
-    spans.iter().map(|span| span.text.chars().count()).sum()
 }
 
 fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {

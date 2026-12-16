@@ -3,16 +3,9 @@ mod test_book;
 #[path = "../../../tests/test_folder.rs"]
 mod test_folder;
 
-use content::{
-    AnchorName, Block, ChapterIndex, Column, LinkTarget, PictureHref, Pixels, WebAddress,
-};
+use content::{AnchorName, Block, ChapterIndex, LinkTarget, PictureHref, WebAddress};
 
 use crate::{Book, OpenFailure, percent_decoded, resolve_href, scheme_of};
-
-const COLUMN: Column = Column {
-    width: Pixels(600.0),
-    text_size: Pixels(18.0),
-};
 
 #[test]
 fn a_test_book_opens_with_its_title_and_chapters() {
@@ -59,7 +52,7 @@ fn a_book_with_no_table_of_contents_gives_no_entries() {
 #[test]
 fn a_chapter_leaves_the_book_as_content() {
     let book = Book::open(&test_book::zipped("three-chapters")).unwrap();
-    let chapter = book.chapter(ChapterIndex(2), COLUMN).unwrap();
+    let chapter = book.chapter(ChapterIndex(2)).unwrap();
     insta::assert_debug_snapshot!(chapter);
 }
 
@@ -144,7 +137,7 @@ fn an_epub_where_every_entry_of_the_reading_order_names_no_file_is_damaged() {
 const BOOK_OF_ENTRIES_THAT_NAME_NO_FILE: &str = "entries-that-name-no-file";
 
 fn first_text_of(book: &Book, chapter: ChapterIndex) -> String {
-    let blocks = book.chapter(chapter, COLUMN).unwrap().blocks;
+    let blocks = book.chapter(chapter).unwrap().blocks;
     let Some(Block::Heading(heading)) = blocks.first() else {
         panic!("chapter {} starts with no heading: {blocks:?}", chapter.0);
     };
@@ -166,7 +159,7 @@ fn a_middle_entry_of_the_reading_order_that_names_no_file_is_no_chapter() {
     let book = Book::open(&test_book::zipped(BOOK_OF_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
     assert_eq!(book.chapter_count(), 2);
     assert_eq!(first_text_of(&book, ChapterIndex(1)), "The Crossing");
-    assert!(book.chapter(ChapterIndex(2), COLUMN).is_err());
+    assert!(book.chapter(ChapterIndex(2)).is_err());
 }
 
 #[test]
@@ -179,7 +172,7 @@ fn the_table_of_contents_and_a_link_count_only_the_entries_that_name_a_file() {
         .collect();
     assert_eq!(chapters_of_entries, [ChapterIndex(0), ChapterIndex(1)]);
     let targets_of_links: Vec<LinkTarget> = book
-        .chapter(ChapterIndex(0), COLUMN)
+        .chapter(ChapterIndex(0))
         .unwrap()
         .blocks
         .into_iter()
@@ -210,7 +203,7 @@ fn an_epub_with_a_locked_chapter_is_locked_by_drm() {
 #[test]
 fn an_epub_with_obfuscated_fonts_and_a_locked_picture_opens() {
     let book = Book::open(&test_book::zipped("obfuscated-font-and-locked-picture")).unwrap();
-    assert!(book.chapter(ChapterIndex(0), COLUMN).is_ok());
+    assert!(book.chapter(ChapterIndex(0)).is_ok());
 }
 
 #[test]
@@ -243,7 +236,7 @@ const CHAPTER_THAT_IS_A_PICTURE: ChapterIndex = ChapterIndex(5);
 fn blocks_that_are_not_text(chapter: ChapterIndex) -> Vec<Block> {
     Book::open(&test_book::zipped(BOOK_OF_EVERY_KIND_OF_BLOCK))
         .unwrap()
-        .chapter(chapter, COLUMN)
+        .chapter(chapter)
         .unwrap()
         .blocks
         .into_iter()
@@ -278,18 +271,15 @@ fn the_bytes_of_a_picture_are_read_by_its_href() {
 #[test]
 fn a_chapter_that_is_missing_or_is_not_text_cannot_be_read() {
     let book = Book::open(&test_book::zipped(BOOK_OF_EVERY_KIND_OF_BLOCK)).unwrap();
-    assert!(
-        book.chapter(CHAPTER_MISSING_FROM_THE_ARCHIVE, COLUMN)
-            .is_err()
-    );
-    assert!(book.chapter(CHAPTER_THAT_IS_NOT_TEXT, COLUMN).is_err());
-    assert!(book.chapter(CHAPTER_OF_PICTURES, COLUMN).is_ok());
+    assert!(book.chapter(CHAPTER_MISSING_FROM_THE_ARCHIVE).is_err());
+    assert!(book.chapter(CHAPTER_THAT_IS_NOT_TEXT).is_err());
+    assert!(book.chapter(CHAPTER_OF_PICTURES).is_ok());
 }
 
 #[test]
 fn the_stylesheets_of_a_book_are_read_with_their_imports_and_their_media() {
     let book = Book::open(&test_book::zipped("css-short-list")).unwrap();
-    insta::assert_debug_snapshot!(book.chapter(ChapterIndex(0), COLUMN).unwrap().blocks);
+    insta::assert_debug_snapshot!(book.chapter(ChapterIndex(0)).unwrap().blocks);
 }
 
 #[test]
@@ -314,7 +304,7 @@ const CHAPTER_OF_THE_GAZETTEER: ChapterIndex = ChapterIndex(2);
 #[test]
 fn a_link_leaves_the_book_with_the_chapter_or_the_web_address_it_leads_to() {
     let book = Book::open(&test_book::zipped(BOOK_OF_LINKS)).unwrap();
-    let chapter = book.chapter(CHAPTER_OF_THE_INDEX, COLUMN).unwrap();
+    let chapter = book.chapter(CHAPTER_OF_THE_INDEX).unwrap();
     let mut links = Vec::new();
     for block in chapter.blocks {
         if let Block::Paragraph(paragraph) = block {
@@ -361,7 +351,7 @@ fn a_link_leaves_the_book_with_the_chapter_or_the_web_address_it_leads_to() {
 #[test]
 fn the_anchors_of_a_chapter_leave_the_book_with_their_character_counts() {
     let book = Book::open(&test_book::zipped(BOOK_OF_LINKS)).unwrap();
-    let chapter = book.chapter(CHAPTER_OF_THE_INDEX, COLUMN).unwrap();
+    let chapter = book.chapter(CHAPTER_OF_THE_INDEX).unwrap();
     let names: Vec<&str> = chapter
         .anchors
         .iter()
@@ -389,7 +379,7 @@ const CHAPTER_THAT_IS_AN_SVG_FILE: ChapterIndex = ChapterIndex(2);
 fn names_and_sizes_of_the_pictures(chapter: ChapterIndex) -> Vec<(String, u32, u32)> {
     Book::open(&test_book::zipped(BOOK_OF_SVG_PICTURES))
         .unwrap()
-        .chapter(chapter, COLUMN)
+        .chapter(chapter)
         .unwrap()
         .blocks
         .into_iter()

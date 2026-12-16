@@ -1,4 +1,4 @@
-use crate::conditions::{Screen, media_hold, supports_holds};
+use crate::conditions::{media_hold, supports_holds};
 use crate::properties::{Declaration, declarations_of};
 use crate::scanner::Scanner;
 use crate::selector::Selector;
@@ -33,7 +33,6 @@ pub(crate) struct Rule {
 
 struct Reader<'a> {
     href: &'a str,
-    screen: Screen,
     imports: &'a dyn Imports,
     import_depth: usize,
     holds: bool,
@@ -42,26 +41,23 @@ struct Reader<'a> {
 
 pub(crate) fn read_stylesheet(
     stylesheet: &Stylesheet,
-    screen: Screen,
     imports: &dyn Imports,
     rules: &mut Vec<Rule>,
 ) {
-    read_at_depth(stylesheet, screen, imports, 0, rules);
+    read_at_depth(stylesheet, imports, 0, rules);
 }
 
 fn read_at_depth(
     stylesheet: &Stylesheet,
-    screen: Screen,
     imports: &dyn Imports,
     import_depth: usize,
     rules: &mut Vec<Rule>,
 ) {
     let mut reader = Reader {
         href: &stylesheet.href,
-        screen,
         imports,
         import_depth,
-        holds: media_hold(&stylesheet.media, screen),
+        holds: media_hold(&stylesheet.media),
         rules,
     };
     reader.read_rules(&mut Scanner::new(&stylesheet.css_text));
@@ -105,7 +101,7 @@ impl Reader<'_> {
         let held_outside = self.holds;
         match name.as_str() {
             "media" => {
-                self.holds &= media_hold(prelude, self.screen);
+                self.holds &= media_hold(prelude);
                 self.read_rules(scanner);
             }
             "supports" => {
@@ -128,7 +124,6 @@ impl Reader<'_> {
         if let Some(imported) = self.imports.stylesheet(self.href, &url) {
             read_at_depth(
                 &Stylesheet { media, ..imported },
-                self.screen,
                 self.imports,
                 self.import_depth + 1,
                 self.rules,

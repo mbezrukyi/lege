@@ -602,15 +602,15 @@ fn an_element_that_starts_a_new_page_is_at_the_top_of_a_page() {
 }
 
 #[test]
-fn the_styles_are_worked_out_again_when_the_column_changes() {
+fn the_styles_stay_the_same_when_the_column_changes() {
     let mut reader = Reader::open_book("css-short-list");
     let wide = reader.lines().join(" ");
     assert!(wide.contains("the long table of signals"));
     assert!(!wide.contains("the short table"));
     reader.send(Event::Resized(NARROW_WINDOW));
     let narrow = text_of_every_page(&mut reader);
-    assert!(narrow.contains("the short table"));
-    assert!(!narrow.contains("the long table of signals"));
+    assert!(narrow.contains("the long table of signals"));
+    assert!(!narrow.contains("the short table"));
 }
 
 const SIDE_MARGIN_OF_A_SHRUNK_COLUMN: f32 = 18.0;
@@ -635,34 +635,17 @@ fn edges_of_the_lines(reader: &Reader) -> (f32, f32) {
 }
 
 #[test]
-fn the_styles_and_the_lines_of_a_page_are_for_the_same_column() {
-    let widest_column_of_the_narrow_rule = 400.0;
-    let narrowest_column_of_the_wide_rule = 401.0;
-    for (column_width, shown, hidden) in [
-        (
-            widest_column_of_the_narrow_rule,
-            "A narrow column shows",
-            "A wide column shows",
-        ),
-        (
-            narrowest_column_of_the_wide_rule,
-            "A wide column shows",
-            "A narrow column shows",
-        ),
-    ] {
-        let mut reader = Reader::open_book("css-short-list");
-        reader.send(Event::Resized(window_with_a_column_of(column_width)));
-        let (leftmost, rightmost) = edges_of_the_lines(&reader);
-        assert_eq!(leftmost, SIDE_MARGIN_OF_A_SHRUNK_COLUMN);
-        let gap_at_the_end = SIDE_MARGIN_OF_A_SHRUNK_COLUMN + column_width - rightmost;
-        assert!(
-            gap_at_the_end.abs() <= LARGEST_ROUNDING_OF_A_FULL_LINE,
-            "the lines end {gap_at_the_end} before the column of {column_width}"
-        );
-        let text = text_of_every_page(&mut reader);
-        assert!(text.contains(shown));
-        assert!(!text.contains(hidden));
-    }
+fn the_lines_of_a_page_fill_a_shrunk_column() {
+    let column_width = 400.0;
+    let mut reader = Reader::open_book("css-short-list");
+    reader.send(Event::Resized(window_with_a_column_of(column_width)));
+    let (leftmost, rightmost) = edges_of_the_lines(&reader);
+    assert_eq!(leftmost, SIDE_MARGIN_OF_A_SHRUNK_COLUMN);
+    let gap_at_the_end = SIDE_MARGIN_OF_A_SHRUNK_COLUMN + column_width - rightmost;
+    assert!(
+        gap_at_the_end.abs() <= LARGEST_ROUNDING_OF_A_FULL_LINE,
+        "the lines end {gap_at_the_end} before the column of {column_width}"
+    );
 }
 
 const SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(900);
@@ -2344,9 +2327,12 @@ fn the_matches_mark_the_right_characters_after_a_change_of_the_column() {
         width: Pixels(300.0),
         height: WINDOW.height,
     }));
-    assert!(reader.lines().join(" ").contains("the short table"));
-    assert_eq!(reader.marked_matches(), ["pi- lot"]);
-    reader.press("n");
+    assert!(
+        reader
+            .lines()
+            .join(" ")
+            .contains("the long table of signals")
+    );
     assert_eq!(reader.marked_matches(), ["pi- lot, current"]);
     assert_eq!(reader.command_box(), "/pilot, match 1 of 1");
 }

@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use book::Book;
-use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Column, Place};
+use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{FixedWidthMeasurer, Measurer, PageSettings, Pixels, TextStyle};
 
 use crate::held_chapters::{
@@ -1056,14 +1056,13 @@ fn a_chapter_searched_for_an_older_search_adds_no_match() {
     );
 }
 
-const COLUMN: Column = Column {
-    width: Pixels(400.0),
-    text_size: TEXT_SIZE,
-};
-const OTHER_COLUMN: Column = Column {
-    width: Pixels(200.0),
-    text_size: TEXT_SIZE,
-};
+const NARROW_WINDOW_WIDTH: Pixels = Pixels(300.0);
+
+fn settings_in_a_narrow_window() -> SettingsOfTheLayout {
+    let mut settings = settings_with(TEXT_SIZE);
+    settings.page.window_width = NARROW_WINDOW_WIDTH;
+    settings
+}
 
 #[test]
 fn a_layout_and_a_search_of_a_chapter_share_the_content_that_the_first_of_them_reads() {
@@ -1074,27 +1073,17 @@ fn a_layout_and_a_search_of_a_chapter_share_the_content_that_the_first_of_them_r
         panic!("the chapter asked for is not given out");
     };
     let to_search = chapter_given_out_to_search(&mut held_chapters);
-    let for_the_layout = held_chapters
-        .content_for(
-            to_lay_out.chapter,
-            to_lay_out.number_of_the_settings,
-            COLUMN,
-        )
-        .unwrap()
-        .content;
-    let for_the_search = held_chapters
-        .content_for(to_search.chapter, to_search.number_of_the_settings, COLUMN)
-        .unwrap()
-        .content;
+    let for_the_layout = held_chapters.content_of(to_lay_out.chapter).unwrap();
+    let for_the_search = held_chapters.content_of(to_search.chapter).unwrap();
     let times_read = AtomicUsize::new(0);
     let read = || {
         times_read.fetch_add(1, Ordering::Relaxed);
         thread::sleep(TIME_BETWEEN_TWO_LOOKS);
-        Some(Chapter::default())
+        Some(Arc::new(Chapter::default()))
     };
     let (chapter_of_the_layout, chapter_of_the_search) = thread::scope(|scope| {
-        let layout = scope.spawn(|| for_the_layout.read_once_with(read).unwrap());
-        let search = scope.spawn(|| for_the_search.read_once_with(read).unwrap());
+        let layout = scope.spawn(|| for_the_layout.get_or_init(read).clone().unwrap());
+        let search = scope.spawn(|| for_the_search.get_or_init(read).clone().unwrap());
         (layout.join().unwrap(), search.join().unwrap())
     });
     assert_eq!(times_read.load(Ordering::Relaxed), 1);
@@ -1102,40 +1091,52 @@ fn a_layout_and_a_search_of_a_chapter_share_the_content_that_the_first_of_them_r
 }
 
 #[test]
-fn content_is_kept_for_the_same_column_and_read_again_for_another() {
+fn content_is_kept_through_every_change_of_settings() {
     let mut held_chapters = HeldChapters::of_chapters(1);
-    let mut content_after_a_change_to = |text_size, column| {
-        held_chapters.lay_out_for(settings_with(text_size));
-        let Some(Piece::LayOut(to_lay_out)) = held_chapters.take_the_next_piece_of_work() else {
-            panic!("the chapter asked for is not given out");
-        };
+    held_chapters.lay_out_for(settings_with(TEXT_SIZE));
+    let read = Arc::new(Chapter::default());
+    held_chapters
+        .content_of(ChapterIndex(0))
+        .unwrap()
+        .get_or_init(|| Some(read.clone()));
+    let kept = |held_chapters: &HeldChapters| {
         held_chapters
-            .content_for(
-                to_lay_out.chapter,
-                to_lay_out.number_of_the_settings,
-                column,
-            )
+            .content_of(ChapterIndex(0))
             .unwrap()
+            .get()
+            .cloned()
+            .flatten()
+            .is_some_and(|content| Arc::ptr_eq(&content, &read))
     };
-    let first = content_after_a_change_to(TEXT_SIZE, COLUMN);
-    let of_the_same_column = content_after_a_change_to(LARGER_TEXT_SIZE, COLUMN);
-    let of_another_column = content_after_a_change_to(TEXT_SIZE, OTHER_COLUMN);
-    assert!(Arc::ptr_eq(&first.content, &of_the_same_column.content));
-    assert!(of_the_same_column.content_of_another_column.is_none());
-    assert!(!Arc::ptr_eq(&first.content, &of_another_column.content));
-    let handed_back = of_another_column.content_of_another_column.unwrap();
-    assert!(Arc::ptr_eq(&first.content, &handed_back));
+    held_chapters.lay_out_for(settings_with(LARGER_TEXT_SIZE));
+    assert!(kept(&held_chapters));
+    held_chapters.lay_out_for(settings_in_a_narrow_window());
+    assert!(kept(&held_chapters));
 }
 
 #[test]
-fn work_started_for_older_settings_gets_no_content() {
-    let mut held_chapters = chapters_with_work_started_on_the_first(1);
-    held_chapters.matches_of(&searched(SEARCHED_TEXT), start_of(0));
-    let to_search = chapter_given_out_to_search(&mut held_chapters);
-    held_chapters.lay_out_for(settings_with(LARGER_TEXT_SIZE));
-    let content =
-        held_chapters.content_for(to_search.chapter, to_search.number_of_the_settings, COLUMN);
-    assert!(content.is_none());
+fn a_place_shows_the_same_text_after_a_new_text_size_and_in_a_narrow_window() {
+    let book = BookByHand::laid_out_whole("css-short-list");
+    let around_the_hidden_paragraph = place_in(0, 100)..place_in(0, 200);
+    let text = || {
+        let Answer::Ready(text) = book
+            .laid_out_book
+            .text_between(&around_the_hidden_paragraph)
+        else {
+            panic!("the chapter is not laid out yet");
+        };
+        text
+    };
+    let first_text = text();
+    assert!(first_text.contains("A wide column shows"));
+    book.laid_out_book
+        .lay_out_for(settings_with(LARGER_TEXT_SIZE));
+    book.do_all_the_work();
+    assert_eq!(text(), first_text);
+    book.laid_out_book
+        .lay_out_for(settings_in_a_narrow_window());
+    book.do_all_the_work();
+    assert_eq!(text(), first_text);
 }
 
 #[test]
@@ -1176,28 +1177,20 @@ fn a_match_before_the_place_in_its_chapter_is_the_first_only_when_no_other_chapt
 }
 
 #[test]
-fn a_change_of_settings_starts_the_search_again_for_the_new_column() {
+fn a_search_after_a_change_of_settings_finds_the_same_matches() {
     let book = BookByHand::laid_out_whole("css-short-list");
     let pilot = searched("pilot");
     let so_far = || book.laid_out_book.matches_of(&pilot, start_of(0));
     so_far();
     book.do_all_the_work();
-    let of_the_wide_column = every_match(&so_far());
-    assert_eq!(of_the_wide_column.len(), 1);
+    let first_matches = every_match(&so_far());
+    assert_eq!(first_matches.len(), 1);
 
-    let mut settings_of_a_narrow_window = settings_with(TEXT_SIZE);
-    settings_of_a_narrow_window.page.window_width = Pixels(300.0);
     book.laid_out_book
-        .lay_out_for(settings_of_a_narrow_window.clone());
-    assert_eq!(so_far().matches.count(), 0);
-    assert!(!so_far().is_the_whole_book_searched);
+        .lay_out_for(settings_in_a_narrow_window());
+    so_far();
     book.do_all_the_work();
-    let of_the_narrow_column = every_match(&so_far());
-    assert_eq!(of_the_narrow_column.len(), 1);
-    assert_ne!(of_the_narrow_column, of_the_wide_column);
-
-    book.laid_out_book.lay_out_for(settings_of_a_narrow_window);
-    assert!(so_far().is_the_whole_book_searched);
+    assert_eq!(every_match(&so_far()), first_matches);
 }
 
 #[test]
