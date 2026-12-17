@@ -70,7 +70,13 @@ pub struct Book {
 pub struct ContentsEntry {
     pub name: String,
     pub level: ContentsLevel,
+    pub target: ContentsTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentsTarget {
     pub chapter: ChapterIndex,
+    pub anchor: Option<AnchorName>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -178,7 +184,7 @@ impl Book {
             .rev()
             .map(|(index, href)| (href, ChapterIndex(index)))
             .collect();
-        let mut names_levels_and_chapters: Vec<(String, ContentsLevel, Option<ChapterIndex>)> =
+        let mut names_levels_and_targets: Vec<(String, ContentsLevel, Option<ContentsTarget>)> =
             root.flatten()
                 .map(|entry| {
                     let name = entry
@@ -190,23 +196,27 @@ impl Book {
                     let chapter = entry
                         .manifest_entry()
                         .and_then(|file| chapters_by_href.get(file.href().as_str()).copied());
-                    (name, level, chapter)
+                    let target = chapter.map(|chapter| ContentsTarget {
+                        chapter,
+                        anchor: entry.href().and_then(|href| anchor_name(href.fragment()?)),
+                    });
+                    (name, level, target)
                 })
                 .collect();
-        let mut next_entry_chapter = None;
-        for (_, _, chapter) in names_levels_and_chapters.iter_mut().rev() {
-            *chapter = chapter.or(next_entry_chapter);
-            next_entry_chapter = *chapter;
+        let mut next_entry_target = None;
+        for (_, _, target) in names_levels_and_targets.iter_mut().rev() {
+            *target = target.take().or(next_entry_target);
+            next_entry_target = target.clone();
         }
-        let mut previous_entry_chapter = None;
-        names_levels_and_chapters
+        let mut previous_entry_target = None;
+        names_levels_and_targets
             .into_iter()
-            .filter_map(|(name, level, chapter)| {
-                previous_entry_chapter = chapter.or(previous_entry_chapter);
+            .filter_map(|(name, level, target)| {
+                previous_entry_target = target.or(previous_entry_target.take());
                 Some(ContentsEntry {
                     name,
                     level,
-                    chapter: previous_entry_chapter?,
+                    target: previous_entry_target.clone()?,
                 })
             })
             .collect()
@@ -312,9 +322,7 @@ impl BookFiles for FilesBesideChapter<'_> {
         match chapter {
             Some(chapter) => LinkTarget::InBook {
                 chapter,
-                anchor: Some(percent_decode_str(anchor).decode_utf8_lossy().into_owned())
-                    .filter(|anchor| !anchor.is_empty())
-                    .map(AnchorName),
+                anchor: anchor_name(anchor),
             },
             None => LinkTarget::Missing,
         }
@@ -360,6 +368,13 @@ fn pixel_picture_size(picture_type: ImageType, bytes: &[u8]) -> Option<PictureSi
 
 fn file_named_at(epub: &Epub, index: ReadingOrderIndex) -> Option<EpubManifestEntry<'_>> {
     epub.spine().get(index.0)?.manifest_entry()
+}
+
+fn anchor_name(encoded_anchor: &str) -> Option<AnchorName> {
+    let name = percent_decode_str(encoded_anchor)
+        .decode_utf8_lossy()
+        .into_owned();
+    (!name.is_empty()).then_some(AnchorName(name))
 }
 
 fn scheme_of(href: &str) -> Option<&str> {

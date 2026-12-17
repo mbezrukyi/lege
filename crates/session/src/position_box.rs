@@ -1,5 +1,4 @@
 use crate::book_strip::BookStrip;
-use crate::contents_box::entry_holding;
 use crate::open_book::OpenBook;
 use crate::percent::Percent;
 
@@ -24,7 +23,8 @@ impl OpenBook {
         };
         let chapter_lengths = self.chapter_lengths();
         View {
-            chapter_name: entry_holding(&self.contents, self.place.chapter)
+            chapter_name: self
+                .entry_holding_shown_page()
                 .and_then(|index| self.contents.get(index))
                 .map_or(&self.title, |entry| &entry.name)
                 .clone(),

@@ -93,7 +93,7 @@ impl OpenBook {
         let top_level_chapters: Vec<ChapterIndex> = contents
             .iter()
             .filter(|entry| entry.level == ContentsLevel::TOP)
-            .map(|entry| entry.chapter)
+            .map(|entry| entry.target.chapter)
             .collect();
         let pieces = if top_level_chapters.is_empty() {
             Pieces::one_for_each_chapter(book.chapter_count())
