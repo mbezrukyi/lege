@@ -1,4 +1,4 @@
-use laid_out_book::{FontFamiliesOfThePage, SettingsOfTheLayout};
+use laid_out_book::{FontFamilies, PageSetup};
 use layout::{Pixels, pages};
 
 use crate::{RequestsToTheWindow, Session, WindowSize};
@@ -31,21 +31,21 @@ impl Session {
         if let Some(visual_mode) = &mut self.visual_mode {
             visual_mode.stay_in_the_shown_chapter();
         }
-        let Some(settings) = self.settings_of_the_layout() else {
+        let Some(page_setup) = self.page_setup() else {
             return RequestsToTheWindow::default();
         };
         let Some(open_book) = &self.open_book else {
             return RequestsToTheWindow::default();
         };
-        open_book.laid_out_book.lay_out_for(settings);
+        open_book.laid_out_book.lay_out_for(page_setup);
         self.show_the_page_of_the_place()
     }
 
-    pub(crate) fn settings_of_the_layout(&self) -> Option<SettingsOfTheLayout> {
+    pub(crate) fn page_setup(&self) -> Option<PageSetup> {
         let window_size = self.window_size?;
         let settings = self.config.settings();
-        Some(SettingsOfTheLayout {
-            page: pages::Dimensions {
+        Some(PageSetup {
+            dimensions: pages::Dimensions {
                 window_width: window_size.width,
                 window_height: window_size.height,
                 line_spacing: settings.line_spacing,
@@ -53,7 +53,7 @@ impl Session {
             },
             text_size: self.text_size,
             column_width: settings.column_width,
-            fonts: FontFamiliesOfThePage {
+            font_families: FontFamilies {
                 reading: settings.reading_font.0.clone(),
                 code: settings.code_font.0.clone(),
             },

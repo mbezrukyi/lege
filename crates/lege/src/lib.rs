@@ -12,11 +12,10 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use gpui::{App, AppContext, WindowOptions};
-use session::{
-    Folders, FontFamiliesOfThePage, Session, Start, ThreadCount, Time, WorkOfLaidOutBooks,
-};
+use laid_out_book::ThreadCount;
+use session::{Folders, Session, Start, Time};
 
-use fonts::{Fonts, FontsOfThePage};
+use fonts::{FontFamilies, Fonts};
 use gpui_measurer::{GpuiMeasurer, WordWidths, shaper_of_a_worker, warm};
 
 pub use fonts::{font_families_of_the_system, load_fonts};
@@ -24,16 +23,16 @@ pub use reader_window::ReaderWindow;
 
 const LAID_OUT_BOOK_WORKERS: ThreadCount = ThreadCount(4);
 
-pub fn work_of_laid_out_books(threads: ThreadCount) -> WorkOfLaidOutBooks {
-    work_sharing(Arc::default(), threads)
+pub fn laid_out_book_resources(threads: ThreadCount) -> laid_out_book::Resources {
+    resources_sharing(Arc::default(), threads)
 }
 
-fn work_sharing(widths: Arc<WordWidths>, threads: ThreadCount) -> WorkOfLaidOutBooks {
-    WorkOfLaidOutBooks {
-        measurers: Arc::new(move |families: &FontFamiliesOfThePage| {
+fn resources_sharing(widths: Arc<WordWidths>, threads: ThreadCount) -> laid_out_book::Resources {
+    laid_out_book::Resources {
+        measurer_maker: Arc::new(move |font_families: &laid_out_book::FontFamilies| {
             Box::new(GpuiMeasurer::new(
                 shaper_of_a_worker(),
-                FontsOfThePage::of(families),
+                FontFamilies::of(font_families),
                 widths.clone(),
             ))
         }),
@@ -48,11 +47,17 @@ pub fn run(start: Start, folders: Folders) {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
         };
-        let work = work_of_laid_out_books(LAID_OUT_BOOK_WORKERS);
-        let session = Session::start(start, &folders, font_families_of_the_system(cx), work, now);
+        let resources = laid_out_book_resources(LAID_OUT_BOOK_WORKERS);
+        let session = Session::start(
+            start,
+            &folders,
+            font_families_of_the_system(cx),
+            resources,
+            now,
+        );
         let shaper_of_the_window = cx.text_system().clone();
-        let fonts_of_the_page = Fonts::of(&session.view().settings).of_the_page;
-        cx.background_spawn(async move { warm(shaper_of_the_window, fonts_of_the_page) })
+        let font_families = Fonts::of(&session.view().settings).page;
+        cx.background_spawn(async move { warm(shaper_of_the_window, font_families) })
             .detach();
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

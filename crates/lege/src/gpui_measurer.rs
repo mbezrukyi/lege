@@ -8,7 +8,7 @@ use gpui::{Font, Hsla, ShapedLine, SharedString, TextRun, TextSystem, WindowText
 use gpui_wgpu::CosmicTextSystem;
 use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_preceding_text_width};
 
-use crate::fonts::{FontsOfThePage, add_the_shipped_fonts_to};
+use crate::fonts::{FontFamilies, add_the_shipped_fonts_to};
 
 pub(crate) use word_widths::WordWidths;
 
@@ -26,9 +26,9 @@ pub(crate) struct LookOfAWord {
 }
 
 impl LookOfAWord {
-    pub(crate) fn of(style: TextStyle, fonts: &FontsOfThePage) -> LookOfAWord {
+    pub(crate) fn of(style: TextStyle, font_families: &FontFamilies) -> LookOfAWord {
         LookOfAWord {
-            font_family: font_family_of(style, fonts).clone(),
+            font_family: font_family_of(style, font_families).clone(),
             bits_of_the_size: style.size.0.to_bits(),
             is_italic: style.is_italic,
             is_bold: style.is_bold,
@@ -40,18 +40,18 @@ pub(crate) struct GpuiMeasurer {
     text_system: Arc<TextSystem>,
     text_system_that_remembers: RefCell<WindowTextSystem>,
     texts_shaped_since_it_forgot: Cell<usize>,
-    fonts: FontsOfThePage,
+    font_families: FontFamilies,
     widths: Arc<WordWidths>,
 }
 
 impl GpuiMeasurer {
     pub(crate) fn new(
         text_system: Arc<TextSystem>,
-        fonts: FontsOfThePage,
+        font_families: FontFamilies,
         widths: Arc<WordWidths>,
     ) -> GpuiMeasurer {
         GpuiMeasurer {
-            fonts,
+            font_families,
             text_system_that_remembers: RefCell::new(WindowTextSystem::new(text_system.clone())),
             texts_shaped_since_it_forgot: Cell::new(0),
             text_system,
@@ -67,7 +67,7 @@ impl GpuiMeasurer {
         }
         self.texts_shaped_since_it_forgot
             .set(self.texts_shaped_since_it_forgot.get() + 1);
-        let run = text_run(text, style, Hsla::default(), &self.fonts);
+        let run = text_run(text, style, Hsla::default(), &self.font_families);
         self.text_system_that_remembers.borrow().shape_line(
             SharedString::new(text),
             px(style.size.0),
@@ -79,7 +79,7 @@ impl GpuiMeasurer {
 
 impl Measurer for GpuiMeasurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
-        let look = LookOfAWord::of(style, &self.fonts);
+        let look = LookOfAWord::of(style, &self.font_families);
         self.widths.width_of(text, &look, || {
             Pixels(f32::from(self.shaped(text, style).width()))
         })
@@ -134,11 +134,11 @@ pub(crate) fn text_run(
     text: &str,
     style: TextStyle,
     color: Hsla,
-    fonts: &FontsOfThePage,
+    font_families: &FontFamilies,
 ) -> TextRun {
     TextRun {
         len: text.len(),
-        font: font_of(style, fonts),
+        font: font_of(style, font_families),
         color,
         background_color: None,
         underline: None,
@@ -146,15 +146,15 @@ pub(crate) fn text_run(
     }
 }
 
-fn font_family_of(style: TextStyle, fonts: &FontsOfThePage) -> &SharedString {
+fn font_family_of(style: TextStyle, font_families: &FontFamilies) -> &SharedString {
     match style.typeface {
-        Typeface::Reading => &fonts.reading,
-        Typeface::Code => &fonts.code,
+        Typeface::Reading => &font_families.reading,
+        Typeface::Code => &font_families.code,
     }
 }
 
-fn font_of(style: TextStyle, fonts: &FontsOfThePage) -> Font {
-    let mut font = font(font_family_of(style, fonts).clone());
+fn font_of(style: TextStyle, font_families: &FontFamilies) -> Font {
+    let mut font = font(font_family_of(style, font_families).clone());
     if style.is_bold {
         font = font.bold();
     }
@@ -172,8 +172,8 @@ pub(crate) fn shaper_of_a_worker() -> Arc<TextSystem> {
     Arc::new(shaper)
 }
 
-pub(crate) fn warm(shaper: Arc<TextSystem>, fonts: FontsOfThePage) {
-    let measurer = GpuiMeasurer::new(shaper, fonts, Arc::default());
+pub(crate) fn warm(shaper: Arc<TextSystem>, font_families: FontFamilies) {
+    let measurer = GpuiMeasurer::new(shaper, font_families, Arc::default());
     for style in styles_of_the_page(TEXT_SIZE_THAT_WARMS) {
         measurer.width_of(WORD_THAT_WARMS, style);
     }

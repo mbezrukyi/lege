@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use book::Book;
 use content::{CharacterCount, PictureHref};
-use laid_out_book::{Match, SharedPage};
+use laid_out_book::SharedPage;
+use laid_out_book::search::Match;
 
 use crate::config::Settings;
 use crate::link_labels::LinkLabel;

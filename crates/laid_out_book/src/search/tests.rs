@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use content::{BlockText, ChapterIndex, CharacterCount, Place};
 
-use super::{Match, Matches, SearchOfTheBook, SearchedText};
+use super::{BookSearch, Match, Matches, SearchedText};
 use crate::ChapterCount;
 
 const TIME_FOR_WAIT_TO_END: Duration = Duration::from_millis(20);
@@ -31,22 +31,22 @@ fn text_in_lowercase_finds_any_case() {
 }
 
 #[test]
-fn text_with_a_capital_finds_only_that_exact_case() {
+fn text_with_capital_finds_only_that_exact_case() {
     assert_eq!(starts_of("Arrow", "The Arrow and an arrow, ARROW"), [4]);
 }
 
 #[test]
-fn the_text_is_plain_and_no_regular_expression() {
+fn text_is_plain_and_no_regular_expression() {
     assert_eq!(starts_of("a.c", "abc a.c"), [4]);
 }
 
 #[test]
-fn a_match_counts_characters_and_not_bytes() {
+fn match_counts_characters_and_not_bytes() {
     assert_eq!(starts_of("sand", "caf\u{e9}s and sand"), [10]);
 }
 
 #[test]
-fn a_match_ends_where_the_text_ends() {
+fn match_ends_where_text_ends() {
     let texts = [BlockText {
         start: CharacterCount(100),
         text: "the quay".to_string(),
@@ -63,7 +63,7 @@ fn a_match_ends_where_the_text_ends() {
 }
 
 #[test]
-fn no_match_runs_from_one_block_into_the_next() {
+fn no_match_runs_from_one_block_into_next() {
     let texts = [
         BlockText {
             start: CharacterCount(0),
@@ -86,7 +86,7 @@ fn matches_do_not_overlap() {
 }
 
 #[test]
-fn an_empty_text_is_searched_for_nothing() {
+fn empty_text_is_searched_for_nothing() {
     assert_eq!(SearchedText::of(""), None);
 }
 
@@ -97,9 +97,9 @@ fn match_at(chapter: usize, start: usize) -> Match {
     }
 }
 
-fn matches_by_chapter(of_each_chapter: Vec<Vec<Match>>) -> Matches {
+fn matches_by_chapter(by_chapter: Vec<Vec<Match>>) -> Matches {
     Matches {
-        of_each_chapter: of_each_chapter.into_iter().map(Arc::from).collect(),
+        by_chapter: by_chapter.into_iter().map(Arc::from).collect(),
     }
 }
 
@@ -128,7 +128,7 @@ fn first_match_from_place_is_first_at_or_after_it() {
 }
 
 #[test]
-fn first_match_from_place_after_every_match_is_first_of_book() {
+fn first_match_from_place_after_every_match_is_first_in_book() {
     let matches = matches_in_first_and_last_chapter();
     assert_eq!(matches.first_from(place(2, 51)), Some(&match_at(0, 10)));
 }
@@ -141,7 +141,7 @@ fn search_with_no_match_has_no_first_match() {
 
 #[test]
 fn every_match_waits_for_chapter_in_work() {
-    let search = SearchOfTheBook::of(SearchedText::of("quay").unwrap(), ChapterCount(2));
+    let search = BookSearch::of(SearchedText::of("quay").unwrap(), ChapterCount(2));
     let in_work = search.take_chapter_to_search().unwrap();
     let other = search.take_chapter_to_search().unwrap();
     assert_eq!(search.take_chapter_to_search(), None);

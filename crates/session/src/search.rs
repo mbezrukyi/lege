@@ -1,5 +1,6 @@
 use content::Place;
-use laid_out_book::{Direction, LaidOutBook, Match, Matches, PageOfTheBook, SearchedText};
+use laid_out_book::search::{Match, Matches, SearchedText};
+use laid_out_book::{BookPage, Direction, LaidOutBook};
 
 use crate::jump_list::StepCount;
 use crate::visual_mode::VisualMode;
@@ -18,7 +19,7 @@ pub(crate) struct Step {
 #[derive(Clone, Copy)]
 pub(crate) enum Origin<'a> {
     Cursor(Place),
-    ShownPage(&'a PageOfTheBook),
+    ShownPage(&'a BookPage),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +58,7 @@ impl CurrentMatch {
         })
     }
 
-    fn starts_on(&self, page: &PageOfTheBook) -> bool {
+    fn starts_on(&self, page: &BookPage) -> bool {
         self.found.chapter == page.chapter && page.characters.contains(&self.found.characters.start)
     }
 }
@@ -121,11 +122,11 @@ impl Search {
         self.are_matches_marked = false;
     }
 
-    pub(crate) fn marked_on(&self, page: &PageOfTheBook) -> MarkedMatches<'_> {
+    pub(crate) fn marked_on(&self, page: &BookPage) -> MarkedMatches<'_> {
         if !self.are_matches_marked {
             return MarkedMatches::default();
         }
-        let in_chapter = self.matches.of_chapter(page.chapter);
+        let in_chapter = self.matches.in_chapter(page.chapter);
         let first =
             in_chapter.partition_point(|found| found.characters.end <= page.characters.start);
         let after_last =

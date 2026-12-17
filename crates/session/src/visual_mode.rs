@@ -1,10 +1,10 @@
 use std::ops::Range;
 
 use content::{ChapterIndex, CharacterCount, Place};
-use laid_out_book::{Direction, PageCount, PageOfTheBook, PointOfAWord};
+use laid_out_book::search::Match;
+use laid_out_book::{BookPage, Direction, PageCount, WordPoint};
 use layout::pages::{self, Page};
 
-use crate::Match;
 use crate::command::{
     Command, FULLSCREEN, LARGER_AND_SMALLER_TEXT, NEXT_AND_PREVIOUS_CHAPTER, PERCENT_OF_THE_BOOK,
     POSITION, SIGN_OF_A_COUNT, START_AND_END_OF_THE_BOOK, SWITCH_THE_THEME,
@@ -400,7 +400,7 @@ impl VisualMode {
 
     pub(crate) fn rest_on(
         &mut self,
-        shown: &PageOfTheBook,
+        shown: &BookPage,
         pages_of_the_chapter: &[Page],
     ) -> Option<CharacterCount> {
         let text = ShownText::of(pages_of_the_chapter);
@@ -538,9 +538,9 @@ impl Session {
     }
 
     fn half_the_lines_of_a_page(&self) -> usize {
-        self.settings_of_the_layout()
-            .map_or(1, |settings| {
-                pages::rows_on_page(settings.text_size, &settings.page) / 2
+        self.page_setup()
+            .map_or(1, |page_setup| {
+                pages::rows_on_page(page_setup.text_size, &page_setup.dimensions) / 2
             })
             .max(1)
     }
@@ -727,7 +727,7 @@ impl Session {
         };
         let character_under = |point: PointInTheWindow| {
             let word = shown.page.word_nearest_to(point.left, point.top)?.clone();
-            open_book.laid_out_book.character_under(&PointOfAWord {
+            open_book.laid_out_book.character_under(&WordPoint {
                 word,
                 left: point.left,
             })

@@ -25,7 +25,7 @@ impl ShapedWords {
         fonts: &Fonts,
         shape: impl FnOnce() -> Arc<LineLayout>,
     ) -> Arc<LineLayout> {
-        let look = LookOfAWord::of(style, &fonts.of_the_page);
+        let look = LookOfAWord::of(style, &fonts.page);
         if let Some(shaped) = self
             .words_of_each_look
             .get(&look)

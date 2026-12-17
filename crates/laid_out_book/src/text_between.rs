@@ -5,40 +5,40 @@ use content::{Chapter, ChapterIndex, CharacterCount, Place};
 
 const BREAK_BETWEEN_BLOCKS: &str = "\n";
 
-pub(crate) struct ContentOfAChapter {
+pub(crate) struct ChapterContent {
     pub(crate) chapter: ChapterIndex,
     pub(crate) content: Arc<Chapter>,
 }
 
-pub(crate) fn text_between(places: &Range<Place>, contents: &[ContentOfAChapter]) -> String {
-    let texts_of_the_blocks: Vec<String> = contents
+pub(crate) fn text_between(places: &Range<Place>, contents: &[ChapterContent]) -> String {
+    let block_texts: Vec<String> = contents
         .iter()
-        .flat_map(|of_a_chapter| {
-            let first = if of_a_chapter.chapter == places.start.chapter {
+        .flat_map(|chapter_content| {
+            let first = if chapter_content.chapter == places.start.chapter {
                 places.start.distance_from_chapter_start
             } else {
                 CharacterCount(0)
             };
-            let after_the_last = if of_a_chapter.chapter == places.end.chapter {
+            let after_last = if chapter_content.chapter == places.end.chapter {
                 places.end.distance_from_chapter_start
             } else {
                 CharacterCount(usize::MAX)
             };
-            of_a_chapter
+            chapter_content
                 .content
                 .block_texts()
                 .into_iter()
                 .map(move |block| {
-                    let first_in_the_block = first.max(block.start);
+                    let first_in_block = first.max(block.start);
                     block
                         .text
                         .chars()
-                        .skip(first_in_the_block.0 - block.start.0)
-                        .take(after_the_last.0.saturating_sub(first_in_the_block.0))
+                        .skip(first_in_block.0 - block.start.0)
+                        .take(after_last.0.saturating_sub(first_in_block.0))
                         .collect::<String>()
                 })
         })
         .filter(|text| !text.is_empty())
         .collect();
-    texts_of_the_blocks.join(BREAK_BETWEEN_BLOCKS)
+    block_texts.join(BREAK_BETWEEN_BLOCKS)
 }

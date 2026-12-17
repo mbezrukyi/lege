@@ -1,44 +1,44 @@
 use std::sync::Arc;
 use std::thread;
 
-use crate::held_chapters::Piece;
+use crate::chapters::Work;
 use crate::{Shared, ThreadCount};
 
-const NAME_OF_A_WORKER_THREAD: &str = "laid-out book";
+const THREAD_NAME: &str = "laid-out book";
 
 pub(crate) fn start(shared: &Arc<Shared>, ThreadCount(count): ThreadCount) {
     for _ in 0..count {
         let shared = shared.clone();
         let started = thread::Builder::new()
-            .name(NAME_OF_A_WORKER_THREAD.to_string())
-            .spawn(move || work_until_the_book_is_closed(&shared));
+            .name(THREAD_NAME.to_string())
+            .spawn(move || work_until_book_is_closed(&shared));
         if let Err(error) = started {
             eprintln!("lege: a thread for the layout did not start: {error}");
         }
     }
 }
 
-fn work_until_the_book_is_closed(shared: &Shared) {
-    let mut measurer = None;
-    while let Some(piece) = next_piece(shared) {
-        match piece {
-            Piece::LayOut(to_lay_out) => shared.lay_out(to_lay_out, &mut measurer),
-            Piece::Search(to_search) => shared.search_chapter(&to_search.search, to_search.chapter),
-            Piece::Drop(out_of_date) => drop(out_of_date),
-            Piece::Read(chapter) => drop(shared.read(chapter)),
+fn work_until_book_is_closed(shared: &Shared) {
+    let mut thread_measurer = None;
+    while let Some(work) = next_work(shared) {
+        match work {
+            Work::LayOut(to_lay_out) => shared.lay_out(to_lay_out, &mut thread_measurer),
+            Work::Search(to_search) => shared.search_chapter(&to_search.search, to_search.chapter),
+            Work::Drop(out_of_date) => drop(out_of_date),
+            Work::Read(chapter) => drop(shared.read(chapter)),
         }
     }
 }
 
-fn next_piece(shared: &Shared) -> Option<Piece> {
-    let mut held_chapters = shared.held_chapters();
+fn next_work(shared: &Shared) -> Option<Work> {
+    let mut chapters = shared.chapters();
     loop {
-        if held_chapters.is_closed() {
+        if chapters.is_closed() {
             return None;
         }
-        if let Some(piece) = held_chapters.take_the_next_piece_of_work() {
-            return Some(piece);
+        if let Some(work) = chapters.take_next_work() {
+            return Some(work);
         }
-        held_chapters = shared.wait_for_work(held_chapters);
+        chapters = shared.wait_for_work(chapters);
     }
 }

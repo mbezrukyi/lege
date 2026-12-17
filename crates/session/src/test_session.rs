@@ -9,13 +9,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use content::{CharacterCount, Place};
+use laid_out_book::ThreadCount;
 use layout::{FixedWidthMeasurer, Pixels};
 
 use crate::saved_state::{SavedBook, SavedState};
 use crate::{
     Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel, NotchCount,
-    PointInTheWindow, PressCount, Response, Session, Start, ThreadCount, Time, View,
-    WheelDirection, WindowSize, WorkOfLaidOutBooks, command_box,
+    PointInTheWindow, PressCount, Response, Session, Start, Time, View, WheelDirection, WindowSize,
+    command_box,
 };
 
 const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
@@ -47,9 +48,9 @@ pub(crate) fn time_of_the_test() -> Time {
     }
 }
 
-pub(crate) fn work_on_one_thread() -> WorkOfLaidOutBooks {
-    WorkOfLaidOutBooks {
-        measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
+pub(crate) fn one_thread_resources() -> laid_out_book::Resources {
+    laid_out_book::Resources {
+        measurer_maker: Arc::new(|_| Box::new(FixedWidthMeasurer)),
         threads: NO_WORKER,
     }
 }
@@ -105,7 +106,7 @@ impl TestSession {
                 start.clone(),
                 &folders,
                 FontFamiliesOfTheSystem(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
-                work_on_one_thread(),
+                one_thread_resources(),
                 now,
             ),
             start,

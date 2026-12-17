@@ -12,13 +12,13 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ParentElement, Render, ScrollDelta, ScrollEvent, SharedString,
     Size, Styled, Task, TextAlign, TextRun, Window, canvas, div, fill, font, point, px, rems, size,
 };
+use laid_out_book::search::Match;
 use layout::highlights::{self, Highlight};
 use layout::pages::{Line, Page, Word};
 use layout::{Pixels, Tone};
 use session::{
-    Event, Key, KeyHeldWithTheWheel, KeyHint, LinkLabel, Match, NotchCount, Pictures,
-    PointInTheWindow, PressCount, Session, Time, View, ViewChange, WheelDirection, WindowSize,
-    command_box,
+    Event, Key, KeyHeldWithTheWheel, KeyHint, LinkLabel, NotchCount, Pictures, PointInTheWindow,
+    PressCount, Session, Time, View, ViewChange, WheelDirection, WindowSize, command_box,
 };
 
 use crate::boxes::box_over_the_dimmed_page;
@@ -570,11 +570,8 @@ impl PageHighlights {
         if matches_on_the_page.is_empty() && selection.is_none() && cursor.is_none() {
             return highlights;
         }
-        let measurer = GpuiMeasurer::new(
-            cx.text_system().clone(),
-            fonts.of_the_page.clone(),
-            Arc::default(),
-        );
+        let measurer =
+            GpuiMeasurer::new(cx.text_system().clone(), fonts.page.clone(), Arc::default());
         if let Some(selection) = selection {
             highlights.of_the_selection = highlights::highlights_of(page, selection, &measurer);
         }
@@ -739,7 +736,7 @@ fn baseline_of_the_text(
             LETTER_THAT_MEASURES_A_LINE,
             style,
             Hsla::default(),
-            &fonts.of_the_page,
+            &fonts.page,
         )],
         None,
     );
@@ -762,11 +759,7 @@ fn paint_underlines_of_the_links(
         return;
     }
     let Look { colours, fonts } = look;
-    let measurer = GpuiMeasurer::new(
-        cx.text_system().clone(),
-        fonts.of_the_page.clone(),
-        Arc::default(),
-    );
+    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.page.clone(), Arc::default());
     let colour_of_the_ground = |_: Tone| Hsla::from(colours.ground);
     for link in &page.links {
         for highlight in highlights::highlights_of(page, &link.characters, &measurer) {
@@ -835,11 +828,7 @@ fn paint_links_with_their_labels(
     cx: &mut gpui::App,
 ) {
     let Look { colours, fonts } = look;
-    let measurer = GpuiMeasurer::new(
-        cx.text_system().clone(),
-        fonts.of_the_page.clone(),
-        Arc::default(),
-    );
+    let measurer = GpuiMeasurer::new(cx.text_system().clone(), fonts.page.clone(), Arc::default());
     let colour_of_the_tone = |tone: Tone| colours.color_of(tone);
     let highlights_by_link: Vec<Vec<Highlight>> = link_labels
         .iter()
@@ -930,7 +919,7 @@ fn paint_line(
 ) {
     for word in &line.words {
         let shaped = shaped_words.shaped(&word.text, word.style, fonts, || {
-            let run = text_run(&word.text, word.style, Hsla::default(), &fonts.of_the_page);
+            let run = text_run(&word.text, word.style, Hsla::default(), &fonts.page);
             window.text_system().layout_line(
                 SharedString::new(word.text.as_str()),
                 px(word.style.size.0),

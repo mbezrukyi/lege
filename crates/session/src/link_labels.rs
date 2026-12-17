@@ -143,7 +143,7 @@ impl Session {
         let Some(open_book) = &self.open_book else {
             return RequestsToTheWindow::default();
         };
-        match open_book.laid_out_book.place_of_anchor(chapter, &anchor) {
+        match open_book.laid_out_book.anchor_place(chapter, &anchor) {
             Some(place) => self.jump_to_place(place),
             None => {
                 self.show_that_the_link_has_no_target();

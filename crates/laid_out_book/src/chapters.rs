@@ -4,15 +4,15 @@ use std::sync::{Arc, OnceLock};
 use content::{Chapter, ChapterIndex, CharacterCount, Place};
 use layout::pages::{self, Page};
 
-use crate::search::{SearchOfTheBook, SearchedText};
-use crate::{ChapterCount, Direction, FontFamiliesOfThePage, PageCount, SettingsOfTheLayout};
+use crate::search::{BookSearch, SearchedText};
+use crate::{ChapterCount, Direction, FontFamilies, PageCount, PageSetup};
 
 pub(crate) struct NotLaidOutYet {
     pub(crate) chapter: ChapterIndex,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NumberOfTheSettings(u64);
+pub(crate) struct SetupNumber(u64);
 
 pub(crate) type ContentIfItCanBeRead = OnceLock<Option<Arc<Chapter>>>;
 
@@ -22,53 +22,53 @@ enum Pages {
     LaidOut(Arc<[Page]>),
 }
 
-struct HeldChapter {
+struct ChapterState {
     content: Arc<ContentIfItCanBeRead>,
     is_reading_given_out: bool,
     pages: Pages,
 }
 
-pub(crate) struct PageInItsChapter {
+pub(crate) struct ChapterPage {
     pub(crate) chapter: ChapterIndex,
-    pub(crate) pages_of_the_chapter: Arc<[Page]>,
-    pub(crate) index_in_the_chapter: usize,
+    pub(crate) pages: Arc<[Page]>,
+    pub(crate) index: usize,
 }
 
-impl PageInItsChapter {
+impl ChapterPage {
     pub(crate) fn start(&self) -> CharacterCount {
-        self.pages_of_the_chapter
-            .get(self.index_in_the_chapter)
+        self.pages
+            .get(self.index)
             .map_or(CharacterCount(0), |page| page.start)
     }
 
     fn last_index(&self) -> usize {
-        self.pages_of_the_chapter.len().saturating_sub(1)
+        self.pages.len().saturating_sub(1)
     }
 }
 
 pub(crate) struct ChapterToLayOut {
     pub(crate) chapter: ChapterIndex,
-    pub(crate) settings: SettingsOfTheLayout,
-    pub(crate) number_of_the_settings: NumberOfTheSettings,
+    pub(crate) setup: PageSetup,
+    pub(crate) setup_number: SetupNumber,
 }
 
 pub(crate) struct ChapterToSearch {
-    pub(crate) search: Arc<SearchOfTheBook>,
+    pub(crate) search: Arc<BookSearch>,
     pub(crate) chapter: ChapterIndex,
 }
 
 #[derive(Default)]
 pub(crate) struct OutOfDate {
-    pages_of_chapters: Vec<Pages>,
+    chapter_pages: Vec<Pages>,
 }
 
 impl OutOfDate {
     fn is_empty(&self) -> bool {
-        self.pages_of_chapters.is_empty()
+        self.chapter_pages.is_empty()
     }
 }
 
-pub(crate) enum Piece {
+pub(crate) enum Work {
     LayOut(ChapterToLayOut),
     Search(ChapterToSearch),
     Drop(OutOfDate),
@@ -78,32 +78,32 @@ pub(crate) enum Piece {
 pub(crate) enum AskedChapter {
     ToLayOut(ChapterToLayOut),
     InWork,
-    WithNoSettings,
+    WithNoSetup,
 }
 
 pub(crate) struct LaidOutChapter {
     pub(crate) chapter: ChapterIndex,
-    pub(crate) number_of_the_settings: NumberOfTheSettings,
+    pub(crate) setup_number: SetupNumber,
     pub(crate) pages: Vec<Page>,
 }
 
-pub(crate) struct HeldChapters {
-    settings: Option<SettingsOfTheLayout>,
-    number_of_the_settings: NumberOfTheSettings,
-    chapters: Vec<HeldChapter>,
+pub(crate) struct Chapters {
+    setup: Option<PageSetup>,
+    setup_number: SetupNumber,
+    chapters: Vec<ChapterState>,
     out_of_date: OutOfDate,
     chapter_asked_for: ChapterIndex,
-    search: Option<Arc<SearchOfTheBook>>,
+    search: Option<Arc<BookSearch>>,
     is_closed: bool,
 }
 
-impl HeldChapters {
-    pub(crate) fn of_chapters(chapter_count: usize) -> HeldChapters {
-        HeldChapters {
-            settings: None,
-            number_of_the_settings: NumberOfTheSettings(0),
+impl Chapters {
+    pub(crate) fn new(chapter_count: usize) -> Chapters {
+        Chapters {
+            setup: None,
+            setup_number: SetupNumber(0),
             chapters: (0..chapter_count)
-                .map(|_| HeldChapter {
+                .map(|_| ChapterState {
                     content: Arc::new(OnceLock::new()),
                     is_reading_given_out: false,
                     pages: Pages::NotLaidOut,
@@ -116,31 +116,31 @@ impl HeldChapters {
         }
     }
 
-    pub(crate) fn lay_out_for(&mut self, settings: SettingsOfTheLayout) {
-        if self.settings.as_ref() == Some(&settings) {
+    pub(crate) fn lay_out_for(&mut self, setup: PageSetup) {
+        if self.setup.as_ref() == Some(&setup) {
             return;
         }
-        self.settings = Some(settings);
-        self.number_of_the_settings = NumberOfTheSettings(self.number_of_the_settings.0 + 1);
+        self.setup = Some(setup);
+        self.setup_number = SetupNumber(self.setup_number.0 + 1);
         let pages_before = self
             .chapters
             .iter_mut()
             .map(|chapter| mem::replace(&mut chapter.pages, Pages::NotLaidOut))
             .filter(|pages| matches!(pages, Pages::LaidOut(_)));
-        self.out_of_date.pages_of_chapters.extend(pages_before);
+        self.out_of_date.chapter_pages.extend(pages_before);
     }
 
-    pub(crate) fn fonts(&self) -> Option<FontFamiliesOfThePage> {
-        Some(self.settings.as_ref()?.fonts.clone())
+    pub(crate) fn font_families(&self) -> Option<FontFamilies> {
+        Some(self.setup.as_ref()?.font_families.clone())
     }
 
-    pub(crate) fn start_search(&mut self, text: SearchedText) -> Arc<SearchOfTheBook> {
-        let search = Arc::new(SearchOfTheBook::of(text, ChapterCount(self.chapters.len())));
+    pub(crate) fn start_search(&mut self, text: SearchedText) -> Arc<BookSearch> {
+        let search = Arc::new(BookSearch::of(text, ChapterCount(self.chapters.len())));
         self.search = Some(search.clone());
         search
     }
 
-    pub(crate) fn end_search(&mut self, search: &Arc<SearchOfTheBook>) {
+    pub(crate) fn end_search(&mut self, search: &Arc<BookSearch>) {
         if self
             .search
             .as_ref()
@@ -163,7 +163,7 @@ impl HeldChapters {
     }
 
     fn next_chapter_to_lay_out(&self) -> Option<usize> {
-        self.settings.as_ref()?;
+        self.setup.as_ref()?;
         let asked_for = self.chapter_asked_for.0;
         match self.chapters.get(asked_for).map(|chapter| &chapter.pages) {
             Some(Pages::NotLaidOut) => return Some(asked_for),
@@ -185,25 +185,25 @@ impl HeldChapters {
             })
     }
 
-    pub(crate) fn take_the_next_piece_of_work(&mut self) -> Option<Piece> {
-        let does_the_chapter_asked_for_wait =
+    pub(crate) fn take_next_work(&mut self) -> Option<Work> {
+        let does_chapter_asked_for_wait =
             self.next_chapter_to_lay_out() == Some(self.chapter_asked_for.0);
-        if !does_the_chapter_asked_for_wait {
-            if let Some(to_search) = self.take_the_next_chapter_to_search() {
-                return Some(Piece::Search(to_search));
+        if !does_chapter_asked_for_wait {
+            if let Some(to_search) = self.take_next_chapter_to_search() {
+                return Some(Work::Search(to_search));
             }
             if !self.out_of_date.is_empty() {
-                return Some(Piece::Drop(mem::take(&mut self.out_of_date)));
+                return Some(Work::Drop(mem::take(&mut self.out_of_date)));
             }
             if let Some(to_read) = self.take_chapter_to_read() {
-                return Some(Piece::Read(to_read));
+                return Some(Work::Read(to_read));
             }
         }
         let chapter = self.next_chapter_to_lay_out()?;
-        self.take_chapter_to_lay_out(chapter).map(Piece::LayOut)
+        self.take_chapter_to_lay_out(chapter).map(Work::LayOut)
     }
 
-    fn take_the_next_chapter_to_search(&mut self) -> Option<ChapterToSearch> {
+    fn take_next_chapter_to_search(&mut self) -> Option<ChapterToSearch> {
         let search = self.search.as_ref()?;
         let chapter = search.take_chapter_to_search()?;
         Some(ChapterToSearch {
@@ -213,27 +213,27 @@ impl HeldChapters {
     }
 
     pub(crate) fn take_chapter_to_read(&mut self) -> Option<ChapterIndex> {
-        let (index, held) = self
+        let (index, state) = self
             .chapters
             .iter_mut()
             .enumerate()
-            .find(|(_, held)| !held.is_reading_given_out && held.content.get().is_none())?;
-        held.is_reading_given_out = true;
+            .find(|(_, state)| !state.is_reading_given_out && state.content.get().is_none())?;
+        state.is_reading_given_out = true;
         Some(ChapterIndex(index))
     }
 
     fn take_chapter_to_lay_out(&mut self, chapter: usize) -> Option<ChapterToLayOut> {
-        let settings = self.settings.clone()?;
-        let held = self.chapters.get_mut(chapter)?;
-        if !matches!(held.pages, Pages::NotLaidOut) {
+        let setup = self.setup.clone()?;
+        let state = self.chapters.get_mut(chapter)?;
+        if !matches!(state.pages, Pages::NotLaidOut) {
             return None;
         }
-        held.pages = Pages::InWork;
-        held.is_reading_given_out = true;
+        state.pages = Pages::InWork;
+        state.is_reading_given_out = true;
         Some(ChapterToLayOut {
             chapter: ChapterIndex(chapter),
-            settings,
-            number_of_the_settings: self.number_of_the_settings,
+            setup,
+            setup_number: self.setup_number,
         })
     }
 
@@ -241,8 +241,8 @@ impl HeldChapters {
         &mut self,
         NotLaidOutYet { chapter }: NotLaidOutYet,
     ) -> AskedChapter {
-        if self.settings.is_none() {
-            return AskedChapter::WithNoSettings;
+        if self.setup.is_none() {
+            return AskedChapter::WithNoSetup;
         }
         self.chapter_asked_for = chapter;
         match self.take_chapter_to_lay_out(chapter.0) {
@@ -252,13 +252,13 @@ impl HeldChapters {
     }
 
     pub(crate) fn hold(&mut self, laid_out: LaidOutChapter) -> Result<(), LaidOutChapter> {
-        if laid_out.number_of_the_settings != self.number_of_the_settings {
+        if laid_out.setup_number != self.setup_number {
             return Err(laid_out);
         }
-        let Some(held) = self.chapters.get_mut(laid_out.chapter.0) else {
+        let Some(state) = self.chapters.get_mut(laid_out.chapter.0) else {
             return Err(laid_out);
         };
-        held.pages = Pages::LaidOut(laid_out.pages.into());
+        state.pages = Pages::LaidOut(laid_out.pages.into());
         Ok(())
     }
 
@@ -270,74 +270,61 @@ impl HeldChapters {
     pub(crate) fn is_laid_out(&self, chapter: ChapterIndex) -> bool {
         self.chapters
             .get(chapter.0)
-            .is_some_and(|held| matches!(held.pages, Pages::LaidOut(_)))
+            .is_some_and(|state| matches!(state.pages, Pages::LaidOut(_)))
     }
 
     pub(crate) fn pages_of(&self, chapter: ChapterIndex) -> Result<Arc<[Page]>, NotLaidOutYet> {
-        match self.chapters.get(chapter.0).map(|held| &held.pages) {
+        match self.chapters.get(chapter.0).map(|state| &state.pages) {
             Some(Pages::LaidOut(pages)) => Ok(pages.clone()),
             Some(Pages::NotLaidOut | Pages::InWork) => Err(NotLaidOutYet { chapter }),
             None => Ok(Arc::from([])),
         }
     }
 
-    fn page_of_the_next_chapter_that_shows_something(
+    fn page_in_next_non_empty_chapter(
         &self,
         chapter: ChapterIndex,
         direction: Direction,
-    ) -> Result<Option<PageInItsChapter>, NotLaidOutYet> {
-        let chapters_in_the_direction: Box<dyn Iterator<Item = usize>> = match direction {
+    ) -> Result<Option<ChapterPage>, NotLaidOutYet> {
+        let chapters_in_direction: Box<dyn Iterator<Item = usize>> = match direction {
             Direction::Forward => Box::new(chapter.0 + 1..self.chapters.len()),
             Direction::Back => Box::new((0..chapter.0.min(self.chapters.len())).rev()),
         };
-        for index in chapters_in_the_direction {
+        for index in chapters_in_direction {
             let chapter = ChapterIndex(index);
-            let pages_of_the_chapter = self.pages_of(chapter)?;
-            if pages_of_the_chapter.is_empty() {
+            let chapter_pages = self.pages_of(chapter)?;
+            if chapter_pages.is_empty() {
                 continue;
             }
-            let mut page = PageInItsChapter {
+            let mut page = ChapterPage {
                 chapter,
-                pages_of_the_chapter,
-                index_in_the_chapter: 0,
+                pages: chapter_pages,
+                index: 0,
             };
             if direction == Direction::Back {
-                page.index_in_the_chapter = page.last_index();
+                page.index = page.last_index();
             }
             return Ok(Some(page));
         }
         Ok(None)
     }
 
-    pub(crate) fn page_holding(
-        &self,
-        place: Place,
-    ) -> Result<Option<PageInItsChapter>, NotLaidOutYet> {
-        let after_the_last_chapter = ChapterIndex(self.chapters.len());
-        if place.chapter >= after_the_last_chapter {
-            return self.page_of_the_next_chapter_that_shows_something(
-                after_the_last_chapter,
-                Direction::Back,
-            );
+    pub(crate) fn page_holding(&self, place: Place) -> Result<Option<ChapterPage>, NotLaidOutYet> {
+        let after_last_chapter = ChapterIndex(self.chapters.len());
+        if place.chapter >= after_last_chapter {
+            return self.page_in_next_non_empty_chapter(after_last_chapter, Direction::Back);
         }
-        let pages_of_the_chapter = self.pages_of(place.chapter)?;
-        if !pages_of_the_chapter.is_empty() {
-            return Ok(Some(PageInItsChapter {
+        let chapter_pages = self.pages_of(place.chapter)?;
+        if !chapter_pages.is_empty() {
+            return Ok(Some(ChapterPage {
                 chapter: place.chapter,
-                index_in_the_chapter: pages::page_holding(
-                    &pages_of_the_chapter,
-                    place.distance_from_chapter_start,
-                ),
-                pages_of_the_chapter,
+                index: pages::page_holding(&chapter_pages, place.distance_from_chapter_start),
+                pages: chapter_pages,
             }));
         }
-        match self
-            .page_of_the_next_chapter_that_shows_something(place.chapter, Direction::Forward)?
-        {
+        match self.page_in_next_non_empty_chapter(place.chapter, Direction::Forward)? {
             Some(page) => Ok(Some(page)),
-            None => {
-                self.page_of_the_next_chapter_that_shows_something(place.chapter, Direction::Back)
-            }
+            None => self.page_in_next_non_empty_chapter(place.chapter, Direction::Back),
         }
     }
 
@@ -352,24 +339,24 @@ impl HeldChapters {
         };
         let mut pages_left = pages;
         loop {
-            let pages_left_in_the_chapter = match direction {
-                Direction::Forward => page.last_index() - page.index_in_the_chapter,
-                Direction::Back => page.index_in_the_chapter,
+            let pages_left_in_chapter = match direction {
+                Direction::Forward => page.last_index() - page.index,
+                Direction::Back => page.index,
             };
-            if pages_left <= pages_left_in_the_chapter {
+            if pages_left <= pages_left_in_chapter {
                 match direction {
-                    Direction::Forward => page.index_in_the_chapter += pages_left,
-                    Direction::Back => page.index_in_the_chapter -= pages_left,
+                    Direction::Forward => page.index += pages_left,
+                    Direction::Back => page.index -= pages_left,
                 }
                 break;
             }
-            match self.page_of_the_next_chapter_that_shows_something(page.chapter, direction)? {
-                Some(page_of_the_next_chapter) => {
-                    pages_left -= pages_left_in_the_chapter + 1;
-                    page = page_of_the_next_chapter;
+            match self.page_in_next_non_empty_chapter(page.chapter, direction)? {
+                Some(page_in_next_chapter) => {
+                    pages_left -= pages_left_in_chapter + 1;
+                    page = page_in_next_chapter;
                 }
                 None => {
-                    page.index_in_the_chapter = match direction {
+                    page.index = match direction {
                         Direction::Forward => page.last_index(),
                         Direction::Back => 0,
                     };
@@ -389,23 +376,19 @@ impl HeldChapters {
         ChapterCount(chapters): ChapterCount,
         direction: Direction,
     ) -> Result<Place, NotLaidOutYet> {
-        let mut first_page_of_the_chapter_reached = None;
+        let mut reached_page = None;
         let mut chapter = place.chapter;
         for _ in 0..chapters {
-            let Some(mut page) =
-                self.page_of_the_next_chapter_that_shows_something(chapter, direction)?
-            else {
+            let Some(mut page) = self.page_in_next_non_empty_chapter(chapter, direction)? else {
                 break;
             };
-            page.index_in_the_chapter = 0;
+            page.index = 0;
             chapter = page.chapter;
-            first_page_of_the_chapter_reached = Some(page);
+            reached_page = Some(page);
         }
-        Ok(
-            first_page_of_the_chapter_reached.map_or(place, |page| Place {
-                chapter: page.chapter,
-                distance_from_chapter_start: page.start(),
-            }),
-        )
+        Ok(reached_page.map_or(place, |page| Place {
+            chapter: page.chapter,
+            distance_from_chapter_start: page.start(),
+        }))
     }
 }

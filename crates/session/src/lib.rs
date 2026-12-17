@@ -31,9 +31,6 @@ use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
 
 pub use content::WebAddress;
-pub use laid_out_book::{
-    FontFamiliesOfThePage, Match, SharedPage, ThreadCount, WorkOfLaidOutBooks,
-};
 use layout::Pixels;
 
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
@@ -178,7 +175,7 @@ pub struct Session {
     mouse: Mouse,
     pending_keys: PendingKeys,
     window_size: Option<WindowSize>,
-    work_of_laid_out_books: WorkOfLaidOutBooks,
+    laid_out_book_resources: laid_out_book::Resources,
     text_size: Pixels,
     theme: Theme,
     config: Config,
@@ -190,7 +187,7 @@ impl Session {
         start: Start,
         folders: &Folders,
         font_families: FontFamiliesOfTheSystem,
-        work_of_laid_out_books: WorkOfLaidOutBooks,
+        laid_out_book_resources: laid_out_book::Resources,
         now: Time,
     ) -> Session {
         let saved_state = SavedState::in_folder(&folders.data);
@@ -207,7 +204,7 @@ impl Session {
             mouse: Mouse::default(),
             pending_keys: PendingKeys::default(),
             window_size: None,
-            work_of_laid_out_books,
+            laid_out_book_resources,
             text_size: for_all_books.text_size,
             theme: for_all_books.theme,
             config,

@@ -1,5 +1,5 @@
 use content::{ChapterIndex, CharacterCount, Place};
-use laid_out_book::{ChapterCount, Direction, LaidOutBook, PageCount, PageOfTheBook};
+use laid_out_book::{BookPage, ChapterCount, Direction, LaidOutBook, PageCount};
 use layout::Pixels;
 
 use crate::jump_list::{JumpList, StepCount};
@@ -55,7 +55,7 @@ impl Session {
             .open_book
             .as_ref()
             .and_then(|open_book| open_book.shown.as_ref())
-            .map(PageOfTheBook::start);
+            .map(BookPage::start);
         match start_of_the_shown_page {
             Some(from) => self.turn_from(from, pages, direction),
             None => RequestsToTheWindow::default(),
@@ -188,7 +188,7 @@ impl Session {
             open_book
                 .shown
                 .as_ref()
-                .map_or(open_book.place, PageOfTheBook::start),
+                .map_or(open_book.place, BookPage::start),
         )
     }
 
@@ -230,7 +230,7 @@ impl Session {
         RequestsToTheWindow::default()
     }
 
-    pub(crate) fn show(&mut self, page: PageOfTheBook, asked: AskedPage) {
+    pub(crate) fn show(&mut self, page: BookPage, asked: AskedPage) {
         let Some(open_book) = &mut self.open_book else {
             return;
         };

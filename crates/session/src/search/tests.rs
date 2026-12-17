@@ -2,23 +2,22 @@ use std::sync::Arc;
 
 use book::Book;
 use content::{ChapterIndex, CharacterCount, Place};
-use laid_out_book::{Direction, LaidOutBook, PageOfTheBook, SearchedText, SettingsOfTheLayout};
+use laid_out_book::search::SearchedText;
+use laid_out_book::{BookPage, Direction, FontFamilies, LaidOutBook, PageSetup};
 use layout::{CharacterWidths, LineHeights, Pixels, pages};
 
 use super::{MarkedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
-use crate::test_session::{TestSession, WINDOW, test_book, test_folder, work_on_one_thread};
-use crate::{
-    Event, FontFamiliesOfThePage, Key, KeyHeldWithTheWheel, Start, WheelDirection, WindowSize,
-};
+use crate::test_session::{TestSession, WINDOW, one_thread_resources, test_book, test_folder};
+use crate::{Event, Key, KeyHeldWithTheWheel, Start, WheelDirection, WindowSize};
 
 const TEXT_WITH_MATCH_IN_FIRST_TWO_CHAPTERS: &str = "Paragraph 14 of the";
 
 fn laid_out_book() -> LaidOutBook {
     let book = Book::open(&test_book::zipped("three-chapters")).unwrap();
-    let laid_out_book = LaidOutBook::of(Arc::new(book), &work_on_one_thread());
-    laid_out_book.lay_out_for(SettingsOfTheLayout {
-        page: pages::Dimensions {
+    let laid_out_book = LaidOutBook::of(Arc::new(book), &one_thread_resources());
+    laid_out_book.lay_out_for(PageSetup {
+        dimensions: pages::Dimensions {
             window_width: WINDOW.width,
             window_height: WINDOW.height,
             line_spacing: 1.5,
@@ -26,7 +25,7 @@ fn laid_out_book() -> LaidOutBook {
         },
         text_size: Pixels(18.0),
         column_width: CharacterWidths(66),
-        fonts: FontFamiliesOfThePage {
+        font_families: FontFamilies {
             reading: "A Reading Font".to_string(),
             code: "A Code Font".to_string(),
         },
@@ -46,7 +45,7 @@ fn started(text: &str, from: Place, laid_out_book: &LaidOutBook) -> Option<Searc
     Search::start(&searched_text, text, from, laid_out_book)
 }
 
-fn page_holding(place: Place, laid_out_book: &LaidOutBook) -> PageOfTheBook {
+fn page_holding(place: Place, laid_out_book: &LaidOutBook) -> BookPage {
     let Ok(page) = laid_out_book.page_holding(place) else {
         panic!("every chapter of the test book is empty");
     };

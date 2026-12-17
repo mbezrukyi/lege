@@ -11,10 +11,11 @@ use gpui::{
     WindowHandle, point, px, size,
 };
 use image::RgbaImage;
+use laid_out_book::ThreadCount;
 use lege::ReaderWindow;
 use session::{
-    BookStrip, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, Start, StateMark, Theme,
-    ThreadCount, Time, boxes, command_box,
+    BookStrip, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, Start, StateMark, Theme, Time,
+    boxes, command_box,
 };
 
 use crate::{test_book, test_folder};
@@ -86,8 +87,8 @@ impl TestReader {
             wall_clock: SystemTime::now(),
         };
         let font_families = cx.update(|cx| lege::font_families_of_the_system(cx));
-        let work = lege::work_of_laid_out_books(NO_WORKER);
-        let session = Session::start(start.clone(), &folders, font_families, work, now);
+        let resources = lege::laid_out_book_resources(NO_WORKER);
+        let session = Session::start(start.clone(), &folders, font_families, resources, now);
         let window = cx
             .open_window(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), |window, cx| {
                 cx.new(|cx| ReaderWindow::new(session, window, cx))

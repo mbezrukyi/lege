@@ -4,7 +4,7 @@ use gpui::SharedString;
 use layout::{Pixels, TextStyle};
 
 use super::{Bytes, LARGEST_SIZE, WordWidths, size_of};
-use crate::fonts::FontsOfThePage;
+use crate::fonts::FontFamilies;
 use crate::gpui_measurer::LookOfAWord;
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
@@ -31,11 +31,11 @@ impl CountedMeasuring {
 }
 
 fn look_in(text_size: Pixels) -> LookOfAWord {
-    let fonts = FontsOfThePage {
+    let font_families = FontFamilies {
         reading: SharedString::new("Literata"),
         code: SharedString::new("JetBrains Mono"),
     };
-    LookOfAWord::of(TextStyle::reading(text_size), &fonts)
+    LookOfAWord::of(TextStyle::reading(text_size), &font_families)
 }
 
 fn numbered_word(number: usize) -> String {

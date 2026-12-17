@@ -510,11 +510,11 @@ impl Session {
     }
 
     pub(crate) fn reload_the_config_file(&mut self) -> RequestsToTheWindow {
-        let layout_settings_before = self.settings_of_the_layout();
+        let page_setup_before = self.page_setup();
         if let Some(mistake) = self.config.reload() {
             self.show_mistake_of_the_config_file(&mistake);
         }
-        if self.settings_of_the_layout() == layout_settings_before {
+        if self.page_setup() == page_setup_before {
             return RequestsToTheWindow::default();
         }
         self.lay_out_again()

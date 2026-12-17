@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use book::{Book, ContentsEntry, ContentsLevel, open_error};
 use content::{ChapterIndex, CharacterCount, Place};
-use laid_out_book::{EveryChapterIsEmpty, LaidOutBook, PageOfTheBook, WorkOfLaidOutBooks};
+use laid_out_book::{BookPage, EveryChapterIsEmpty, LaidOutBook};
 use layout::pages::Page;
 
 use crate::book_strip::PiecesOfTheBook;
@@ -32,7 +32,7 @@ pub(crate) struct OpenBook {
     pub(crate) title: String,
     pub(crate) contents: Vec<ContentsEntry>,
     pub(crate) pieces: PiecesOfTheBook,
-    pub(crate) shown: Option<PageOfTheBook>,
+    pub(crate) shown: Option<BookPage>,
     pub(crate) place: Place,
     pub(crate) jump_list: JumpList,
     pub(crate) search: Option<Search>,
@@ -51,7 +51,7 @@ impl OpenBook {
         path: &Path,
         saved_state: &SavedState,
         moved_book_whose_place_it_takes: Option<SavedBook>,
-        work_of_laid_out_books: &WorkOfLaidOutBooks,
+        laid_out_book_resources: &laid_out_book::Resources,
     ) -> Opening {
         match std::fs::metadata(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -108,7 +108,7 @@ impl OpenBook {
             title,
             contents,
             pieces,
-            laid_out_book: LaidOutBook::of(book.clone(), work_of_laid_out_books),
+            laid_out_book: LaidOutBook::of(book.clone(), laid_out_book_resources),
             book,
             shown: None,
             place: saved_book.place,
@@ -119,7 +119,7 @@ impl OpenBook {
         }))
     }
 
-    pub(crate) fn page_holding(&self, place: Place) -> Result<PageOfTheBook, &'static str> {
+    pub(crate) fn page_holding(&self, place: Place) -> Result<BookPage, &'static str> {
         self.laid_out_book
             .page_holding(place)
             .map_err(|EveryChapterIsEmpty| {
@@ -213,7 +213,7 @@ impl OpenBook {
 
 impl Session {
     pub(crate) fn start_with(&mut self, path: &Path) {
-        match OpenBook::open(path, &self.saved_state, None, &self.work_of_laid_out_books) {
+        match OpenBook::open(path, &self.saved_state, None, &self.laid_out_book_resources) {
             Opening::Book(open_book) => self.open_book = Some(*open_book),
             Opening::Folder(folder) => self.boxes.open_file_picker(&folder),
             Opening::Failure(reason) => self.command_box.show_error(reason, None),
@@ -229,7 +229,7 @@ impl Session {
                 &last_book.path,
                 &self.saved_state,
                 None,
-                &self.work_of_laid_out_books,
+                &self.laid_out_book_resources,
             ) {
                 Opening::Book(open_book) => {
                     self.open_book = Some(*open_book);
@@ -300,14 +300,14 @@ impl Session {
             path,
             &self.saved_state,
             moved_book_whose_place_it_takes,
-            &self.work_of_laid_out_books,
+            &self.laid_out_book_resources,
         )
     }
 
     fn show_in_place_of_open_book(&mut self, new_book: OpenBook) -> Result<(), &'static str> {
-        let first_page = match self.settings_of_the_layout() {
-            Some(settings) => {
-                new_book.laid_out_book.lay_out_for(settings);
+        let first_page = match self.page_setup() {
+            Some(page_setup) => {
+                new_book.laid_out_book.lay_out_for(page_setup);
                 Some(new_book.page_holding(new_book.place)?)
             }
             None => None,

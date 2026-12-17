@@ -4,7 +4,7 @@ use gpui::{SharedString, TextSystem};
 use layout::{Measurer, Pixels};
 
 use super::{GpuiMeasurer, shaper_of_a_worker, styles_of_the_page};
-use crate::fonts::{FontsOfThePage, add_the_shipped_fonts_to};
+use crate::fonts::{FontFamilies, add_the_shipped_fonts_to};
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const FAMILY_THAT_NO_SYSTEM_HAS: &str = "No Such Font Family";
@@ -26,12 +26,16 @@ fn shaper_of_the_window() -> Arc<TextSystem> {
 }
 
 fn assert_both_shapers_give_the_same_widths(reading: &'static str, code: &'static str) {
-    let fonts = FontsOfThePage {
+    let font_families = FontFamilies {
         reading: SharedString::new(reading),
         code: SharedString::new(code),
     };
-    let of_the_window = GpuiMeasurer::new(shaper_of_the_window(), fonts.clone(), Arc::default());
-    let of_a_worker = GpuiMeasurer::new(shaper_of_a_worker(), fonts, Arc::default());
+    let of_the_window = GpuiMeasurer::new(
+        shaper_of_the_window(),
+        font_families.clone(),
+        Arc::default(),
+    );
+    let of_a_worker = GpuiMeasurer::new(shaper_of_a_worker(), font_families, Arc::default());
     for style in styles_of_the_page(TEXT_SIZE) {
         for word in WORDS_OF_MANY_SCRIPTS {
             let width = of_the_window.width_of(word, style);
