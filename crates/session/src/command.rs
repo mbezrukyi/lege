@@ -1,8 +1,13 @@
-use crate::Key;
+use content::ChapterIndex;
+use laid_out_book::{ChapterCount, Direction, PageCount};
+
 use crate::chapter_lengths::Percent;
+use crate::command_box::Sign;
+use crate::jump_list::{JumpList, StepCount};
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
+use crate::laying_out::TEXT_SIZE_STEP;
 use crate::mark::{MarkLetter, SetOfMarkLetters};
-use crate::pending_keys;
+use crate::{Key, RequestsToTheWindow, Session, Theme, pending_keys, search};
 
 const WORDS_FOR_A_WRONG_PERCENT: &str = "a percent is a number from 0 to 100";
 const WORDS_FOR_A_WRONG_MARK: &str = "a mark is a letter from a to z";
@@ -523,3 +528,154 @@ pub(crate) fn command_named(name: &str) -> Option<&'static Takes> {
         .find(|named| named.name == name)
         .map(|named| &named.takes)
 }
+
+impl Session {
+    pub(crate) fn press_in_command_mode(&mut self, key: Key) -> RequestsToTheWindow {
+        match self.command_box.press(key) {
+            Some((command, typed)) => self.run_or_show_the_mistake(command, None, typed),
+            None => RequestsToTheWindow::default(),
+        }
+    }
+
+    pub(crate) fn run_or_show_the_mistake(
+        &mut self,
+        command: Command,
+        count: Option<usize>,
+        typed: String,
+    ) -> RequestsToTheWindow {
+        let done = self.run(command, count, &typed);
+        self.requests_or_shown_mistake(done, typed)
+    }
+
+    pub(crate) fn requests_or_shown_mistake(
+        &mut self,
+        done: Result<RequestsToTheWindow, &'static str>,
+        typed: String,
+    ) -> RequestsToTheWindow {
+        done.unwrap_or_else(|reason| {
+            self.command_box
+                .show_error(reason, Some(typed).filter(|typed| !typed.is_empty()));
+            RequestsToTheWindow::default()
+        })
+    }
+
+    fn run(
+        &mut self,
+        command: Command,
+        count: Option<usize>,
+        typed: &str,
+    ) -> Result<RequestsToTheWindow, &'static str> {
+        let repeats = count.unwrap_or(1);
+        Ok(match command {
+            Command::NextPage => self.turn(Direction::Forward, PageCount(repeats)),
+            Command::PreviousPage => self.turn(Direction::Back, PageCount(repeats)),
+            Command::Start | Command::End if count.is_some() => RequestsToTheWindow::default(),
+            Command::Start => self.jump_to_the_start_of(ChapterIndex(0)),
+            Command::End => self.jump_to_the_end_of_the_book(),
+            Command::NextChapter => {
+                self.jump_to_another_chapter(Direction::Forward, ChapterCount(repeats))
+            }
+            Command::PreviousChapter => {
+                self.jump_to_another_chapter(Direction::Back, ChapterCount(repeats))
+            }
+            Command::Percent(percent) => self.jump_to_percent(percent),
+            Command::Back => self.go_through_the_jump_list(JumpList::go_back, StepCount(repeats)),
+            Command::Forward => {
+                self.go_through_the_jump_list(JumpList::go_forward, StepCount(repeats))
+            }
+            Command::Return => self.return_to_place_before_last_jump(),
+            Command::SetMark(letter) => {
+                if let Some(open_book) = &mut self.open_book {
+                    open_book.marks.insert(letter, open_book.place);
+                }
+                RequestsToTheWindow::default()
+            }
+            Command::JumpToMark(letter) => self.jump_to_mark(letter)?,
+            Command::DeleteMarks(letters) => {
+                if let Some(open_book) = &mut self.open_book {
+                    open_book
+                        .marks
+                        .retain(|letter, _| !letters.contains(*letter));
+                }
+                RequestsToTheWindow::default()
+            }
+            Command::OpenContents => {
+                self.open_contents_box();
+                RequestsToTheWindow::default()
+            }
+            Command::OpenRecentBooks => {
+                self.open_recent_books();
+                RequestsToTheWindow::default()
+            }
+            Command::OpenFilePicker => {
+                self.open_file_picker();
+                RequestsToTheWindow::default()
+            }
+            Command::OpenKeysBox => {
+                self.open_keys_box();
+                RequestsToTheWindow::default()
+            }
+            Command::Clear => {
+                if let Some(open_book) = &mut self.open_book
+                    && let Some(search) = &mut open_book.search
+                {
+                    search.unmark();
+                }
+                RequestsToTheWindow::default()
+            }
+            Command::Open(typed_path) => self.open_the_typed_path(&typed_path)?,
+            Command::ShowLinkLabels => {
+                self.show_link_labels();
+                RequestsToTheWindow::default()
+            }
+            Command::ShowPosition => {
+                self.boxes.show_position_box();
+                RequestsToTheWindow::default()
+            }
+            Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
+            Command::Smaller => self.change_text_size(self.text_size - TEXT_SIZE_STEP),
+            Command::SwitchTheme => self.switch_theme(),
+            Command::ToggleFullscreen => RequestsToTheWindow {
+                should_toggle_fullscreen: true,
+                ..RequestsToTheWindow::default()
+            },
+            Command::Reload => self.reload_the_config_file(),
+            Command::Visual => {
+                self.enter_visual_mode();
+                RequestsToTheWindow::default()
+            }
+            Command::OpenCommandBox => {
+                self.command_box.open(Sign::Command);
+                RequestsToTheWindow::default()
+            }
+            Command::OpenSearchBox => {
+                self.command_box.open(Sign::Search);
+                RequestsToTheWindow::default()
+            }
+            Command::Search(text) => self.start_search(&text, typed),
+            Command::NextMatch => self.step_through_matches(search::Step {
+                direction: Direction::Forward,
+                count: StepCount(repeats),
+            }),
+            Command::PreviousMatch => self.step_through_matches(search::Step {
+                direction: Direction::Back,
+                count: StepCount(repeats),
+            }),
+            Command::Quit => RequestsToTheWindow {
+                should_quit: true,
+                ..RequestsToTheWindow::default()
+            },
+        })
+    }
+
+    fn switch_theme(&mut self) -> RequestsToTheWindow {
+        self.theme = match self.theme {
+            Theme::Dark => Theme::Light,
+            Theme::Light => Theme::Dark,
+        };
+        RequestsToTheWindow::default()
+    }
+}
+
+#[cfg(test)]
+mod tests;

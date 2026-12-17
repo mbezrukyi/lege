@@ -10,10 +10,11 @@ use crate::book_strip::PiecesOfTheBook;
 use crate::chapter_lengths::ChapterLengths;
 use crate::jump_list::JumpList;
 use crate::mark::Marks;
+use crate::moving::AskedPage;
 use crate::saved_state::{CurrentBook, SavedBook, SavedState};
 use crate::search::{MarkedMatches, Search};
 use crate::visual_mode::VisualMode;
-use crate::{AskedPage, RequestsToTheWindow, Session};
+use crate::{RequestsToTheWindow, Session};
 
 const WORDS_FOR_NO_SUCH_FILE: &str = "no such file";
 const WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB: &str = "lege opens only EPUB books";

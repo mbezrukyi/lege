@@ -6,10 +6,13 @@ use std::time::{Duration, Instant, SystemTime};
 
 use book::Fingerprint;
 use content::{ChapterIndex, CharacterCount, Place};
+use layout::Pixels;
 use serde::{Deserialize, Serialize};
 
+use crate::laying_out::{DEFAULT_TEXT_SIZE, LARGEST_TEXT_SIZE, SMALLEST_TEXT_SIZE};
 use crate::mark::{MarkLetter, Marks};
-use crate::{DEFAULT_TEXT_SIZE, LARGEST_TEXT_SIZE, SMALLEST_TEXT_SIZE, Theme, Time};
+use crate::open_book::OpenBook;
+use crate::{Session, Theme, Time};
 
 const BOOKS_FOLDER: &str = "books";
 const FILE_FOR_ALL_BOOKS: &str = "all-books.toml";
@@ -399,6 +402,28 @@ fn replace_in_one_step(file: &Path, text: &str) -> io::Result<()> {
     let new_file = PathBuf::from(name_of_new_file);
     fs::write(&new_file, text)?;
     fs::rename(&new_file, file)
+}
+
+impl Session {
+    pub(crate) fn save_after_event(&mut self, cause: Cause) -> Option<Instant> {
+        let current = current_values(self.open_book.as_ref(), self.text_size, self.theme);
+        self.saved_state.after_event(self.now, cause, &current)
+    }
+
+    pub(crate) fn write_saved_state(&mut self) {
+        let current = current_values(self.open_book.as_ref(), self.text_size, self.theme);
+        self.saved_state.write_now(self.now, &current);
+    }
+}
+
+fn current_values(open_book: Option<&OpenBook>, text_size: Pixels, theme: Theme) -> Current<'_> {
+    Current {
+        book: open_book.and_then(OpenBook::to_save),
+        for_all_books: ForAllBooks {
+            text_size: text_size.0,
+            theme,
+        },
+    }
 }
 
 #[cfg(test)]

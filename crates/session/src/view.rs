@@ -10,10 +10,27 @@ use crate::link_labels::LinkLabel;
 use crate::open_book::OpenBook;
 use crate::position_box::MarksOnTheStrip;
 use crate::search::MarkedMatches;
-use crate::{
-    HINTS_OF_THE_EMPTY_WINDOW, KeyHint, Session, TITLE_OF_THE_EMPTY_WINDOW, Theme, boxes,
-    command_box,
-};
+use crate::{KeyHint, Session, Theme, boxes, command_box};
+
+const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
+const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
+    KeyHint {
+        key: "o",
+        what_the_key_does: "open a book",
+    },
+    KeyHint {
+        key: ":",
+        what_the_key_does: "type a command",
+    },
+    KeyHint {
+        key: "q",
+        what_the_key_does: "quit",
+    },
+    KeyHint {
+        key: "?",
+        what_the_key_does: "show the keys",
+    },
+];
 
 #[derive(Clone, PartialEq)]
 pub struct View {
@@ -113,3 +130,6 @@ impl Session {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

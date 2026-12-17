@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use layout::Pixels;
 use toml::de::{DeTable, DeValue};
 
-use crate::Theme;
+use crate::{RequestsToTheWindow, Session, Theme};
 
 const NAME_OF_THE_CONFIG_FILE: &str = "config.toml";
 const DEFAULT_READING_FONT: &str = "Literata";
@@ -503,6 +503,24 @@ fn whole_number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Resu
         DeValue::Integer(_) => number_within(limits, name, value).map(|number| number as usize),
         DeValue::Float(_) => Err(format!("{name} must be a whole number")),
         _ => Err(format!("{name} must be a number")),
+    }
+}
+
+impl Session {
+    pub(crate) fn show_mistake_of_the_config_file(&mut self, mistake: &Mistake) {
+        eprintln!("lege: {mistake}");
+        self.command_box.show_error(mistake.to_string(), None);
+    }
+
+    pub(crate) fn reload_the_config_file(&mut self) -> RequestsToTheWindow {
+        let layout_settings_before = self.settings_of_the_layout();
+        if let Some(mistake) = self.config.reload() {
+            self.show_mistake_of_the_config_file(&mistake);
+        }
+        if self.settings_of_the_layout() == layout_settings_before {
+            return RequestsToTheWindow::default();
+        }
+        self.lay_out_again()
     }
 }
 

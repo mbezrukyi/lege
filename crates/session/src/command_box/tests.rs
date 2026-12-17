@@ -311,3 +311,14 @@ fn the_command_box_works_in_the_empty_window() {
     assert_eq!(session.view().theme, Theme::Light);
     assert!(session.view().command_box.is_none());
 }
+
+#[test]
+fn an_error_goes_away_on_the_next_key_and_the_empty_window_stays() {
+    let data_folder = test_folder::empty();
+    let missing = data_folder.join("missing.epub");
+    let mut session = TestSession::start(Start::Path(missing), &data_folder);
+    let response = session.press_key(Key::Character('j'));
+    assert!(!response.should_quit);
+    assert_eq!(session.command_box(), "closed");
+    assert!(session.view().hints_of_the_empty_window.is_some());
+}

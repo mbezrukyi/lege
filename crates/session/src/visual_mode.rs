@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use content::{ChapterIndex, CharacterCount, Place};
-use laid_out_book::{PageCount, PageOfTheBook, PointOfAWord};
+use laid_out_book::{Direction, PageCount, PageOfTheBook, PointOfAWord};
 use layout::{Page, rows_on_a_page, word_at, word_nearest_to};
 
 use crate::Match;
@@ -11,11 +11,12 @@ use crate::command::{
     POSITION, SIGN_OF_A_COUNT, START_AND_END_OF_THE_BOOK, SWITCH_THE_THEME,
 };
 use crate::command_box::Sign;
+use crate::jump_list::StepCount;
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::pending_keys::{self, Pressed};
 use crate::search;
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
-use crate::{Direction, Key, PointInTheWindow, RequestsToTheWindow, Session, StepCount};
+use crate::{Key, PointInTheWindow, RequestsToTheWindow, Session};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SelectionKind {
@@ -737,3 +738,6 @@ impl Session {
         self.select_by_character(chapter, other_end, cursor);
     }
 }
+
+#[cfg(test)]
+mod tests;

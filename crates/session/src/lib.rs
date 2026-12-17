@@ -9,10 +9,12 @@ mod contents_box;
 mod file_picker;
 mod jump_list;
 mod keys_box;
+mod laying_out;
 mod link_labels;
 mod list_box;
 mod mark;
 mod mouse;
+mod moving;
 mod narrowed_rows;
 mod open_book;
 mod pending_keys;
@@ -28,30 +30,24 @@ use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
 
 pub use content::WebAddress;
-use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, Place};
-use laid_out_book::{
-    ChapterCount, Direction, LaidOutBook, PageCount, PageOfTheBook, SettingsOfTheLayout,
-};
 pub use laid_out_book::{
     FontFamiliesOfThePage, Match, SharedPage, ThreadCount, WorkOfLaidOutBooks,
 };
-use layout::{PageSettings, Pixels};
+use layout::Pixels;
 
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use boxes::Boxes;
-use chapter_lengths::Percent;
-use command::{BINDINGS_OF_NORMAL_MODE, Command};
-use command_box::{CommandBox, Sign};
+use command::BINDINGS_OF_NORMAL_MODE;
+use command_box::CommandBox;
+use config::Config;
 pub use config::{
     Colour, ColoursOfATheme, FontFamiliesOfTheSystem, FontFamily, Settings, default_config_file,
 };
-use config::{Config, Mistake};
 pub use contents_box::{ContentsRow, TableOfContents};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
-use jump_list::{JumpList, StepCount};
 pub use keys_box::{KeysBox, KeysBoxRow, KeysOfABinding};
 pub use link_labels::LinkLabel;
-use link_labels::{AfterALetter, LinkLabels};
+use link_labels::LinkLabels;
 use mouse::Mouse;
 pub use mouse::PressCount;
 pub use narrowed_rows::Narrowing;
@@ -59,36 +55,10 @@ use open_book::OpenBook;
 use pending_keys::{PendingKeys, Pressed};
 pub use position_box::PositionBox;
 pub use recent_books::{RecentBookRow, RecentBooksBox, StateMark};
-use saved_state::{Cause, Current, ForAllBooks, SavedState};
+use saved_state::{Cause, SavedState};
 use serde::{Deserialize, Serialize};
 pub use view::{Pictures, View, ViewChange};
 use visual_mode::VisualMode;
-
-const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
-const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
-const LARGEST_TEXT_SIZE: Pixels = Pixels(40.0);
-const TEXT_SIZE_STEP: Pixels = Pixels(2.0);
-const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
-const WORDS_FOR_A_MARK_THAT_IS_NOT_SET: &str = "mark not set";
-const WORDS_FOR_A_LINK_WITH_NO_TARGET: &str = "the link's target is not in the book";
-const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
-    KeyHint {
-        key: "o",
-        what_the_key_does: "open a book",
-    },
-    KeyHint {
-        key: ":",
-        what_the_key_does: "type a command",
-    },
-    KeyHint {
-        key: "q",
-        what_the_key_does: "quit",
-    },
-    KeyHint {
-        key: "?",
-        what_the_key_does: "show the keys",
-    },
-];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Start {
@@ -195,12 +165,6 @@ pub(crate) struct RequestsToTheWindow {
     pub(crate) text_to_copy: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AskedPage {
-    OfThePlace,
-    ToRestOn,
-}
-
 pub struct Session {
     now: Time,
     open_book: Option<OpenBook>,
@@ -255,22 +219,6 @@ impl Session {
             Start::LastBook => session.start_with_the_last_book(),
         }
         session
-    }
-
-    fn show_mistake_of_the_config_file(&mut self, mistake: &Mistake) {
-        eprintln!("lege: {mistake}");
-        self.command_box.show_error(mistake.to_string(), None);
-    }
-
-    fn reload_the_config_file(&mut self) -> RequestsToTheWindow {
-        let layout_settings_before = self.settings_of_the_layout();
-        if let Some(mistake) = self.config.reload() {
-            self.show_mistake_of_the_config_file(&mistake);
-        }
-        if self.settings_of_the_layout() == layout_settings_before {
-            return RequestsToTheWindow::default();
-        }
-        self.lay_out_again()
     }
 
     pub fn handle(&mut self, event: Event, now: Time) -> Response {
@@ -329,82 +277,12 @@ impl Session {
             return response;
         }
         let cause = if is_key { Cause::Key } else { Cause::Other };
-        let current = current_values(self.open_book.as_ref(), self.text_size, self.theme);
-        response.wake_at = self.saved_state.after_event(now, cause, &current);
+        response.wake_at = self.save_after_event(cause);
         response
     }
 
     fn is_the_page_under_a_box(&self) -> bool {
         self.command_box.is_taking_text() || self.boxes.is_taking_keys()
-    }
-
-    fn press_in_link_mode(&mut self, key: Key) -> RequestsToTheWindow {
-        let Some(mut link_labels) = self.link_labels.take() else {
-            return RequestsToTheWindow::default();
-        };
-        let Key::Character(letter) = key else {
-            return RequestsToTheWindow::default();
-        };
-        match link_labels.type_letter(letter) {
-            AfterALetter::Follow(target) => self.follow(target),
-            AfterALetter::MoreLettersToCome => {
-                self.link_labels = Some(link_labels);
-                RequestsToTheWindow::default()
-            }
-            AfterALetter::NoLabelFits => RequestsToTheWindow::default(),
-        }
-    }
-
-    fn show_link_labels(&mut self) {
-        let links_of_the_shown_page = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref())
-            .map_or(&[][..], |shown| &shown.page.links);
-        self.link_labels = LinkLabels::of(links_of_the_shown_page);
-    }
-
-    fn follow(&mut self, target: LinkTarget) -> RequestsToTheWindow {
-        match target {
-            LinkTarget::Web(web_address) => RequestsToTheWindow {
-                web_address_to_open: Some(web_address),
-                ..RequestsToTheWindow::default()
-            },
-            LinkTarget::InBook {
-                chapter,
-                anchor: None,
-            } => self.jump_to_the_start_of(chapter),
-            LinkTarget::InBook {
-                chapter,
-                anchor: Some(anchor),
-            } => self.look_for_the_anchor(chapter, anchor),
-            LinkTarget::Missing => {
-                self.show_that_the_link_has_no_target();
-                RequestsToTheWindow::default()
-            }
-        }
-    }
-
-    fn show_that_the_link_has_no_target(&mut self) {
-        self.command_box
-            .show_error(WORDS_FOR_A_LINK_WITH_NO_TARGET, None);
-    }
-
-    fn look_for_the_anchor(
-        &mut self,
-        chapter: ChapterIndex,
-        anchor: AnchorName,
-    ) -> RequestsToTheWindow {
-        let Some(open_book) = &self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        match open_book.laid_out_book.place_of_anchor(chapter, &anchor) {
-            Some(place) => self.jump_to_place(place),
-            None => {
-                self.show_that_the_link_has_no_target();
-                self.stay_on_the_place()
-            }
-        }
     }
 
     fn press_in_normal_mode(&mut self, key: Key) -> RequestsToTheWindow {
@@ -417,448 +295,7 @@ impl Session {
             Pressed::MoreKeysToCome | Pressed::Nothing => RequestsToTheWindow::default(),
         }
     }
-
-    fn run_or_show_the_mistake(
-        &mut self,
-        command: Command,
-        count: Option<usize>,
-        typed: String,
-    ) -> RequestsToTheWindow {
-        let done = self.run(command, count, &typed);
-        self.requests_or_shown_mistake(done, typed)
-    }
-
-    fn requests_or_shown_mistake(
-        &mut self,
-        done: Result<RequestsToTheWindow, &'static str>,
-        typed: String,
-    ) -> RequestsToTheWindow {
-        done.unwrap_or_else(|reason| {
-            self.command_box
-                .show_error(reason, Some(typed).filter(|typed| !typed.is_empty()));
-            RequestsToTheWindow::default()
-        })
-    }
-
-    fn press_in_command_mode(&mut self, key: Key) -> RequestsToTheWindow {
-        match self.command_box.press(key) {
-            Some((command, typed)) => self.run_or_show_the_mistake(command, None, typed),
-            None => RequestsToTheWindow::default(),
-        }
-    }
-
-    fn run(
-        &mut self,
-        command: Command,
-        count: Option<usize>,
-        typed: &str,
-    ) -> Result<RequestsToTheWindow, &'static str> {
-        let repeats = count.unwrap_or(1);
-        Ok(match command {
-            Command::NextPage => self.turn(Direction::Forward, PageCount(repeats)),
-            Command::PreviousPage => self.turn(Direction::Back, PageCount(repeats)),
-            Command::Start | Command::End if count.is_some() => RequestsToTheWindow::default(),
-            Command::Start => self.jump_to_the_start_of(ChapterIndex(0)),
-            Command::End => self.jump_to_the_end_of_the_book(),
-            Command::NextChapter => {
-                self.jump_to_another_chapter(Direction::Forward, ChapterCount(repeats))
-            }
-            Command::PreviousChapter => {
-                self.jump_to_another_chapter(Direction::Back, ChapterCount(repeats))
-            }
-            Command::Percent(percent) => self.jump_to_percent(percent),
-            Command::Back => self.go_through_the_jump_list(JumpList::go_back, StepCount(repeats)),
-            Command::Forward => {
-                self.go_through_the_jump_list(JumpList::go_forward, StepCount(repeats))
-            }
-            Command::Return => {
-                let place_before_the_last_jump = self
-                    .open_book
-                    .as_ref()
-                    .and_then(|open_book| open_book.jump_list.place_before_the_last_jump());
-                match place_before_the_last_jump {
-                    Some(place) => self.jump_to_place(place),
-                    None => RequestsToTheWindow::default(),
-                }
-            }
-            Command::SetMark(letter) => {
-                if let Some(open_book) = &mut self.open_book {
-                    open_book.marks.insert(letter, open_book.place);
-                }
-                RequestsToTheWindow::default()
-            }
-            Command::JumpToMark(letter) => {
-                let Some(open_book) = &self.open_book else {
-                    return Ok(RequestsToTheWindow::default());
-                };
-                let place = *open_book
-                    .marks
-                    .get(&letter)
-                    .ok_or(WORDS_FOR_A_MARK_THAT_IS_NOT_SET)?;
-                self.jump_to_place(place)
-            }
-            Command::DeleteMarks(letters) => {
-                if let Some(open_book) = &mut self.open_book {
-                    open_book
-                        .marks
-                        .retain(|letter, _| !letters.contains(*letter));
-                }
-                RequestsToTheWindow::default()
-            }
-            Command::OpenContents => {
-                self.open_contents_box();
-                RequestsToTheWindow::default()
-            }
-            Command::OpenRecentBooks => {
-                self.open_recent_books();
-                RequestsToTheWindow::default()
-            }
-            Command::OpenFilePicker => {
-                self.open_file_picker();
-                RequestsToTheWindow::default()
-            }
-            Command::OpenKeysBox => {
-                self.open_keys_box();
-                RequestsToTheWindow::default()
-            }
-            Command::Clear => {
-                if let Some(open_book) = &mut self.open_book
-                    && let Some(search) = &mut open_book.search
-                {
-                    search.unmark();
-                }
-                RequestsToTheWindow::default()
-            }
-            Command::Open(typed_path) => self.open_the_typed_path(&typed_path)?,
-            Command::ShowLinkLabels => {
-                self.show_link_labels();
-                RequestsToTheWindow::default()
-            }
-            Command::ShowPosition => {
-                self.boxes.show_position_box();
-                RequestsToTheWindow::default()
-            }
-            Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
-            Command::Smaller => self.change_text_size(self.text_size - TEXT_SIZE_STEP),
-            Command::SwitchTheme => self.switch_theme(),
-            Command::ToggleFullscreen => RequestsToTheWindow {
-                should_toggle_fullscreen: true,
-                ..RequestsToTheWindow::default()
-            },
-            Command::Reload => self.reload_the_config_file(),
-            Command::Visual => {
-                self.enter_visual_mode();
-                RequestsToTheWindow::default()
-            }
-            Command::OpenCommandBox => {
-                self.command_box.open(Sign::Command);
-                RequestsToTheWindow::default()
-            }
-            Command::OpenSearchBox => {
-                self.command_box.open(Sign::Search);
-                RequestsToTheWindow::default()
-            }
-            Command::Search(text) => self.start_search(&text, typed),
-            Command::NextMatch => self.step_through_matches(search::Step {
-                direction: Direction::Forward,
-                count: StepCount(repeats),
-            }),
-            Command::PreviousMatch => self.step_through_matches(search::Step {
-                direction: Direction::Back,
-                count: StepCount(repeats),
-            }),
-            Command::Quit => RequestsToTheWindow {
-                should_quit: true,
-                ..RequestsToTheWindow::default()
-            },
-        })
-    }
-
-    fn leave_the_place_by_a_jump(&mut self) {
-        if let Some(open_book) = &mut self.open_book {
-            open_book.jump_list.leave(open_book.place);
-        }
-    }
-
-    fn jump_to_place(&mut self, place: Place) -> RequestsToTheWindow {
-        self.leave_the_place_by_a_jump();
-        if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.jump_to(place);
-        }
-        self.go_to_place(place)
-    }
-
-    fn jump_to_the_start_of(&mut self, chapter: ChapterIndex) -> RequestsToTheWindow {
-        self.jump_to_place(Place {
-            chapter,
-            characters_from_chapter_start: CharacterCount(0),
-        })
-    }
-
-    fn jump_to_the_end_of_the_book(&mut self) -> RequestsToTheWindow {
-        let Some(open_book) = &self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        let after_the_last_chapter = ChapterIndex(open_book.book.chapter_count());
-        self.jump_to_the_start_of(after_the_last_chapter)
-    }
-
-    fn start_of_the_shown_page(&self) -> Option<Place> {
-        let open_book = self.open_book.as_ref()?;
-        Some(
-            open_book
-                .shown
-                .as_ref()
-                .map_or(open_book.place, PageOfTheBook::start),
-        )
-    }
-
-    fn jump_to_another_chapter(
-        &mut self,
-        direction: Direction,
-        chapters: ChapterCount,
-    ) -> RequestsToTheWindow {
-        let (Some(from), Some(laid_out_book)) =
-            (self.start_of_the_shown_page(), self.laid_out_book())
-        else {
-            return RequestsToTheWindow::default();
-        };
-        let place = laid_out_book.place_chapters_away(from, chapters, direction);
-        if place.chapter == from.chapter {
-            return self.stay_on_the_place();
-        }
-        self.jump_to_place(place)
-    }
-
-    fn jump_to_percent(&mut self, percent: Percent) -> RequestsToTheWindow {
-        let Some(open_book) = &self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        let place = open_book.chapter_lengths().place_at(percent);
-        self.jump_to_place(place)
-    }
-
-    fn go_through_the_jump_list(
-        &mut self,
-        go: fn(&mut JumpList, Place, StepCount) -> Option<Place>,
-        steps: StepCount,
-    ) -> RequestsToTheWindow {
-        let Some(open_book) = &mut self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        match go(&mut open_book.jump_list, open_book.place, steps) {
-            Some(place) => self.go_to_place(place),
-            None => RequestsToTheWindow::default(),
-        }
-    }
-
-    pub(crate) fn go_to_place(&mut self, place: Place) -> RequestsToTheWindow {
-        let Some(open_book) = &mut self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        let is_the_place_in_the_book = place.chapter.0 < open_book.book.chapter_count();
-        if is_the_place_in_the_book {
-            open_book.place = place;
-        }
-        self.show_the_page_holding(place)
-    }
-
-    fn turn_the_wheel(
-        &mut self,
-        direction: WheelDirection,
-        NotchCount(notches): NotchCount,
-        held_key: KeyHeldWithTheWheel,
-    ) -> RequestsToTheWindow {
-        let is_the_page_under_something =
-            self.is_the_page_under_a_box() || self.link_labels.is_some();
-        if is_the_page_under_something {
-            return RequestsToTheWindow::default();
-        }
-        let change_of_the_text_size = TEXT_SIZE_STEP.0 * notches as f32;
-        match (held_key, direction) {
-            (KeyHeldWithTheWheel::None, direction_of_the_wheel) => {
-                let direction = match direction_of_the_wheel {
-                    WheelDirection::TowardsTheUser => Direction::Forward,
-                    WheelDirection::AwayFromTheUser => Direction::Back,
-                };
-                if self.visual_mode.is_some() {
-                    self.turn_and_put_the_cursor_on_the_new_page(direction, PageCount(notches))
-                } else {
-                    self.turn(direction, PageCount(notches))
-                }
-            }
-            (KeyHeldWithTheWheel::Control, WheelDirection::AwayFromTheUser) => {
-                self.change_text_size(Pixels(self.text_size.0 + change_of_the_text_size))
-            }
-            (KeyHeldWithTheWheel::Control, WheelDirection::TowardsTheUser) => {
-                self.change_text_size(Pixels(self.text_size.0 - change_of_the_text_size))
-            }
-        }
-    }
-
-    fn laid_out_book(&self) -> Option<&LaidOutBook> {
-        self.window_size?;
-        Some(&self.open_book.as_ref()?.laid_out_book)
-    }
-
-    fn turn(&mut self, direction: Direction, pages: PageCount) -> RequestsToTheWindow {
-        let start_of_the_shown_page = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref())
-            .map(PageOfTheBook::start);
-        match start_of_the_shown_page {
-            Some(from) => self.turn_from(from, pages, direction),
-            None => RequestsToTheWindow::default(),
-        }
-    }
-
-    pub(crate) fn turn_from(
-        &mut self,
-        from: Place,
-        pages: PageCount,
-        direction: Direction,
-    ) -> RequestsToTheWindow {
-        let Some(laid_out_book) = self.laid_out_book() else {
-            return RequestsToTheWindow::default();
-        };
-        let place = laid_out_book.place_pages_away(from, pages, direction);
-        if place == from {
-            return self.stay_on_the_place();
-        }
-        self.show_the_page_holding(place)
-    }
-
-    fn show_the_page_holding(&mut self, place: Place) -> RequestsToTheWindow {
-        self.show_the_page(place, AskedPage::ToRestOn)
-    }
-
-    fn show_the_page_of_the_place(&mut self) -> RequestsToTheWindow {
-        let Some(open_book) = &self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        let place = open_book.place;
-        self.show_the_page(place, AskedPage::OfThePlace)
-    }
-
-    fn show_the_page(&mut self, place: Place, asked: AskedPage) -> RequestsToTheWindow {
-        if self.window_size.is_none() {
-            return RequestsToTheWindow::default();
-        }
-        let Some(open_book) = &self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        match open_book.page_holding(place) {
-            Ok(page) => self.show(page, asked),
-            Err(reason) => self.leave_empty_book(reason),
-        }
-        RequestsToTheWindow::default()
-    }
-
-    fn stay_on_the_place(&mut self) -> RequestsToTheWindow {
-        if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.stay_in_the_shown_chapter();
-        }
-        RequestsToTheWindow::default()
-    }
-
-    fn show(&mut self, page: PageOfTheBook, asked: AskedPage) {
-        let Some(open_book) = &mut self.open_book else {
-            return;
-        };
-        self.link_labels = None;
-        let is_the_place_on_the_page =
-            asked == AskedPage::OfThePlace && open_book.place.chapter == page.chapter;
-        let is_first_page = open_book.shown.is_none();
-        open_book.shown = Some(page);
-        if !is_the_place_on_the_page {
-            open_book.rest_on_the_shown_page();
-        }
-        if let Some(visual_mode) = &mut self.visual_mode {
-            open_book.rest_the_cursor_of(visual_mode);
-        }
-        if is_first_page {
-            self.is_last_book_awaiting_page = false;
-            self.write_saved_state();
-        }
-    }
-
-    fn resize(&mut self, window_size: WindowSize) -> RequestsToTheWindow {
-        if self.window_size == Some(window_size) {
-            return RequestsToTheWindow::default();
-        }
-        self.window_size = Some(window_size);
-        self.boxes.resize(window_size.height);
-        self.lay_out_again()
-    }
-
-    fn change_text_size(&mut self, text_size: Pixels) -> RequestsToTheWindow {
-        let text_size = Pixels(text_size.0.clamp(SMALLEST_TEXT_SIZE.0, LARGEST_TEXT_SIZE.0));
-        if text_size == self.text_size {
-            return RequestsToTheWindow::default();
-        }
-        self.text_size = text_size;
-        self.lay_out_again()
-    }
-
-    fn switch_theme(&mut self) -> RequestsToTheWindow {
-        self.theme = match self.theme {
-            Theme::Dark => Theme::Light,
-            Theme::Light => Theme::Dark,
-        };
-        RequestsToTheWindow::default()
-    }
-
-    fn lay_out_again(&mut self) -> RequestsToTheWindow {
-        if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.stay_in_the_shown_chapter();
-        }
-        let Some(settings) = self.settings_of_the_layout() else {
-            return RequestsToTheWindow::default();
-        };
-        let Some(open_book) = &self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        open_book.laid_out_book.lay_out_for(settings);
-        self.show_the_page_of_the_place()
-    }
-
-    fn settings_of_the_layout(&self) -> Option<SettingsOfTheLayout> {
-        let window_size = self.window_size?;
-        let settings = self.config.settings();
-        Some(SettingsOfTheLayout {
-            page: PageSettings {
-                window_width: window_size.width,
-                window_height: window_size.height,
-                line_spacing: settings.line_spacing,
-                vertical_margin_in_lines: settings.vertical_margin_in_lines,
-            },
-            text_size: self.text_size,
-            column_width_in_characters: settings.column_width_in_characters,
-            fonts: FontFamiliesOfThePage {
-                reading: settings.reading_font.0.clone(),
-                code: settings.code_font.0.clone(),
-            },
-        })
-    }
-
-    fn write_saved_state(&mut self) {
-        let current = current_values(self.open_book.as_ref(), self.text_size, self.theme);
-        self.saved_state.write_now(self.now, &current);
-    }
-}
-
-fn current_values(open_book: Option<&OpenBook>, text_size: Pixels, theme: Theme) -> Current<'_> {
-    Current {
-        book: open_book.and_then(OpenBook::to_save),
-        for_all_books: ForAllBooks {
-            text_size: text_size.0,
-            theme,
-        },
-    }
 }
 
 #[cfg(test)]
 mod test_session;
-#[cfg(test)]
-mod tests;

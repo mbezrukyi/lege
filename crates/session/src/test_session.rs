@@ -24,6 +24,13 @@ pub(crate) const WINDOW: WindowSize = WindowSize {
     width: Pixels(900.0),
     height: Pixels(700.0),
 };
+pub(crate) const NARROW_WINDOW: WindowSize = WindowSize {
+    width: Pixels(300.0),
+    height: Pixels(700.0),
+};
+pub(crate) const BOOK_OF_EMPTY_CHAPTERS: &str = "empty-chapters";
+pub(crate) const CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE: usize = 1;
+pub(crate) const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
 
 pub(crate) struct TestSession {
     session: Session,

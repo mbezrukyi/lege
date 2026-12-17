@@ -2,15 +2,14 @@ use std::sync::Arc;
 
 use book::Book;
 use content::{ChapterIndex, CharacterCount, Place};
-use laid_out_book::{Direction, LaidOutBook, PageOfTheBook, SearchedText};
+use laid_out_book::{Direction, LaidOutBook, PageOfTheBook, SearchedText, SettingsOfTheLayout};
 use layout::{PageSettings, Pixels};
 
 use super::{MarkedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
 use crate::test_session::{TestSession, WINDOW, test_book, test_folder, work_on_one_thread};
 use crate::{
-    Event, FontFamiliesOfThePage, Key, KeyHeldWithTheWheel, SettingsOfTheLayout, Start,
-    WheelDirection, WindowSize,
+    Event, FontFamiliesOfThePage, Key, KeyHeldWithTheWheel, Start, WheelDirection, WindowSize,
 };
 
 const TEXT_WITH_MATCH_IN_FIRST_TWO_CHAPTERS: &str = "Paragraph 14 of the";
