@@ -11,6 +11,7 @@ use crate::command::{
     POSITION, SIGN_OF_A_COUNT, START_AND_END_OF_THE_BOOK, SWITCH_THE_THEME,
 };
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
+use crate::pending_keys::{self, Pressed};
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 use crate::typed_command::{Sign, TypedCommand};
 use crate::{
@@ -69,12 +70,6 @@ enum ActionOfVisualMode {
     PreviousMatch,
     Leave,
     OpenKeysBox,
-}
-
-enum BoundInVisualMode {
-    Action(ActionOfVisualMode),
-    MoreKeysToCome,
-    Nothing,
 }
 
 const PRESSES_OF_A_CLICK: PressCount = PressCount(1);
@@ -287,18 +282,20 @@ static BINDINGS_OF_VISUAL_MODE: [BindingOfVisualMode; 32] = [
     ),
 ];
 
-fn bound_in_visual_mode(keys: &[Key]) -> BoundInVisualMode {
-    let mut bound = BoundInVisualMode::Nothing;
-    for binding in BINDINGS_OF_VISUAL_MODE.iter() {
-        if !binding.keys.starts_with(keys) {
-            continue;
-        }
-        if binding.keys.len() == keys.len() {
-            return BoundInVisualMode::Action(binding.action.clone());
-        }
-        bound = BoundInVisualMode::MoreKeysToCome;
+impl pending_keys::Binding for BindingOfVisualMode {
+    type Action = ActionOfVisualMode;
+
+    fn key_count(&self) -> usize {
+        self.keys.len()
     }
-    bound
+
+    fn starts_with(&self, keys: &[Key]) -> bool {
+        self.keys.starts_with(keys)
+    }
+
+    fn action(&self, _: &[Key], _: Option<usize>) -> Option<ActionOfVisualMode> {
+        Some(self.action.clone())
+    }
 }
 
 pub(crate) fn listed_bindings_of_visual_mode() -> impl Iterator<Item = ListedBinding> {
@@ -503,24 +500,14 @@ impl Session {
     }
 
     pub(crate) fn press_in_visual_mode(&mut self, key: Key) -> RequestsToTheWindow {
-        if key == Key::Escape {
-            self.drop_the_pending_key_and_the_count();
-        }
-        if self.takes_as_a_digit_of_the_count(key) {
+        let Pressed::Action {
+            action,
+            count,
+            typed,
+        } = self.pending_keys.press(key, &BINDINGS_OF_VISUAL_MODE)
+        else {
             return RequestsToTheWindow::default();
-        }
-        self.add_to_the_pending_keys(key);
-        let action = match bound_in_visual_mode(&self.pending_keys) {
-            BoundInVisualMode::MoreKeysToCome => return RequestsToTheWindow::default(),
-            BoundInVisualMode::Nothing => {
-                self.drop_the_pending_key_and_the_count();
-                return RequestsToTheWindow::default();
-            }
-            BoundInVisualMode::Action(action) => action,
         };
-        let count = self.digits_of_the_count.parse().ok();
-        let typed_keys = std::mem::take(&mut self.pending_key_and_count);
-        self.drop_the_pending_key_and_the_count();
         let repeats = count.unwrap_or(1);
         match action {
             ActionOfVisualMode::Move(motion) => self.move_the_cursor(motion, repeats),
@@ -532,12 +519,10 @@ impl Session {
                 let lines = self.half_the_lines_of_a_page().saturating_mul(repeats);
                 self.move_the_cursor(motion, lines)
             }
-            ActionOfVisualMode::Run(command) => {
-                self.run_or_show_the_mistake(command, count, typed_keys)
-            }
+            ActionOfVisualMode::Run(command) => self.run_or_show_the_mistake(command, count, typed),
             ActionOfVisualMode::GoToThePercentOfTheCount => match count.and_then(Percent::of) {
                 Some(percent) => {
-                    self.run_or_show_the_mistake(Command::Percent(percent), count, typed_keys)
+                    self.run_or_show_the_mistake(Command::Percent(percent), count, typed)
                 }
                 None => RequestsToTheWindow::default(),
             },
@@ -755,7 +740,7 @@ impl Session {
         self.error = None;
         self.message = None;
         self.link_labels = None;
-        self.drop_the_pending_key_and_the_count();
+        self.pending_keys.drop();
     }
 
     fn select_the_word_at(&mut self, point: PointInTheWindow) {

@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::Key;
+use crate::{Key, pending_keys};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RowCounts {
@@ -36,14 +36,7 @@ pub(crate) enum KindOfBox {
     Keys,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BoundInBoxMode {
-    Action(BoxAction),
-    MoreKeysToCome,
-    Nothing,
-}
-
-struct BoxBinding {
+pub(crate) struct BoxBinding {
     keys: &'static [Key],
     action: BoxAction,
     boxes: &'static [KindOfBox],
@@ -66,7 +59,7 @@ const BOXES_THAT_NARROW: &[KindOfBox] = &[
     KindOfBox::Keys,
 ];
 
-const BINDINGS_OF_BOX_MODE: [BoxBinding; 12] = [
+static BINDINGS_OF_BOX_MODE: [BoxBinding; 12] = [
     BoxBinding {
         keys: &[Key::Character('j')],
         action: BoxAction::Move(Motion::Down),
@@ -129,18 +122,26 @@ const BINDINGS_OF_BOX_MODE: [BoxBinding; 12] = [
     },
 ];
 
-pub(crate) fn bound_in_box_mode(keys: &[Key], kind: KindOfBox) -> BoundInBoxMode {
-    let mut bound = BoundInBoxMode::Nothing;
-    for binding in &BINDINGS_OF_BOX_MODE {
-        if !binding.boxes.contains(&kind) || !binding.keys.starts_with(keys) {
-            continue;
-        }
-        if binding.keys.len() == keys.len() {
-            return BoundInBoxMode::Action(binding.action);
-        }
-        bound = BoundInBoxMode::MoreKeysToCome;
+impl pending_keys::Binding for BoxBinding {
+    type Action = BoxAction;
+
+    fn key_count(&self) -> usize {
+        self.keys.len()
     }
-    bound
+
+    fn starts_with(&self, keys: &[Key]) -> bool {
+        self.keys.starts_with(keys)
+    }
+
+    fn action(&self, _: &[Key], _: Option<usize>) -> Option<BoxAction> {
+        Some(self.action)
+    }
+}
+
+pub(crate) fn bindings_of(kind: KindOfBox) -> impl Iterator<Item = &'static BoxBinding> {
+    BINDINGS_OF_BOX_MODE
+        .iter()
+        .filter(move |binding| binding.boxes.contains(&kind))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

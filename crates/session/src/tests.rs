@@ -700,6 +700,46 @@ fn a_count_of_several_digits_holds_a_zero() {
 }
 
 #[test]
+fn count_in_normal_mode_takes_no_first_zero_and_at_most_five_digits() {
+    let mut session = TestSession::open();
+    session.press("jj");
+    let third_page = session.first_line();
+    session.press("gg02j");
+    assert_eq!(session.first_line(), third_page);
+    session.press("123456");
+    assert_eq!(session.pending_key_and_count().as_deref(), Some("12345"));
+}
+
+#[test]
+fn count_in_box_mode_takes_no_first_zero_and_at_most_five_digits() {
+    let mut session = TestSession::open_book("nested-contents");
+    session.press("t2j");
+    let rows_two_down = shown_rows_of_the_table_of_contents(&session);
+    session.press("gg0");
+    assert_eq!(session.pending_key_and_count(), None);
+    session.press("2j");
+    assert_eq!(shown_rows_of_the_table_of_contents(&session), rows_two_down);
+    session.press("123456");
+    assert_eq!(session.pending_key_and_count().as_deref(), Some("12345"));
+}
+
+#[test]
+fn count_in_visual_mode_takes_no_first_zero_and_at_most_five_digits() {
+    let mut session = TestSession::open();
+    session.press("jv");
+    let line_start = session.view().cursor;
+    session.press("w02l");
+    let two_right = session.view().cursor;
+    session.press("0");
+    assert_eq!(session.pending_key_and_count(), None);
+    assert_eq!(session.view().cursor, line_start);
+    session.press("ll");
+    assert_eq!(session.view().cursor, two_right);
+    session.press("123456");
+    assert_eq!(session.pending_key_and_count().as_deref(), Some("12345"));
+}
+
+#[test]
 fn a_count_turns_pages_across_chapters() {
     let mut counted = TestSession::open();
     let mut one_by_one = TestSession::open();

@@ -5,7 +5,6 @@ use book::Book;
 use content::{CharacterCount, PictureHref};
 use laid_out_book::{Match, SharedPage};
 
-use crate::command::KEY_BEFORE_THE_MARK_TO_JUMP_TO;
 use crate::config::Settings;
 use crate::link_labels::LinkLabel;
 use crate::open_book::OpenBook;
@@ -103,9 +102,7 @@ impl Session {
                 .then_some(&HINTS_OF_THE_EMPTY_WINDOW),
             command_box: self.command_box(),
             shown_box: self.shown_box(),
-            pending_key_and_count: Some(&self.pending_key_and_count)
-                .filter(|shown| !shown.is_empty())
-                .cloned(),
+            pending_key_and_count: Some(self.pending_keys.text()).filter(|text| !text.is_empty()),
         }
     }
 
@@ -159,8 +156,7 @@ impl Session {
                 open_book.table_of_contents(list_box, self.rows_that_fit_in_a_box()),
             ));
         }
-        let is_a_mark_to_jump_to_awaited = self.pending_keys == [KEY_BEFORE_THE_MARK_TO_JUMP_TO];
-        if is_a_mark_to_jump_to_awaited {
+        if self.pending_keys.is_awaiting_mark_to_jump_to() {
             return Some(ShownBox::Position(
                 open_book.position_box(MarksOnTheStrip::Shown),
             ));

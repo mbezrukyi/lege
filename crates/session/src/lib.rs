@@ -10,6 +10,7 @@ mod list_box;
 mod mark;
 mod narrowed_rows;
 mod open_book;
+mod pending_keys;
 mod recent_books;
 mod saved_state;
 mod shown_box;
@@ -35,7 +36,7 @@ use layout::{PageSettings, Pixels, link_at};
 
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use chapter_lengths::Percent;
-use command::{Bound, Command, bound_in_normal_mode, listed_bindings_of_normal_mode};
+use command::{BINDINGS_OF_NORMAL_MODE, Command, listed_bindings_of_normal_mode};
 use config::Mistake;
 pub use config::{
     Colour, ColoursOfATheme, FontFamiliesOfTheSystem, FontFamily, Settings, default_config_file,
@@ -47,10 +48,11 @@ use keys_box::ListedKeys;
 pub use keys_box::{KeysBox, KeysBoxRow, KeysOfABinding};
 pub use link_labels::LinkLabel;
 use link_labels::{AfterALetter, LinkLabels};
-use list_box::{BoundInBoxMode, BoxAction, KindOfBox, ListBox, RowCounts, bound_in_box_mode};
+use list_box::{BoxAction, KindOfBox, ListBox, RowCounts};
 use narrowed_rows::NarrowedRows;
 pub use narrowed_rows::Narrowing;
 use open_book::OpenBook;
+use pending_keys::{PendingKeys, Pressed};
 use recent_books::RecentBooks;
 pub use recent_books::{RecentBookRow, RecentBooksBox, StateMark};
 use saved_state::{ForAllBooks, SavedState};
@@ -68,8 +70,6 @@ const LARGEST_TEXT_SIZE: Pixels = Pixels(40.0);
 const TEXT_SIZE_STEP: Pixels = Pixels(2.0);
 const WAIT_BEFORE_THE_SAVED_STATE_IS_WRITTEN: Duration = Duration::from_secs(1);
 const SMALLEST_STEP_OF_THE_TIME_LAST_READ: Duration = Duration::from_secs(1);
-const MOST_DIGITS_OF_A_COUNT: usize = 5;
-const NAME_OF_THE_CONTROL_KEY: &str = "Ctrl-";
 const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
 const WORDS_FOR_NO_RECENT_BOOKS: &str = "there are no recent books";
 const WORDS_FOR_REMOVING_THE_OPEN_BOOK: &str = "the open book stays in recent books";
@@ -267,9 +267,7 @@ pub struct Session {
     drag: Option<Drag>,
     is_position_box_shown: bool,
     is_match_count_shown: bool,
-    digits_of_the_count: String,
-    pending_keys: Vec<Key>,
-    pending_key_and_count: String,
+    pending_keys: PendingKeys,
     window_size: Option<WindowSize>,
     work_of_laid_out_books: WorkOfLaidOutBooks,
     text_size: Pixels,
@@ -311,9 +309,7 @@ impl Session {
             drag: None,
             is_position_box_shown: false,
             is_match_count_shown: false,
-            digits_of_the_count: String::new(),
-            pending_keys: Vec::new(),
-            pending_key_and_count: String::new(),
+            pending_keys: PendingKeys::default(),
             window_size: None,
             work_of_laid_out_books,
             text_size: Pixels(
@@ -534,31 +530,21 @@ impl Session {
         }
         if key == Key::Escape {
             self.close_the_open_box(kind);
-            self.drop_the_pending_key_and_the_count();
+            self.pending_keys.drop();
             return RequestsToTheWindow::default();
         }
-        if self.takes_as_a_digit_of_the_count(key) {
+        let Pressed::Action { action, count, .. } =
+            self.pending_keys.press(key, list_box::bindings_of(kind))
+        else {
             return RequestsToTheWindow::default();
-        }
-        self.add_to_the_pending_keys(key);
-        let count = self.digits_of_the_count.parse().ok();
-        match bound_in_box_mode(&self.pending_keys, kind) {
-            BoundInBoxMode::MoreKeysToCome => RequestsToTheWindow::default(),
-            BoundInBoxMode::Nothing => {
-                self.drop_the_pending_key_and_the_count();
+        };
+        match kind {
+            KindOfBox::TableOfContents => self.act_in_the_contents_box(action, count),
+            KindOfBox::RecentBooks => self.act_in_recent_books(action, count),
+            KindOfBox::FilePicker => self.act_in_the_file_picker(action, count),
+            KindOfBox::Keys => {
+                self.act_in_the_keys_box(action, count);
                 RequestsToTheWindow::default()
-            }
-            BoundInBoxMode::Action(action) => {
-                self.drop_the_pending_key_and_the_count();
-                match kind {
-                    KindOfBox::TableOfContents => self.act_in_the_contents_box(action, count),
-                    KindOfBox::RecentBooks => self.act_in_recent_books(action, count),
-                    KindOfBox::FilePicker => self.act_in_the_file_picker(action, count),
-                    KindOfBox::Keys => {
-                        self.act_in_the_keys_box(action, count);
-                        RequestsToTheWindow::default()
-                    }
-                }
             }
         }
     }
@@ -727,34 +713,6 @@ impl Session {
         }
     }
 
-    fn takes_as_a_digit_of_the_count(&mut self, key: Key) -> bool {
-        let Key::Character(digit) = key else {
-            return false;
-        };
-        let starts_or_continues_a_count =
-            digit.is_ascii_digit() && (digit != '0' || !self.digits_of_the_count.is_empty());
-        if !self.pending_keys.is_empty() || !starts_or_continues_a_count {
-            return false;
-        }
-        if self.digits_of_the_count.len() < MOST_DIGITS_OF_A_COUNT {
-            self.digits_of_the_count.push(digit);
-            self.pending_key_and_count.push(digit);
-        }
-        true
-    }
-
-    fn add_to_the_pending_keys(&mut self, key: Key) {
-        self.pending_keys.push(key);
-        match key {
-            Key::Character(character) => self.pending_key_and_count.push(character),
-            Key::Control(character) => {
-                self.pending_key_and_count.push_str(NAME_OF_THE_CONTROL_KEY);
-                self.pending_key_and_count.push(character);
-            }
-            Key::Enter | Key::Tab | Key::Backspace | Key::Escape => {}
-        }
-    }
-
     fn press_in_link_mode(&mut self, key: Key) -> RequestsToTheWindow {
         let Some(mut link_labels) = self.link_labels.take() else {
             return RequestsToTheWindow::default();
@@ -803,7 +761,7 @@ impl Session {
         self.error = None;
         self.message = None;
         self.link_labels = None;
-        self.drop_the_pending_key_and_the_count();
+        self.pending_keys.drop();
         self.follow(target)
     }
 
@@ -853,25 +811,13 @@ impl Session {
     }
 
     fn press_in_normal_mode(&mut self, key: Key) -> RequestsToTheWindow {
-        if key == Key::Escape {
-            self.drop_the_pending_key_and_the_count();
-        }
-        if self.takes_as_a_digit_of_the_count(key) {
-            return RequestsToTheWindow::default();
-        }
-        self.add_to_the_pending_keys(key);
-        let count = self.digits_of_the_count.parse().ok();
-        match bound_in_normal_mode(&self.pending_keys, count) {
-            Bound::MoreKeysToCome => RequestsToTheWindow::default(),
-            Bound::Nothing => {
-                self.drop_the_pending_key_and_the_count();
-                RequestsToTheWindow::default()
-            }
-            Bound::Command(command) => {
-                let typed_keys = std::mem::take(&mut self.pending_key_and_count);
-                self.drop_the_pending_key_and_the_count();
-                self.run_or_show_the_mistake(command, count, typed_keys)
-            }
+        match self.pending_keys.press(key, &BINDINGS_OF_NORMAL_MODE) {
+            Pressed::Action {
+                action: command,
+                count,
+                typed,
+            } => self.run_or_show_the_mistake(command, count, typed),
+            Pressed::MoreKeysToCome | Pressed::Nothing => RequestsToTheWindow::default(),
         }
     }
 
@@ -891,12 +837,6 @@ impl Session {
                 RequestsToTheWindow::default()
             }
         }
-    }
-
-    fn drop_the_pending_key_and_the_count(&mut self) {
-        self.pending_keys.clear();
-        self.digits_of_the_count.clear();
-        self.pending_key_and_count.clear();
     }
 
     fn press_in_command_mode(&mut self, key: Key) -> RequestsToTheWindow {

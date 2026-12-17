@@ -2,6 +2,7 @@ use crate::Key;
 use crate::chapter_lengths::Percent;
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::mark::{MarkLetter, SetOfMarkLetters};
+use crate::pending_keys;
 
 const WORDS_FOR_A_WRONG_PERCENT: &str = "a percent is a number from 0 to 100";
 const WORDS_FOR_A_WRONG_MARK: &str = "a mark is a letter from a to z";
@@ -236,7 +237,7 @@ enum Runs {
     PercentOfTheCount,
 }
 
-struct Binding {
+pub(crate) struct Binding {
     keys: &'static [KeyOfBinding],
     runs: Runs,
     listed_as: ListedAs,
@@ -285,7 +286,7 @@ const fn control(character: char) -> KeyOfBinding {
     KeyOfBinding::Exactly(Key::Control(character))
 }
 
-static BINDINGS_OF_NORMAL_MODE: [Binding; 29] = [
+pub(crate) static BINDINGS_OF_NORMAL_MODE: [Binding; 29] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
@@ -436,13 +437,6 @@ static BINDINGS_OF_NORMAL_MODE: [Binding; 29] = [
     },
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Bound {
-    Command(Command),
-    MoreKeysToCome,
-    Nothing,
-}
-
 impl KeyOfBinding {
     fn fits(self, key: Key) -> bool {
         match self {
@@ -459,7 +453,13 @@ fn letter_of_a_mark(key: Key) -> Option<MarkLetter> {
     }
 }
 
-impl Binding {
+impl pending_keys::Binding for Binding {
+    type Action = Command;
+
+    fn key_count(&self) -> usize {
+        self.keys.len()
+    }
+
     fn starts_with(&self, keys: &[Key]) -> bool {
         keys.len() <= self.keys.len()
             && self
@@ -469,7 +469,7 @@ impl Binding {
                 .all(|(key_of_binding, key)| key_of_binding.fits(*key))
     }
 
-    fn command(&self, keys: &[Key], count: Option<usize>) -> Option<Command> {
+    fn action(&self, keys: &[Key], count: Option<usize>) -> Option<Command> {
         match &self.runs {
             Runs::Command(command) => Some(command.clone()),
             Runs::CommandOfTheLetter(command_of) => keys
@@ -508,22 +508,6 @@ impl Binding {
 
 pub(crate) fn listed_bindings_of_normal_mode() -> impl Iterator<Item = ListedBinding> {
     BINDINGS_OF_NORMAL_MODE.iter().map(Binding::listed)
-}
-
-pub(crate) fn bound_in_normal_mode(keys: &[Key], count: Option<usize>) -> Bound {
-    let mut bound = Bound::Nothing;
-    for binding in &BINDINGS_OF_NORMAL_MODE {
-        if !binding.starts_with(keys) {
-            continue;
-        }
-        if binding.keys.len() == keys.len() {
-            return binding
-                .command(keys, count)
-                .map_or(Bound::Nothing, Bound::Command);
-        }
-        bound = Bound::MoreKeysToCome;
-    }
-    bound
 }
 
 pub(crate) fn names_starting_with(typed_name: &str) -> impl Iterator<Item = &'static str> {

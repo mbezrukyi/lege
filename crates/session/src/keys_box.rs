@@ -1,7 +1,8 @@
+use crate::Key;
 use crate::list_box::Motion;
 use crate::narrowed_rows::{IndexInTheWholeList, NarrowedRows, Narrowing};
-use crate::{Key, NAME_OF_THE_CONTROL_KEY};
 
+const NAME_OF_THE_CONTROL_KEY: &str = "Ctrl-";
 const NAME_OF_THE_ESCAPE_KEY: &str = "Esc";
 const NAME_OF_THE_ENTER_KEY: &str = "Enter";
 const NAME_OF_THE_TAB_KEY: &str = "Tab";
