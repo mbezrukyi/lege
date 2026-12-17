@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
 use content::{ChapterIndex, CharacterCount, Place};
@@ -11,8 +10,9 @@ use crate::book_strip::PiecesOfTheBook;
 use crate::chapter_lengths::ChapterLengths;
 use crate::file_picker::FilePicker;
 use crate::jump_list::JumpList;
+use crate::mark::Marks;
 use crate::recent_books::RecentBooks;
-use crate::saved_state::{SavedBook, SavedState};
+use crate::saved_state::{CurrentBook, SavedBook, SavedState};
 use crate::search::{MarkedMatches, Search};
 use crate::visual_mode::VisualMode;
 use crate::{AskedPage, RequestsToTheWindow, Session};
@@ -37,9 +37,8 @@ pub(crate) struct OpenBook {
     pub(crate) place: Place,
     pub(crate) jump_list: JumpList,
     pub(crate) search: Option<Search>,
+    pub(crate) marks: Marks,
     pub(crate) saved_book: SavedBook,
-    pub(crate) newest_time_another_book_was_read: Option<SystemTime>,
-    pub(crate) is_place_or_a_mark_unsaved: bool,
 }
 
 enum Opening {
@@ -116,9 +115,8 @@ impl OpenBook {
             place: saved_book.place,
             jump_list: JumpList::default(),
             search: None,
-            newest_time_another_book_was_read: None,
+            marks: saved_book.marks.clone(),
             saved_book,
-            is_place_or_a_mark_unsaved: false,
         }))
     }
 
@@ -183,7 +181,19 @@ impl OpenBook {
             return;
         };
         self.place = shown.start();
-        self.is_place_or_a_mark_unsaved = true;
+    }
+
+    pub(crate) fn to_save(&self) -> Option<CurrentBook<'_>> {
+        self.shown.as_ref()?;
+        Some(CurrentBook {
+            found: &self.saved_book,
+            place: self.place,
+            marks: &self.marks,
+            count_percent: Box::new(|| {
+                self.chapter_lengths()
+                    .percent_at(self.end_of_the_shown_page())
+            }),
+        })
     }
 }
 
@@ -275,7 +285,7 @@ impl Session {
     }
 
     fn open(&mut self, path: &Path, moved_book_whose_place_it_takes: Option<SavedBook>) -> Opening {
-        self.write_saved_state(self.now);
+        self.write_saved_state();
         OpenBook::open(
             path,
             &self.saved_state,
@@ -305,18 +315,6 @@ impl Session {
             self.show(first_page, AskedPage::OfThePlace);
         }
         Ok(())
-    }
-
-    pub(crate) fn write_newly_shown_book(&mut self) {
-        self.is_last_book_awaiting_page = false;
-        if let Some(open_book) = &mut self.open_book {
-            self.saved_state
-                .remove_other_books_of_same_file(&open_book.saved_book);
-            open_book.newest_time_another_book_was_read = self
-                .saved_state
-                .newest_time_another_book_was_read(&open_book.saved_book);
-        }
-        self.write_saved_state(self.now);
     }
 }
 

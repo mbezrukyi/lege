@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::WORDS_FOR_AN_EMPTY_BOOK;
-use crate::saved_state::{SavedBook, SavedState};
+use crate::saved_state::{Current, CurrentBook, SavedBook, SavedState};
 use crate::test_session::{TestSession, WINDOW, test_book, test_folder, time_of_the_test};
 use crate::{Event, Key, ShownBox, Start, View, command_box};
 
@@ -443,10 +443,19 @@ fn saved_percent(session: &TestSession) -> usize {
 fn session_closed_with_percent_that_no_page_gives() -> TestSession {
     let mut session = TestSession::open();
     session.press("jq");
-    let saved_state = SavedState::in_folder(&session.data_folder);
-    let mut saved_book = saved_state.last_book().unwrap();
-    saved_book.progress_in_percent = PERCENT_THAT_NO_PAGE_GIVES;
-    saved_state.write_book(&saved_book).unwrap();
+    let mut saved_state = SavedState::in_folder(&session.data_folder);
+    let mut found = saved_state.last_book().unwrap();
+    found.is_percent_out_of_date = true;
+    let current = Current {
+        book: Some(CurrentBook {
+            found: &found,
+            place: found.place,
+            marks: &found.marks,
+            count_percent: Box::new(|| PERCENT_THAT_NO_PAGE_GIVES),
+        }),
+        for_all_books: saved_state.for_all_books(),
+    };
+    saved_state.write_now(session.now, &current);
     session
 }
 

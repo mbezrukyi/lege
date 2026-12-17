@@ -22,7 +22,7 @@ mod view;
 mod visual_mode;
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 pub use content::WebAddress;
 use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, Place};
@@ -58,7 +58,7 @@ use open_book::OpenBook;
 use pending_keys::{PendingKeys, Pressed};
 use recent_books::RecentBooks;
 pub use recent_books::{RecentBookRow, RecentBooksBox, StateMark};
-use saved_state::{ForAllBooks, SavedState};
+use saved_state::{Cause, Current, ForAllBooks, SavedState};
 use serde::{Deserialize, Serialize};
 use shown_box::entry_holding;
 pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
@@ -69,8 +69,6 @@ const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
 const LARGEST_TEXT_SIZE: Pixels = Pixels(40.0);
 const TEXT_SIZE_STEP: Pixels = Pixels(2.0);
-const WAIT_BEFORE_THE_SAVED_STATE_IS_WRITTEN: Duration = Duration::from_secs(1);
-const SMALLEST_STEP_OF_THE_TIME_LAST_READ: Duration = Duration::from_secs(1);
 const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
 const WORDS_FOR_NO_RECENT_BOOKS: &str = "there are no recent books";
 const WORDS_FOR_REMOVING_THE_OPEN_BOOK: &str = "the open book stays in recent books";
@@ -230,8 +228,6 @@ pub struct Session {
     theme: Theme,
     config: Config,
     saved_state: SavedState,
-    is_text_size_or_theme_unsaved: bool,
-    write_due: Option<Instant>,
 }
 
 impl Session {
@@ -262,16 +258,10 @@ impl Session {
             pending_keys: PendingKeys::default(),
             window_size: None,
             work_of_laid_out_books,
-            text_size: Pixels(
-                for_all_books
-                    .text_size
-                    .clamp(SMALLEST_TEXT_SIZE.0, LARGEST_TEXT_SIZE.0),
-            ),
+            text_size: Pixels(for_all_books.text_size),
             theme: for_all_books.theme,
             config,
             saved_state,
-            is_text_size_or_theme_unsaved: false,
-            write_due: None,
         };
         if let Some(mistake) = mistake {
             session.show_mistake_of_the_config_file(&mistake);
@@ -348,26 +338,15 @@ impl Session {
                 ..RequestsToTheWindow::default()
             },
             Event::Resized(window_size) => self.resize(window_size),
-            Event::Wake => {
-                if self.write_due.is_some_and(|due| due <= now.monotonic) {
-                    self.write_saved_state(now);
-                }
-                RequestsToTheWindow::default()
-            }
+            Event::Wake => RequestsToTheWindow::default(),
         };
         if response.should_quit {
-            self.write_saved_state(now);
+            self.write_saved_state();
             return response;
         }
-        let is_book_unsaved = self
-            .open_book
-            .as_ref()
-            .is_some_and(|open_book| open_book.is_place_or_a_mark_unsaved);
-        let is_unsaved = is_book_unsaved || self.is_text_size_or_theme_unsaved;
-        if is_unsaved && (is_key || self.write_due.is_none()) {
-            self.write_due = Some(now.monotonic + WAIT_BEFORE_THE_SAVED_STATE_IS_WRITTEN);
-        }
-        response.wake_at = self.write_due;
+        let cause = if is_key { Cause::Key } else { Cause::Other };
+        let current = current_values(self.open_book.as_ref(), self.text_size, self.theme);
+        response.wake_at = self.saved_state.after_event(now, cause, &current);
         response
     }
 
@@ -500,7 +479,7 @@ impl Session {
     }
 
     fn open_recent_books(&mut self) {
-        self.write_saved_state(self.now);
+        self.write_saved_state();
         let books = self.saved_state.books_most_recent_first();
         if books.is_empty() {
             self.command_box.show_message(WORDS_FOR_NO_RECENT_BOOKS);
@@ -807,8 +786,7 @@ impl Session {
             }
             Command::SetMark(letter) => {
                 if let Some(open_book) = &mut self.open_book {
-                    open_book.saved_book.marks.insert(letter, open_book.place);
-                    open_book.is_place_or_a_mark_unsaved = true;
+                    open_book.marks.insert(letter, open_book.place);
                 }
                 RequestsToTheWindow::default()
             }
@@ -817,7 +795,6 @@ impl Session {
                     return Ok(RequestsToTheWindow::default());
                 };
                 let place = *open_book
-                    .saved_book
                     .marks
                     .get(&letter)
                     .ok_or(WORDS_FOR_A_MARK_THAT_IS_NOT_SET)?;
@@ -826,10 +803,8 @@ impl Session {
             Command::DeleteMarks(letters) => {
                 if let Some(open_book) = &mut self.open_book {
                     open_book
-                        .saved_book
                         .marks
                         .retain(|letter, _| !letters.contains(*letter));
-                    open_book.is_place_or_a_mark_unsaved = true;
                 }
                 RequestsToTheWindow::default()
             }
@@ -987,7 +962,6 @@ impl Session {
         let is_the_place_in_the_book = place.chapter.0 < open_book.book.chapter_count();
         if is_the_place_in_the_book {
             open_book.place = place;
-            open_book.is_place_or_a_mark_unsaved = true;
         }
         self.show_the_page_holding(place)
     }
@@ -1107,7 +1081,8 @@ impl Session {
             open_book.rest_the_cursor_of(visual_mode);
         }
         if is_first_page {
-            self.write_newly_shown_book();
+            self.is_last_book_awaiting_page = false;
+            self.write_saved_state();
         }
     }
 
@@ -1145,7 +1120,6 @@ impl Session {
             return RequestsToTheWindow::default();
         }
         self.text_size = text_size;
-        self.is_text_size_or_theme_unsaved = true;
         self.lay_out_again()
     }
 
@@ -1154,7 +1128,6 @@ impl Session {
             Theme::Dark => Theme::Light,
             Theme::Light => Theme::Dark,
         };
-        self.is_text_size_or_theme_unsaved = true;
         RequestsToTheWindow::default()
     }
 
@@ -1191,45 +1164,19 @@ impl Session {
         })
     }
 
-    fn write_saved_state(&mut self, now: Time) {
-        let mut written = Ok(());
-        if let Some(open_book) = self
-            .open_book
-            .as_mut()
-            .filter(|open_book| open_book.shown.is_some())
-        {
-            if open_book.saved_book.place != open_book.place {
-                open_book.saved_book.place = open_book.place;
-                open_book.saved_book.is_percent_out_of_date = true;
-            }
-            let earliest_time_that_makes_it_the_last_book = open_book
-                .newest_time_another_book_was_read
-                .map_or(SystemTime::UNIX_EPOCH, |newest| {
-                    newest + SMALLEST_STEP_OF_THE_TIME_LAST_READ
-                });
-            open_book.saved_book.last_read = now
-                .wall_clock
-                .max(earliest_time_that_makes_it_the_last_book);
-            if open_book.saved_book.is_percent_out_of_date {
-                open_book.saved_book.is_percent_out_of_date = false;
-                open_book.saved_book.progress_in_percent = open_book
-                    .chapter_lengths()
-                    .percent_at(open_book.end_of_the_shown_page());
-            }
-            open_book.is_place_or_a_mark_unsaved = false;
-            written = self.saved_state.write_book(&open_book.saved_book);
-        }
-        if self.is_text_size_or_theme_unsaved {
-            written = written.and(self.saved_state.write_for_all_books(&ForAllBooks {
-                text_size: self.text_size.0,
-                theme: self.theme,
-            }));
-        }
-        if let Err(error) = written {
-            eprintln!("lege: the saved state was not written: {error}");
-        }
-        self.is_text_size_or_theme_unsaved = false;
-        self.write_due = None;
+    fn write_saved_state(&mut self) {
+        let current = current_values(self.open_book.as_ref(), self.text_size, self.theme);
+        self.saved_state.write_now(self.now, &current);
+    }
+}
+
+fn current_values(open_book: Option<&OpenBook>, text_size: Pixels, theme: Theme) -> Current<'_> {
+    Current {
+        book: open_book.and_then(OpenBook::to_save),
+        for_all_books: ForAllBooks {
+            text_size: text_size.0,
+            theme,
+        },
     }
 }
 

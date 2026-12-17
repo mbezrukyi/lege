@@ -110,7 +110,7 @@ impl OpenBook {
 
     pub(crate) fn position_box(&self, marks: MarksOnTheStrip) -> PositionBox {
         let marks_to_show = match marks {
-            MarksOnTheStrip::Shown => Some(&self.saved_book.marks),
+            MarksOnTheStrip::Shown => Some(&self.marks),
             MarksOnTheStrip::Hidden => None,
         };
         let chapter_lengths = self.chapter_lengths();

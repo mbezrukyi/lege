@@ -2,22 +2,51 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use book::Fingerprint;
 use content::{ChapterIndex, CharacterCount, Place};
 use serde::{Deserialize, Serialize};
 
 use crate::mark::{MarkLetter, Marks};
-use crate::{DEFAULT_TEXT_SIZE, Theme};
+use crate::{DEFAULT_TEXT_SIZE, LARGEST_TEXT_SIZE, SMALLEST_TEXT_SIZE, Theme, Time};
 
 const BOOKS_FOLDER: &str = "books";
 const FILE_FOR_ALL_BOOKS: &str = "all-books.toml";
 const EXTENSION_OF_A_BOOK_FILE: &str = "toml";
 const FIRST_NUMBER_OF_A_SECOND_FILE_NAME: usize = 2;
+const WAIT_AFTER_LAST_KEY: Duration = Duration::from_secs(1);
+const LAST_READ_STEP: Duration = Duration::from_secs(1);
 
 pub(crate) struct SavedState {
     folder: PathBuf,
+    written_for_all_books: ForAllBooks,
+    written_book: Option<WrittenBook>,
+    write_due: Option<Instant>,
+}
+
+#[derive(Clone)]
+struct WrittenBook {
+    book: SavedBook,
+    newest_time_another_book_was_read: Option<SystemTime>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Cause {
+    Key,
+    Other,
+}
+
+pub(crate) struct Current<'a> {
+    pub(crate) book: Option<CurrentBook<'a>>,
+    pub(crate) for_all_books: ForAllBooks,
+}
+
+pub(crate) struct CurrentBook<'a> {
+    pub(crate) found: &'a SavedBook,
+    pub(crate) place: Place,
+    pub(crate) marks: &'a Marks,
+    pub(crate) count_percent: Box<dyn Fn() -> usize + 'a>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +75,10 @@ impl SavedBook {
             title: title.to_string(),
             ..self
         }
+    }
+
+    fn is_same_book_as(&self, other: &SavedBook) -> bool {
+        self.file == other.file && self.path == other.path && self.fingerprint == other.fingerprint
     }
 }
 
@@ -104,7 +137,90 @@ impl SavedState {
     pub(crate) fn in_folder(folder: &Path) -> SavedState {
         SavedState {
             folder: folder.to_path_buf(),
+            written_for_all_books: read_for_all_books(folder),
+            written_book: None,
+            write_due: None,
         }
+    }
+
+    pub(crate) fn after_event(
+        &mut self,
+        now: Time,
+        cause: Cause,
+        current: &Current,
+    ) -> Option<Instant> {
+        if !self.is_unsaved(current) {
+            self.write_due = None;
+            return None;
+        }
+        match self.write_due.filter(|_| cause != Cause::Key) {
+            Some(due) if due <= now.monotonic => self.write_now(now, current),
+            Some(_) => {}
+            None => self.write_due = Some(now.monotonic + WAIT_AFTER_LAST_KEY),
+        }
+        self.write_due
+    }
+
+    pub(crate) fn write_now(&mut self, now: Time, current: &Current) {
+        let mut written = Ok(());
+        if let Some(book) = &current.book {
+            written = self.write_current_book(now, book);
+        }
+        if current.for_all_books != self.written_for_all_books {
+            written = written.and(self.write_for_all_books(current.for_all_books));
+        }
+        if let Err(error) = written {
+            eprintln!("lege: the saved state was not written: {error}");
+        }
+        self.write_due = None;
+    }
+
+    fn is_unsaved(&self, current: &Current) -> bool {
+        let is_book_unsaved = current.book.as_ref().is_some_and(|book| {
+            let written = self
+                .written(book.found)
+                .map_or(book.found, |written| &written.book);
+            written.place != book.place || written.marks != *book.marks
+        });
+        is_book_unsaved || current.for_all_books != self.written_for_all_books
+    }
+
+    fn written(&self, found: &SavedBook) -> Option<&WrittenBook> {
+        self.written_book
+            .as_ref()
+            .filter(|written| written.book.is_same_book_as(found))
+    }
+
+    fn write_current_book(&mut self, now: Time, current: &CurrentBook) -> io::Result<()> {
+        let WrittenBook {
+            mut book,
+            newest_time_another_book_was_read,
+        } = match self.written(current.found) {
+            Some(written) => written.clone(),
+            None => {
+                self.remove_other_books_of_same_file(current.found);
+                WrittenBook {
+                    book: current.found.clone(),
+                    newest_time_another_book_was_read: self
+                        .newest_time_another_book_was_read(current.found),
+                }
+            }
+        };
+        if book.is_percent_out_of_date || book.place != current.place {
+            book.progress_in_percent = (current.count_percent)();
+            book.is_percent_out_of_date = false;
+        }
+        book.place = current.place;
+        book.marks.clone_from(current.marks);
+        let earliest_last_read = newest_time_another_book_was_read
+            .map_or(SystemTime::UNIX_EPOCH, |newest| newest + LAST_READ_STEP);
+        book.last_read = now.wall_clock.max(earliest_last_read);
+        let written = self.write_book(&book);
+        self.written_book = Some(WrittenBook {
+            book,
+            newest_time_another_book_was_read,
+        });
+        written
     }
 
     pub(crate) fn book(&self, path: &Path, fingerprint: &Fingerprint, title: &str) -> SavedBook {
@@ -130,7 +246,7 @@ impl SavedState {
         }
     }
 
-    pub(crate) fn remove_other_books_of_same_file(&self, book: &SavedBook) {
+    fn remove_other_books_of_same_file(&self, book: &SavedBook) {
         for other_book in self
             .books()
             .iter()
@@ -146,7 +262,7 @@ impl SavedState {
         self.books_most_recent_first().into_iter().next()
     }
 
-    pub(crate) fn newest_time_another_book_was_read(&self, book: &SavedBook) -> Option<SystemTime> {
+    fn newest_time_another_book_was_read(&self, book: &SavedBook) -> Option<SystemTime> {
         self.books()
             .iter()
             .filter(|another_book| another_book.file != book.file)
@@ -165,7 +281,7 @@ impl SavedState {
         fs::remove_file(&book.file)
     }
 
-    pub(crate) fn write_book(&self, book: &SavedBook) -> io::Result<()> {
+    fn write_book(&self, book: &SavedBook) -> io::Result<()> {
         let last_read = book
             .last_read
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -189,16 +305,14 @@ impl SavedState {
     }
 
     pub(crate) fn for_all_books(&self) -> ForAllBooks {
-        fs::read_to_string(self.folder.join(FILE_FOR_ALL_BOOKS))
-            .ok()
-            .and_then(|text| toml::from_str(&text).ok())
-            .unwrap_or_default()
+        self.written_for_all_books
     }
 
-    pub(crate) fn write_for_all_books(&self, for_all_books: &ForAllBooks) -> io::Result<()> {
+    fn write_for_all_books(&mut self, for_all_books: ForAllBooks) -> io::Result<()> {
+        self.written_for_all_books = for_all_books;
         replace_in_one_step(
             &self.folder.join(FILE_FOR_ALL_BOOKS),
-            &to_toml(for_all_books)?,
+            &to_toml(&for_all_books)?,
         )
     }
 
@@ -234,6 +348,20 @@ impl SavedState {
             }
             number += 1;
         }
+    }
+}
+
+fn read_for_all_books(folder: &Path) -> ForAllBooks {
+    let read: ForAllBooks = fs::read_to_string(folder.join(FILE_FOR_ALL_BOOKS))
+        .ok()
+        .and_then(|text| toml::from_str(&text).ok())
+        .filter(|read: &ForAllBooks| !read.text_size.is_nan())
+        .unwrap_or_default();
+    ForAllBooks {
+        text_size: read
+            .text_size
+            .clamp(SMALLEST_TEXT_SIZE.0, LARGEST_TEXT_SIZE.0),
+        ..read
     }
 }
 

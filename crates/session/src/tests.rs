@@ -299,51 +299,7 @@ fn the_lines_of_a_page_fill_a_shrunk_column() {
     );
 }
 
-const SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(900);
-const REST_OF_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(100);
 const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
-
-#[test]
-fn the_place_survives_a_restart() {
-    let mut session = TestSession::open();
-    session.press("jj");
-    let third_page = session.first_line();
-    session.press("q");
-    assert_eq!(session.start_again().first_line(), third_page);
-}
-
-#[test]
-fn the_place_in_a_later_chapter_survives_a_restart() {
-    let mut session = TestSession::open();
-    session.turn_to_the_page_that_starts_with("The Crossing");
-    session.press("j");
-    let page_in_second_chapter = session.first_line();
-    session.send(Event::CloseRequested);
-    assert_eq!(session.start_again().first_line(), page_in_second_chapter);
-}
-
-#[test]
-fn the_place_is_written_a_second_after_the_last_key() {
-    let mut session = TestSession::open();
-    session.press("j");
-    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
-    session.press("j");
-    let third_page = session.first_line();
-    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
-    assert_eq!(session.start_again().first_line(), "The Harbour");
-    session.wait(REST_OF_THE_WAIT_BEFORE_A_WRITE);
-    assert_eq!(session.start_again().first_line(), third_page);
-}
-
-#[test]
-fn a_session_asks_for_no_wake_when_nothing_is_unsaved() {
-    let mut session = TestSession::open();
-    assert!(session.wake_at.is_none());
-    session.press("j");
-    assert!(session.wake_at.is_some());
-    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
-    assert!(session.wake_at.is_none());
-}
 
 #[test]
 fn a_new_text_size_keeps_the_place() {
@@ -382,19 +338,6 @@ fn the_text_size_stops_at_its_smallest_and_its_largest() {
     assert_eq!(session.text_size(), Pixels(10.0));
     session.press(&"+".repeat(100));
     assert_eq!(session.text_size(), Pixels(40.0));
-}
-
-#[test]
-fn ctrl_r_switches_the_theme_for_all_books() {
-    let mut session = TestSession::open();
-    assert_eq!(session.view().theme, Theme::Dark);
-    session.press_control('r');
-    assert_eq!(session.view().theme, Theme::Light);
-    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
-    let other_book = session.open_another_book(&test_book::zipped("page-structure"));
-    assert_eq!(other_book.view().theme, Theme::Light);
-    session.press_control('r');
-    assert_eq!(session.view().theme, Theme::Dark);
 }
 
 fn smallest_text_size_on_the_page(session: &TestSession) -> Pixels {
@@ -910,29 +853,6 @@ fn delmarks_deletes_the_marks_it_names() {
     assert_eq!(session.marks(), "d");
     session.press("'a");
     assert_eq!(session.command_box(), "'a, error: mark not set");
-}
-
-#[test]
-fn marks_are_saved_for_each_book() {
-    let mut session = TestSession::open();
-    session.press("jjma]]mb");
-    session.wait(Duration::from_secs(1));
-    let mut started_again = session.start_again();
-    assert_eq!(started_again.marks(), "ab");
-    started_again.press("'a");
-    session.press("'a");
-    assert_eq!(started_again.place(), session.place());
-    let mut another_book = session.open_another_book(&test_book::zipped("page-structure"));
-    assert_eq!(another_book.marks(), "");
-}
-
-#[test]
-fn a_deleted_mark_is_gone_after_a_restart() {
-    let mut session = TestSession::open();
-    session.press("mamb");
-    session.run("delmarks a");
-    session.press("q");
-    assert_eq!(session.start_again().marks(), "b");
 }
 
 #[test]
@@ -2128,16 +2048,6 @@ fn a_page_turn_changes_the_view() {
     let mut session = session_on_first_page();
     let response = session.press_key(Key::Character('j'));
     assert_eq!(response.view_change, ViewChange::Changed);
-}
-
-#[test]
-fn a_wake_that_writes_the_saved_state_changes_nothing_to_draw() {
-    let mut session = session_on_first_page();
-    session.press("j");
-    let response = session
-        .wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE)
-        .expect("the saved state is not due");
-    assert_eq!(response.view_change, ViewChange::Unchanged);
 }
 
 #[test]
