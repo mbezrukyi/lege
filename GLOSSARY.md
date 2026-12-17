@@ -146,7 +146,7 @@ _Avoid_: Highlight colour, primary colour
 ### Moving through a book
 
 **Table of contents**:
-The list of a book's chapters, taken from the file, from which the user jumps to a chapter.
+The list of a book's chapters and of points inside them, taken from the file, from which the user jumps to one.
 
 _Avoid_: Index, outline, TOC
 
