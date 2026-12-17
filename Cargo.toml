@@ -27,6 +27,7 @@ session = { path = "crates/session" }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"] }
 gpui_wgpu = { package = "gpui_renderer_wgpu", version = "=0.3.0" }
+percent-encoding = "2.3.2"
 rbook = { version = "0.7.13", default-features = false, features = ["threadsafe"] }
 quick-xml = { version = "0.42.0", features = ["escape-html"] }
 zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }

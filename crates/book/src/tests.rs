@@ -3,9 +3,11 @@ mod test_book;
 #[path = "../../../tests/test_folder.rs"]
 mod test_folder;
 
-use content::{AnchorName, Block, ChapterIndex, LinkTarget, PictureHref, WebAddress};
+use content::{
+    Alignment, AnchorName, Block, ChapterIndex, LinkTarget, Paragraph, PictureHref, WebAddress,
+};
 
-use crate::{Book, open_error, percent_decoded, resolve_href, scheme_of};
+use crate::{Book, open_error, scheme_of};
 
 #[test]
 fn test_book_opens_with_title_and_chapters() {
@@ -214,18 +216,6 @@ fn file_with_no_read_permission_cannot_be_read() {
     assert_eq!(failure_of(&path), open_error::Failure::FileCannotBeRead);
 }
 
-#[test]
-fn href_resolves_against_chapter_folder() {
-    assert_eq!(
-        resolve_href("/EPUB/text/one.xhtml", "../css/style.css"),
-        "/EPUB/css/style.css"
-    );
-    assert_eq!(
-        resolve_href("/EPUB/one.xhtml", "style.css"),
-        "/EPUB/style.css"
-    );
-}
-
 const BOOK_WITH_EVERY_BLOCK_KIND: &str = "code-tables-pictures";
 const CHAPTER_WITH_PICTURES: ChapterIndex = ChapterIndex(0);
 const CHAPTER_WITH_CODE_AND_TABLE: ChapterIndex = ChapterIndex(1);
@@ -362,9 +352,7 @@ fn chapter_anchors_leave_book_with_character_counts() {
 }
 
 #[test]
-fn link_with_encoded_characters_or_another_scheme_is_read_as_what_it_names() {
-    assert_eq!(percent_decoded("chapter%202.xhtml"), "chapter 2.xhtml");
-    assert_eq!(percent_decoded("100%"), "100%");
+fn link_has_scheme_only_when_it_starts_with_one() {
     assert_eq!(scheme_of("https://example.org"), Some("https"));
     assert_eq!(scheme_of("mailto:pilot@example.org"), Some("mailto"));
     assert_eq!(scheme_of("chapter-2.xhtml#note:1"), None);
@@ -414,5 +402,104 @@ fn svg_file_in_reading_order_is_chapter_with_that_picture() {
     assert_eq!(
         picture_names_and_sizes(CHAPTER_THAT_IS_SVG_FILE),
         [("signal-flag.svg".to_string(), 400, 300)]
+    );
+}
+
+const BOOK_WITH_ENCODED_AND_RAW_NAMES: &str = "encoded-and-raw-names";
+const HARBOUR_CHAPTER: ChapterIndex = ChapterIndex(0);
+const CRAB_COVE_CHAPTER: ChapterIndex = ChapterIndex(1);
+const GULL_ROCK_CHAPTER: ChapterIndex = ChapterIndex(2);
+
+fn harbour_paragraphs() -> Vec<Paragraph> {
+    Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES))
+        .unwrap()
+        .chapter(HARBOUR_CHAPTER)
+        .unwrap()
+        .blocks
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Paragraph(paragraph) => Some(paragraph),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn link_finds_chapter_by_raw_or_encoded_name() {
+    let chapters: Vec<ChapterIndex> = harbour_paragraphs()
+        .into_iter()
+        .flat_map(|paragraph| paragraph.spans)
+        .filter_map(|span| match span.link? {
+            LinkTarget::InBook {
+                chapter,
+                anchor: None,
+            } => Some(chapter),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        chapters,
+        [
+            CRAB_COVE_CHAPTER,
+            CRAB_COVE_CHAPTER,
+            GULL_ROCK_CHAPTER,
+            GULL_ROCK_CHAPTER
+        ]
+    );
+}
+
+#[test]
+fn anchor_keeps_percent_sign_that_encodes_nothing() {
+    let has_anchor = harbour_paragraphs()
+        .into_iter()
+        .flat_map(|paragraph| paragraph.spans)
+        .any(|span| {
+            span.link
+                == Some(LinkTarget::InBook {
+                    chapter: HARBOUR_CHAPTER,
+                    anchor: Some(AnchorName("100%+a note".to_string())),
+                })
+        });
+    assert!(has_anchor);
+}
+
+#[test]
+fn picture_is_found_by_raw_or_encoded_name() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES)).unwrap();
+    let widths: Vec<Option<u32>> = book
+        .chapter(HARBOUR_CHAPTER)
+        .unwrap()
+        .blocks
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Picture(picture) => Some(picture.file),
+            _ => None,
+        })
+        .map(|file| {
+            let file = file?;
+            book.picture(&file.href).map(|_| file.size.width)
+        })
+        .collect();
+    assert_eq!(widths, [Some(30), Some(30), Some(40), Some(40), Some(60)]);
+}
+
+#[test]
+fn stylesheet_and_its_import_are_found_by_raw_or_encoded_name() {
+    let paragraphs = harbour_paragraphs();
+    assert!(paragraphs[0].spans[0].is_italic);
+    assert_eq!(paragraphs[1].alignment, Alignment::Centred);
+}
+
+#[test]
+fn table_of_contents_finds_chapter_by_raw_or_encoded_name() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES)).unwrap();
+    let entry_chapters: Vec<ChapterIndex> = book
+        .table_of_contents()
+        .iter()
+        .map(|entry| entry.chapter)
+        .collect();
+    assert_eq!(
+        entry_chapters,
+        [HARBOUR_CHAPTER, CRAB_COVE_CHAPTER, GULL_ROCK_CHAPTER]
     );
 }

@@ -647,6 +647,7 @@ dependencies = [
  "css",
  "imagesize",
  "insta",
+ "percent-encoding",
  "quick-xml 0.42.0",
  "rbook",
  "zip",

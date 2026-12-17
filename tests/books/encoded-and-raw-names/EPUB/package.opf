@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:lege:encoded-and-raw-names</dc:identifier>
+    <dc:title>Encoded and Raw Names</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-17T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="harbour-style" href="css/harbour%20caf%C3%A9.css" media-type="text/css"/>
+    <item id="verse-style" href="css/verse é.css" media-type="text/css"/>
+    <item id="harbour" href="text/harbour.xhtml" media-type="application/xhtml+xml"/>
+    <item id="crab-cove" href="text/crab cove é.xhtml" media-type="application/xhtml+xml"/>
+    <item id="gull-rock" href="text/gull%20rock%20%C3%A9.xhtml" media-type="application/xhtml+xml"/>
+    <item id="crab-pot" href="pictures/crab pot é.svg" media-type="image/svg+xml"/>
+    <item id="gull-egg" href="pictures/gull%20egg%20%C3%A9.svg" media-type="image/svg+xml"/>
+    <item id="low-tide" href="pictures/tide(low).svg" media-type="image/svg+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="harbour"/>
+    <itemref idref="crab-cove"/>
+    <itemref idref="gull-rock"/>
+  </spine>
+</package>

@@ -1,5 +1,6 @@
 mod chapter_content;
 mod encryption;
+mod file_lookup;
 mod fingerprint;
 pub mod open_error;
 mod svg_size;
@@ -15,6 +16,7 @@ use content::{
 };
 use css::Stylesheet;
 use imagesize::ImageType;
+use percent_encoding::percent_decode_str;
 use rbook::Epub;
 use rbook::epub::manifest::EpubManifestEntry;
 
@@ -38,9 +40,6 @@ const WEB_ADDRESS_SCHEMES: [&str; 2] = ["http", "https"];
 const SIGN_BEFORE_ANCHOR: char = '#';
 const SIGN_BEFORE_QUERY: char = '?';
 const SIGN_AFTER_SCHEME: char = ':';
-const ENCODED_BYTE_SIGN: u8 = b'%';
-const ENCODED_BYTE_DIGIT_COUNT: usize = 2;
-const ENCODED_BYTE_BASE: u32 = 16;
 
 enum ChapterSource {
     Picture(PictureFile),
@@ -258,23 +257,25 @@ impl BookFiles for FilesBesideChapter<'_> {
     }
 
     fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet> {
-        let href = resolve_href(referrer_href, url);
-        let css_text = self.epub().manifest().by_href(&href)?.read_str().ok()?;
+        let file = file_lookup::find(self.epub(), referrer_href, url)?;
         Some(Stylesheet {
-            href,
-            css_text,
+            href: file.href().as_str().to_string(),
+            css_text: file.read_str().ok()?,
             media: String::new(),
         })
     }
 
     fn picture(&self, href: &str) -> Option<PictureFile> {
-        let href = PictureHref(resolve_href(&self.chapter_href, href));
-        let bytes = self.epub().manifest().by_href(&href.0)?.read_bytes().ok()?;
+        let file = file_lookup::find(self.epub(), &self.chapter_href, href)?;
+        let bytes = file.read_bytes().ok()?;
         let size = match imagesize::image_type(&bytes) {
             Ok(picture_type) => pixel_picture_size(picture_type, &bytes),
             Err(_) => svg_size::size_of(&bytes),
         }?;
-        Some(PictureFile { href, size })
+        Some(PictureFile {
+            href: PictureHref(file.href().as_str().to_string()),
+            size,
+        })
     }
 
     fn link_target(&self, href: &str) -> LinkTarget {
@@ -294,20 +295,15 @@ impl BookFiles for FilesBesideChapter<'_> {
             .split_once(SIGN_BEFORE_QUERY)
             .map_or(file_and_query, |(file, _)| file);
         let chapter = if file.is_empty() {
-            self.chapter_with_href(&self.chapter_href)
+            self.chapters.index_of(&self.chapter_href)
         } else {
-            self.chapter_with_href(&resolve_href(&self.chapter_href, file))
-                .or_else(|| {
-                    self.chapter_with_href(&resolve_href(
-                        &self.chapter_href,
-                        &percent_decoded(file),
-                    ))
-                })
+            file_lookup::find(self.epub(), &self.chapter_href, file)
+                .and_then(|file| self.chapters.index_of(file.href().as_str()))
         };
         match chapter {
             Some(chapter) => LinkTarget::InBook {
                 chapter,
-                anchor: Some(percent_decoded(anchor))
+                anchor: Some(percent_decode_str(anchor).decode_utf8_lossy().into_owned())
                     .filter(|anchor| !anchor.is_empty())
                     .map(AnchorName),
             },
@@ -319,16 +315,6 @@ impl BookFiles for FilesBesideChapter<'_> {
 impl FilesBesideChapter<'_> {
     fn epub(&self) -> &Epub {
         self.chapters.epub
-    }
-
-    fn chapter_with_href(&self, href: &str) -> Option<ChapterIndex> {
-        self.chapters
-            .files()
-            .position(|file| {
-                let file_href = file.href();
-                file_href.as_str() == href || percent_decoded(file_href.as_str()) == href
-            })
-            .map(ChapterIndex)
     }
 }
 
@@ -342,6 +328,12 @@ impl<'a> Chapters<'a> {
 
     fn file_of(&self, index: ChapterIndex) -> Option<EpubManifestEntry<'a>> {
         file_named_at(self.epub, *self.reading_order_indexes.get(index.0)?)
+    }
+
+    fn index_of(&self, href: &str) -> Option<ChapterIndex> {
+        self.files()
+            .position(|file| file.href().as_str() == href)
+            .map(ChapterIndex)
     }
 }
 
@@ -368,47 +360,6 @@ fn scheme_of(href: &str) -> Option<&str> {
         .chars()
         .all(|character| character.is_ascii_alphanumeric() || "+.-".contains(character));
     (starts_with_letter && holds_only_scheme_characters).then_some(scheme)
-}
-
-fn percent_decoded(encoded: &str) -> String {
-    let bytes = encoded.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let encoded_byte = (bytes[index] == ENCODED_BYTE_SIGN)
-            .then(|| encoded.get(index + 1..index + 1 + ENCODED_BYTE_DIGIT_COUNT))
-            .flatten()
-            .and_then(|digits| u8::from_str_radix(digits, ENCODED_BYTE_BASE).ok());
-        match encoded_byte {
-            Some(byte) => {
-                decoded.push(byte);
-                index += 1 + ENCODED_BYTE_DIGIT_COUNT;
-            }
-            None => {
-                decoded.push(bytes[index]);
-                index += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&decoded).into_owned()
-}
-
-fn resolve_href(base_href: &str, href: &str) -> String {
-    if href.starts_with('/') {
-        return href.to_string();
-    }
-    let mut segments: Vec<&str> = base_href.split('/').collect();
-    segments.pop();
-    for segment in href.split('/') {
-        match segment {
-            "." | "" => {}
-            ".." => {
-                segments.pop();
-            }
-            name => segments.push(name),
-        }
-    }
-    segments.join("/")
 }
 
 impl fmt::Display for ChapterError {
