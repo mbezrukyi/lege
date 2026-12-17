@@ -21,7 +21,7 @@ ground = "#16181c"
 text = "#d6d3cc"
 grey_text = "#9197a1"
 box_fill = "#1c1f25"
-hairline = "#3a3f4a"
+grey_fill = "#3a3f4a"
 selected_row = "#262a32"
 accent = "#e0a458"
 other_matches = "#5c4826"
@@ -33,7 +33,7 @@ ground = "#d3ccbc"
 text = "#2b2722"
 grey_text = "#5e574b"
 box_fill = "#c7bfad"
-hairline = "#a39a86"
+grey_fill = "#a39a86"
 selected_row = "#b8af9b"
 accent = "#a8690a"
 other_matches = "#c9b27a"
@@ -104,7 +104,7 @@ fn every_line_in_default_config_file_is_read() {
             (colours.text, default_colours.text),
             (colours.grey_text, default_colours.grey_text),
             (colours.box_fill, default_colours.box_fill),
-            (colours.hairline, default_colours.hairline),
+            (colours.grey_fill, default_colours.grey_fill),
             (colours.selected_row, default_colours.selected_row),
             (colours.accent, default_colours.accent),
             (colours.other_matches, default_colours.other_matches),

@@ -40,7 +40,7 @@ pub(super) fn drawn(book_strip: &BookStrip, colours: &Colours, width: Pixels) ->
                 .bg(if piece.holds_place {
                     colours.text
                 } else {
-                    colours.hairline
+                    colours.grey_fill
                 });
             if piece.is_selected {
                 drawn_piece.border_1().border_color(colours.accent)

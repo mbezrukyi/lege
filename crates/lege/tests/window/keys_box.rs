@@ -1,3 +1,4 @@
+use crate::reference_picture::assert_matches_reference;
 use crate::test_window::TestWindow;
 use session::Start;
 
@@ -209,4 +210,11 @@ fn keys_box_draws_each_key_in_square_under_grey_group_names() {
     let page_grey_pixels = window.grey_text_pixel_count();
     window.type_text("?");
     assert!(window.grey_text_pixel_count() > page_grey_pixels);
+}
+
+#[test]
+fn keys_box_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_text("?");
+    assert_matches_reference("keys-box", &window.picture());
 }

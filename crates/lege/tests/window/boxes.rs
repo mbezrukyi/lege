@@ -237,3 +237,11 @@ fn position_box_with_marks_is_drawn_as_its_reference_picture() {
     window.type_keys("]]]]jma]]]]mbgg'");
     assert_matches_reference("position-box-with-marks", &window.picture());
 }
+
+#[test]
+fn table_of_contents_in_light_theme_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK);
+    window.press("ctrl-r");
+    window.type_keys("]]]]]]tjj");
+    assert_matches_reference("table-of-contents-in-light-theme", &window.picture());
+}
