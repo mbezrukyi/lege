@@ -79,6 +79,20 @@ fn a_chosen_entry_of_the_table_of_contents_is_a_jump() {
 }
 
 #[test]
+fn contents_box_closes_when_its_book_turns_out_empty() {
+    let mut session = TestSession::start_with_no_window("every-chapter-empty");
+    session.press("t");
+    assert!(session.view().shown_box.is_some());
+    session.send(Event::Resized(WINDOW));
+    assert_eq!(session.view().shown_box, None);
+    session.press("?");
+    assert!(matches!(
+        session.view().shown_box,
+        Some(boxes::View::Keys(_))
+    ));
+}
+
+#[test]
 fn count_in_box_mode_takes_no_first_zero_and_at_most_five_digits() {
     let mut session = TestSession::open_book("nested-contents");
     session.press("t2j");

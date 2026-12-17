@@ -254,6 +254,7 @@ impl Session {
 
     pub(crate) fn leave_empty_book(&mut self, reason: &'static str) {
         self.open_book = None;
+        self.boxes.close_all();
         self.command_box.show_error(reason, None);
         if std::mem::take(&mut self.is_last_book_awaiting_page) {
             self.start_on_recent_books();
