@@ -1,0 +1,417 @@
+#[path = "../../../tests/test_book.rs"]
+pub(crate) mod test_book;
+#[path = "../../../tests/test_folder.rs"]
+pub(crate) mod test_folder;
+
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
+
+use content::{CharacterCount, Place};
+use layout::{FixedWidthMeasurer, Pixels};
+
+use crate::saved_state::{SavedBook, SavedState};
+use crate::{
+    CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel, NotchCount,
+    PointInTheWindow, PressCount, Response, Session, Start, ThreadCount, Time, View,
+    WheelDirection, WindowSize, WorkOfLaidOutBooks,
+};
+
+const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
+const NO_WORKER: ThreadCount = ThreadCount(0);
+pub(crate) const WINDOW: WindowSize = WindowSize {
+    width: Pixels(900.0),
+    height: Pixels(700.0),
+};
+
+pub(crate) struct TestSession {
+    session: Session,
+    start: Start,
+    pub(crate) data_folder: PathBuf,
+    pub(crate) now: Time,
+    pub(crate) wake_at: Option<Instant>,
+}
+
+pub(crate) fn time_of_the_test() -> Time {
+    Time {
+        monotonic: Instant::now(),
+        wall_clock: SystemTime::now(),
+    }
+}
+
+pub(crate) fn config_folder_of(data_folder: &Path) -> PathBuf {
+    data_folder.join("config")
+}
+
+pub(crate) fn write_config_file(data_folder: &Path, text: &str) {
+    let config_folder = config_folder_of(data_folder);
+    std::fs::create_dir_all(&config_folder).unwrap();
+    std::fs::write(config_folder.join("config.toml"), text).unwrap();
+}
+
+impl TestSession {
+    pub(crate) fn open() -> TestSession {
+        TestSession::open_book("three-chapters")
+    }
+
+    pub(crate) fn open_book(test_book_name: &str) -> TestSession {
+        TestSession::open_at(
+            &test_book::zipped(test_book_name),
+            &test_folder::empty(),
+            time_of_the_test(),
+        )
+    }
+
+    pub(crate) fn open_at(book_path: &Path, data_folder: &Path, now: Time) -> TestSession {
+        let mut session =
+            TestSession::start_at(Start::Path(book_path.to_path_buf()), data_folder, now);
+        session.send(Event::Resized(WINDOW));
+        session
+    }
+
+    pub(crate) fn start_with_no_window(test_book_name: &str) -> TestSession {
+        TestSession::start(
+            Start::Path(test_book::zipped(test_book_name)),
+            &test_folder::empty(),
+        )
+    }
+
+    pub(crate) fn start(start: Start, data_folder: &Path) -> TestSession {
+        TestSession::start_at(start, data_folder, time_of_the_test())
+    }
+
+    pub(crate) fn start_at(start: Start, data_folder: &Path, now: Time) -> TestSession {
+        let folders = Folders {
+            data: data_folder.to_path_buf(),
+            config: config_folder_of(data_folder),
+        };
+        let work_on_one_thread = WorkOfLaidOutBooks {
+            measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
+            threads: NO_WORKER,
+        };
+        TestSession {
+            session: Session::start(
+                start.clone(),
+                &folders,
+                FontFamiliesOfTheSystem(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
+                work_on_one_thread,
+                now,
+            ),
+            start,
+            data_folder: data_folder.to_path_buf(),
+            now,
+            wake_at: None,
+        }
+    }
+
+    pub(crate) fn start_again(&self) -> TestSession {
+        self.open_another_book(self.book_path())
+    }
+
+    pub(crate) fn open_another_book(&self, book_path: &Path) -> TestSession {
+        TestSession::open_at(book_path, &self.data_folder, self.now)
+    }
+
+    pub(crate) fn book_path(&self) -> &Path {
+        match &self.start {
+            Start::Path(path) => path,
+            Start::LastBook => panic!("the test session started with no path"),
+        }
+    }
+
+    pub(crate) fn view(&self) -> View {
+        self.session.view()
+    }
+
+    pub(crate) fn send(&mut self, event: Event) -> Response {
+        let response = self.session.handle(event, self.now);
+        self.wake_at = response.wake_at;
+        response
+    }
+
+    pub(crate) fn wait(&mut self, duration: Duration) -> Option<Response> {
+        self.now.monotonic += duration;
+        self.now.wall_clock += duration;
+        self.wake_at
+            .is_some_and(|wake_at| wake_at <= self.now.monotonic)
+            .then(|| self.send(Event::Wake))
+    }
+
+    fn saved_state(&mut self) -> SavedState {
+        if let Some(wake_at) = self.wake_at {
+            self.wait(wake_at.saturating_duration_since(self.now.monotonic));
+        }
+        SavedState::in_folder(&self.data_folder)
+    }
+
+    fn saved_book(&mut self) -> SavedBook {
+        self.saved_state()
+            .books_most_recent_first()
+            .into_iter()
+            .find(|book| book.path == self.book_path())
+            .expect("the saved state does not hold the book")
+    }
+
+    pub(crate) fn place(&mut self) -> Place {
+        self.saved_book().place
+    }
+
+    pub(crate) fn chapter(&mut self) -> usize {
+        self.place().chapter.0
+    }
+
+    pub(crate) fn marks(&mut self) -> String {
+        let marks = self.saved_book().marks;
+        marks.keys().map(|letter| letter.character()).collect()
+    }
+
+    pub(crate) fn text_size(&mut self) -> Pixels {
+        Pixels(self.saved_state().for_all_books().text_size)
+    }
+
+    pub(crate) fn turn_the_wheel(
+        &mut self,
+        direction: WheelDirection,
+        held_key: KeyHeldWithTheWheel,
+    ) {
+        self.send(Event::WheelTurned {
+            direction,
+            notches: NotchCount(1),
+            held_key,
+        });
+    }
+
+    pub(crate) fn press_key(&mut self, key: Key) -> Response {
+        self.send(Event::Key(key))
+    }
+
+    pub(crate) fn press_control(&mut self, character: char) -> Response {
+        self.press_key(Key::Control(character))
+    }
+
+    pub(crate) fn press(&mut self, keys: &str) {
+        for character in keys.chars() {
+            self.press_key(Key::Character(character));
+        }
+    }
+
+    pub(crate) fn run(&mut self, command: &str) -> Response {
+        self.press(":");
+        self.press(command);
+        self.press_key(Key::Enter)
+    }
+
+    pub(crate) fn search(&mut self, text: &str) -> Response {
+        self.press("/");
+        self.press(text);
+        self.press_key(Key::Enter)
+    }
+
+    pub(crate) fn follow(&mut self, label: &str) -> Response {
+        self.press("f");
+        label
+            .chars()
+            .map(|letter| self.press_key(Key::Character(letter)))
+            .last()
+            .expect("a link label has a letter")
+    }
+
+    pub(crate) fn copy(&mut self) -> Option<String> {
+        self.press_key(Key::Character('y')).text_to_copy
+    }
+
+    pub(crate) fn command_box(&self) -> String {
+        match self.view().command_box {
+            Some(CommandBox::Command {
+                typed,
+                rest_of_the_name,
+            }) => format!("{typed}[{rest_of_the_name}]"),
+            Some(CommandBox::Error {
+                typed: Some(typed),
+                reason,
+            }) => format!("{typed}, error: {reason}"),
+            Some(CommandBox::Error {
+                typed: None,
+                reason,
+            }) => format!("error: {reason}"),
+            Some(CommandBox::Message { words }) => format!("message: {words}"),
+            Some(CommandBox::Search {
+                typed,
+                number_of_the_current_match,
+                match_count,
+            }) => format!("{typed}, match {number_of_the_current_match} of {match_count}"),
+            None => "closed".to_string(),
+        }
+    }
+
+    pub(crate) fn pending_key_and_count(&self) -> Option<String> {
+        self.view().pending_key_and_count
+    }
+
+    pub(crate) fn first_line(&self) -> String {
+        self.lines().remove(0)
+    }
+
+    pub(crate) fn lines(&self) -> Vec<String> {
+        let page = self.view().page.unwrap();
+        page.lines
+            .iter()
+            .map(|line| {
+                let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
+                words.join(" ")
+            })
+            .collect()
+    }
+
+    pub(crate) fn turn_to_the_page_that_starts_with(&mut self, first_line: &str) {
+        let mut turned_pages = 0;
+        while self.first_line() != first_line {
+            self.press("j");
+            turned_pages += 1;
+            assert!(turned_pages < 50, "no page starts with {first_line}");
+        }
+    }
+
+    fn words_holding_any_of(&self, characters: &Range<CharacterCount>) -> String {
+        let page = self.view().page.unwrap();
+        let words: Vec<&str> = page
+            .lines
+            .iter()
+            .flat_map(|line| &line.words)
+            .filter(|word| {
+                word.characters_of_the_chapter
+                    .as_ref()
+                    .is_some_and(|of_word| {
+                        of_word.start < characters.end && characters.start < of_word.end
+                    })
+            })
+            .map(|word| word.text.as_str())
+            .collect();
+        words.join(" ")
+    }
+
+    pub(crate) fn marked_matches(&self) -> Vec<String> {
+        let view = self.view();
+        view.matches_on_the_page
+            .iter()
+            .map(|found| {
+                let is_current = view.current_match.as_ref() == Some(found);
+                format!(
+                    "{}{}",
+                    self.words_holding_any_of(&found.characters),
+                    if is_current { ", current" } else { "" }
+                )
+            })
+            .collect()
+    }
+
+    pub(crate) fn link_labels(&self) -> Option<Vec<String>> {
+        let labels = self.view().link_labels?;
+        Some(
+            labels
+                .iter()
+                .map(|label| {
+                    format!(
+                        "{} {}",
+                        label.letters,
+                        self.words_holding_any_of(&label.characters)
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    fn point_on_the_word(&self, text: &str) -> PointInTheWindow {
+        let page = self.view().page.unwrap();
+        page.lines
+            .iter()
+            .find_map(|line| {
+                let word = line.words.iter().find(|word| word.text == text)?;
+                Some(PointInTheWindow {
+                    left: word.left + word.width / 2.0,
+                    top: line.top + line.height / 2.0,
+                })
+            })
+            .unwrap()
+    }
+
+    pub(crate) fn click_on_the_word(&mut self, text: &str) -> Response {
+        let point = self.point_on_the_word(text);
+        self.send(Event::MousePressed {
+            point,
+            press_count: PressCount(1),
+        });
+        self.send(Event::MouseReleased(point))
+    }
+
+    pub(crate) fn double_click_on_the_word(&mut self, text: &str) {
+        let point = self.point_on_the_word(text);
+        for press_count in [1, 2] {
+            self.send(Event::MousePressed {
+                point,
+                press_count: PressCount(press_count),
+            });
+            self.send(Event::MouseReleased(point));
+        }
+    }
+
+    pub(crate) fn drag_from_the_word_to_the_word(&mut self, pressed: &str, released: &str) {
+        let point_of_the_press = self.point_on_the_word(pressed);
+        let point_of_the_release = self.point_on_the_word(released);
+        self.send(Event::MousePressed {
+            point: point_of_the_press,
+            press_count: PressCount(1),
+        });
+        self.send(Event::MouseMovedWhilePressed(point_of_the_release));
+        self.send(Event::MouseReleased(point_of_the_release));
+    }
+
+    fn characters_shown_among(&self, characters: &Range<CharacterCount>) -> String {
+        let page = self.view().page.unwrap();
+        let pieces: Vec<String> = page
+            .lines
+            .iter()
+            .flat_map(|line| &line.words)
+            .filter_map(|word| {
+                let of_word = word.characters_of_the_chapter.as_ref()?;
+                let piece: String = word
+                    .text
+                    .chars()
+                    .take(of_word.end.0 - of_word.start.0)
+                    .enumerate()
+                    .filter(|(index, _)| {
+                        characters.contains(&CharacterCount(of_word.start.0 + index))
+                    })
+                    .map(|(_, character)| character)
+                    .collect();
+                Some(piece).filter(|piece| !piece.is_empty())
+            })
+            .collect();
+        pieces.join(" ")
+    }
+
+    pub(crate) fn word_under_the_cursor(&self) -> Option<String> {
+        let cursor = self.view().cursor?;
+        let page = self.view().page.unwrap();
+        page.lines
+            .iter()
+            .flat_map(|line| &line.words)
+            .find(|word| {
+                word.characters_of_the_chapter
+                    .as_ref()
+                    .is_some_and(|of_word| of_word.contains(&cursor.start))
+            })
+            .map(|word| word.text.clone())
+    }
+
+    pub(crate) fn character_under_the_cursor(&self) -> Option<String> {
+        let cursor = self.view().cursor?;
+        Some(self.characters_shown_among(&cursor))
+    }
+
+    pub(crate) fn selected_on_the_page(&self) -> Option<String> {
+        let selection = self.view().selection?;
+        Some(self.characters_shown_among(&selection))
+    }
+}

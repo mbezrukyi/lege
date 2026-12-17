@@ -1,92 +1,17 @@
-#[path = "../../../tests/test_book.rs"]
-mod test_book;
-#[path = "../../../tests/test_folder.rs"]
-pub(crate) mod test_folder;
-
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
-use layout::{FixedWidthMeasurer, Pixels};
+use layout::{PageSettings, Pixels};
 
 use crate::saved_state::SavedState;
+use crate::test_session::{
+    TestSession, WINDOW, config_folder_of, test_book, test_folder, time_of_the_test,
+    write_config_file,
+};
 use crate::{
-    CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel, KeysBoxRow,
-    NotchCount, Response, Session, ShownBox, Start, Theme, ThreadCount, Time, ViewChange,
-    WheelDirection, WindowSize, WorkOfLaidOutBooks,
+    Event, Key, KeyHeldWithTheWheel, KeysBoxRow, NotchCount, ShownBox, Start, Theme, ViewChange,
+    WheelDirection, WindowSize,
 };
-
-const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
-const WINDOW: WindowSize = WindowSize {
-    width: Pixels(900.0),
-    height: Pixels(700.0),
-};
-
-const NO_WORKER: ThreadCount = ThreadCount(0);
-
-fn work_on_one_thread() -> WorkOfLaidOutBooks {
-    WorkOfLaidOutBooks {
-        measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
-        threads: NO_WORKER,
-    }
-}
-
-struct Reader {
-    session: Session,
-    book_path: PathBuf,
-    data_folder: PathBuf,
-    now: Time,
-    wake_at: Option<Instant>,
-}
-
-fn response_that_asks_nothing() -> Response {
-    Response {
-        should_quit: false,
-        should_toggle_fullscreen: false,
-        wake_at: None,
-        web_address_to_open: None,
-        text_to_copy: None,
-        view_change: ViewChange::Unchanged,
-    }
-}
-
-fn time_of_the_test() -> Time {
-    Time {
-        monotonic: Instant::now(),
-        wall_clock: SystemTime::now(),
-    }
-}
-
-fn session_with_no_window(test_book_name: &str) -> Session {
-    session_started_with(
-        Start::Path(test_book::zipped(test_book_name)),
-        &test_folder::empty(),
-    )
-}
-
-fn config_folder_of(data_folder: &Path) -> PathBuf {
-    data_folder.join("config")
-}
-
-fn write_config_file(data_folder: &Path, text: &str) {
-    let config_folder = config_folder_of(data_folder);
-    std::fs::create_dir_all(&config_folder).unwrap();
-    std::fs::write(config_folder.join("config.toml"), text).unwrap();
-}
-
-fn session_started_at(start: Start, data_folder: &Path, now: Time) -> Session {
-    let folders = Folders {
-        data: data_folder.to_path_buf(),
-        config: config_folder_of(data_folder),
-    };
-    Session::start(
-        start,
-        &folders,
-        FontFamiliesOfTheSystem(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
-        work_on_one_thread(),
-        now,
-    )
-}
 
 fn last_book(data_folder: &Path) -> Option<PathBuf> {
     SavedState::in_folder(data_folder)
@@ -94,161 +19,8 @@ fn last_book(data_folder: &Path) -> Option<PathBuf> {
         .map(|book| book.path)
 }
 
-fn command_box_of(session: &Session) -> String {
-    match session.view().command_box {
-        Some(CommandBox::Command {
-            typed,
-            rest_of_the_name,
-        }) => format!("{typed}[{rest_of_the_name}]"),
-        Some(CommandBox::Error {
-            typed: Some(typed),
-            reason,
-        }) => format!("{typed}, error: {reason}"),
-        Some(CommandBox::Error {
-            typed: None,
-            reason,
-        }) => format!("error: {reason}"),
-        Some(CommandBox::Message { words }) => format!("message: {words}"),
-        Some(CommandBox::Search {
-            typed,
-            number_of_the_current_match,
-            match_count,
-        }) => format!("{typed}, match {number_of_the_current_match} of {match_count}"),
-        None => "closed".to_string(),
-    }
-}
-
-impl Reader {
-    fn open() -> Reader {
-        Reader::open_book("three-chapters")
-    }
-
-    fn open_book(test_book_name: &str) -> Reader {
-        Reader::open_at(
-            &test_book::zipped(test_book_name),
-            &test_folder::empty(),
-            time_of_the_test(),
-        )
-    }
-
-    fn open_at(book_path: &Path, data_folder: &Path, now: Time) -> Reader {
-        let session = session_started_at(Start::Path(book_path.to_path_buf()), data_folder, now);
-        let mut reader = Reader {
-            session,
-            book_path: book_path.to_path_buf(),
-            data_folder: data_folder.to_path_buf(),
-            now,
-            wake_at: None,
-        };
-        reader.send(Event::Resized(WINDOW));
-        reader
-    }
-
-    fn start_again(&self) -> Reader {
-        Reader::open_at(&self.book_path, &self.data_folder, self.now)
-    }
-
-    fn open_another_book(&self, book_path: &Path) -> Reader {
-        Reader::open_at(book_path, &self.data_folder, self.now)
-    }
-
-    fn send(&mut self, event: Event) -> Response {
-        let response = self.session.handle(event, self.now);
-        self.wake_at = response.wake_at;
-        response
-    }
-
-    fn wait(&mut self, duration: Duration) {
-        self.now.monotonic += duration;
-        self.now.wall_clock += duration;
-        if self
-            .wake_at
-            .is_some_and(|wake_at| wake_at <= self.now.monotonic)
-        {
-            self.send(Event::Wake);
-        }
-    }
-
-    fn place(&self) -> content::Place {
-        self.session.open_book.as_ref().unwrap().place
-    }
-
-    fn text_size(&self) -> Pixels {
-        self.session.text_size
-    }
-
-    fn turn_the_wheel(&mut self, direction: WheelDirection, held_key: KeyHeldWithTheWheel) {
-        self.send(Event::WheelTurned {
-            direction,
-            notches: NotchCount(1),
-            held_key,
-        });
-    }
-
-    fn press_key(&mut self, key: Key) -> Response {
-        self.send(Event::Key(key))
-    }
-
-    fn command_box(&self) -> String {
-        command_box_of(&self.session)
-    }
-
-    fn pending_key_and_count(&self) -> Option<String> {
-        self.session.view().pending_key_and_count
-    }
-
-    fn press_control(&mut self, character: char) -> Response {
-        self.send(Event::Key(Key::Control(character)))
-    }
-
-    fn run(&mut self, command: &str) -> Response {
-        self.press(":");
-        self.press(command);
-        self.press_key(Key::Enter)
-    }
-
-    fn chapter(&self) -> usize {
-        self.place().chapter.0
-    }
-
-    fn marks(&self) -> String {
-        let marks = &self.session.open_book.as_ref().unwrap().saved_book.marks;
-        marks.keys().map(|letter| letter.character()).collect()
-    }
-
-    fn press(&mut self, keys: &str) {
-        for character in keys.chars() {
-            self.send(Event::Key(Key::Character(character)));
-        }
-    }
-
-    fn first_line(&self) -> String {
-        self.lines().remove(0)
-    }
-
-    fn lines(&self) -> Vec<String> {
-        let page = self.session.view().page.unwrap();
-        page.lines
-            .iter()
-            .map(|line| {
-                let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
-                words.join(" ")
-            })
-            .collect()
-    }
-
-    fn turn_to_the_page_that_starts_with(&mut self, first_line: &str) {
-        let mut turned_pages = 0;
-        while self.first_line() != first_line {
-            self.press("j");
-            turned_pages += 1;
-            assert!(turned_pages < 50, "no page starts with {first_line}");
-        }
-    }
-}
-
-fn shown_rows_of_the_table_of_contents(reader: &Reader) -> Vec<String> {
-    match reader.session.view().shown_box {
+fn shown_rows_of_the_table_of_contents(session: &TestSession) -> Vec<String> {
+    match session.view().shown_box {
         Some(ShownBox::TableOfContents(table_of_contents)) => table_of_contents
             .shown_rows
             .iter()
@@ -269,34 +41,36 @@ fn shown_rows_of_the_table_of_contents(reader: &Reader) -> Vec<String> {
 
 #[test]
 fn the_table_of_contents_shows_only_the_rows_that_fit_in_the_window() {
-    let mut reader = Reader::open_book("nested-contents");
-    reader.send(Event::Resized(WindowSize {
+    let mut session = TestSession::open_book("nested-contents");
+    session.send(Event::Resized(WindowSize {
         width: Pixels(900.0),
         height: Pixels(150.0),
     }));
-    reader.press("t");
+    session.press("t");
     assert_eq!(
-        shown_rows_of_the_table_of_contents(&reader),
+        shown_rows_of_the_table_of_contents(&session),
         ["> Part One: Winter", "The Harbour", "The Crossing"]
     );
-    reader.press("3j");
+    session.press("3j");
     assert_eq!(
-        shown_rows_of_the_table_of_contents(&reader),
+        shown_rows_of_the_table_of_contents(&session),
         ["The Harbour", "The Crossing", "> The Tide"]
     );
-    reader.send(Event::Resized(WindowSize {
+    session.send(Event::Resized(WindowSize {
         width: Pixels(900.0),
         height: Pixels(50.0),
     }));
-    assert_eq!(shown_rows_of_the_table_of_contents(&reader), ["> The Tide"]);
+    assert_eq!(
+        shown_rows_of_the_table_of_contents(&session),
+        ["> The Tide"]
+    );
 }
 
 #[test]
 fn position_box_shows_percent_and_lengths_of_pieces_right_after_book_opens() {
-    let mut session = session_with_no_window("nested-contents");
-    let now = time_of_the_test();
-    session.handle(Event::Resized(WINDOW), now);
-    session.handle(Event::Key(Key::Control('g')), now);
+    let mut session = TestSession::start_with_no_window("nested-contents");
+    session.send(Event::Resized(WINDOW));
+    session.press_control('g');
     let Some(ShownBox::Position(position_box)) = session.view().shown_box else {
         panic!("the position box does not show");
     };
@@ -312,97 +86,97 @@ fn position_box_shows_percent_and_lengths_of_pieces_right_after_book_opens() {
 
 #[test]
 fn a_chosen_entry_of_the_table_of_contents_is_a_jump() {
-    let mut reader = Reader::open_book("nested-contents");
-    reader.press("t2j");
-    reader.press_key(Key::Enter);
-    assert_eq!(reader.chapter(), 3);
-    reader.press_control('o');
-    assert_eq!(reader.chapter(), 0);
+    let mut session = TestSession::open_book("nested-contents");
+    session.press("t2j");
+    session.press_key(Key::Enter);
+    assert_eq!(session.chapter(), 3);
+    session.press_control('o');
+    assert_eq!(session.chapter(), 0);
 }
 
 #[test]
 fn a_session_shows_no_page_before_it_knows_the_window() {
-    let session = session_with_no_window("three-chapters");
+    let session = TestSession::start_with_no_window("three-chapters");
     assert!(session.view().page.is_none());
     assert_eq!(session.view().title, "Three Chapters");
 }
 
 #[test]
 fn the_book_opens_at_its_first_page() {
-    assert_eq!(Reader::open().first_line(), "The Harbour");
+    assert_eq!(TestSession::open().first_line(), "The Harbour");
 }
 
 #[test]
 fn j_and_k_turn_a_page_forward_and_back() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let second_page = reader.first_line();
+    let mut session = TestSession::open();
+    session.press("j");
+    let second_page = session.first_line();
     assert_ne!(second_page, "The Harbour");
-    reader.press("j");
-    assert_ne!(reader.first_line(), second_page);
-    reader.press("k");
-    assert_eq!(reader.first_line(), second_page);
-    reader.press("k");
-    assert_eq!(reader.first_line(), "The Harbour");
+    session.press("j");
+    assert_ne!(session.first_line(), second_page);
+    session.press("k");
+    assert_eq!(session.first_line(), second_page);
+    session.press("k");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn k_on_the_first_page_of_the_book_does_nothing() {
-    let mut reader = Reader::open();
-    reader.press("k");
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press("k");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn j_past_the_last_page_of_a_chapter_opens_the_next_chapter() {
-    let mut reader = Reader::open();
+    let mut session = TestSession::open();
     let mut pages_of_first_chapter = 0;
     let mut last_page_of_first_chapter = String::new();
-    while reader.first_line() != "The Crossing" {
-        last_page_of_first_chapter = reader.first_line();
-        reader.press("j");
+    while session.first_line() != "The Crossing" {
+        last_page_of_first_chapter = session.first_line();
+        session.press("j");
         pages_of_first_chapter += 1;
         assert!(pages_of_first_chapter < 50);
     }
     assert!(pages_of_first_chapter > 1);
-    reader.press("k");
-    assert_eq!(reader.first_line(), last_page_of_first_chapter);
-    reader.press("j");
-    assert_eq!(reader.first_line(), "The Crossing");
+    session.press("k");
+    assert_eq!(session.first_line(), last_page_of_first_chapter);
+    session.press("j");
+    assert_eq!(session.first_line(), "The Crossing");
 }
 
 #[test]
 fn j_on_the_last_page_of_the_book_does_nothing() {
-    let mut reader = Reader::open();
-    reader.press(&"j".repeat(60));
-    let last_page = reader.first_line();
-    reader.press("j");
-    assert_eq!(reader.first_line(), last_page);
+    let mut session = TestSession::open();
+    session.press(&"j".repeat(60));
+    let last_page = session.first_line();
+    session.press("j");
+    assert_eq!(session.first_line(), last_page);
 }
 
 #[test]
 fn q_and_a_closed_window_ask_to_quit() {
-    let mut reader = Reader::open();
-    assert!(!reader.send(Event::Key(Key::Character('j'))).should_quit);
-    assert!(reader.send(Event::Key(Key::Character('q'))).should_quit);
-    assert!(reader.send(Event::CloseRequested).should_quit);
+    let mut session = TestSession::open();
+    assert!(!session.send(Event::Key(Key::Character('j'))).should_quit);
+    assert!(session.send(Event::Key(Key::Character('q'))).should_quit);
+    assert!(session.send(Event::CloseRequested).should_quit);
 }
 
 #[test]
 fn a_resize_keeps_the_text_that_was_at_the_top_of_the_page() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let start_before = reader.session.view().page.unwrap().start;
-    reader.send(Event::Resized(WindowSize {
+    let mut session = TestSession::open();
+    session.press("jj");
+    let start_before = session.view().page.unwrap().start;
+    session.send(Event::Resized(WindowSize {
         width: Pixels(500.0),
         height: Pixels(400.0),
     }));
-    assert!(reader.session.view().page.unwrap().start <= start_before);
-    reader.press("j");
-    assert!(reader.session.view().page.unwrap().start > start_before);
+    assert!(session.view().page.unwrap().start <= start_before);
+    session.press("j");
+    assert!(session.view().page.unwrap().start > start_before);
 }
 
-fn right_edge_of_the_widest_line(session: &Session) -> Pixels {
+fn right_edge_of_the_widest_line(session: &TestSession) -> Pixels {
     let page = session.view().page.unwrap();
     page.lines
         .iter()
@@ -415,37 +189,37 @@ fn right_edge_of_the_widest_line(session: &Session) -> Pixels {
 
 #[test]
 fn a_second_change_of_the_window_replaces_the_first() {
-    let mut reader = Reader::open();
+    let mut session = TestSession::open();
     let narrow_window = WindowSize {
         width: Pixels(500.0),
         height: Pixels(400.0),
     };
-    reader.send(Event::Resized(narrow_window));
-    assert!(right_edge_of_the_widest_line(&reader.session) <= narrow_window.width);
+    session.send(Event::Resized(narrow_window));
+    assert!(right_edge_of_the_widest_line(&session) <= narrow_window.width);
 }
 
 #[test]
 fn a_chapter_that_cannot_be_read_is_one_page_that_says_so() {
-    let mut reader = Reader::open_book("code-tables-pictures");
-    reader.turn_to_the_page_that_starts_with("The Log");
-    reader.turn_to_the_page_that_starts_with("this chapter cannot be read");
-    assert_eq!(reader.lines().len(), 1);
-    let chapter_start = reader.session.view().page.unwrap().start;
+    let mut session = TestSession::open_book("code-tables-pictures");
+    session.turn_to_the_page_that_starts_with("The Log");
+    session.turn_to_the_page_that_starts_with("this chapter cannot be read");
+    assert_eq!(session.lines().len(), 1);
+    let chapter_start = session.view().page.unwrap().start;
     assert_eq!(chapter_start.0, 0);
-    reader.press("j");
-    assert_ne!(reader.first_line(), "this chapter cannot be read");
-    reader.press("k");
-    assert_eq!(reader.first_line(), "this chapter cannot be read");
-    reader.press("k");
-    assert_ne!(reader.first_line(), "this chapter cannot be read");
+    session.press("j");
+    assert_ne!(session.first_line(), "this chapter cannot be read");
+    session.press("k");
+    assert_eq!(session.first_line(), "this chapter cannot be read");
+    session.press("k");
+    assert_ne!(session.first_line(), "this chapter cannot be read");
 }
 
 #[test]
 fn view_holds_bytes_of_pictures_on_its_page() {
-    let mut reader = Reader::open();
+    let mut session = TestSession::open();
     let book_path = test_book::zipped("code-tables-pictures");
-    reader.run(&format!("open {}", book_path.display()));
-    let view = reader.session.view();
+    session.run(&format!("open {}", book_path.display()));
+    let view = session.view();
     let href = &view.page.unwrap().pictures[0].href;
     let bytes = view.pictures.unwrap().bytes_of(href);
     assert!(bytes.is_some_and(|bytes| bytes.starts_with(b"\x89PNG")));
@@ -453,7 +227,7 @@ fn view_holds_bytes_of_pictures_on_its_page() {
 
 #[test]
 fn view_with_no_page_holds_no_pictures() {
-    let session = session_with_no_window("code-tables-pictures");
+    let session = TestSession::start_with_no_window("code-tables-pictures");
     assert!(session.view().page.is_none());
     assert!(session.view().pictures.is_none());
 }
@@ -463,23 +237,23 @@ const NARROW_WINDOW: WindowSize = WindowSize {
     height: Pixels(700.0),
 };
 
-fn text_of_every_page(reader: &mut Reader) -> String {
-    let mut text = reader.lines().join(" ");
+fn text_of_every_page(session: &mut TestSession) -> String {
+    let mut text = session.lines().join(" ");
     loop {
-        let start = reader.session.view().page.unwrap().start;
-        reader.press("j");
-        if reader.session.view().page.unwrap().start == start {
+        let start = session.view().page.unwrap().start;
+        session.press("j");
+        if session.view().page.unwrap().start == start {
             return text;
         }
         text.push(' ');
-        text.push_str(&reader.lines().join(" "));
+        text.push_str(&session.lines().join(" "));
     }
 }
 
 #[test]
 fn text_that_the_book_hides_is_not_on_the_page() {
-    let mut reader = Reader::open_book("css-short-list");
-    let text = text_of_every_page(&mut reader);
+    let mut session = TestSession::open_book("css-short-list");
+    let text = text_of_every_page(&mut session);
     assert!(text.contains("The chart of flags"));
     assert!(text.contains("ALL IS WELL"));
     assert!(!text.contains("Check this against"));
@@ -490,25 +264,25 @@ fn text_that_the_book_hides_is_not_on_the_page() {
 
 #[test]
 fn an_element_that_starts_a_new_page_is_at_the_top_of_a_page() {
-    let mut reader = Reader::open_book("css-short-list");
-    assert_eq!(reader.first_line(), "The Beacon Book");
-    reader.press("j");
+    let mut session = TestSession::open_book("css-short-list");
+    assert_eq!(session.first_line(), "The Beacon Book");
+    session.press("j");
     assert_eq!(
-        reader.first_line(),
+        session.first_line(),
         "The second book of signals begins here."
     );
-    reader.press("j");
-    assert_eq!(reader.first_line(), "Night Signals");
+    session.press("j");
+    assert_eq!(session.first_line(), "Night Signals");
 }
 
 #[test]
 fn the_styles_stay_the_same_when_the_column_changes() {
-    let mut reader = Reader::open_book("css-short-list");
-    let wide = reader.lines().join(" ");
+    let mut session = TestSession::open_book("css-short-list");
+    let wide = session.lines().join(" ");
     assert!(wide.contains("the long table of signals"));
     assert!(!wide.contains("the short table"));
-    reader.send(Event::Resized(NARROW_WINDOW));
-    let narrow = text_of_every_page(&mut reader);
+    session.send(Event::Resized(NARROW_WINDOW));
+    let narrow = text_of_every_page(&mut session);
     assert!(narrow.contains("the long table of signals"));
     assert!(!narrow.contains("the short table"));
 }
@@ -523,8 +297,8 @@ fn window_with_a_column_of(column_width: f32) -> WindowSize {
     }
 }
 
-fn edges_of_the_lines(reader: &Reader) -> (f32, f32) {
-    let page = reader.session.view().page.unwrap();
+fn edges_of_the_lines(session: &TestSession) -> (f32, f32) {
+    let page = session.view().page.unwrap();
     let words = || page.lines.iter().flat_map(|line| &line.words);
     (
         words().map(|word| word.left.0).fold(f32::MAX, f32::min),
@@ -537,9 +311,9 @@ fn edges_of_the_lines(reader: &Reader) -> (f32, f32) {
 #[test]
 fn the_lines_of_a_page_fill_a_shrunk_column() {
     let column_width = 400.0;
-    let mut reader = Reader::open_book("css-short-list");
-    reader.send(Event::Resized(window_with_a_column_of(column_width)));
-    let (leftmost, rightmost) = edges_of_the_lines(&reader);
+    let mut session = TestSession::open_book("css-short-list");
+    session.send(Event::Resized(window_with_a_column_of(column_width)));
+    let (leftmost, rightmost) = edges_of_the_lines(&session);
     assert_eq!(leftmost, SIDE_MARGIN_OF_A_SHRUNK_COLUMN);
     let gap_at_the_end = SIDE_MARGIN_OF_A_SHRUNK_COLUMN + column_width - rightmost;
     assert!(
@@ -555,167 +329,176 @@ const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
 
 #[test]
 fn the_place_survives_a_restart() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let third_page = reader.first_line();
-    reader.press("q");
-    assert_eq!(reader.start_again().first_line(), third_page);
+    let mut session = TestSession::open();
+    session.press("jj");
+    let third_page = session.first_line();
+    session.press("q");
+    assert_eq!(session.start_again().first_line(), third_page);
 }
 
 #[test]
 fn the_place_in_a_later_chapter_survives_a_restart() {
-    let mut reader = Reader::open();
-    reader.turn_to_the_page_that_starts_with("The Crossing");
-    reader.press("j");
-    let page_in_second_chapter = reader.first_line();
-    reader.send(Event::CloseRequested);
-    assert_eq!(reader.start_again().first_line(), page_in_second_chapter);
+    let mut session = TestSession::open();
+    session.turn_to_the_page_that_starts_with("The Crossing");
+    session.press("j");
+    let page_in_second_chapter = session.first_line();
+    session.send(Event::CloseRequested);
+    assert_eq!(session.start_again().first_line(), page_in_second_chapter);
 }
 
 #[test]
 fn the_place_is_written_a_second_after_the_last_key() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    reader.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
-    reader.press("j");
-    let third_page = reader.first_line();
-    reader.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
-    assert_eq!(reader.start_again().first_line(), "The Harbour");
-    reader.wait(REST_OF_THE_WAIT_BEFORE_A_WRITE);
-    assert_eq!(reader.start_again().first_line(), third_page);
+    let mut session = TestSession::open();
+    session.press("j");
+    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
+    session.press("j");
+    let third_page = session.first_line();
+    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
+    assert_eq!(session.start_again().first_line(), "The Harbour");
+    session.wait(REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    assert_eq!(session.start_again().first_line(), third_page);
 }
 
 #[test]
 fn a_session_asks_for_no_wake_when_nothing_is_unsaved() {
-    let mut reader = Reader::open();
-    assert!(reader.wake_at.is_none());
-    reader.press("j");
-    assert!(reader.wake_at.is_some());
-    reader.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
-    assert!(reader.wake_at.is_none());
+    let mut session = TestSession::open();
+    assert!(session.wake_at.is_none());
+    session.press("j");
+    assert!(session.wake_at.is_some());
+    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    assert!(session.wake_at.is_none());
 }
 
 #[test]
 fn a_new_text_size_keeps_the_place() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let place = reader.place();
-    let lines_before = reader.lines().len();
-    reader.press("++++");
-    assert_eq!(reader.place(), place);
-    assert!(reader.session.view().page.unwrap().start <= place.characters_from_chapter_start);
-    assert!(reader.lines().len() < lines_before);
-    reader.press("----");
+    let mut session = TestSession::open();
+    session.press("jj");
+    let place = session.place();
+    let lines_before = session.lines().len();
+    session.press("++++");
+    assert_eq!(session.place(), place);
+    assert!(session.view().page.unwrap().start <= place.characters_from_chapter_start);
+    assert!(session.lines().len() < lines_before);
+    session.press("----");
     assert_eq!(
-        reader.session.view().page.unwrap().start,
+        session.view().page.unwrap().start,
         place.characters_from_chapter_start
     );
 }
 
 #[test]
 fn plus_and_minus_change_the_text_size_for_all_books() {
-    let mut reader = Reader::open();
-    assert_eq!(reader.text_size(), Pixels(18.0));
-    reader.press("++");
-    assert_eq!(reader.text_size(), Pixels(22.0));
-    reader.press("-");
-    assert_eq!(reader.text_size(), Pixels(20.0));
-    reader.press("q");
-    let other_book = reader.open_another_book(&test_book::zipped("page-structure"));
-    assert_eq!(other_book.text_size(), Pixels(20.0));
+    let mut session = TestSession::open();
+    assert_eq!(session.text_size(), Pixels(18.0));
+    session.press("++");
+    assert_eq!(session.text_size(), Pixels(22.0));
+    session.press("-");
+    assert_eq!(session.text_size(), Pixels(20.0));
+    session.press("q");
+    let other_book = session.open_another_book(&test_book::zipped("page-structure"));
+    assert_eq!(smallest_text_size_on_the_page(&other_book), Pixels(20.0));
 }
 
 #[test]
 fn the_text_size_stops_at_its_smallest_and_its_largest() {
-    let mut reader = Reader::open();
-    reader.press(&"-".repeat(30));
-    assert_eq!(reader.text_size(), Pixels(10.0));
-    reader.press(&"+".repeat(100));
-    assert_eq!(reader.text_size(), Pixels(40.0));
+    let mut session = TestSession::open();
+    session.press(&"-".repeat(30));
+    assert_eq!(session.text_size(), Pixels(10.0));
+    session.press(&"+".repeat(100));
+    assert_eq!(session.text_size(), Pixels(40.0));
 }
 
 #[test]
 fn ctrl_r_switches_the_theme_for_all_books() {
-    let mut reader = Reader::open();
-    assert_eq!(reader.session.view().theme, Theme::Dark);
-    reader.send(Event::Key(Key::Control('r')));
-    assert_eq!(reader.session.view().theme, Theme::Light);
-    reader.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
-    let other_book = reader.open_another_book(&test_book::zipped("page-structure"));
-    assert_eq!(other_book.session.view().theme, Theme::Light);
-    reader.send(Event::Key(Key::Control('r')));
-    assert_eq!(reader.session.view().theme, Theme::Dark);
+    let mut session = TestSession::open();
+    assert_eq!(session.view().theme, Theme::Dark);
+    session.press_control('r');
+    assert_eq!(session.view().theme, Theme::Light);
+    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    let other_book = session.open_another_book(&test_book::zipped("page-structure"));
+    assert_eq!(other_book.view().theme, Theme::Light);
+    session.press_control('r');
+    assert_eq!(session.view().theme, Theme::Dark);
 }
 
 #[test]
 fn a_renamed_file_keeps_its_place() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let third_page = reader.first_line();
-    reader.press("q");
-    let new_path = reader.book_path.with_extension("renamed.epub");
-    std::fs::rename(&reader.book_path, &new_path).unwrap();
-    assert_eq!(reader.open_another_book(&new_path).first_line(), third_page);
+    let mut session = TestSession::open();
+    session.press("jj");
+    let third_page = session.first_line();
+    session.press("q");
+    let new_path = session.book_path().with_extension("renamed.epub");
+    std::fs::rename(session.book_path(), &new_path).unwrap();
+    assert_eq!(
+        session.open_another_book(&new_path).first_line(),
+        third_page
+    );
 }
 
 #[test]
 fn a_copy_beside_the_original_is_a_new_book() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let third_page = reader.first_line();
-    reader.press("q");
-    let path_of_copy = reader.book_path.with_extension("copy.epub");
-    std::fs::copy(&reader.book_path, &path_of_copy).unwrap();
-    let mut copy = reader.open_another_book(&path_of_copy);
+    let mut session = TestSession::open();
+    session.press("jj");
+    let third_page = session.first_line();
+    session.press("q");
+    let path_of_copy = session.book_path().with_extension("copy.epub");
+    std::fs::copy(session.book_path(), &path_of_copy).unwrap();
+    let mut copy = session.open_another_book(&path_of_copy);
     assert_eq!(copy.first_line(), "The Harbour");
     copy.press("jq");
-    assert_eq!(reader.start_again().first_line(), third_page);
+    assert_eq!(session.start_again().first_line(), third_page);
 }
 
 #[test]
 fn a_book_opened_through_a_link_is_the_same_book() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let third_page = reader.first_line();
-    reader.press("q");
-    let link = reader.data_folder.join("link-to-the-book.epub");
-    std::os::unix::fs::symlink(&reader.book_path, &link).unwrap();
-    assert_eq!(reader.open_another_book(&link).first_line(), third_page);
+    let mut session = TestSession::open();
+    session.press("jj");
+    let third_page = session.first_line();
+    session.press("q");
+    let link = session.data_folder.join("link-to-the-book.epub");
+    std::os::unix::fs::symlink(session.book_path(), &link).unwrap();
+    assert_eq!(session.open_another_book(&link).first_line(), third_page);
 }
 
 #[test]
 fn a_place_past_the_end_of_a_changed_file_lands_on_the_last_page() {
-    let mut last_page_of_shorter_book = Reader::open_book("page-structure");
+    let mut last_page_of_shorter_book = TestSession::open_book("page-structure");
     last_page_of_shorter_book.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
-    let mut reader = Reader::open();
-    reader.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
-    reader.press("q");
-    std::fs::copy(&last_page_of_shorter_book.book_path, &reader.book_path).unwrap();
+    let mut session = TestSession::open();
+    session.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
+    session.press("q");
+    std::fs::copy(last_page_of_shorter_book.book_path(), session.book_path()).unwrap();
     assert_eq!(
-        reader.start_again().lines(),
+        session.start_again().lines(),
         last_page_of_shorter_book.lines()
     );
 }
 
 #[test]
 fn the_last_book_is_the_book_read_most_recently() {
-    let mut first = Reader::open();
-    assert_eq!(last_book(&first.data_folder), Some(first.book_path.clone()));
+    let mut first = TestSession::open();
+    assert_eq!(
+        last_book(&first.data_folder).as_deref(),
+        Some(first.book_path())
+    );
     first.wait(LONG_ENOUGH_TO_TELL_TWO_READINGS_APART);
     let mut second = first.open_another_book(&test_book::zipped("page-structure"));
     assert_eq!(
-        last_book(&first.data_folder),
-        Some(second.book_path.clone())
+        last_book(&first.data_folder).as_deref(),
+        Some(second.book_path())
     );
     second.wait(LONG_ENOUGH_TO_TELL_TWO_READINGS_APART);
     first.now = second.now;
     first.press("j");
     assert_eq!(
-        last_book(&first.data_folder),
-        Some(second.book_path.clone())
+        last_book(&first.data_folder).as_deref(),
+        Some(second.book_path())
     );
     first.press("q");
-    assert_eq!(last_book(&first.data_folder), Some(first.book_path.clone()));
+    assert_eq!(
+        last_book(&first.data_folder).as_deref(),
+        Some(first.book_path())
+    );
 }
 
 #[test]
@@ -723,7 +506,7 @@ fn there_is_no_last_book_before_any_book_was_opened() {
     assert_eq!(last_book(&test_folder::empty()), None);
 }
 
-fn smallest_text_size_on_the_page(session: &Session) -> Pixels {
+fn smallest_text_size_on_the_page(session: &TestSession) -> Pixels {
     let page = session.view().page.unwrap();
     let sizes = page
         .lines
@@ -735,33 +518,16 @@ fn smallest_text_size_on_the_page(session: &Session) -> Pixels {
 
 #[test]
 fn each_held_plus_shows_its_text_size_at_once() {
-    let mut reader = Reader::open();
+    let mut session = TestSession::open();
     for text_size in [20.0, 22.0, 24.0] {
-        reader.press("+");
-        assert_eq!(
-            smallest_text_size_on_the_page(&reader.session),
-            Pixels(text_size)
-        );
+        session.press("+");
+        assert_eq!(smallest_text_size_on_the_page(&session), Pixels(text_size));
     }
-}
-
-fn error_in_the_command_box(session: &Session) -> Option<String> {
-    match session.view().command_box {
-        Some(CommandBox::Error {
-            typed: None,
-            reason,
-        }) => Some(reason),
-        _ => None,
-    }
-}
-
-fn session_started_with(start: Start, data_folder: &Path) -> Session {
-    session_started_at(start, data_folder, time_of_the_test())
 }
 
 #[test]
 fn with_no_last_book_the_empty_window_shows_its_four_hints_and_no_error() {
-    let session = session_started_with(Start::LastBook, &test_folder::empty());
+    let session = TestSession::start(Start::LastBook, &test_folder::empty());
     let view = session.view();
     let hints: Vec<(&str, &str)> = view
         .hints_of_the_empty_window
@@ -780,34 +546,31 @@ fn with_no_last_book_the_empty_window_shows_its_four_hints_and_no_error() {
     );
     assert_eq!(view.title, "lege");
     assert!(view.page.is_none());
-    assert_eq!(error_in_the_command_box(&session), None);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn an_open_book_shows_no_hints() {
-    let session = session_with_no_window("three-chapters");
+    let session = TestSession::start_with_no_window("three-chapters");
     assert!(session.view().hints_of_the_empty_window.is_none());
-    assert_eq!(error_in_the_command_box(&session), None);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn a_path_that_does_not_exist_gives_the_empty_window_with_no_such_file() {
     let data_folder = test_folder::empty();
     let missing = data_folder.join("missing.epub");
-    let session = session_started_with(Start::Path(missing), &data_folder);
+    let session = TestSession::start(Start::Path(missing), &data_folder);
     assert!(session.view().hints_of_the_empty_window.is_some());
-    assert_eq!(
-        error_in_the_command_box(&session).as_deref(),
-        Some("no such file")
-    );
+    assert_eq!(session.command_box(), "error: no such file");
 }
 
 #[test]
 fn a_folder_gives_the_empty_window_with_no_error() {
     let data_folder = test_folder::empty();
-    let session = session_started_with(Start::Path(data_folder.clone()), &data_folder);
+    let session = TestSession::start(Start::Path(data_folder.clone()), &data_folder);
     assert!(session.view().hints_of_the_empty_window.is_some());
-    assert_eq!(error_in_the_command_box(&session), None);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
@@ -835,14 +598,10 @@ fn a_book_that_does_not_open_gives_its_words_and_never_enters_the_saved_state() 
     ];
     for (path, words) in cases {
         let data_folder = test_folder::empty();
-        let mut session = session_started_with(Start::Path(path.clone()), &data_folder);
-        assert_eq!(
-            error_in_the_command_box(&session).as_deref(),
-            Some(words),
-            "{path:?}"
-        );
+        let mut session = TestSession::start(Start::Path(path.clone()), &data_folder);
+        assert_eq!(session.command_box(), format!("error: {words}"), "{path:?}");
         assert!(session.view().hints_of_the_empty_window.is_some());
-        session.handle(Event::Key(Key::Character('q')), time_of_the_test());
+        session.press_key(Key::Character('q'));
         assert_eq!(last_book(&data_folder), None, "{path:?}");
         assert!(!data_folder.join("books").exists(), "{path:?}");
     }
@@ -850,54 +609,57 @@ fn a_book_that_does_not_open_gives_its_words_and_never_enters_the_saved_state() 
 
 #[test]
 fn a_book_with_obfuscated_fonts_opens_with_no_error() {
-    let session = session_with_no_window("obfuscated-font-and-locked-picture");
+    let session = TestSession::start_with_no_window("obfuscated-font-and-locked-picture");
     assert!(session.view().hints_of_the_empty_window.is_none());
-    assert_eq!(error_in_the_command_box(&session), None);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn a_last_book_that_was_deleted_starts_on_recent_books_with_no_error() {
-    let mut reader = Reader::open();
-    reader.press("q");
-    std::fs::remove_file(&reader.book_path).unwrap();
-    let session = session_started_with(Start::LastBook, &reader.data_folder);
+    let mut session = TestSession::open();
+    session.press("q");
+    std::fs::remove_file(session.book_path()).unwrap();
+    let started_again = TestSession::start(Start::LastBook, &session.data_folder);
     assert!(matches!(
-        session.view().shown_box,
+        started_again.view().shown_box,
         Some(ShownBox::RecentBooks(_))
     ));
-    assert_eq!(error_in_the_command_box(&session), None);
-    assert_eq!(last_book(&reader.data_folder), Some(reader.book_path));
+    assert_eq!(started_again.command_box(), "closed");
+    assert_eq!(
+        last_book(&session.data_folder).as_deref(),
+        Some(session.book_path())
+    );
 }
 
 #[test]
 fn with_no_argument_the_last_book_opens() {
-    let mut reader = Reader::open();
-    reader.press("q");
-    let session = session_started_with(Start::LastBook, &reader.data_folder);
-    assert_eq!(session.view().title, "Three Chapters");
+    let mut session = TestSession::open();
+    session.press("q");
+    let started_again = TestSession::start(Start::LastBook, &session.data_folder);
+    assert_eq!(started_again.view().title, "Three Chapters");
 }
 
 #[test]
 fn an_error_goes_away_on_the_next_key_and_the_empty_window_stays() {
     let data_folder = test_folder::empty();
     let missing = data_folder.join("missing.epub");
-    let mut session = session_started_with(Start::Path(missing), &data_folder);
-    let response = session.handle(Event::Key(Key::Character('j')), time_of_the_test());
+    let mut session = TestSession::start(Start::Path(missing), &data_folder);
+    let response = session.press_key(Key::Character('j'));
     assert!(!response.should_quit);
-    assert_eq!(error_in_the_command_box(&session), None);
+    assert_eq!(session.command_box(), "closed");
     assert!(session.view().hints_of_the_empty_window.is_some());
 }
 
 #[test]
 fn the_theme_switches_in_the_empty_window_and_q_quits_and_saves_it() {
     let data_folder = test_folder::empty();
-    let mut session = session_started_with(Start::LastBook, &data_folder);
-    session.handle(Event::Resized(WINDOW), time_of_the_test());
-    session.handle(Event::Key(Key::Control('r')), time_of_the_test());
+    let mut session = TestSession::start(Start::LastBook, &data_folder);
+    session.send(Event::Resized(WINDOW));
+    session.press_control('r');
     assert_eq!(session.view().theme, Theme::Light);
-    let response = session.handle(Event::Key(Key::Character('q')), time_of_the_test());
+    let response = session.press_key(Key::Character('q'));
     assert!(response.should_quit);
-    let started_again = session_started_with(Start::LastBook, &data_folder);
+    let started_again = TestSession::start(Start::LastBook, &data_folder);
     assert_eq!(started_again.view().theme, Theme::Light);
 }
 
@@ -912,40 +674,40 @@ fn the_names_of_the_commands_are_in_alphabetical_order() {
 
 #[test]
 fn a_colon_opens_the_command_box_with_no_grey_part() {
-    let mut reader = Reader::open();
-    reader.press(":");
-    assert_eq!(reader.command_box(), ":[]");
+    let mut session = TestSession::open();
+    session.press(":");
+    assert_eq!(session.command_box(), ":[]");
 }
 
 #[test]
 fn the_rest_of_the_name_is_the_first_match_in_alphabetical_order() {
-    let mut reader = Reader::open();
-    reader.press(":s");
-    assert_eq!(reader.command_box(), ":s[earch]");
-    reader.press("t");
-    assert_eq!(reader.command_box(), ":st[art]");
+    let mut session = TestSession::open();
+    session.press(":s");
+    assert_eq!(session.command_box(), ":s[earch]");
+    session.press("t");
+    assert_eq!(session.command_box(), ":st[art]");
 }
 
 #[test]
 fn tab_walks_the_matches_and_comes_back_to_the_first() {
-    let mut reader = Reader::open();
-    reader.press(":s");
-    reader.press_key(Key::Tab);
-    assert_eq!(reader.command_box(), ":s[maller]");
-    reader.press_key(Key::Tab);
-    assert_eq!(reader.command_box(), ":s[tart]");
-    reader.press_key(Key::Tab);
-    assert_eq!(reader.command_box(), ":s[earch]");
+    let mut session = TestSession::open();
+    session.press(":s");
+    session.press_key(Key::Tab);
+    assert_eq!(session.command_box(), ":s[maller]");
+    session.press_key(Key::Tab);
+    assert_eq!(session.command_box(), ":s[tart]");
+    session.press_key(Key::Tab);
+    assert_eq!(session.command_box(), ":s[earch]");
 }
 
 #[test]
 fn tab_with_nothing_typed_walks_every_command() {
-    let mut reader = Reader::open();
-    reader.press(":");
+    let mut session = TestSession::open();
+    session.press(":");
     let mut walked = Vec::new();
     for _ in 0..30 {
-        reader.press_key(Key::Tab);
-        walked.push(reader.command_box());
+        session.press_key(Key::Tab);
+        walked.push(session.command_box());
     }
     assert_eq!(
         walked,
@@ -986,139 +748,139 @@ fn tab_with_nothing_typed_walks_every_command() {
 
 #[test]
 fn a_typed_character_starts_the_walk_again() {
-    let mut reader = Reader::open();
-    reader.press(":s");
-    reader.press_key(Key::Tab);
-    reader.press_key(Key::Backspace);
-    reader.press("s");
-    assert_eq!(reader.command_box(), ":s[earch]");
+    let mut session = TestSession::open();
+    session.press(":s");
+    session.press_key(Key::Tab);
+    session.press_key(Key::Backspace);
+    session.press("s");
+    assert_eq!(session.command_box(), ":s[earch]");
 }
 
 #[test]
 fn enter_runs_what_the_command_box_shows_with_its_grey_part() {
-    let mut reader = Reader::open();
-    reader.press(":q");
-    assert_eq!(reader.command_box(), ":q[uit]");
-    let response = reader.press_key(Key::Enter);
+    let mut session = TestSession::open();
+    session.press(":q");
+    assert_eq!(session.command_box(), ":q[uit]");
+    let response = session.press_key(Key::Enter);
     assert!(response.should_quit);
 }
 
 #[test]
 fn enter_after_tab_runs_the_match_that_tab_walked_to() {
-    let mut reader = Reader::open();
-    reader.press("j:s");
-    reader.press_key(Key::Tab);
-    reader.press_key(Key::Tab);
-    assert_eq!(reader.command_box(), ":s[tart]");
-    reader.press_key(Key::Enter);
-    assert_eq!(reader.command_box(), "closed");
-    assert_eq!(reader.text_size(), Pixels(18.0));
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press("j:s");
+    session.press_key(Key::Tab);
+    session.press_key(Key::Tab);
+    assert_eq!(session.command_box(), ":s[tart]");
+    session.press_key(Key::Enter);
+    assert_eq!(session.command_box(), "closed");
+    assert_eq!(session.text_size(), Pixels(18.0));
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn every_command_runs_by_its_one_name() {
-    let mut reader = Reader::open();
-    let run = |reader: &mut Reader, name: &str| {
-        reader.press(":");
-        reader.press(name);
-        reader.press_key(Key::Enter)
+    let mut session = TestSession::open();
+    let run = |session: &mut TestSession, name: &str| {
+        session.press(":");
+        session.press(name);
+        session.press_key(Key::Enter)
     };
-    run(&mut reader, "next-page");
-    let second_page = reader.first_line();
+    run(&mut session, "next-page");
+    let second_page = session.first_line();
     assert_ne!(second_page, "The Harbour");
-    run(&mut reader, "previous-page");
-    assert_eq!(reader.first_line(), "The Harbour");
-    run(&mut reader, "end");
-    let last_page = reader.first_line();
-    reader.press("j");
-    assert_eq!(reader.first_line(), last_page);
-    run(&mut reader, "start");
-    assert_eq!(reader.first_line(), "The Harbour");
-    run(&mut reader, "larger");
-    assert_eq!(reader.text_size(), Pixels(20.0));
-    run(&mut reader, "smaller");
-    assert_eq!(reader.text_size(), Pixels(18.0));
-    run(&mut reader, "theme");
-    assert_eq!(reader.session.view().theme, Theme::Light);
-    assert!(run(&mut reader, "quit").should_quit);
+    run(&mut session, "previous-page");
+    assert_eq!(session.first_line(), "The Harbour");
+    run(&mut session, "end");
+    let last_page = session.first_line();
+    session.press("j");
+    assert_eq!(session.first_line(), last_page);
+    run(&mut session, "start");
+    assert_eq!(session.first_line(), "The Harbour");
+    run(&mut session, "larger");
+    assert_eq!(session.text_size(), Pixels(20.0));
+    run(&mut session, "smaller");
+    assert_eq!(session.text_size(), Pixels(18.0));
+    run(&mut session, "theme");
+    assert_eq!(session.view().theme, Theme::Light);
+    assert!(run(&mut session, "quit").should_quit);
 }
 
 #[test]
 fn a_name_that_fits_no_command_shows_no_grey_part_and_enter_shows_an_error() {
-    let mut reader = Reader::open();
-    reader.press(":qiut");
-    assert_eq!(reader.command_box(), ":qiut[]");
-    let response = reader.press_key(Key::Enter);
+    let mut session = TestSession::open();
+    session.press(":qiut");
+    assert_eq!(session.command_box(), ":qiut[]");
+    let response = session.press_key(Key::Enter);
     assert!(!response.should_quit);
-    assert_eq!(reader.command_box(), ":qiut, error: no such command");
+    assert_eq!(session.command_box(), ":qiut, error: no such command");
 }
 
 #[test]
 fn an_error_of_a_command_goes_away_on_the_next_key_which_also_acts() {
-    let mut reader = Reader::open();
-    reader.press(":qiut");
-    reader.press_key(Key::Enter);
-    reader.press("j");
-    assert_eq!(reader.command_box(), "closed");
-    assert_ne!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press(":qiut");
+    session.press_key(Key::Enter);
+    session.press("j");
+    assert_eq!(session.command_box(), "closed");
+    assert_ne!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn an_argument_for_a_command_that_takes_none_is_an_error() {
-    let mut reader = Reader::open();
-    reader.press(":quit now");
-    assert_eq!(reader.command_box(), ":quit now[]");
-    let response = reader.press_key(Key::Enter);
+    let mut session = TestSession::open();
+    session.press(":quit now");
+    assert_eq!(session.command_box(), ":quit now[]");
+    let response = session.press_key(Key::Enter);
     assert!(!response.should_quit);
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         ":quit now, error: the command takes no argument"
     );
 }
 
 #[test]
 fn enter_with_nothing_typed_closes_the_command_box() {
-    let mut reader = Reader::open();
-    reader.press(":");
-    reader.press_key(Key::Enter);
-    assert_eq!(reader.command_box(), "closed");
+    let mut session = TestSession::open();
+    session.press(":");
+    session.press_key(Key::Enter);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn escape_closes_the_command_box_and_runs_nothing() {
-    let mut reader = Reader::open();
-    reader.press(":quit");
-    let response = reader.press_key(Key::Escape);
+    let mut session = TestSession::open();
+    session.press(":quit");
+    let response = session.press_key(Key::Escape);
     assert!(!response.should_quit);
-    assert_eq!(reader.command_box(), "closed");
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn backspace_deletes_a_character_and_then_closes_the_command_box() {
-    let mut reader = Reader::open();
-    reader.press(":th");
-    reader.press_key(Key::Backspace);
-    assert_eq!(reader.command_box(), ":t[heme]");
-    reader.press_key(Key::Backspace);
-    assert_eq!(reader.command_box(), ":[]");
-    reader.press_key(Key::Backspace);
-    assert_eq!(reader.command_box(), "closed");
+    let mut session = TestSession::open();
+    session.press(":th");
+    session.press_key(Key::Backspace);
+    assert_eq!(session.command_box(), ":t[heme]");
+    session.press_key(Key::Backspace);
+    assert_eq!(session.command_box(), ":[]");
+    session.press_key(Key::Backspace);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn the_keys_of_normal_mode_are_text_inside_the_command_box() {
-    let mut reader = Reader::open();
-    reader.press(":jq5");
-    assert_eq!(reader.command_box(), ":jq5[]");
-    assert_eq!(reader.first_line(), "The Harbour");
-    assert_eq!(reader.pending_key_and_count(), None);
+    let mut session = TestSession::open();
+    session.press(":jq5");
+    assert_eq!(session.command_box(), ":jq5[]");
+    assert_eq!(session.first_line(), "The Harbour");
+    assert_eq!(session.pending_key_and_count(), None);
 }
 
 #[test]
 fn the_command_box_works_in_the_empty_window() {
     let data_folder = test_folder::empty();
-    let mut session = session_started_with(Start::LastBook, &data_folder);
+    let mut session = TestSession::start(Start::LastBook, &data_folder);
     for key in [
         Key::Character(':'),
         Key::Character('t'),
@@ -1127,7 +889,7 @@ fn the_command_box_works_in_the_empty_window() {
         Key::Character('e'),
         Key::Enter,
     ] {
-        session.handle(Event::Key(key), time_of_the_test());
+        session.press_key(key);
     }
     assert_eq!(session.view().theme, Theme::Light);
     assert!(session.view().command_box.is_none());
@@ -1135,32 +897,32 @@ fn the_command_box_works_in_the_empty_window() {
 
 #[test]
 fn a_count_shows_as_a_pending_key_and_repeats_a_page_turn() {
-    let mut reader = Reader::open();
-    reader.press("jjj");
-    let fourth_page = reader.first_line();
-    reader.press("kkk");
-    reader.press("3");
-    assert_eq!(reader.pending_key_and_count().as_deref(), Some("3"));
-    reader.press("j");
-    assert_eq!(reader.pending_key_and_count(), None);
-    assert_eq!(reader.first_line(), fourth_page);
-    reader.press("3k");
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press("jjj");
+    let fourth_page = session.first_line();
+    session.press("kkk");
+    session.press("3");
+    assert_eq!(session.pending_key_and_count().as_deref(), Some("3"));
+    session.press("j");
+    assert_eq!(session.pending_key_and_count(), None);
+    assert_eq!(session.first_line(), fourth_page);
+    session.press("3k");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn a_count_of_several_digits_holds_a_zero() {
-    let mut reader = Reader::open();
-    reader.press("0");
-    assert_eq!(reader.pending_key_and_count(), None);
-    reader.press("10");
-    assert_eq!(reader.pending_key_and_count().as_deref(), Some("10"));
+    let mut session = TestSession::open();
+    session.press("0");
+    assert_eq!(session.pending_key_and_count(), None);
+    session.press("10");
+    assert_eq!(session.pending_key_and_count().as_deref(), Some("10"));
 }
 
 #[test]
 fn a_count_turns_pages_across_chapters() {
-    let mut counted = Reader::open();
-    let mut one_by_one = Reader::open();
+    let mut counted = TestSession::open();
+    let mut one_by_one = TestSession::open();
     for pages in [7, 12, 25] {
         counted.press(&format!("{pages}j"));
         one_by_one.press(&"j".repeat(pages));
@@ -1176,248 +938,251 @@ fn a_count_turns_pages_across_chapters() {
 
 #[test]
 fn a_count_past_the_end_of_the_book_stops_on_its_last_page() {
-    let mut reader = Reader::open();
-    reader.press("G");
-    let last_page = reader.first_line();
-    reader.press("gg");
-    reader.press("99999j");
-    assert_eq!(reader.first_line(), last_page);
-    reader.press("99999k");
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press("G");
+    let last_page = session.first_line();
+    session.press("gg");
+    session.press("99999j");
+    assert_eq!(session.first_line(), last_page);
+    session.press("99999k");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn a_pending_key_shows_until_its_second_key() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    reader.press("g");
-    assert_eq!(reader.pending_key_and_count().as_deref(), Some("g"));
-    assert_ne!(reader.first_line(), "The Harbour");
-    reader.press("g");
-    assert_eq!(reader.pending_key_and_count(), None);
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press("jj");
+    session.press("g");
+    assert_eq!(session.pending_key_and_count().as_deref(), Some("g"));
+    assert_ne!(session.first_line(), "The Harbour");
+    session.press("g");
+    assert_eq!(session.pending_key_and_count(), None);
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn a_count_shows_before_a_pending_key() {
-    let mut reader = Reader::open();
-    reader.press("12g");
-    assert_eq!(reader.pending_key_and_count().as_deref(), Some("12g"));
+    let mut session = TestSession::open();
+    session.press("12g");
+    assert_eq!(session.pending_key_and_count().as_deref(), Some("12g"));
 }
 
 #[test]
 fn escape_clears_a_pending_key_and_a_count() {
-    let mut reader = Reader::open();
-    reader.press("5g");
-    reader.press_key(Key::Escape);
-    assert_eq!(reader.pending_key_and_count(), None);
-    reader.press("j");
-    let second_page = reader.first_line();
-    reader.press("k5");
-    reader.press_key(Key::Escape);
-    reader.press("j");
-    assert_eq!(reader.first_line(), second_page);
+    let mut session = TestSession::open();
+    session.press("5g");
+    session.press_key(Key::Escape);
+    assert_eq!(session.pending_key_and_count(), None);
+    session.press("j");
+    let second_page = session.first_line();
+    session.press("k5");
+    session.press_key(Key::Escape);
+    session.press("j");
+    assert_eq!(session.first_line(), second_page);
 }
 
 #[test]
 fn a_second_key_that_fits_nothing_drops_both_keys_and_does_nothing() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let second_page = reader.first_line();
-    reader.press("gj");
-    assert_eq!(reader.pending_key_and_count(), None);
-    assert_eq!(reader.first_line(), second_page);
-    assert_eq!(reader.command_box(), "closed");
+    let mut session = TestSession::open();
+    session.press("j");
+    let second_page = session.first_line();
+    session.press("gj");
+    assert_eq!(session.pending_key_and_count(), None);
+    assert_eq!(session.first_line(), second_page);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn a_key_that_fits_nothing_drops_the_count() {
-    let mut reader = Reader::open();
-    reader.press("5x");
-    assert_eq!(reader.pending_key_and_count(), None);
-    reader.press("j");
-    let second_page = reader.first_line();
-    reader.press("kj");
-    assert_eq!(reader.first_line(), second_page);
+    let mut session = TestSession::open();
+    session.press("5x");
+    assert_eq!(session.pending_key_and_count(), None);
+    session.press("j");
+    let second_page = session.first_line();
+    session.press("kj");
+    assert_eq!(session.first_line(), second_page);
 }
 
 #[test]
 fn gg_and_capital_g_go_to_the_start_and_the_end_of_the_book() {
-    let mut reader = Reader::open();
-    reader.press("G");
-    let last_page = reader.first_line();
+    let mut session = TestSession::open();
+    session.press("G");
+    let last_page = session.first_line();
     assert_ne!(last_page, "The Harbour");
-    reader.press("j");
-    assert_eq!(reader.first_line(), last_page);
-    let place_at_the_end = reader.place();
+    session.press("j");
+    assert_eq!(session.first_line(), last_page);
+    let place_at_the_end = session.place();
     assert_eq!(place_at_the_end.chapter, content::ChapterIndex(2));
-    reader.wait(Duration::from_secs(1));
-    assert_eq!(reader.start_again().place(), place_at_the_end);
-    reader.press("gg");
-    assert_eq!(reader.first_line(), "The Harbour");
+    session.wait(Duration::from_secs(1));
+    assert_eq!(session.start_again().place(), place_at_the_end);
+    session.press("gg");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn double_brackets_go_to_the_first_page_of_the_next_and_the_previous_chapter() {
-    let mut reader = Reader::open();
-    reader.press("j]]");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.press("]]");
-    assert_eq!(reader.first_line(), "The Island");
-    reader.press("[[");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.press("j");
-    let second_page_of_the_crossing = reader.first_line();
-    reader.press("[[");
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), second_page_of_the_crossing);
+    let mut session = TestSession::open();
+    session.press("j]]");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.press("]]");
+    assert_eq!(session.first_line(), "The Island");
+    session.press("[[");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.press("j");
+    let second_page_of_the_crossing = session.first_line();
+    session.press("[[");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press_control('o');
+    assert_eq!(session.first_line(), second_page_of_the_crossing);
 }
 
 #[test]
 fn double_brackets_do_nothing_where_no_chapter_follows() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let second_page = reader.first_line();
-    reader.press("[[");
-    assert_eq!(reader.first_line(), second_page);
-    reader.press("G");
-    let last_page = reader.first_line();
-    reader.press("]]");
-    assert_eq!(reader.first_line(), last_page);
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), second_page);
+    let mut session = TestSession::open();
+    session.press("j");
+    let second_page = session.first_line();
+    session.press("[[");
+    assert_eq!(session.first_line(), second_page);
+    session.press("G");
+    let last_page = session.first_line();
+    session.press("]]");
+    assert_eq!(session.first_line(), last_page);
+    session.press_control('o');
+    assert_eq!(session.first_line(), second_page);
 }
 
 #[test]
 fn a_count_before_double_brackets_counts_chapters_and_stops_at_the_last() {
-    let mut reader = Reader::open();
-    reader.press("2]]");
-    assert_eq!(reader.first_line(), "The Island");
-    reader.press("2[[");
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press("9]]");
-    assert_eq!(reader.first_line(), "The Island");
-    reader.press("9[[");
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press("2]]");
+    assert_eq!(session.first_line(), "The Island");
+    session.press("2[[");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("9]]");
+    assert_eq!(session.first_line(), "The Island");
+    session.press("9[[");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn a_count_before_gg_or_capital_g_does_nothing() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let second_page = reader.first_line();
-    reader.press("3G");
-    assert_eq!(reader.first_line(), second_page);
-    reader.press("3gg");
-    assert_eq!(reader.first_line(), second_page);
-    assert_eq!(reader.pending_key_and_count(), None);
+    let mut session = TestSession::open();
+    session.press("j");
+    let second_page = session.first_line();
+    session.press("3G");
+    assert_eq!(session.first_line(), second_page);
+    session.press("3gg");
+    assert_eq!(session.first_line(), second_page);
+    assert_eq!(session.pending_key_and_count(), None);
 }
 
 #[test]
 fn every_jump_goes_into_the_jump_list_and_ctrl_o_and_ctrl_i_go_through_it() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let second_page = reader.first_line();
-    reader.press("maj");
-    let mut places = vec![reader.place()];
+    let mut session = TestSession::open();
+    session.press("j");
+    let second_page = session.first_line();
+    session.press("maj");
+    let mut places = vec![session.place()];
     for jump in ["G", "gg", "]]", "50%", "90%", "'a"] {
-        reader.press(jump);
-        assert!(!places.contains(&reader.place()), "{jump} went nowhere new");
-        places.push(reader.place());
+        session.press(jump);
+        assert!(
+            !places.contains(&session.place()),
+            "{jump} went nowhere new"
+        );
+        places.push(session.place());
     }
-    assert_eq!(reader.first_line(), second_page);
+    assert_eq!(session.first_line(), second_page);
     for place in places.iter().rev().skip(1) {
-        reader.press_control('o');
-        assert_eq!(reader.place(), *place);
+        session.press_control('o');
+        assert_eq!(session.place(), *place);
     }
-    reader.press_control('o');
-    assert_eq!(reader.place(), places[0]);
+    session.press_control('o');
+    assert_eq!(session.place(), places[0]);
     for place in places.iter().skip(1) {
-        reader.press_control('i');
-        assert_eq!(reader.place(), *place);
+        session.press_control('i');
+        assert_eq!(session.place(), *place);
     }
-    reader.press_control('i');
-    assert_eq!(reader.place(), places[places.len() - 1]);
+    session.press_control('i');
+    assert_eq!(session.place(), places[places.len() - 1]);
 }
 
 #[test]
 fn a_jump_rests_on_the_start_of_the_page_it_shows() {
-    let mut reader = Reader::open();
-    reader.press("30%");
-    let place_in_the_shown_chapter = reader.place();
+    let mut session = TestSession::open();
+    session.press("30%");
+    let place_in_the_shown_chapter = session.place();
     assert_eq!(
         place_in_the_shown_chapter.characters_from_chapter_start,
-        reader.session.view().page.unwrap().start
+        session.view().page.unwrap().start
     );
-    reader.press("90%");
+    session.press("90%");
     assert_eq!(
-        reader.place().characters_from_chapter_start,
-        reader.session.view().page.unwrap().start
+        session.place().characters_from_chapter_start,
+        session.view().page.unwrap().start
     );
-    reader.press_control('o');
-    assert_eq!(reader.place(), place_in_the_shown_chapter);
+    session.press_control('o');
+    assert_eq!(session.place(), place_in_the_shown_chapter);
 }
 
 #[test]
 fn a_page_turn_is_no_jump() {
-    let mut reader = Reader::open();
-    reader.press("jjj");
-    let fourth_page = reader.first_line();
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), fourth_page);
-    reader.press("''");
-    assert_eq!(reader.first_line(), fourth_page);
+    let mut session = TestSession::open();
+    session.press("jjj");
+    let fourth_page = session.first_line();
+    session.press_control('o');
+    assert_eq!(session.first_line(), fourth_page);
+    session.press("''");
+    assert_eq!(session.first_line(), fourth_page);
 }
 
 #[test]
 fn a_count_before_ctrl_o_goes_several_jumps_back() {
-    let mut reader = Reader::open();
-    reader.press("]]]]gg");
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press("2");
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.press("2");
-    reader.press_control('i');
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press("]]]]gg");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("2");
+    session.press_control('o');
+    assert_eq!(session.first_line(), "The Crossing");
+    session.press("2");
+    session.press_control('i');
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn a_new_jump_after_going_back_drops_the_way_forward() {
-    let mut reader = Reader::open();
-    reader.press("]]]]");
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.press("gg");
-    reader.press_control('i');
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), "The Crossing");
+    let mut session = TestSession::open();
+    session.press("]]]]");
+    session.press_control('o');
+    assert_eq!(session.first_line(), "The Crossing");
+    session.press("gg");
+    session.press_control('i');
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press_control('o');
+    assert_eq!(session.first_line(), "The Crossing");
 }
 
 #[test]
 fn two_quotes_go_back_to_the_place_before_the_last_jump_and_back_again() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let third_page = reader.first_line();
-    reader.press("G");
-    let last_page = reader.first_line();
-    reader.press("''");
-    assert_eq!(reader.first_line(), third_page);
-    reader.press("''");
-    assert_eq!(reader.first_line(), last_page);
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), third_page);
-    reader.press("''");
-    assert_eq!(reader.first_line(), last_page);
+    let mut session = TestSession::open();
+    session.press("jj");
+    let third_page = session.first_line();
+    session.press("G");
+    let last_page = session.first_line();
+    session.press("''");
+    assert_eq!(session.first_line(), third_page);
+    session.press("''");
+    assert_eq!(session.first_line(), last_page);
+    session.press_control('o');
+    assert_eq!(session.first_line(), third_page);
+    session.press("''");
+    assert_eq!(session.first_line(), last_page);
 }
 
 #[test]
 fn the_jump_list_does_not_survive_a_restart() {
-    let mut reader = Reader::open();
-    reader.press("Gq");
-    let mut started_again = reader.start_again();
+    let mut session = TestSession::open();
+    session.press("Gq");
+    let mut started_again = session.start_again();
     let last_page = started_again.first_line();
     started_again.press_control('o');
     assert_eq!(started_again.first_line(), last_page);
@@ -1425,178 +1190,178 @@ fn the_jump_list_does_not_survive_a_restart() {
 
 #[test]
 fn m_sets_a_mark_and_a_quote_jumps_to_it() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let third_page = reader.first_line();
-    reader.press("m");
-    assert_eq!(reader.pending_key_and_count().as_deref(), Some("m"));
-    reader.press("a");
-    assert_eq!(reader.pending_key_and_count(), None);
-    reader.press("G'");
-    assert_eq!(reader.pending_key_and_count().as_deref(), Some("'"));
-    reader.press("a");
-    assert_eq!(reader.first_line(), third_page);
-    assert_eq!(reader.command_box(), "closed");
+    let mut session = TestSession::open();
+    session.press("jj");
+    let third_page = session.first_line();
+    session.press("m");
+    assert_eq!(session.pending_key_and_count().as_deref(), Some("m"));
+    session.press("a");
+    assert_eq!(session.pending_key_and_count(), None);
+    session.press("G'");
+    assert_eq!(session.pending_key_and_count().as_deref(), Some("'"));
+    session.press("a");
+    assert_eq!(session.first_line(), third_page);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn a_mark_in_the_shown_chapter_and_one_in_another_chapter_are_both_reached() {
-    let mut reader = Reader::open();
-    reader.press("jmajjmb]]mc");
-    reader.press("'a");
-    let page_of_a = reader.place();
-    reader.press("'b");
-    assert!(reader.place() > page_of_a);
-    assert_eq!(reader.chapter(), 0);
-    reader.press("'c");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.press("'a");
-    assert_eq!(reader.place(), page_of_a);
+    let mut session = TestSession::open();
+    session.press("jmajjmb]]mc");
+    session.press("'a");
+    let page_of_a = session.place();
+    session.press("'b");
+    assert!(session.place() > page_of_a);
+    assert_eq!(session.chapter(), 0);
+    session.press("'c");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.press("'a");
+    assert_eq!(session.place(), page_of_a);
 }
 
 #[test]
 fn a_mark_that_is_not_set_is_an_error_that_keeps_the_typed_keys() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let second_page = reader.first_line();
-    reader.press("'a");
-    assert_eq!(reader.command_box(), "'a, error: mark not set");
-    assert_eq!(reader.first_line(), second_page);
-    reader.press("j");
-    assert_eq!(reader.command_box(), "closed");
-    reader.run("jump b");
-    assert_eq!(reader.command_box(), ":jump b, error: mark not set");
+    let mut session = TestSession::open();
+    session.press("j");
+    let second_page = session.first_line();
+    session.press("'a");
+    assert_eq!(session.command_box(), "'a, error: mark not set");
+    assert_eq!(session.first_line(), second_page);
+    session.press("j");
+    assert_eq!(session.command_box(), "closed");
+    session.run("jump b");
+    assert_eq!(session.command_box(), ":jump b, error: mark not set");
 }
 
 #[test]
 fn a_capital_or_a_digit_after_m_or_a_quote_drops_the_pending_key() {
-    let mut reader = Reader::open();
+    let mut session = TestSession::open();
     for keys in ["mA", "'A", "m1", "'1"] {
-        reader.press(keys);
-        assert_eq!(reader.pending_key_and_count(), None, "{keys}");
-        assert_eq!(reader.command_box(), "closed", "{keys}");
+        session.press(keys);
+        assert_eq!(session.pending_key_and_count(), None, "{keys}");
+        assert_eq!(session.command_box(), "closed", "{keys}");
     }
-    assert_eq!(reader.marks(), "");
+    assert_eq!(session.marks(), "");
 }
 
 #[test]
 fn m_on_a_used_letter_moves_the_mark() {
-    let mut reader = Reader::open();
-    reader.press("majjma");
-    let third_page = reader.first_line();
-    reader.press("gg'a");
-    assert_eq!(reader.first_line(), third_page);
-    assert_eq!(reader.marks(), "a");
+    let mut session = TestSession::open();
+    session.press("majjma");
+    let third_page = session.first_line();
+    session.press("gg'a");
+    assert_eq!(session.first_line(), third_page);
+    assert_eq!(session.marks(), "a");
 }
 
 #[test]
 fn delmarks_deletes_the_marks_it_names() {
-    let mut reader = Reader::open();
-    reader.press("mambmcmd");
-    assert_eq!(reader.marks(), "abcd");
-    reader.run("delmarks a c");
-    assert_eq!(reader.command_box(), "closed");
-    assert_eq!(reader.marks(), "bd");
-    reader.run("delmarks bz");
-    assert_eq!(reader.marks(), "d");
-    reader.press("'a");
-    assert_eq!(reader.command_box(), "'a, error: mark not set");
+    let mut session = TestSession::open();
+    session.press("mambmcmd");
+    assert_eq!(session.marks(), "abcd");
+    session.run("delmarks a c");
+    assert_eq!(session.command_box(), "closed");
+    assert_eq!(session.marks(), "bd");
+    session.run("delmarks bz");
+    assert_eq!(session.marks(), "d");
+    session.press("'a");
+    assert_eq!(session.command_box(), "'a, error: mark not set");
 }
 
 #[test]
 fn marks_are_saved_for_each_book() {
-    let mut reader = Reader::open();
-    reader.press("jjma]]mb");
-    reader.wait(Duration::from_secs(1));
-    let mut started_again = reader.start_again();
+    let mut session = TestSession::open();
+    session.press("jjma]]mb");
+    session.wait(Duration::from_secs(1));
+    let mut started_again = session.start_again();
     assert_eq!(started_again.marks(), "ab");
     started_again.press("'a");
-    reader.press("'a");
-    assert_eq!(started_again.place(), reader.place());
-    let another_book = reader.open_another_book(&test_book::zipped("page-structure"));
+    session.press("'a");
+    assert_eq!(started_again.place(), session.place());
+    let mut another_book = session.open_another_book(&test_book::zipped("page-structure"));
     assert_eq!(another_book.marks(), "");
 }
 
 #[test]
 fn a_deleted_mark_is_gone_after_a_restart() {
-    let mut reader = Reader::open();
-    reader.press("mamb");
-    reader.run("delmarks a");
-    reader.press("q");
-    assert_eq!(reader.start_again().marks(), "b");
+    let mut session = TestSession::open();
+    session.press("mamb");
+    session.run("delmarks a");
+    session.press("q");
+    assert_eq!(session.start_again().marks(), "b");
 }
 
 #[test]
 fn a_mark_past_the_end_of_a_changed_file_lands_on_the_last_page() {
-    let mut last_page_of_shorter_book = Reader::open_book("page-structure");
+    let mut last_page_of_shorter_book = TestSession::open_book("page-structure");
     last_page_of_shorter_book.press("G");
-    let mut reader = Reader::open();
-    reader.press("Gmaggq");
-    std::fs::copy(&last_page_of_shorter_book.book_path, &reader.book_path).unwrap();
-    let mut started_again = reader.start_again();
+    let mut session = TestSession::open();
+    session.press("Gmaggq");
+    std::fs::copy(last_page_of_shorter_book.book_path(), session.book_path()).unwrap();
+    let mut started_again = session.start_again();
     started_again.press("'a");
     assert_eq!(started_again.lines(), last_page_of_shorter_book.lines());
 }
 
 #[test]
 fn a_count_before_a_percent_sign_goes_to_that_percent_of_the_book() {
-    let mut reader = Reader::open();
-    reader.press("30%");
-    assert_eq!(reader.chapter(), 0);
-    assert_ne!(reader.first_line(), "The Harbour");
-    let place_at_30_percent = reader.place();
-    reader.press("50%");
-    assert!(reader.place() > place_at_30_percent);
-    reader.press("90%");
-    assert_eq!(reader.chapter(), 1);
-    reader.press("100%");
-    let page_at_100_percent = reader.lines();
-    reader.press("G");
-    assert_eq!(reader.lines(), page_at_100_percent);
-    reader.run("percent 0");
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press("30%");
+    assert_eq!(session.chapter(), 0);
+    assert_ne!(session.first_line(), "The Harbour");
+    let place_at_30_percent = session.place();
+    session.press("50%");
+    assert!(session.place() > place_at_30_percent);
+    session.press("90%");
+    assert_eq!(session.chapter(), 1);
+    session.press("100%");
+    let page_at_100_percent = session.lines();
+    session.press("G");
+    assert_eq!(session.lines(), page_at_100_percent);
+    session.run("percent 0");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn a_percent_sign_with_no_count_or_a_count_past_100_does_nothing() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let second_page = reader.first_line();
-    reader.press("%");
-    assert_eq!(reader.first_line(), second_page);
-    reader.press("101%");
-    assert_eq!(reader.first_line(), second_page);
-    assert_eq!(reader.pending_key_and_count(), None);
-    assert_eq!(reader.command_box(), "closed");
+    let mut session = TestSession::open();
+    session.press("j");
+    let second_page = session.first_line();
+    session.press("%");
+    assert_eq!(session.first_line(), second_page);
+    session.press("101%");
+    assert_eq!(session.first_line(), second_page);
+    assert_eq!(session.pending_key_and_count(), None);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn the_commands_that_move_through_the_book_run_by_their_names() {
-    let mut reader = Reader::open();
-    reader.run("next-chapter");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.run("next-chapter");
-    reader.run("previous-chapter");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.run("mark c");
-    reader.run("start");
-    reader.run("back");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.run("forward");
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.run("return");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.run("percent 100");
-    assert_eq!(reader.chapter(), 2);
-    reader.run("jump c");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.run("delmarks c");
-    assert_eq!(reader.marks(), "");
+    let mut session = TestSession::open();
+    session.run("next-chapter");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.run("next-chapter");
+    session.run("previous-chapter");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.run("mark c");
+    session.run("start");
+    session.run("back");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.run("forward");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.run("return");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.run("percent 100");
+    assert_eq!(session.chapter(), 2);
+    session.run("jump c");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.run("delmarks c");
+    assert_eq!(session.marks(), "");
 }
 
 #[test]
 fn a_wrong_argument_of_a_command_is_an_error_that_keeps_the_typed_text() {
-    let mut reader = Reader::open();
+    let mut session = TestSession::open();
     for (command, error) in [
         (
             "percent",
@@ -1624,325 +1389,283 @@ fn a_wrong_argument_of_a_command_is_an_error_that_keeps_the_typed_text() {
         ),
         ("back 2", ":back 2, error: the command takes no argument"),
     ] {
-        reader.run(command);
-        assert_eq!(reader.command_box(), error);
+        session.run(command);
+        assert_eq!(session.command_box(), error);
     }
-    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn the_keys_that_move_through_the_book_do_nothing_in_the_empty_window() {
-    let mut session = session_started_with(
+    let mut session = TestSession::start(
         Start::Path(test_folder::empty().join("no-such-book.epub")),
         &test_folder::empty(),
     );
-    let now = time_of_the_test();
-    for key in "]][[Gggma'a''50%".chars() {
-        session.handle(Event::Key(Key::Character(key)), now);
-    }
-    session.handle(Event::Key(Key::Control('o')), now);
-    session.handle(Event::Key(Key::Control('i')), now);
+    session.press("]][[Gggma'a''50%");
+    session.press_control('o');
+    session.press_control('i');
     assert!(session.view().command_box.is_none());
     assert!(session.view().hints_of_the_empty_window.is_some());
 }
 
-impl Reader {
-    fn search(&mut self, text: &str) -> Response {
-        self.press("/");
-        self.press(text);
-        self.press_key(Key::Enter)
-    }
-
-    fn marked_matches(&self) -> Vec<String> {
-        let view = self.session.view();
-        let page = view.page.unwrap();
-        view.matches_on_the_page
-            .iter()
-            .map(|found| {
-                let words: Vec<&str> = page
-                    .lines
-                    .iter()
-                    .flat_map(|line| &line.words)
-                    .filter(|word| {
-                        word.characters_of_the_chapter
-                            .as_ref()
-                            .is_some_and(|of_word| {
-                                of_word.start < found.characters.end
-                                    && found.characters.start < of_word.end
-                            })
-                    })
-                    .map(|word| word.text.as_str())
-                    .collect();
-                let is_current = view.current_match.as_ref() == Some(found);
-                format!(
-                    "{}{}",
-                    words.join(" "),
-                    if is_current { ", current" } else { "" }
-                )
-            })
-            .collect()
-    }
-}
-
 #[test]
 fn a_search_goes_to_the_first_match_from_the_place_and_counts_the_matches() {
-    let mut reader = Reader::open();
-    reader.search("island");
-    assert_eq!(reader.chapter(), 2);
-    assert_eq!(reader.command_box(), "/island, match 1 of 2");
-    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+    let mut session = TestSession::open();
+    session.search("island");
+    assert_eq!(session.chapter(), 2);
+    assert_eq!(session.command_box(), "/island, match 1 of 2");
+    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
 }
 
 #[test]
 fn the_typed_search_shows_in_the_command_box_with_no_grey_part() {
-    let mut reader = Reader::open();
-    reader.press("/qu");
-    assert_eq!(reader.command_box(), "/qu[]");
-    reader.press_key(Key::Tab);
-    assert_eq!(reader.command_box(), "/qu[]");
+    let mut session = TestSession::open();
+    session.press("/qu");
+    assert_eq!(session.command_box(), "/qu[]");
+    session.press_key(Key::Tab);
+    assert_eq!(session.command_box(), "/qu[]");
 }
 
 #[test]
 fn enter_with_no_text_searches_for_nothing() {
-    let mut reader = Reader::open();
-    reader.search("");
-    assert!(reader.session.open_book.as_ref().unwrap().search.is_none());
-    assert_eq!(reader.command_box(), "closed");
+    let mut session = TestSession::open();
+    session.search("");
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn a_search_in_lowercase_finds_any_case_and_one_with_a_capital_only_that_case() {
-    let mut reader = Reader::open();
-    reader.search("Island");
-    assert_eq!(reader.command_box(), "/Island, match 1 of 1");
-    assert_eq!(reader.marked_matches(), ["Island, current"]);
+    let mut session = TestSession::open();
+    session.search("Island");
+    assert_eq!(session.command_box(), "/Island, match 1 of 1");
+    assert_eq!(session.marked_matches(), ["Island, current"]);
 }
 
 #[test]
 fn a_search_finds_a_word_across_a_hyphen_and_a_line_break_that_the_layout_added() {
-    let mut reader = Reader::open();
+    let mut session = TestSession::open();
     assert!(
-        reader.lines().contains(
+        session.lines().contains(
             &"Paragraph 3 of the harbour. The wind came round to the west be-".to_string()
         )
     );
-    reader.search("west before noon");
+    session.search("west before noon");
     assert_eq!(
-        reader.marked_matches(),
+        session.marked_matches(),
         ["west before noon, current", "west be- fore noon"]
     );
 }
 
 #[test]
 fn a_search_with_no_match_keeps_the_place_and_shows_an_error() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let place = reader.place();
-    reader.search("Jabberwock");
-    assert_eq!(reader.command_box(), "/Jabberwock, error: not found");
-    assert_eq!(reader.place(), place);
-    assert!(reader.marked_matches().is_empty());
-    reader.press("n");
-    assert_eq!(reader.place(), place);
+    let mut session = TestSession::open();
+    session.press("j");
+    let place = session.place();
+    session.search("Jabberwock");
+    assert_eq!(session.command_box(), "/Jabberwock, error: not found");
+    assert_eq!(session.place(), place);
+    assert!(session.marked_matches().is_empty());
+    session.press("n");
+    assert_eq!(session.place(), place);
 }
 
 #[test]
 fn n_and_capital_n_go_to_the_next_and_the_previous_match() {
-    let mut reader = Reader::open();
-    reader.search("island");
-    reader.press("n");
-    assert_eq!(reader.command_box(), "/island, match 2 of 2");
-    assert_eq!(reader.marked_matches(), ["Island", "island, current"]);
-    reader.press("N");
-    assert_eq!(reader.command_box(), "/island, match 1 of 2");
-    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+    let mut session = TestSession::open();
+    session.search("island");
+    session.press("n");
+    assert_eq!(session.command_box(), "/island, match 2 of 2");
+    assert_eq!(session.marked_matches(), ["Island", "island, current"]);
+    session.press("N");
+    assert_eq!(session.command_box(), "/island, match 1 of 2");
+    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
 }
 
 #[test]
 fn n_at_the_last_match_goes_to_the_first_with_a_message_and_capital_n_mirrors_it() {
-    let mut reader = Reader::open();
-    reader.search("island");
-    reader.press("n");
-    reader.press("n");
+    let mut session = TestSession::open();
+    session.search("island");
+    session.press("n");
+    session.press("n");
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         "message: search continued from the start"
     );
-    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
-    reader.press("N");
+    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
+    session.press("N");
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         "message: search continued from the end"
     );
-    assert_eq!(reader.marked_matches(), ["Island", "island, current"]);
+    assert_eq!(session.marked_matches(), ["Island", "island, current"]);
 }
 
 #[test]
 fn a_search_past_the_last_match_of_the_book_goes_to_the_first() {
-    let mut reader = Reader::open();
-    reader.press("G");
-    reader.search("Paragraph 1 of the harbour");
-    assert_eq!(reader.chapter(), 0);
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open();
+    session.press("G");
+    session.search("Paragraph 1 of the harbour");
+    assert_eq!(session.chapter(), 0);
+    assert_eq!(session.first_line(), "The Harbour");
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         "/Paragraph 1 of the harbour, match 1 of 1"
     );
 }
 
 #[test]
 fn a_count_before_n_passes_that_many_matches() {
-    let mut reader = Reader::open();
-    reader.search("crossing");
-    reader.press("3n");
-    assert_eq!(reader.command_box(), "/crossing, match 4 of 15");
+    let mut session = TestSession::open();
+    session.search("crossing");
+    session.press("3n");
+    assert_eq!(session.command_box(), "/crossing, match 4 of 15");
 }
 
 #[test]
 fn a_search_and_each_n_are_jumps() {
-    let mut reader = Reader::open();
-    reader.search("Paragraph 12 of the");
-    let page_of_the_first_match = reader.first_line();
+    let mut session = TestSession::open();
+    session.search("Paragraph 12 of the");
+    let page_of_the_first_match = session.first_line();
     assert_ne!(page_of_the_first_match, "The Harbour");
-    assert_eq!(reader.chapter(), 0);
-    reader.press("n");
-    assert_eq!(reader.chapter(), 1);
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), page_of_the_first_match);
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), "The Harbour");
+    assert_eq!(session.chapter(), 0);
+    session.press("n");
+    assert_eq!(session.chapter(), 1);
+    session.press_control('o');
+    assert_eq!(session.first_line(), page_of_the_first_match);
+    session.press_control('o');
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn n_counts_from_the_shown_page_when_the_current_match_is_on_another() {
-    let mut reader = Reader::open();
-    reader.search("harbour lay");
+    let mut session = TestSession::open();
+    session.search("harbour lay");
     let match_count_of_the_book = 15;
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         format!("/harbour lay, match 1 of {match_count_of_the_book}")
     );
-    reader.press("G");
-    reader.press("N");
+    session.press("G");
+    session.press("N");
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         format!("/harbour lay, match {match_count_of_the_book} of {match_count_of_the_book}")
     );
-    assert_eq!(reader.chapter(), 1);
-    reader.press("gg");
-    reader.press("n");
+    assert_eq!(session.chapter(), 1);
+    session.press("gg");
+    session.press("n");
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         format!("/harbour lay, match 1 of {match_count_of_the_book}")
     );
 }
 
 #[test]
 fn escape_clears_the_marked_matches_and_n_marks_them_again() {
-    let mut reader = Reader::open();
-    reader.search("island");
-    reader.press_key(Key::Escape);
-    assert!(reader.marked_matches().is_empty());
-    assert_eq!(reader.command_box(), "closed");
-    reader.press("n");
-    assert_eq!(reader.marked_matches(), ["Island", "island, current"]);
+    let mut session = TestSession::open();
+    session.search("island");
+    session.press_key(Key::Escape);
+    assert!(session.marked_matches().is_empty());
+    assert_eq!(session.command_box(), "closed");
+    session.press("n");
+    assert_eq!(session.marked_matches(), ["Island", "island, current"]);
 }
 
 #[test]
 fn the_count_goes_away_on_the_next_key_and_the_matches_stay_marked() {
-    let mut reader = Reader::open();
-    reader.search("island");
-    reader.press_control('g');
-    reader.press_key(Key::Escape);
-    reader.search("island");
-    reader.press("m");
-    assert_eq!(reader.command_box(), "closed");
-    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
+    let mut session = TestSession::open();
+    session.search("island");
+    session.press_control('g');
+    session.press_key(Key::Escape);
+    session.search("island");
+    session.press("m");
+    assert_eq!(session.command_box(), "closed");
+    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
 }
 
 #[test]
 fn search_runs_by_its_name_with_its_text() {
-    let mut reader = Reader::open();
-    reader.run("search island");
-    assert_eq!(reader.chapter(), 2);
-    assert_eq!(reader.command_box(), ":search island, match 1 of 2");
-    reader.run("next-match");
-    assert_eq!(reader.marked_matches(), ["Island", "island, current"]);
-    reader.run("previous-match");
-    assert_eq!(reader.marked_matches(), ["Island, current", "island"]);
-    reader.run("search");
+    let mut session = TestSession::open();
+    session.run("search island");
+    assert_eq!(session.chapter(), 2);
+    assert_eq!(session.command_box(), ":search island, match 1 of 2");
+    session.run("next-match");
+    assert_eq!(session.marked_matches(), ["Island", "island, current"]);
+    session.run("previous-match");
+    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
+    session.run("search");
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         ":search, error: a search needs its text"
     );
 }
 
 #[test]
 fn first_match_and_count_of_every_match_show_right_after_enter() {
-    let mut reader = Reader::open();
-    reader.search("quay");
-    assert_eq!(reader.command_box(), "/quay, match 1 of 16");
+    let mut session = TestSession::open();
+    session.search("quay");
+    assert_eq!(session.command_box(), "/quay, match 1 of 16");
 }
 
 #[test]
 fn matches_and_current_match_stay_after_new_text_size() {
-    let mut reader = Reader::open();
-    reader.search("quay");
-    reader.press("n");
-    assert_eq!(reader.command_box(), "/quay, match 2 of 16");
-    let text_size = reader.text_size();
-    reader.turn_the_wheel(
+    let mut session = TestSession::open();
+    session.search("quay");
+    session.press("n");
+    assert_eq!(session.command_box(), "/quay, match 2 of 16");
+    let text_size = session.text_size();
+    session.turn_the_wheel(
         WheelDirection::AwayFromTheUser,
         KeyHeldWithTheWheel::Control,
     );
-    assert!(reader.text_size() > text_size);
-    assert_eq!(reader.command_box(), "/quay, match 2 of 16");
+    assert!(session.text_size() > text_size);
+    assert_eq!(session.command_box(), "/quay, match 2 of 16");
 }
 
 #[test]
 fn the_matches_mark_the_right_characters_after_a_change_of_the_column() {
-    let mut reader = Reader::open_book("css-short-list");
-    reader.search("pilot");
-    assert_eq!(reader.marked_matches(), ["pilot, current"]);
-    reader.send(Event::Resized(WindowSize {
+    let mut session = TestSession::open_book("css-short-list");
+    session.search("pilot");
+    assert_eq!(session.marked_matches(), ["pilot, current"]);
+    session.send(Event::Resized(WindowSize {
         width: Pixels(300.0),
         height: WINDOW.height,
     }));
     assert!(
-        reader
+        session
             .lines()
             .join(" ")
             .contains("the long table of signals")
     );
-    assert_eq!(reader.marked_matches(), ["pi- lot, current"]);
-    assert_eq!(reader.command_box(), "/pilot, match 1 of 1");
+    assert_eq!(session.marked_matches(), ["pi- lot, current"]);
+    assert_eq!(session.command_box(), "/pilot, match 1 of 1");
 }
 
 #[test]
 fn a_search_in_the_empty_window_does_nothing() {
-    let mut session = session_started_with(Start::LastBook, &test_folder::empty());
+    let mut session = TestSession::start(Start::LastBook, &test_folder::empty());
     for key in [Key::Character('/'), Key::Character('a'), Key::Enter] {
-        session.handle(Event::Key(key), time_of_the_test());
+        session.press_key(key);
     }
     assert!(session.view().command_box.is_none());
 }
 
 #[test]
 fn n_pressed_again_before_the_page_of_its_match_shows_counts_from_that_match() {
-    let mut reader = Reader::open();
-    reader.search("Paragraph 14 of the");
-    assert_eq!(reader.command_box(), "/Paragraph 14 of the, match 1 of 2");
-    reader.press("n");
-    reader.press("N");
-    assert_eq!(reader.command_box(), "/Paragraph 14 of the, match 1 of 2");
-    assert_eq!(reader.chapter(), 0);
-    reader.press("n");
-    reader.press("n");
+    let mut session = TestSession::open();
+    session.search("Paragraph 14 of the");
+    assert_eq!(session.command_box(), "/Paragraph 14 of the, match 1 of 2");
+    session.press("n");
+    session.press("N");
+    assert_eq!(session.command_box(), "/Paragraph 14 of the, match 1 of 2");
+    assert_eq!(session.chapter(), 0);
+    session.press("n");
+    session.press("n");
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         "message: search continued from the start"
     );
-    assert_eq!(reader.chapter(), 0);
+    assert_eq!(session.chapter(), 0);
 }
 
 const BOOK_OF_LINKS: &str = "links";
@@ -1957,75 +1680,13 @@ const LABEL_OF_THE_LINK_TO_THE_GAZETTEER: &str = "e";
 const LABEL_OF_THE_LINK_TO_THE_LAST_ENTRY: &str = "f";
 const ERROR_OF_A_LINK_WITH_NO_TARGET: &str = "error: the link's target is not in the book";
 
-impl Reader {
-    fn link_labels(&self) -> Option<Vec<String>> {
-        let view = self.session.view();
-        let page = view.page?;
-        let labels = view.link_labels?;
-        Some(
-            labels
-                .iter()
-                .map(|label| {
-                    let words: Vec<&str> = page
-                        .lines
-                        .iter()
-                        .flat_map(|line| &line.words)
-                        .filter(|word| {
-                            word.characters_of_the_chapter
-                                .as_ref()
-                                .is_some_and(|of_word| {
-                                    of_word.start < label.characters.end
-                                        && label.characters.start < of_word.end
-                                })
-                        })
-                        .map(|word| word.text.as_str())
-                        .collect();
-                    format!("{} {}", label.letters, words.join(" "))
-                })
-                .collect(),
-        )
-    }
-
-    fn point_on_the_word(&self, text: &str) -> crate::PointInTheWindow {
-        let page = self.session.view().page.unwrap();
-        page.lines
-            .iter()
-            .find_map(|line| {
-                let word = line.words.iter().find(|word| word.text == text)?;
-                Some(crate::PointInTheWindow {
-                    left: word.left + word.width / 2.0,
-                    top: line.top + line.height / 2.0,
-                })
-            })
-            .unwrap()
-    }
-
-    fn click_on_the_word(&mut self, text: &str) -> Response {
-        let point = self.point_on_the_word(text);
-        self.send(Event::MousePressed {
-            point,
-            press_count: crate::PressCount(1),
-        });
-        self.send(Event::MouseReleased(point))
-    }
-
-    fn follow(&mut self, label: &str) -> Response {
-        self.press("f");
-        let mut response = response_that_asks_nothing();
-        for letter in label.chars() {
-            response = self.send(Event::Key(Key::Character(letter)));
-        }
-        response
-    }
-}
-
 #[test]
 fn f_shows_a_link_label_of_one_letter_for_each_link_of_the_page() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    assert_eq!(reader.link_labels(), None);
-    reader.press("f");
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    assert_eq!(session.link_labels(), None);
+    session.press("f");
     assert_eq!(
-        reader.link_labels().unwrap(),
+        session.link_labels().unwrap(),
         [
             "a the lighthouse",
             "b tide tables",
@@ -2039,65 +1700,65 @@ fn f_shows_a_link_label_of_one_letter_for_each_link_of_the_page() {
 
 #[test]
 fn escape_or_a_key_that_fits_no_link_label_leaves_link_mode_and_does_nothing_else() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    let place = reader.place();
-    reader.press("f");
-    reader.press_key(Key::Escape);
-    assert_eq!(reader.link_labels(), None);
-    reader.press("fj");
-    assert_eq!(reader.link_labels(), None);
-    reader.press("f");
-    reader.press_key(Key::Enter);
-    assert_eq!(reader.link_labels(), None);
-    assert_eq!(reader.place(), place);
-    assert_eq!(reader.command_box(), "closed");
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    let place = session.place();
+    session.press("f");
+    session.press_key(Key::Escape);
+    assert_eq!(session.link_labels(), None);
+    session.press("fj");
+    assert_eq!(session.link_labels(), None);
+    session.press("f");
+    session.press_key(Key::Enter);
+    assert_eq!(session.link_labels(), None);
+    assert_eq!(session.place(), place);
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
 fn the_letter_of_a_link_label_follows_the_link_to_its_anchor_as_a_jump() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    let place_of_the_index = reader.place();
-    reader.follow(LABEL_OF_THE_LINK_TO_THE_LIGHTHOUSE);
-    assert_eq!(reader.link_labels(), None);
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_COAST);
-    assert_ne!(reader.first_line(), "The Coast");
-    assert!(reader.lines().contains(&"The Lighthouse".to_string()));
-    reader.press_control('o');
-    assert_eq!(reader.place(), place_of_the_index);
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    let place_of_the_index = session.place();
+    session.follow(LABEL_OF_THE_LINK_TO_THE_LIGHTHOUSE);
+    assert_eq!(session.link_labels(), None);
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_COAST);
+    assert_ne!(session.first_line(), "The Coast");
+    assert!(session.lines().contains(&"The Lighthouse".to_string()));
+    session.press_control('o');
+    assert_eq!(session.place(), place_of_the_index);
 }
 
 #[test]
 fn a_link_to_a_chapter_goes_to_its_first_page() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    reader.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_GAZETTEER);
-    assert_eq!(reader.first_line(), "The Gazetteer");
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    session.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    assert_eq!(session.first_line(), "The Gazetteer");
 }
 
 #[test]
 fn a_link_to_an_anchor_of_the_shown_chapter_is_a_jump_too() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    reader.follow(LABEL_OF_THE_LINK_TO_THE_LAST_ENTRY);
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
-    assert_eq!(reader.command_box(), "closed");
-    reader.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
-    reader.press_control('o');
-    reader.press_control('o');
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    session.follow(LABEL_OF_THE_LINK_TO_THE_LAST_ENTRY);
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_INDEX);
+    assert_eq!(session.command_box(), "closed");
+    session.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
+    session.press_control('o');
+    session.press_control('o');
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_INDEX);
 }
 
 #[test]
 fn a_web_link_asks_for_its_address_to_be_opened_and_keeps_the_place() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    let place = reader.place();
-    let response = reader.follow(LABEL_OF_THE_WEB_LINK);
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    let place = session.place();
+    let response = session.follow(LABEL_OF_THE_WEB_LINK);
     assert_eq!(
         response.web_address_to_open,
         Some(crate::WebAddress("https://example.org/tides".to_string()))
     );
-    assert_eq!(reader.place(), place);
-    assert_eq!(reader.link_labels(), None);
-    assert_eq!(reader.press_key(Key::Escape).web_address_to_open, None);
+    assert_eq!(session.place(), place);
+    assert_eq!(session.link_labels(), None);
+    assert_eq!(session.press_key(Key::Escape).web_address_to_open, None);
 }
 
 #[test]
@@ -2106,220 +1767,141 @@ fn a_link_whose_target_is_missing_shows_an_error_and_keeps_the_place() {
         LABEL_OF_THE_LINK_TO_A_MISSING_CHAPTER,
         LABEL_OF_THE_LINK_TO_A_MISSING_ANCHOR,
     ] {
-        let mut reader = Reader::open_book(BOOK_OF_LINKS);
-        let place = reader.place();
-        let first_line = reader.first_line();
-        reader.follow(label);
-        assert_eq!(reader.command_box(), ERROR_OF_A_LINK_WITH_NO_TARGET);
-        assert_eq!(reader.place(), place);
-        assert_eq!(reader.first_line(), first_line);
-        reader.press_control('o');
-        assert_eq!(reader.place(), place);
-        assert_eq!(reader.command_box(), "closed");
+        let mut session = TestSession::open_book(BOOK_OF_LINKS);
+        let place = session.place();
+        let first_line = session.first_line();
+        session.follow(label);
+        assert_eq!(session.command_box(), ERROR_OF_A_LINK_WITH_NO_TARGET);
+        assert_eq!(session.place(), place);
+        assert_eq!(session.first_line(), first_line);
+        session.press_control('o');
+        assert_eq!(session.place(), place);
+        assert_eq!(session.command_box(), "closed");
     }
 }
 
 #[test]
 fn past_26_links_every_link_label_has_two_letters_and_the_last_letter_follows() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    reader.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
-    reader.press("f");
-    let labels = reader.link_labels().unwrap();
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    session.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
+    session.press("f");
+    let labels = session.link_labels().unwrap();
     assert_eq!(labels.len(), 27);
     assert_eq!(labels[0], "aa Aldport");
     assert_eq!(labels[25], "az Ashby");
     assert_eq!(labels[26], "ba Byre");
-    reader.press("b");
-    assert_eq!(reader.link_labels().unwrap(), ["ba Byre"]);
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_GAZETTEER);
-    reader.press("a");
-    assert_eq!(reader.link_labels(), None);
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_INDEX);
+    session.press("b");
+    assert_eq!(session.link_labels().unwrap(), ["ba Byre"]);
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    session.press("a");
+    assert_eq!(session.link_labels(), None);
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_INDEX);
 }
 
 #[test]
 fn a_click_on_a_link_follows_it_and_a_click_beside_it_does_nothing() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    let place = reader.place();
-    reader.click_on_the_word("pilot");
-    assert_eq!(reader.place(), place);
-    reader.click_on_the_word("gazetteer");
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_GAZETTEER);
-    reader.press_control('o');
-    assert_eq!(reader.place(), place);
-    let response = reader.click_on_the_word("tide");
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    let place = session.place();
+    session.click_on_the_word("pilot");
+    assert_eq!(session.place(), place);
+    session.click_on_the_word("gazetteer");
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    session.press_control('o');
+    assert_eq!(session.place(), place);
+    let response = session.click_on_the_word("tide");
     assert_eq!(
         response.web_address_to_open,
         Some(crate::WebAddress("https://example.org/tides".to_string()))
     );
-    reader.click_on_the_word("lost");
-    assert_eq!(reader.command_box(), ERROR_OF_A_LINK_WITH_NO_TARGET);
+    session.click_on_the_word("lost");
+    assert_eq!(session.command_box(), ERROR_OF_A_LINK_WITH_NO_TARGET);
 }
 
 #[test]
 fn a_click_on_a_link_under_the_command_box_or_a_box_does_nothing() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    let place = reader.place();
-    reader.press(":");
-    reader.click_on_the_word("gazetteer");
-    assert_eq!(reader.command_box(), ":[]");
-    reader.press_key(Key::Escape);
-    reader.press("t");
-    reader.click_on_the_word("gazetteer");
-    assert!(reader.session.view().shown_box.is_some());
-    assert_eq!(reader.place(), place);
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    let place = session.place();
+    session.press(":");
+    session.click_on_the_word("gazetteer");
+    assert_eq!(session.command_box(), ":[]");
+    session.press_key(Key::Escape);
+    session.press("t");
+    session.click_on_the_word("gazetteer");
+    assert!(session.view().shown_box.is_some());
+    assert_eq!(session.place(), place);
 }
 
 #[test]
 fn a_click_on_a_link_while_link_labels_show_follows_it_and_leaves_link_mode() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    reader.press("f");
-    reader.click_on_the_word("gazetteer");
-    assert_eq!(reader.link_labels(), None);
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    session.press("f");
+    session.click_on_the_word("gazetteer");
+    assert_eq!(session.link_labels(), None);
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_GAZETTEER);
 }
 
 #[test]
 fn links_runs_by_its_name() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    reader.run("links");
-    assert_eq!(reader.link_labels().unwrap().len(), 6);
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    session.run("links");
+    assert_eq!(session.link_labels().unwrap().len(), 6);
 }
 
 #[test]
 fn f_on_a_page_with_no_link_or_in_the_empty_window_does_nothing() {
-    let mut reader = Reader::open();
-    reader.press("f");
-    assert_eq!(reader.link_labels(), None);
-    reader.press("j");
-    assert_ne!(reader.first_line(), "The Harbour");
-    let mut session = session_started_with(Start::LastBook, &test_folder::empty());
-    session.handle(Event::Key(Key::Character('f')), time_of_the_test());
+    let mut session = TestSession::open();
+    session.press("f");
+    assert_eq!(session.link_labels(), None);
+    session.press("j");
+    assert_ne!(session.first_line(), "The Harbour");
+    let mut session = TestSession::start(Start::LastBook, &test_folder::empty());
+    session.press_key(Key::Character('f'));
     assert!(session.view().link_labels.is_none());
 }
 
 #[test]
 fn the_link_labels_go_away_when_the_page_is_laid_out_again() {
-    let mut reader = Reader::open_book(BOOK_OF_LINKS);
-    reader.press("f");
-    reader.send(Event::Resized(NARROW_WINDOW));
-    assert_eq!(reader.link_labels(), None);
-}
-
-impl Reader {
-    fn characters_shown_among(
-        &self,
-        characters: &std::ops::Range<content::CharacterCount>,
-    ) -> String {
-        let page = self.session.view().page.unwrap();
-        let pieces: Vec<String> = page
-            .lines
-            .iter()
-            .flat_map(|line| &line.words)
-            .filter_map(|word| {
-                let of_word = word.characters_of_the_chapter.as_ref()?;
-                let piece: String = word
-                    .text
-                    .chars()
-                    .take(of_word.end.0 - of_word.start.0)
-                    .enumerate()
-                    .filter(|(index, _)| {
-                        characters.contains(&content::CharacterCount(of_word.start.0 + index))
-                    })
-                    .map(|(_, character)| character)
-                    .collect();
-                Some(piece).filter(|piece| !piece.is_empty())
-            })
-            .collect();
-        pieces.join(" ")
-    }
-
-    fn word_under_the_cursor(&self) -> Option<String> {
-        let cursor = self.session.view().cursor?;
-        let page = self.session.view().page.unwrap();
-        page.lines
-            .iter()
-            .flat_map(|line| &line.words)
-            .find(|word| {
-                word.characters_of_the_chapter
-                    .as_ref()
-                    .is_some_and(|of_word| of_word.contains(&cursor.start))
-            })
-            .map(|word| word.text.clone())
-    }
-
-    fn character_under_the_cursor(&self) -> Option<String> {
-        let cursor = self.session.view().cursor?;
-        Some(self.characters_shown_among(&cursor))
-    }
-
-    fn selected_on_the_page(&self) -> Option<String> {
-        let selection = self.session.view().selection?;
-        Some(self.characters_shown_among(&selection))
-    }
-
-    fn copy(&mut self) -> Option<String> {
-        self.send(Event::Key(Key::Character('y'))).text_to_copy
-    }
-
-    fn double_click_on_the_word(&mut self, text: &str) {
-        let point = self.point_on_the_word(text);
-        for press_count in [1, 2] {
-            self.send(Event::MousePressed {
-                point,
-                press_count: crate::PressCount(press_count),
-            });
-            self.send(Event::MouseReleased(point));
-        }
-    }
-
-    fn drag_from_the_word_to_the_word(&mut self, pressed: &str, released: &str) {
-        let point_of_the_press = self.point_on_the_word(pressed);
-        let point_of_the_release = self.point_on_the_word(released);
-        self.send(Event::MousePressed {
-            point: point_of_the_press,
-            press_count: crate::PressCount(1),
-        });
-        self.send(Event::MouseMovedWhilePressed(point_of_the_release));
-        self.send(Event::MouseReleased(point_of_the_release));
-    }
+    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    session.press("f");
+    session.send(Event::Resized(NARROW_WINDOW));
+    assert_eq!(session.link_labels(), None);
 }
 
 #[test]
 fn v_shows_the_cursor_on_the_first_word_of_the_page() {
-    let mut reader = Reader::open();
-    assert_eq!(reader.word_under_the_cursor(), None);
-    reader.press("jv");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("again,"));
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("a"));
-    assert_eq!(reader.selected_on_the_page(), None);
+    let mut session = TestSession::open();
+    assert_eq!(session.word_under_the_cursor(), None);
+    session.press("jv");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("again,"));
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("a"));
+    assert_eq!(session.selected_on_the_page(), None);
 }
 
 #[test]
 fn v_shows_the_cursor_on_the_search_match_when_there_is_one() {
-    let mut reader = Reader::open();
-    reader.search("quay");
-    reader.press("v");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("quay,"));
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("q"));
+    let mut session = TestSession::open();
+    session.search("quay");
+    session.press("v");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("quay,"));
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("q"));
 }
 
 #[test]
 fn the_visual_command_runs_by_its_name() {
-    let mut reader = Reader::open();
-    reader.run("visual");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+    let mut session = TestSession::open();
+    session.run("visual");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
 }
 
 #[test]
 fn every_motion_of_visual_mode_moves_the_cursor() {
-    let mut reader = Reader::open();
-    reader.press("v");
+    let mut session = TestSession::open();
+    session.press("v");
     let mut after = |keys: &str| {
-        reader.press(keys);
+        session.press(keys);
         (
-            reader.word_under_the_cursor().unwrap(),
-            reader.character_under_the_cursor().unwrap(),
+            session.word_under_the_cursor().unwrap(),
+            session.character_under_the_cursor().unwrap(),
         )
     };
     let on = |word: &str, character: &str| (word.to_string(), character.to_string());
@@ -2341,97 +1923,97 @@ fn every_motion_of_visual_mode_moves_the_cursor() {
 
 #[test]
 fn a_motion_past_the_last_line_turns_the_page_and_lands_on_its_first_line() {
-    let mut reader = Reader::open();
-    reader.press("v19j");
-    assert_eq!(reader.first_line(), "The Harbour");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("it."));
-    reader.press("j");
+    let mut session = TestSession::open();
+    session.press("v19j");
+    assert_eq!(session.first_line(), "The Harbour");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("it."));
+    session.press("j");
     assert_eq!(
-        reader.first_line(),
+        session.first_line(),
         "again, though everyone had an opinion."
     );
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("again,"));
-    reader.press("k");
-    assert_eq!(reader.first_line(), "The Harbour");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("it."));
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("again,"));
+    session.press("k");
+    assert_eq!(session.first_line(), "The Harbour");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("it."));
 }
 
 #[test]
 fn a_motion_past_the_end_of_a_chapter_lands_in_the_next_chapter() {
-    let mut reader = Reader::open();
-    reader.press("v999j");
-    assert_eq!(reader.chapter(), 1);
-    assert_eq!(reader.first_line(), "The Crossing");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
-    reader.press("h");
-    assert_eq!(reader.chapter(), 0);
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("."));
-    reader.press("lk");
-    assert_eq!(reader.chapter(), 0);
-    assert_ne!(reader.word_under_the_cursor(), None);
+    let mut session = TestSession::open();
+    session.press("v999j");
+    assert_eq!(session.chapter(), 1);
+    assert_eq!(session.first_line(), "The Crossing");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    session.press("h");
+    assert_eq!(session.chapter(), 0);
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("."));
+    session.press("lk");
+    assert_eq!(session.chapter(), 0);
+    assert_ne!(session.word_under_the_cursor(), None);
 }
 
 #[test]
 fn no_motion_leaves_the_book_at_its_ends() {
-    let mut reader = Reader::open();
-    reader.press("vk");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
-    reader.press("h{b");
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
+    let mut session = TestSession::open();
+    session.press("vk");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    session.press("h{b");
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
 }
 
 #[test]
 fn v_selects_by_character_and_y_copies_and_leaves() {
-    let mut reader = Reader::open();
-    reader.press("vv");
-    assert_eq!(reader.selected_on_the_page().as_deref(), Some("T"));
-    reader.press("2e");
+    let mut session = TestSession::open();
+    session.press("vv");
+    assert_eq!(session.selected_on_the_page().as_deref(), Some("T"));
+    session.press("2e");
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("The Harbour")
     );
-    assert_eq!(reader.copy().as_deref(), Some("The Harbour"));
-    assert_eq!(reader.word_under_the_cursor(), None);
-    assert_eq!(reader.selected_on_the_page(), None);
+    assert_eq!(session.copy().as_deref(), Some("The Harbour"));
+    assert_eq!(session.word_under_the_cursor(), None);
+    assert_eq!(session.selected_on_the_page(), None);
 }
 
 #[test]
 fn y_with_no_selection_copies_nothing_and_leaves() {
-    let mut reader = Reader::open();
-    reader.press("v");
-    assert_eq!(reader.copy(), None);
-    assert_eq!(reader.word_under_the_cursor(), None);
+    let mut session = TestSession::open();
+    session.press("v");
+    assert_eq!(session.copy(), None);
+    assert_eq!(session.word_under_the_cursor(), None);
 }
 
 #[test]
 fn copied_lines_are_running_text_with_no_hyphen_that_the_layout_added() {
-    let mut reader = Reader::open();
-    reader.search("west be");
-    reader.press("n");
+    let mut session = TestSession::open();
+    session.search("west be");
+    session.press("n");
     assert!(
-        reader.lines().contains(
+        session.lines().contains(
             &"Paragraph 3 of the harbour. The wind came round to the west be-".to_string()
         )
     );
-    reader.press("vv2ew");
+    session.press("vv2ew");
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("west be fore n")
     );
-    assert_eq!(reader.copy().as_deref(), Some("west before n"));
+    assert_eq!(session.copy().as_deref(), Some("west before n"));
 }
 
 #[test]
 fn capital_v_selects_whole_lines_and_copies_them_as_running_text() {
-    let mut reader = Reader::open();
-    reader.press("vj3wV");
+    let mut session = TestSession::open();
+    session.press("vj3wV");
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("Paragraph 1 of the harbour. A boy sat on a coil of rope and")
     );
-    reader.press("j");
+    session.press("j");
     assert_eq!(
-        reader.copy().as_deref(),
+        session.copy().as_deref(),
         Some(
             "Paragraph 1 of the harbour. A boy sat on a coil of rope and \
              counted the masts, as he had done every day since the spring. The"
@@ -2441,59 +2023,59 @@ fn capital_v_selects_whole_lines_and_copies_them_as_running_text() {
 
 #[test]
 fn two_copied_blocks_are_set_apart_by_a_line_break() {
-    let mut reader = Reader::open();
-    reader.press("vVj");
+    let mut session = TestSession::open();
+    session.press("vVj");
     assert_eq!(
-        reader.copy().as_deref(),
+        session.copy().as_deref(),
         Some("The Harbour\nParagraph 1 of the harbour. A boy sat on a coil of rope and")
     );
 }
 
 #[test]
 fn the_key_of_the_selection_drops_it_and_the_other_key_switches_its_kind() {
-    let mut reader = Reader::open();
-    reader.press("vjvw");
+    let mut session = TestSession::open();
+    session.press("vjvw");
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("Paragraph 1")
     );
-    reader.press("V");
+    session.press("V");
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("Paragraph 1 of the harbour. A boy sat on a coil of rope and")
     );
-    reader.press("v");
+    session.press("v");
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("Paragraph 1")
     );
-    reader.press("v");
-    assert_eq!(reader.selected_on_the_page(), None);
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("1"));
+    session.press("v");
+    assert_eq!(session.selected_on_the_page(), None);
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("1"));
 }
 
 #[test]
 fn o_moves_the_cursor_to_the_other_end_of_the_selection() {
-    let mut reader = Reader::open();
-    reader.press("vwvw");
-    assert_eq!(reader.selected_on_the_page().as_deref(), Some("Harbour P"));
-    reader.press("o");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("Harbour"));
-    reader.press("b");
+    let mut session = TestSession::open();
+    session.press("vwvw");
+    assert_eq!(session.selected_on_the_page().as_deref(), Some("Harbour P"));
+    session.press("o");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("Harbour"));
+    session.press("b");
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("The Harbour P")
     );
 }
 
 #[test]
 fn a_selection_runs_across_pages_and_chapters() {
-    let mut reader = Reader::open();
-    reader.press("vwv999j");
-    assert_eq!(reader.chapter(), 1);
-    assert_eq!(reader.selected_on_the_page().as_deref(), Some("T"));
-    reader.press("e");
-    let copied = reader.copy().unwrap();
+    let mut session = TestSession::open();
+    session.press("vwv999j");
+    assert_eq!(session.chapter(), 1);
+    assert_eq!(session.selected_on_the_page().as_deref(), Some("T"));
+    session.press("e");
+    let copied = session.copy().unwrap();
     assert!(
         copied.starts_with("Harbour\nParagraph 1 of the harbour. A boy"),
         "{copied}"
@@ -2503,13 +2085,13 @@ fn a_selection_runs_across_pages_and_chapters() {
 
 #[test]
 fn o_goes_to_the_other_end_in_another_chapter() {
-    let mut reader = Reader::open();
-    reader.press("vwv999jo");
-    assert_eq!(reader.chapter(), 0);
-    assert_eq!(reader.first_line(), "The Harbour");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("Harbour"));
+    let mut session = TestSession::open();
+    session.press("vwv999jo");
+    assert_eq!(session.chapter(), 0);
+    assert_eq!(session.first_line(), "The Harbour");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("Harbour"));
     assert!(
-        reader
+        session
             .selected_on_the_page()
             .unwrap()
             .starts_with("Harbour Paragraph 1")
@@ -2518,102 +2100,101 @@ fn o_goes_to_the_other_end_in_another_chapter() {
 
 #[test]
 fn escape_leaves_visual_mode_at_any_step() {
-    let mut reader = Reader::open();
-    reader.press("vv2w");
-    reader.press_key(Key::Escape);
-    assert_eq!(reader.word_under_the_cursor(), None);
-    assert_eq!(reader.selected_on_the_page(), None);
-    reader.press("j");
+    let mut session = TestSession::open();
+    session.press("vv2w");
+    session.press_key(Key::Escape);
+    assert_eq!(session.word_under_the_cursor(), None);
+    assert_eq!(session.selected_on_the_page(), None);
+    session.press("j");
     assert_eq!(
-        reader.first_line(),
+        session.first_line(),
         "again, though everyone had an opinion."
     );
 }
 
 #[test]
 fn the_keys_of_normal_mode_left_out_of_visual_mode_do_nothing_in_it() {
-    let mut reader = Reader::open();
-    reader.press("Gggvwv");
-    let page = reader.lines();
-    let cursor = reader.session.view().cursor;
-    let selected = reader.selected_on_the_page();
-    let does_nothing = |reader: &mut Reader, response: Response| {
-        assert!(!response.should_quit);
-        assert_eq!(reader.session.view().shown_box, None);
-        assert_eq!(reader.session.view().link_labels, None);
-        assert_eq!(reader.command_box(), "closed");
-        assert_eq!(reader.lines(), page);
-        assert_eq!(reader.session.view().cursor, cursor);
-        assert_eq!(reader.selected_on_the_page(), selected);
-        assert_eq!(reader.marks(), "");
+    let mut session = TestSession::open();
+    session.press("Gggvwv");
+    let page = session.lines();
+    let cursor = session.view().cursor;
+    let selected = session.selected_on_the_page();
+    let does_nothing = |session: &mut TestSession| {
+        assert_eq!(session.view().shown_box, None);
+        assert_eq!(session.view().link_labels, None);
+        assert_eq!(session.command_box(), "closed");
+        assert_eq!(session.lines(), page);
+        assert_eq!(session.view().cursor, cursor);
+        assert_eq!(session.selected_on_the_page(), selected);
+        assert_eq!(session.marks(), "");
     };
     for keys in ["ma", "'a", "''", ":", "t", "f", "q"] {
-        let mut response = response_that_asks_nothing();
         for character in keys.chars() {
-            response = reader.press_key(Key::Character(character));
+            let response = session.press_key(Key::Character(character));
+            assert!(!response.should_quit);
         }
-        does_nothing(&mut reader, response);
+        does_nothing(&mut session);
     }
     for character in ['o', 'i'] {
-        let response = reader.press_control(character);
-        does_nothing(&mut reader, response);
+        assert!(!session.press_control(character).should_quit);
+        does_nothing(&mut session);
     }
 }
 
 #[test]
 fn gg_capital_g_and_double_brackets_move_the_cursor_as_far_as_in_normal_mode() {
-    let mut reader = Reader::open();
-    reader.press("v3wG");
-    assert_eq!(reader.chapter(), 2);
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("sand."));
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("."));
-    reader.press("gg");
-    assert_eq!(reader.chapter(), 0);
-    assert_eq!(reader.first_line(), "The Harbour");
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
-    reader.press("]]");
-    assert_eq!(reader.chapter(), 1);
-    assert_eq!(reader.first_line(), "The Crossing");
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
-    reader.press("[[");
-    assert_eq!(reader.chapter(), 0);
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
-    reader.press("3]]");
-    assert_eq!(reader.chapter(), 2);
-    assert_eq!(reader.first_line(), "The Island");
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
+    let mut session = TestSession::open();
+    session.press("v3wG");
+    assert_eq!(session.chapter(), 2);
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("sand."));
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("."));
+    session.press("gg");
+    assert_eq!(session.chapter(), 0);
+    assert_eq!(session.first_line(), "The Harbour");
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    session.press("]]");
+    assert_eq!(session.chapter(), 1);
+    assert_eq!(session.first_line(), "The Crossing");
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    session.press("[[");
+    assert_eq!(session.chapter(), 0);
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    session.press("3]]");
+    assert_eq!(session.chapter(), 2);
+    assert_eq!(session.first_line(), "The Island");
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
 }
 
 #[test]
 fn a_count_before_gg_or_capital_g_does_nothing_in_visual_mode() {
-    let mut reader = Reader::open();
-    reader.press("vw");
-    let cursor = reader.session.view().cursor;
-    reader.press("5G5gg");
-    assert_eq!(reader.chapter(), 0);
-    assert_eq!(reader.session.view().cursor, cursor);
-    assert_eq!(reader.pending_key_and_count(), None);
+    let mut session = TestSession::open();
+    session.press("vw");
+    let cursor = session.view().cursor;
+    session.press("5G5gg");
+    assert_eq!(session.chapter(), 0);
+    assert_eq!(session.view().cursor, cursor);
+    assert_eq!(session.pending_key_and_count(), None);
 }
 
 #[test]
 fn a_count_before_a_percent_sign_moves_the_cursor_to_that_percent_of_the_book() {
-    let mut in_normal_mode = Reader::open();
+    let mut in_normal_mode = TestSession::open();
     in_normal_mode.press("50%");
-    let mut reader = Reader::open();
-    reader.press("v50%");
-    assert_eq!(reader.place(), in_normal_mode.place());
-    assert_eq!(reader.lines(), in_normal_mode.lines());
-    let cursor = reader.session.view().cursor.unwrap();
-    assert!(cursor.start >= reader.place().characters_from_chapter_start);
-    reader.press("%101%");
-    assert_eq!(reader.session.view().cursor, Some(cursor));
+    let mut session = TestSession::open();
+    session.press("v50%");
+    assert_eq!(session.place(), in_normal_mode.place());
+    assert_eq!(session.lines(), in_normal_mode.lines());
+    let cursor = session.view().cursor.unwrap();
+    assert!(cursor.start >= session.place().characters_from_chapter_start);
+    session.press("%101%");
+    assert_eq!(session.view().cursor, Some(cursor));
 }
 
 #[test]
 fn v_capital_g_and_y_copy_everything_to_the_last_character_of_the_book() {
-    let mut reader = Reader::open();
-    reader.press("]]vvG");
-    let copied = reader.copy().unwrap();
+    let mut session = TestSession::open();
+    session.press("]]vvG");
+    let copied = session.copy().unwrap();
     assert!(
         copied.starts_with("The Crossing\nParagraph 1 of the crossing."),
         "{copied}"
@@ -2626,128 +2207,133 @@ fn v_capital_g_and_y_copy_everything_to_the_last_character_of_the_book() {
 
 #[test]
 fn a_far_motion_of_visual_mode_is_a_jump_that_ctrl_o_goes_back_from_after_escape() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let page_left = reader.lines();
-    reader.press("vG");
-    reader.press_key(Key::Escape);
-    reader.press_control('o');
-    assert_eq!(reader.lines(), page_left);
-    assert_eq!(reader.word_under_the_cursor(), None);
+    let mut session = TestSession::open();
+    session.press("j");
+    let page_left = session.lines();
+    session.press("vG");
+    session.press_key(Key::Escape);
+    session.press_control('o');
+    assert_eq!(session.lines(), page_left);
+    assert_eq!(session.word_under_the_cursor(), None);
 }
 
-impl Reader {
-    fn half_the_rows_of_a_page(&self) -> usize {
-        let settings = self.session.settings_of_the_layout().unwrap();
-        layout::rows_on_a_page(settings.text_size, &settings.page) / 2
-    }
+fn half_rows_on_page(session: &mut TestSession) -> usize {
+    let text_size = session.text_size();
+    let settings = session.view().settings;
+    let page_settings = PageSettings {
+        window_width: WINDOW.width,
+        window_height: WINDOW.height,
+        line_spacing: settings.line_spacing,
+        vertical_margin_in_lines: settings.vertical_margin_in_lines,
+    };
+    layout::rows_on_a_page(text_size, &page_settings) / 2
 }
 
 #[test]
 fn ctrl_d_and_ctrl_u_move_the_cursor_by_half_the_lines_of_a_page() {
-    let mut reader = Reader::open();
-    let half = reader.half_the_rows_of_a_page();
+    let mut session = TestSession::open();
+    let half = half_rows_on_page(&mut session);
     assert!(half > 1);
-    let mut by_lines = Reader::open();
-    let mut is_where_lines_take_it = |reader: &mut Reader, lines: &str| {
+    let mut by_lines = TestSession::open();
+    let mut is_where_lines_take_it = |session: &mut TestSession, lines: &str| {
         by_lines.press(lines);
-        assert_eq!(reader.session.view().cursor, by_lines.session.view().cursor);
+        assert_eq!(session.view().cursor, by_lines.view().cursor);
         assert_eq!(
-            reader.selected_on_the_page(),
+            session.selected_on_the_page(),
             by_lines.selected_on_the_page()
         );
-        assert_eq!(reader.lines(), by_lines.lines());
+        assert_eq!(session.lines(), by_lines.lines());
     };
-    reader.press("vv");
-    reader.press_control('d');
-    is_where_lines_take_it(&mut reader, &format!("vv{half}j"));
-    reader.press("2");
-    reader.press_control('d');
-    is_where_lines_take_it(&mut reader, &format!("{}j", 2 * half));
-    reader.press_control('u');
-    is_where_lines_take_it(&mut reader, &format!("{half}k"));
+    session.press("vv");
+    session.press_control('d');
+    is_where_lines_take_it(&mut session, &format!("vv{half}j"));
+    session.press("2");
+    session.press_control('d');
+    is_where_lines_take_it(&mut session, &format!("{}j", 2 * half));
+    session.press_control('u');
+    is_where_lines_take_it(&mut session, &format!("{half}k"));
 }
 
 #[test]
 fn ctrl_d_past_the_end_of_a_chapter_stops_on_its_first_line_and_is_no_jump() {
-    let mut reader = Reader::open();
-    reader.press("v99");
-    reader.press_control('d');
-    assert_eq!(reader.chapter(), 1);
-    assert_eq!(reader.first_line(), "The Crossing");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
-    reader.press_control('u');
-    assert_eq!(reader.chapter(), 0);
-    assert_ne!(reader.word_under_the_cursor(), None);
-    reader.press_control('d');
-    reader.press_key(Key::Escape);
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), "The Crossing");
+    let mut session = TestSession::open();
+    session.press("v99");
+    session.press_control('d');
+    assert_eq!(session.chapter(), 1);
+    assert_eq!(session.first_line(), "The Crossing");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    session.press_control('u');
+    assert_eq!(session.chapter(), 0);
+    assert_ne!(session.word_under_the_cursor(), None);
+    session.press_control('d');
+    session.press_key(Key::Escape);
+    session.press_control('o');
+    assert_eq!(session.first_line(), "The Crossing");
 }
 
 #[test]
 fn the_wheel_in_visual_mode_turns_a_page_and_puts_the_cursor_on_its_first_character() {
-    let mut reader = Reader::open();
-    reader.press("vwv");
-    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    let mut session = TestSession::open();
+    session.press("vwv");
+    session.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
     assert_eq!(
-        reader.first_line(),
+        session.first_line(),
         "again, though everyone had an opinion."
     );
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("a"));
-    assert_eq!(reader.selected_on_the_page().as_deref(), Some("a"));
-    reader.turn_the_wheel(WheelDirection::AwayFromTheUser, KeyHeldWithTheWheel::None);
-    assert_eq!(reader.first_line(), "The Harbour");
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
-    assert_eq!(reader.selected_on_the_page().as_deref(), Some("The H"));
-    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
-    reader.press_key(Key::Escape);
-    reader.press_control('o');
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("a"));
+    assert_eq!(session.selected_on_the_page().as_deref(), Some("a"));
+    session.turn_the_wheel(WheelDirection::AwayFromTheUser, KeyHeldWithTheWheel::None);
+    assert_eq!(session.first_line(), "The Harbour");
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    assert_eq!(session.selected_on_the_page().as_deref(), Some("The H"));
+    session.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    session.press_key(Key::Escape);
+    session.press_control('o');
     assert_eq!(
-        reader.first_line(),
+        session.first_line(),
         "again, though everyone had an opinion."
     );
 }
 
 #[test]
 fn the_look_keys_and_the_wheel_with_control_keep_the_cursor_and_the_selection() {
-    let mut reader = Reader::open();
-    reader.press("vwv2w");
-    let cursor = reader.session.view().cursor;
-    let selected = reader.selected_on_the_page();
+    let mut session = TestSession::open();
+    session.press("vwv2w");
+    let cursor = session.view().cursor;
+    let selected = session.selected_on_the_page();
     assert_eq!(selected.as_deref(), Some("Harbour Paragraph 1"));
-    let keeps_them = |reader: &Reader| {
-        assert_eq!(reader.session.view().cursor, cursor);
-        assert_eq!(reader.selected_on_the_page(), selected);
+    let keeps_them = |session: &TestSession| {
+        assert_eq!(session.view().cursor, cursor);
+        assert_eq!(session.selected_on_the_page(), selected);
     };
-    reader.press("+");
-    assert_eq!(reader.text_size(), Pixels(20.0));
-    keeps_them(&reader);
-    reader.press("-");
-    assert_eq!(reader.text_size(), Pixels(18.0));
-    keeps_them(&reader);
-    let theme = reader.session.theme;
-    reader.press_control('r');
-    assert_ne!(reader.session.theme, theme);
-    keeps_them(&reader);
+    session.press("+");
+    assert_eq!(session.text_size(), Pixels(20.0));
+    keeps_them(&session);
+    session.press("-");
+    assert_eq!(session.text_size(), Pixels(18.0));
+    keeps_them(&session);
+    let theme = session.view().theme;
+    session.press_control('r');
+    assert_ne!(session.view().theme, theme);
+    keeps_them(&session);
     assert!(
-        reader
+        session
             .press_key(Key::Character('F'))
             .should_toggle_fullscreen
     );
-    keeps_them(&reader);
-    reader.press_control('g');
+    keeps_them(&session);
+    session.press_control('g');
     assert!(matches!(
-        reader.session.view().shown_box,
+        session.view().shown_box,
         Some(ShownBox::Position(_))
     ));
-    keeps_them(&reader);
-    reader.turn_the_wheel(
+    keeps_them(&session);
+    session.turn_the_wheel(
         WheelDirection::AwayFromTheUser,
         KeyHeldWithTheWheel::Control,
     );
-    assert_eq!(reader.text_size(), Pixels(20.0));
-    keeps_them(&reader);
+    assert_eq!(session.text_size(), Pixels(20.0));
+    keeps_them(&session);
 }
 
 const WINDOW_TALL_ENOUGH_FOR_EVERY_KEY: WindowSize = WindowSize {
@@ -2755,8 +2341,8 @@ const WINDOW_TALL_ENOUGH_FOR_EVERY_KEY: WindowSize = WindowSize {
     height: Pixels(1400.0),
 };
 
-fn rows_of_the_keys_box(reader: &Reader) -> Vec<String> {
-    let Some(ShownBox::Keys(keys_box)) = reader.session.view().shown_box else {
+fn rows_of_the_keys_box(session: &TestSession) -> Vec<String> {
+    let Some(ShownBox::Keys(keys_box)) = session.view().shown_box else {
         return Vec::new();
     };
     keys_box
@@ -2780,11 +2366,11 @@ fn rows_of_the_keys_box(reader: &Reader) -> Vec<String> {
 
 #[test]
 fn the_keys_box_of_visual_mode_lists_the_new_keys_in_their_groups() {
-    let mut reader = Reader::open();
-    reader.send(Event::Resized(WINDOW_TALL_ENOUGH_FOR_EVERY_KEY));
-    reader.press("v?");
+    let mut session = TestSession::open();
+    session.send(Event::Resized(WINDOW_TALL_ENOUGH_FOR_EVERY_KEY));
+    session.press("v?");
     assert_eq!(
-        rows_of_the_keys_box(&reader),
+        rows_of_the_keys_box(&session),
         [
             "Cursor",
             "  h l: character",
@@ -2815,66 +2401,66 @@ fn the_keys_box_of_visual_mode_lists_the_new_keys_in_their_groups() {
 
 #[test]
 fn a_search_in_visual_mode_moves_the_cursor_and_stretches_the_selection() {
-    let mut reader = Reader::open();
-    reader.press("vv");
-    reader.search("coil");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("coil"));
+    let mut session = TestSession::open();
+    session.press("vv");
+    session.search("coil");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("coil"));
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("The Harbour Paragraph 1 of the harbour. A boy sat on a c")
     );
-    reader.press("n");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("coil"));
-    assert!(reader.selected_on_the_page().unwrap().len() > 500);
-    reader.press("N");
+    session.press("n");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("coil"));
+    assert!(session.selected_on_the_page().unwrap().len() > 500);
+    session.press("N");
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("The Harbour Paragraph 1 of the harbour. A boy sat on a c")
     );
 }
 
 #[test]
 fn the_cursor_keeps_its_character_when_the_window_changes() {
-    let mut reader = Reader::open();
-    reader.press("v30j");
-    let cursor_before = reader.session.view().cursor;
-    reader.send(Event::Resized(WindowSize {
+    let mut session = TestSession::open();
+    session.press("v30j");
+    let cursor_before = session.view().cursor;
+    session.send(Event::Resized(WindowSize {
         width: Pixels(500.0),
         height: Pixels(300.0),
     }));
-    assert_eq!(reader.session.view().cursor, cursor_before);
-    assert_ne!(reader.word_under_the_cursor(), None);
+    assert_eq!(session.view().cursor, cursor_before);
+    assert_ne!(session.word_under_the_cursor(), None);
 }
 
 #[test]
 fn a_double_click_selects_the_word_and_enters_visual_mode() {
-    let mut reader = Reader::open();
-    reader.double_click_on_the_word("gulls");
-    assert_eq!(reader.selected_on_the_page().as_deref(), Some("gulls"));
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("s"));
-    reader.press("e");
-    assert_eq!(reader.copy().as_deref(), Some("gulls walked"));
+    let mut session = TestSession::open();
+    session.double_click_on_the_word("gulls");
+    assert_eq!(session.selected_on_the_page().as_deref(), Some("gulls"));
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("s"));
+    session.press("e");
+    assert_eq!(session.copy().as_deref(), Some("gulls walked"));
 }
 
 #[test]
 fn a_drag_selects_from_the_character_of_the_press_to_the_character_under_the_pointer() {
-    let mut reader = Reader::open();
-    reader.drag_from_the_word_to_the_word("boy", "rope");
+    let mut session = TestSession::open();
+    session.drag_from_the_word_to_the_word("boy", "rope");
     assert_eq!(
-        reader.selected_on_the_page().as_deref(),
+        session.selected_on_the_page().as_deref(),
         Some("oy sat on a coil of rop")
     );
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("p"));
-    reader.press("l");
-    assert_eq!(reader.copy().as_deref(), Some("oy sat on a coil of rope"));
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("p"));
+    session.press("l");
+    assert_eq!(session.copy().as_deref(), Some("oy sat on a coil of rope"));
 }
 
 #[test]
 fn text_copied_after_new_window_size_is_whole_selection() {
-    let mut reader = Reader::open();
-    reader.press("vwv999je");
-    reader.send(Event::Resized(NARROW_WINDOW));
-    let copied = reader
+    let mut session = TestSession::open();
+    session.press("vwv999je");
+    session.send(Event::Resized(NARROW_WINDOW));
+    let copied = session
         .send(Event::Key(Key::Character('y')))
         .text_to_copy
         .unwrap();
@@ -2887,47 +2473,47 @@ fn text_copied_after_new_window_size_is_whole_selection() {
 
 #[test]
 fn a_click_outside_a_selection_drops_it_and_a_click_inside_keeps_it() {
-    let mut reader = Reader::open();
-    reader.drag_from_the_word_to_the_word("boy", "rope");
-    reader.click_on_the_word("coil");
-    assert_ne!(reader.selected_on_the_page(), None);
-    reader.click_on_the_word("masts,");
-    assert_eq!(reader.selected_on_the_page(), None);
-    assert_eq!(reader.word_under_the_cursor(), None);
+    let mut session = TestSession::open();
+    session.drag_from_the_word_to_the_word("boy", "rope");
+    session.click_on_the_word("coil");
+    assert_ne!(session.selected_on_the_page(), None);
+    session.click_on_the_word("masts,");
+    assert_eq!(session.selected_on_the_page(), None);
+    assert_eq!(session.word_under_the_cursor(), None);
 }
 
 #[test]
 fn a_plain_click_on_text_does_nothing() {
-    let mut reader = Reader::open();
-    reader.click_on_the_word("masts,");
-    assert_eq!(reader.word_under_the_cursor(), None);
-    reader.press("v");
-    reader.click_on_the_word("masts,");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
+    let mut session = TestSession::open();
+    session.click_on_the_word("masts,");
+    assert_eq!(session.word_under_the_cursor(), None);
+    session.press("v");
+    session.click_on_the_word("masts,");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
 }
 
 #[test]
 fn new_book_shows_its_page_in_event_that_opens_it() {
-    let mut reader = Reader::open();
-    let first_line_of_the_book_before = reader.first_line();
+    let mut session = TestSession::open();
+    let first_line_of_the_book_before = session.first_line();
     let another_book = test_book::zipped("nested-contents");
-    reader.press(&format!(":open {}", another_book.display()));
-    reader.press_key(Key::Enter);
-    assert_eq!(reader.session.view().title, "A Year at the Harbour");
-    assert_ne!(reader.first_line(), first_line_of_the_book_before);
+    session.press(&format!(":open {}", another_book.display()));
+    session.press_key(Key::Enter);
+    assert_eq!(session.view().title, "A Year at the Harbour");
+    assert_ne!(session.first_line(), first_line_of_the_book_before);
 }
 
 #[test]
 fn the_config_file_sets_the_column_width_from_the_start() {
     let data_folder = test_folder::empty();
     let book_path = test_book::zipped("three-chapters");
-    let widest_line = |reader: &Reader| {
-        let lengths = reader.lines().into_iter().map(|line| line.chars().count());
+    let widest_line = |session: &TestSession| {
+        let lengths = session.lines().into_iter().map(|line| line.chars().count());
         lengths.max().unwrap()
     };
-    let with_defaults = Reader::open_at(&book_path, &data_folder, time_of_the_test());
+    let with_defaults = TestSession::open_at(&book_path, &data_folder, time_of_the_test());
     write_config_file(&data_folder, "column_width = 30\n");
-    let with_a_narrow_column = Reader::open_at(&book_path, &data_folder, time_of_the_test());
+    let with_a_narrow_column = TestSession::open_at(&book_path, &data_folder, time_of_the_test());
     assert!(widest_line(&with_defaults) > 30);
     assert!(widest_line(&with_a_narrow_column) <= 30);
     assert_eq!(with_a_narrow_column.command_box(), "closed");
@@ -2935,20 +2521,23 @@ fn the_config_file_sets_the_column_width_from_the_start() {
 
 #[test]
 fn reload_reads_the_config_file_again_and_keeps_the_place() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let place = reader.place();
-    let lines_before = reader.lines();
-    write_config_file(&reader.data_folder, "column_width = 30\nline_spacing = 2\n");
-    reader.run("reload");
-    assert_eq!(reader.command_box(), "closed");
-    assert_eq!(reader.place(), place);
-    assert!(reader.session.view().page.unwrap().start <= place.characters_from_chapter_start);
-    assert!(reader.lines().len() < lines_before.len());
-    std::fs::remove_file(config_folder_of(&reader.data_folder).join("config.toml")).unwrap();
-    reader.run("reload");
-    assert_eq!(reader.place(), place);
-    assert_eq!(reader.lines(), lines_before);
+    let mut session = TestSession::open();
+    session.press("jj");
+    let place = session.place();
+    let lines_before = session.lines();
+    write_config_file(
+        &session.data_folder,
+        "column_width = 30\nline_spacing = 2\n",
+    );
+    session.run("reload");
+    assert_eq!(session.command_box(), "closed");
+    assert_eq!(session.place(), place);
+    assert!(session.view().page.unwrap().start <= place.characters_from_chapter_start);
+    assert!(session.lines().len() < lines_before.len());
+    std::fs::remove_file(config_folder_of(&session.data_folder).join("config.toml")).unwrap();
+    session.run("reload");
+    assert_eq!(session.place(), place);
+    assert_eq!(session.lines(), lines_before);
 }
 
 #[test]
@@ -2958,16 +2547,16 @@ fn a_mistake_in_the_config_file_shows_at_the_start_and_costs_only_its_own_entry(
         &data_folder,
         "line_spacing = 2\ncolumn_width = \"wide\"\nvertical_margin = 1\n",
     );
-    let reader = Reader::open_at(
+    let session = TestSession::open_at(
         &test_book::zipped("three-chapters"),
         &data_folder,
         time_of_the_test(),
     );
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         "error: config.toml line 2: column_width must be a number"
     );
-    let settings = reader.session.view().settings;
+    let settings = session.view().settings;
     assert_eq!(settings.line_spacing, 2.0);
     assert_eq!(settings.column_width_in_characters, 66);
     assert_eq!(settings.vertical_margin_in_lines, 1.0);
@@ -2975,15 +2564,15 @@ fn a_mistake_in_the_config_file_shows_at_the_start_and_costs_only_its_own_entry(
 
 #[test]
 fn reload_shows_a_mistake_as_the_start_does_and_the_next_key_removes_it() {
-    let mut reader = Reader::open();
-    write_config_file(&reader.data_folder, "colum_width = 30\n");
-    reader.run("reload");
+    let mut session = TestSession::open();
+    write_config_file(&session.data_folder, "colum_width = 30\n");
+    session.run("reload");
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         "error: config.toml line 1: unknown setting colum_width"
     );
-    reader.press("j");
-    assert_eq!(reader.command_box(), "closed");
+    session.press("j");
+    assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
@@ -2991,11 +2580,8 @@ fn the_error_of_the_book_shows_before_a_mistake_in_the_config_file() {
     let data_folder = test_folder::empty();
     write_config_file(&data_folder, "colum_width = 30\n");
     let missing = data_folder.join("missing.epub");
-    let session = session_started_with(Start::Path(missing), &data_folder);
-    assert_eq!(
-        error_in_the_command_box(&session).as_deref(),
-        Some("no such file")
-    );
+    let session = TestSession::start(Start::Path(missing), &data_folder);
+    assert_eq!(session.command_box(), "error: no such file");
 }
 
 #[test]
@@ -3005,80 +2591,80 @@ fn a_font_of_the_system_is_taken_and_a_font_it_lacks_falls_back_to_the_shipped_f
         &data_folder,
         "reading_font = \"A Font Of The System\"\ncode_font = \"No Such Font\"\n",
     );
-    let session = session_started_with(Start::LastBook, &data_folder);
+    let session = TestSession::start(Start::LastBook, &data_folder);
     let settings = session.view().settings;
     assert_eq!(settings.reading_font.0, "A Font Of The System");
     assert_eq!(settings.code_font.0, "JetBrains Mono");
     assert_eq!(
-        error_in_the_command_box(&session).as_deref(),
-        Some("config.toml line 2: the system has no font No Such Font")
+        session.command_box(),
+        "error: config.toml line 2: the system has no font No Such Font"
     );
 }
 
 #[test]
 fn one_notch_of_the_wheel_turns_one_page() {
-    let mut reader = Reader::open();
-    let first_page = reader.lines();
-    reader.press("j");
-    let second_page = reader.lines();
-    reader.press("k");
-    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
-    assert_eq!(reader.lines(), second_page);
-    reader.turn_the_wheel(WheelDirection::AwayFromTheUser, KeyHeldWithTheWheel::None);
-    assert_eq!(reader.lines(), first_page);
+    let mut session = TestSession::open();
+    let first_page = session.lines();
+    session.press("j");
+    let second_page = session.lines();
+    session.press("k");
+    session.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    assert_eq!(session.lines(), second_page);
+    session.turn_the_wheel(WheelDirection::AwayFromTheUser, KeyHeldWithTheWheel::None);
+    assert_eq!(session.lines(), first_page);
 }
 
 #[test]
 fn several_notches_of_the_wheel_turn_as_many_pages() {
-    let mut reader = Reader::open();
-    reader.press("jj");
-    let third_page = reader.lines();
-    reader.press("kk");
-    reader.send(Event::WheelTurned {
+    let mut session = TestSession::open();
+    session.press("jj");
+    let third_page = session.lines();
+    session.press("kk");
+    session.send(Event::WheelTurned {
         direction: WheelDirection::TowardsTheUser,
         notches: NotchCount(2),
         held_key: KeyHeldWithTheWheel::None,
     });
-    assert_eq!(reader.lines(), third_page);
+    assert_eq!(session.lines(), third_page);
 }
 
 #[test]
 fn the_wheel_with_control_changes_the_text_size_as_plus_and_minus_do() {
-    let mut reader = Reader::open();
-    reader.turn_the_wheel(
+    let mut session = TestSession::open();
+    session.turn_the_wheel(
         WheelDirection::AwayFromTheUser,
         KeyHeldWithTheWheel::Control,
     );
-    assert_eq!(reader.text_size(), Pixels(20.0));
-    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::Control);
-    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::Control);
-    assert_eq!(reader.text_size(), Pixels(16.0));
+    assert_eq!(session.text_size(), Pixels(20.0));
+    session.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::Control);
+    session.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::Control);
+    assert_eq!(session.text_size(), Pixels(16.0));
 }
 
 #[test]
 fn the_wheel_turns_no_page_under_a_box() {
-    let mut reader = Reader::open_book("nested-contents");
-    let page = reader.lines();
-    reader.press("t");
-    reader.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
-    reader.press_key(Key::Escape);
-    assert_eq!(reader.lines(), page);
+    let mut session = TestSession::open_book("nested-contents");
+    let page = session.lines();
+    session.press("t");
+    session.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    session.press_key(Key::Escape);
+    assert_eq!(session.lines(), page);
 }
 
 #[test]
 fn capital_f_and_the_fullscreen_command_ask_to_toggle_fullscreen() {
-    let mut reader = Reader::open();
+    let mut session = TestSession::open();
     assert!(
-        !reader
+        !session
             .press_key(Key::Character('j'))
             .should_toggle_fullscreen
     );
     assert!(
-        reader
+        session
             .press_key(Key::Character('F'))
             .should_toggle_fullscreen
     );
-    assert!(reader.run("fullscreen").should_toggle_fullscreen);
+    assert!(session.run("fullscreen").should_toggle_fullscreen);
 }
 
 const BOOK_OF_EMPTY_CHAPTERS: &str = "empty-chapters";
@@ -3096,117 +2682,129 @@ fn recent_book_count(data_folder: &Path) -> usize {
 
 #[test]
 fn a_book_opens_on_its_first_page_that_shows_something() {
-    let reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
-    assert_eq!(reader.first_line(), "The Harbour");
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    assert_eq!(session.first_line(), "The Harbour");
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
 }
 
 #[test]
 fn j_and_k_pass_over_empty_chapters() {
-    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
-    reader.press("k");
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.turn_to_the_page_that_starts_with("The Crossing");
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_CROSSING_AFTER_AN_EMPTY_ONE);
-    reader.press("k");
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
-    reader.turn_to_the_page_that_starts_with("The Island");
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_ISLAND_AFTER_TWO_EMPTY_ONES);
-    reader.press("k");
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_CROSSING_AFTER_AN_EMPTY_ONE);
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    session.press("k");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.turn_to_the_page_that_starts_with("The Crossing");
+    assert_eq!(
+        session.chapter(),
+        CHAPTER_OF_THE_CROSSING_AFTER_AN_EMPTY_ONE
+    );
+    session.press("k");
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
+    session.turn_to_the_page_that_starts_with("The Island");
+    assert_eq!(
+        session.chapter(),
+        CHAPTER_OF_THE_ISLAND_AFTER_TWO_EMPTY_ONES
+    );
+    session.press("k");
+    assert_eq!(
+        session.chapter(),
+        CHAPTER_OF_THE_CROSSING_AFTER_AN_EMPTY_ONE
+    );
 }
 
 #[test]
 fn j_on_the_last_page_that_shows_something_does_nothing() {
-    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
-    reader.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
-    let last_page = reader.lines();
-    let place_on_the_last_page = reader.place();
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_ISLAND_AFTER_TWO_EMPTY_ONES);
-    reader.press("j");
-    assert_eq!(reader.lines(), last_page);
-    reader.press("5j");
-    assert_eq!(reader.lines(), last_page);
-    assert_eq!(reader.place(), place_on_the_last_page);
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    session.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
+    let last_page = session.lines();
+    let place_on_the_last_page = session.place();
+    assert_eq!(
+        session.chapter(),
+        CHAPTER_OF_THE_ISLAND_AFTER_TWO_EMPTY_ONES
+    );
+    session.press("j");
+    assert_eq!(session.lines(), last_page);
+    session.press("5j");
+    assert_eq!(session.lines(), last_page);
+    assert_eq!(session.place(), place_on_the_last_page);
 }
 
 #[test]
 fn a_count_turns_pages_across_empty_chapters() {
-    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
     let mut turns_to_the_island = 0;
-    while reader.first_line() != "The Island" {
-        reader.press("j");
+    while session.first_line() != "The Island" {
+        session.press("j");
         turns_to_the_island += 1;
     }
-    reader.press("gg");
-    reader.press(&format!("{turns_to_the_island}j"));
-    assert_eq!(reader.first_line(), "The Island");
-    reader.press(&format!("{turns_to_the_island}k"));
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press("9k");
-    assert_eq!(reader.first_line(), "The Harbour");
+    session.press("gg");
+    session.press(&format!("{turns_to_the_island}j"));
+    assert_eq!(session.first_line(), "The Island");
+    session.press(&format!("{turns_to_the_island}k"));
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("9k");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn gg_and_capital_g_go_to_the_first_and_the_last_page_that_shows_something() {
-    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
-    reader.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
-    let last_page = reader.lines();
-    reader.press("gg");
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press("G");
-    assert_eq!(reader.lines(), last_page);
-    assert_ne!(reader.first_line(), "The Island");
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    session.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
+    let last_page = session.lines();
+    session.press("gg");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("G");
+    assert_eq!(session.lines(), last_page);
+    assert_ne!(session.first_line(), "The Island");
 }
 
 #[test]
 fn double_brackets_pass_over_empty_chapters_and_count_only_chapters_that_show_something() {
-    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
-    reader.press("]]");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.press("]]");
-    assert_eq!(reader.first_line(), "The Island");
-    reader.press("[[");
-    assert_eq!(reader.first_line(), "The Crossing");
-    reader.press("[[");
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press("2]]");
-    assert_eq!(reader.first_line(), "The Island");
-    reader.press("2[[");
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press("9]]");
-    assert_eq!(reader.first_line(), "The Island");
-    reader.press("9[[");
-    assert_eq!(reader.first_line(), "The Harbour");
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    session.press("]]");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.press("]]");
+    assert_eq!(session.first_line(), "The Island");
+    session.press("[[");
+    assert_eq!(session.first_line(), "The Crossing");
+    session.press("[[");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("2]]");
+    assert_eq!(session.first_line(), "The Island");
+    session.press("2[[");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("9]]");
+    assert_eq!(session.first_line(), "The Island");
+    session.press("9[[");
+    assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
 fn double_brackets_do_nothing_where_only_empty_chapters_follow() {
-    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
-    reader.press("]]j");
-    let second_page_of_the_crossing = reader.first_line();
-    reader.press("]]j");
-    let second_page_of_the_island = reader.first_line();
-    reader.press("]]");
-    assert_eq!(reader.first_line(), second_page_of_the_island);
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), second_page_of_the_crossing);
-    reader.press("gg");
-    reader.press("[[");
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press_control('o');
-    assert_eq!(reader.first_line(), second_page_of_the_crossing);
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    session.press("]]j");
+    let second_page_of_the_crossing = session.first_line();
+    session.press("]]j");
+    let second_page_of_the_island = session.first_line();
+    session.press("]]");
+    assert_eq!(session.first_line(), second_page_of_the_island);
+    session.press_control('o');
+    assert_eq!(session.first_line(), second_page_of_the_crossing);
+    session.press("gg");
+    session.press("[[");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press_control('o');
+    assert_eq!(session.first_line(), second_page_of_the_crossing);
 }
 
 #[test]
 fn an_entry_of_the_table_of_contents_for_an_empty_chapter_lands_on_the_next_that_shows_something() {
-    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
-    reader.press("G");
-    let last_page_of_the_book = reader.lines();
-    reader.press("gg");
-    reader.press("t");
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    session.press("G");
+    let last_page_of_the_book = session.lines();
+    session.press("gg");
+    session.press("t");
     assert_eq!(
-        shown_rows_of_the_table_of_contents(&reader),
+        shown_rows_of_the_table_of_contents(&session),
         [
             "> The Harbour",
             "The Crossing",
@@ -3215,21 +2813,21 @@ fn an_entry_of_the_table_of_contents_for_an_empty_chapter_lands_on_the_next_that
             "The Back Leaf"
         ]
     );
-    reader.press("2j");
-    reader.press_key(Key::Enter);
-    assert_eq!(reader.first_line(), "The Island");
-    reader.press("t4j");
-    reader.press_key(Key::Enter);
-    assert_eq!(reader.lines(), last_page_of_the_book);
+    session.press("2j");
+    session.press_key(Key::Enter);
+    assert_eq!(session.first_line(), "The Island");
+    session.press("t4j");
+    session.press_key(Key::Enter);
+    assert_eq!(session.lines(), last_page_of_the_book);
 }
 
 #[test]
 fn a_saved_place_and_a_mark_in_an_empty_chapter_land_on_the_next_that_shows_something() {
-    let mut reader = Reader::open();
-    reader.press("Gmaggq");
+    let mut session = TestSession::open();
+    session.press("Gmaggq");
     let book_of_empty_chapters = test_book::zipped(BOOK_OF_EMPTY_CHAPTERS);
-    std::fs::copy(&book_of_empty_chapters, &reader.book_path).unwrap();
-    let mut with_the_place_in_an_empty_chapter = reader.start_again();
+    std::fs::copy(&book_of_empty_chapters, session.book_path()).unwrap();
+    let mut with_the_place_in_an_empty_chapter = session.start_again();
     assert_eq!(
         with_the_place_in_an_empty_chapter.first_line(),
         "The Harbour"
@@ -3240,132 +2838,125 @@ fn a_saved_place_and_a_mark_in_an_empty_chapter_land_on_the_next_that_shows_some
         "The Crossing"
     );
     with_the_place_in_an_empty_chapter.press("Gq");
-    reader.press("G");
-    std::fs::copy(test_book::zipped("three-chapters"), &reader.book_path).unwrap();
-    std::fs::copy(&book_of_empty_chapters, &reader.book_path).unwrap();
+    session.press("G");
+    std::fs::copy(test_book::zipped("three-chapters"), session.book_path()).unwrap();
+    std::fs::copy(&book_of_empty_chapters, session.book_path()).unwrap();
     assert_eq!(
-        reader.start_again().chapter(),
+        session.start_again().chapter(),
         CHAPTER_OF_THE_ISLAND_AFTER_TWO_EMPTY_ONES
     );
 }
 
 #[test]
 fn a_motion_of_visual_mode_passes_over_empty_chapters_and_stays_in_the_book() {
-    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
-    reader.press("vk");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
-    assert_eq!(reader.first_line(), "The Harbour");
-    reader.press("999j");
-    assert_eq!(reader.first_line(), "The Crossing");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
-    reader.press("h");
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("."));
-    reader.press_key(Key::Escape);
-    reader.press("Gv999j");
-    let last_page = reader.lines();
-    let last_word = reader.word_under_the_cursor();
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    session.press("vk");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("999j");
+    assert_eq!(session.first_line(), "The Crossing");
+    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    session.press("h");
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("."));
+    session.press_key(Key::Escape);
+    session.press("Gv999j");
+    let last_page = session.lines();
+    let last_word = session.word_under_the_cursor();
     assert_ne!(last_word, None);
-    reader.press("999j");
-    assert_eq!(reader.lines(), last_page);
-    assert_eq!(reader.word_under_the_cursor(), last_word);
+    session.press("999j");
+    assert_eq!(session.lines(), last_page);
+    assert_eq!(session.word_under_the_cursor(), last_word);
 }
 
 #[test]
 fn gg_and_capital_g_of_visual_mode_land_on_the_ends_of_the_text_that_shows() {
-    let mut reader = Reader::open_book(BOOK_OF_EMPTY_CHAPTERS);
-    reader.press("G");
-    let last_page = reader.lines();
-    reader.press("ggvG");
-    assert_eq!(reader.lines(), last_page);
-    let cursor = reader.session.view().cursor;
+    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    session.press("G");
+    let last_page = session.lines();
+    session.press("ggvG");
+    assert_eq!(session.lines(), last_page);
+    let cursor = session.view().cursor;
     assert_ne!(cursor, None);
-    reader.press("l");
-    assert_eq!(reader.session.view().cursor, cursor);
-    reader.press("gg");
-    assert_eq!(reader.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
-    assert_eq!(reader.first_line(), "The Harbour");
-    assert_eq!(reader.character_under_the_cursor().as_deref(), Some("T"));
+    session.press("l");
+    assert_eq!(session.view().cursor, cursor);
+    session.press("gg");
+    assert_eq!(session.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
+    assert_eq!(session.first_line(), "The Harbour");
+    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
 }
 
 #[test]
 fn a_book_where_every_chapter_is_empty_gives_the_empty_window_and_never_enters_the_saved_state() {
     let data_folder = test_folder::empty();
-    let mut reader = Reader::open_at(
+    let mut session = TestSession::open_at(
         &test_book::zipped(BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY),
         &data_folder,
         time_of_the_test(),
     );
-    assert_eq!(reader.command_box(), ERROR_OF_AN_EMPTY_BOOK);
-    assert!(reader.session.view().hints_of_the_empty_window.is_some());
-    assert!(reader.session.view().page.is_none());
-    assert_eq!(reader.session.view().title, "lege");
-    reader.press("q");
+    assert_eq!(session.command_box(), ERROR_OF_AN_EMPTY_BOOK);
+    assert!(session.view().hints_of_the_empty_window.is_some());
+    assert!(session.view().page.is_none());
+    assert_eq!(session.view().title, "lege");
+    session.press("q");
     assert_eq!(recent_book_count(&data_folder), 0);
 }
 
 #[test]
 fn an_empty_book_opened_from_the_command_box_leaves_the_book_behind_untouched() {
-    let mut reader = Reader::open();
-    reader.press("j");
-    let page_before = reader.lines();
-    let place_before = reader.place();
+    let mut session = TestSession::open();
+    session.press("j");
+    let page_before = session.lines();
+    let place_before = session.place();
     let empty_book = test_book::zipped(BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY);
     let typed = format!("open {}", empty_book.display());
-    reader.run(&typed);
+    session.run(&typed);
     assert_eq!(
-        reader.command_box(),
+        session.command_box(),
         format!(":{typed}, {ERROR_OF_AN_EMPTY_BOOK}")
     );
-    assert_eq!(reader.session.view().title, "Three Chapters");
-    assert_eq!(reader.lines(), page_before);
-    assert_eq!(reader.place(), place_before);
-    reader.press("j");
-    assert_ne!(reader.lines(), page_before);
-    reader.press("q");
-    assert_eq!(recent_book_count(&reader.data_folder), 1);
-    assert_eq!(last_book(&reader.data_folder), Some(reader.book_path));
+    assert_eq!(session.view().title, "Three Chapters");
+    assert_eq!(session.lines(), page_before);
+    assert_eq!(session.place(), place_before);
+    session.press("j");
+    assert_ne!(session.lines(), page_before);
+    session.press("q");
+    assert_eq!(recent_book_count(&session.data_folder), 1);
+    assert_eq!(
+        last_book(&session.data_folder).as_deref(),
+        Some(session.book_path())
+    );
 }
 
 #[test]
 fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
-    let mut reader = Reader::open();
-    reader.press("jq");
-    let place_before = reader.place();
+    let mut session = TestSession::open();
+    session.press("jq");
+    let place_before = session.place();
     std::fs::copy(
         test_book::zipped(BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY),
-        &reader.book_path,
+        session.book_path(),
     )
     .unwrap();
-    let session = session_started_at(Start::LastBook, &reader.data_folder, time_of_the_test());
-    let mut started_again = Reader {
-        session,
-        book_path: reader.book_path.clone(),
-        data_folder: reader.data_folder.clone(),
-        now: reader.now,
-        wake_at: None,
-    };
+    let mut started_again =
+        TestSession::start_at(Start::LastBook, &session.data_folder, session.now);
     started_again.send(Event::Resized(WINDOW));
     assert_eq!(started_again.command_box(), ERROR_OF_AN_EMPTY_BOOK);
     assert!(matches!(
-        started_again.session.view().shown_box,
+        started_again.view().shown_box,
         Some(ShownBox::RecentBooks(_))
     ));
     started_again.press("q");
-    let saved_book = SavedState::in_folder(&reader.data_folder)
+    let saved_book = SavedState::in_folder(&session.data_folder)
         .last_book()
         .unwrap();
-    assert_eq!(saved_book.path, reader.book_path);
+    assert_eq!(saved_book.path, session.book_path());
     assert_eq!(saved_book.place, place_before);
 }
 
-fn session_on_its_first_page(test_book_name: &str, now: Time) -> Session {
-    let mut session = session_started_at(
-        Start::Path(test_book::zipped(test_book_name)),
-        &test_folder::empty(),
-        now,
-    );
-    let response = session.handle(Event::Resized(WINDOW), now);
+fn session_on_first_page() -> TestSession {
+    let mut session = TestSession::start_with_no_window("three-chapters");
+    let response = session.send(Event::Resized(WINDOW));
     assert_eq!(response.view_change, ViewChange::Changed);
     assert!(session.view().page.is_some());
     session
@@ -3373,38 +2964,31 @@ fn session_on_its_first_page(test_book_name: &str, now: Time) -> Session {
 
 #[test]
 fn a_key_that_does_nothing_changes_nothing_to_draw() {
-    let now = time_of_the_test();
-    let mut session = session_on_its_first_page("three-chapters", now);
-    let response = session.handle(Event::Key(Key::Escape), now);
+    let mut session = session_on_first_page();
+    let response = session.press_key(Key::Escape);
     assert_eq!(response.view_change, ViewChange::Unchanged);
 }
 
 #[test]
 fn a_page_turn_changes_the_view() {
-    let now = time_of_the_test();
-    let mut session = session_on_its_first_page("three-chapters", now);
-    let response = session.handle(Event::Key(Key::Character('j')), now);
+    let mut session = session_on_first_page();
+    let response = session.press_key(Key::Character('j'));
     assert_eq!(response.view_change, ViewChange::Changed);
 }
 
 #[test]
 fn a_wake_that_writes_the_saved_state_changes_nothing_to_draw() {
-    let now = time_of_the_test();
-    let mut session = session_on_its_first_page("three-chapters", now);
-    let response = session.handle(Event::Key(Key::Character('j')), now);
-    let wake_at = response.wake_at.expect("the saved state is not due");
-    let later = Time {
-        monotonic: wake_at,
-        wall_clock: now.wall_clock + wake_at.saturating_duration_since(now.monotonic),
-    };
-    let response = session.handle(Event::Wake, later);
+    let mut session = session_on_first_page();
+    session.press("j");
+    let response = session
+        .wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE)
+        .expect("the saved state is not due");
     assert_eq!(response.view_change, ViewChange::Unchanged);
 }
 
 #[test]
 fn a_switch_of_the_theme_changes_the_view() {
-    let now = time_of_the_test();
-    let mut session = session_on_its_first_page("three-chapters", now);
-    let response = session.handle(Event::Key(Key::Control('r')), now);
+    let mut session = session_on_first_page();
+    let response = session.press_control('r');
     assert_eq!(response.view_change, ViewChange::Changed);
 }

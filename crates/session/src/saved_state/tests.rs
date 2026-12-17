@@ -8,7 +8,7 @@ use content::{ChapterIndex, CharacterCount, Place};
 use super::{ForAllBooks, SavedState};
 use crate::Theme;
 use crate::mark::MarkLetter;
-use crate::tests::test_folder;
+use crate::test_session::test_folder;
 
 const TITLE: &str = "The Harbour";
 const SAVED_CHAPTER: ChapterIndex = ChapterIndex(2);
