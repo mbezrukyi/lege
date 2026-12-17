@@ -6,7 +6,7 @@ use content::{
 };
 
 use crate::code::wrapped_lines;
-use crate::direction::{Direction, block_direction};
+use crate::direction::{Direction, block_direction, word_direction};
 use crate::hyphenation::Hyphenator;
 use crate::justification::{LineAlignment, LineFrame, position_words};
 use crate::line_breaking::{BrokenLine, LineBreaker, LineWidths};
@@ -230,13 +230,31 @@ impl Word {
         let characters = self.characters_in_chapter.as_ref()?;
         let last = CharacterCount(characters.end.0.checked_sub(1)?);
         let character_count = characters.end.0.saturating_sub(characters.start.0);
+        let distance_from_start = if self.is_right_to_left() {
+            self.left + self.width - left
+        } else {
+            left - self.left
+        };
         for index in 0..character_count {
             let edges = measurer.character_edges(&self.text, self.style, index..index + 1);
-            if left < self.left + edges.end {
+            if distance_from_start < edges.end {
                 return Some(CharacterCount(characters.start.0 + index));
             }
         }
         Some(last.max(characters.start))
+    }
+
+    pub(crate) fn edges_of(&self, distances_from_start: Range<Pixels>) -> Range<Pixels> {
+        if self.is_right_to_left() {
+            let right = self.left + self.width;
+            right - distances_from_start.end..right - distances_from_start.start
+        } else {
+            self.left + distances_from_start.start..self.left + distances_from_start.end
+        }
+    }
+
+    fn is_right_to_left(&self) -> bool {
+        word_direction(&self.text) == Some(Direction::RightToLeft)
     }
 }
 
