@@ -1,62 +1,52 @@
-mod book_strip;
+pub mod book_strip;
 mod box_mode;
 pub mod boxes;
 mod chapter_lengths;
 mod command;
 pub mod command_box;
-mod config;
-mod contents_box;
-mod file_picker;
+pub mod config;
+pub mod contents_box;
+pub mod file_picker;
 mod jump_list;
-mod keys_box;
+pub mod keys_box;
 mod laying_out;
-mod link_labels;
+pub mod link_labels;
 mod list_box;
 mod mark;
-mod mouse;
+pub mod mouse;
 mod moving;
-mod narrowed_rows;
+pub mod narrowed_rows;
 mod open_book;
 mod pending_keys;
 mod percent;
 mod position_box;
-mod recent_books;
+pub mod recent_books;
 mod saved_state;
 mod search;
 mod shown_text;
-mod view;
+pub mod view;
 mod visual_mode;
 
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
 
-pub use content::WebAddress;
+use content::WebAddress;
 use layout::Pixels;
+use serde::{Deserialize, Serialize};
 
-pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
+pub use book_strip::BookStrip;
 use boxes::Boxes;
-use command::BINDINGS_OF_NORMAL_MODE;
 use command_box::CommandBox;
-use config::Config;
-pub use config::{
-    Colour, ColoursOfATheme, FontFamiliesOfTheSystem, FontFamily, Settings, default_config_file,
-};
-pub use contents_box::{ContentsRow, TableOfContents};
-pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
-pub use keys_box::{KeysBox, KeysBoxRow, KeysOfABinding};
-pub use link_labels::LinkLabel;
+use config::{Config, SystemFontFamilies};
+pub use keys_box::KeysBox;
 use link_labels::LinkLabels;
-use mouse::Mouse;
-pub use mouse::PressCount;
-pub use narrowed_rows::Narrowing;
+use mouse::{Mouse, PressCount};
 use open_book::OpenBook;
 use pending_keys::{PendingKeys, Pressed};
 pub use percent::Percent;
 pub use position_box::PositionBox;
-pub use recent_books::{RecentBookRow, RecentBooksBox, StateMark};
 use saved_state::{Cause, SavedState};
-use serde::{Deserialize, Serialize};
-pub use view::{Pictures, View, ViewChange};
+pub use view::View;
 use visual_mode::VisualMode;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,7 +64,7 @@ pub struct Folders {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyHint {
     pub key: &'static str,
-    pub what_the_key_does: &'static str,
+    pub effect: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,19 +98,19 @@ pub struct WindowSize {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PointInTheWindow {
+pub struct WindowPoint {
     pub left: Pixels,
     pub top: Pixels,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WheelDirection {
-    TowardsTheUser,
-    AwayFromTheUser,
+    TowardsUser,
+    AwayFromUser,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyHeldWithTheWheel {
+pub enum HeldKey {
     None,
     Control,
 }
@@ -133,14 +123,14 @@ pub enum Event {
     WheelTurned {
         direction: WheelDirection,
         notches: NotchCount,
-        held_key: KeyHeldWithTheWheel,
+        held_key: HeldKey,
     },
     MousePressed {
-        point: PointInTheWindow,
+        point: WindowPoint,
         press_count: PressCount,
     },
-    MouseMovedWhilePressed(PointInTheWindow),
-    MouseReleased(PointInTheWindow),
+    MouseMovedWhilePressed(WindowPoint),
+    MouseReleased(WindowPoint),
     Resized(WindowSize),
     Wake,
     CloseRequested,
@@ -152,11 +142,11 @@ pub struct Response {
     pub wake_at: Option<Instant>,
     pub web_address_to_open: Option<WebAddress>,
     pub text_to_copy: Option<String>,
-    pub view_change: ViewChange,
+    pub view_change: view::Change,
 }
 
 #[derive(Default)]
-pub(crate) struct RequestsToTheWindow {
+pub(crate) struct WindowRequests {
     pub(crate) should_quit: bool,
     pub(crate) should_toggle_fullscreen: bool,
     pub(crate) wake_at: Option<Instant>,
@@ -186,7 +176,7 @@ impl Session {
     pub fn start(
         start: Start,
         folders: &Folders,
-        font_families: FontFamiliesOfTheSystem,
+        font_families: SystemFontFamilies,
         laid_out_book_resources: laid_out_book::Resources,
         now: Time,
     ) -> Session {
@@ -211,11 +201,11 @@ impl Session {
             saved_state,
         };
         if let Some(mistake) = mistake {
-            session.show_mistake_of_the_config_file(&mistake);
+            session.show_config_mistake(&mistake);
         }
         match start {
             Start::Path(path) => session.start_with(&path),
-            Start::LastBook => session.start_with_the_last_book(),
+            Start::LastBook => session.start_with_last_book(),
         }
         session
     }
@@ -230,21 +220,21 @@ impl Session {
             web_address_to_open: requests.web_address_to_open,
             text_to_copy: requests.text_to_copy,
             view_change: if self.view() == view_before {
-                ViewChange::Unchanged
+                view::Change::Unchanged
             } else {
-                ViewChange::Changed
+                view::Change::Changed
             },
         }
     }
 
-    fn respond_to(&mut self, event: Event, now: Time) -> RequestsToTheWindow {
+    fn respond_to(&mut self, event: Event, now: Time) -> WindowRequests {
         self.now = now;
         let is_key = matches!(event, Event::Key(_));
         if is_key {
             self.command_box.clear();
             self.boxes.hide_position_box();
         }
-        let mut response = match event {
+        let mut requests = match event {
             Event::Key(key) if self.command_box.is_taking_text() => self.press_in_command_mode(key),
             Event::Key(key) if self.boxes.is_taking_keys() => self.press_in_box_mode(key),
             Event::Key(key) if self.link_labels.is_some() => self.press_in_link_mode(key),
@@ -263,35 +253,35 @@ impl Session {
                 direction,
                 notches,
                 held_key,
-            } => self.turn_the_wheel(direction, notches, held_key),
-            Event::CloseRequested => RequestsToTheWindow {
+            } => self.turn_wheel(direction, notches, held_key),
+            Event::CloseRequested => WindowRequests {
                 should_quit: true,
-                ..RequestsToTheWindow::default()
+                ..WindowRequests::default()
             },
             Event::Resized(window_size) => self.resize(window_size),
-            Event::Wake => RequestsToTheWindow::default(),
+            Event::Wake => WindowRequests::default(),
         };
-        if response.should_quit {
+        if requests.should_quit {
             self.write_saved_state();
-            return response;
+            return requests;
         }
         let cause = if is_key { Cause::Key } else { Cause::Other };
-        response.wake_at = self.save_after_event(cause);
-        response
+        requests.wake_at = self.save_after_event(cause);
+        requests
     }
 
-    fn is_the_page_under_a_box(&self) -> bool {
+    fn is_page_covered(&self) -> bool {
         self.command_box.is_taking_text() || self.boxes.is_taking_keys()
     }
 
-    fn press_in_normal_mode(&mut self, key: Key) -> RequestsToTheWindow {
-        match self.pending_keys.press(key, &BINDINGS_OF_NORMAL_MODE) {
+    fn press_in_normal_mode(&mut self, key: Key) -> WindowRequests {
+        match self.pending_keys.press(key, &command::NORMAL_MODE_BINDINGS) {
             Pressed::Action {
                 action: command,
                 count,
                 typed,
-            } => self.run_or_show_the_mistake(command, count, typed),
-            Pressed::MoreKeysToCome | Pressed::Nothing => RequestsToTheWindow::default(),
+            } => self.run_or_show_mistake(command, count, typed),
+            Pressed::MoreKeysToCome | Pressed::Nothing => WindowRequests::default(),
         }
     }
 }

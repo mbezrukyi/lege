@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use gpui::{App, SharedString, TextSystem};
-use session::{FontFamiliesOfTheSystem, Settings};
+use session::config::{Settings, SystemFontFamilies};
 
 const FONT_FILES: [&[u8]; 6] = [
     include_bytes!("../fonts/Literata-Regular.ttf"),
@@ -56,6 +56,6 @@ pub(crate) fn add_the_shipped_fonts_to(text_system: &TextSystem) {
     }
 }
 
-pub fn font_families_of_the_system(cx: &App) -> FontFamiliesOfTheSystem {
-    FontFamiliesOfTheSystem(cx.text_system().all_font_names())
+pub fn font_families_of_the_system(cx: &App) -> SystemFontFamilies {
+    SystemFontFamilies(cx.text_system().all_font_names())
 }

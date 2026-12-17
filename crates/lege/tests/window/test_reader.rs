@@ -13,10 +13,10 @@ use gpui::{
 use image::RgbaImage;
 use laid_out_book::ThreadCount;
 use lege::ReaderWindow;
-use session::{
-    BookStrip, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, Start, StateMark, Theme, Time,
-    boxes, command_box,
-};
+use session::file_picker::KindOfFile;
+use session::narrowed_rows::Narrowing;
+use session::recent_books::StateMark;
+use session::{BookStrip, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box};
 
 use crate::{test_book, test_folder};
 
@@ -327,8 +327,8 @@ impl TestReader {
             .read_window(&self.window, |reader, cx| {
                 let view = reader.read(cx).view();
                 let mut words = String::new();
-                for hint in view.hints_of_the_empty_window.unwrap_or_default() {
-                    words.push_str(&format!("{}  {}\n", hint.key, hint.what_the_key_does));
+                for hint in view.empty_window_hints.unwrap_or_default() {
+                    words.push_str(&format!("{}  {}\n", hint.key, hint.effect));
                 }
                 if view.page.is_some() {
                     words.push_str("a page\n");
@@ -420,22 +420,17 @@ impl TestReader {
                         words.push_str(&words_of_the_narrowing(keys_box.narrowing));
                         for row in &keys_box.shown_rows {
                             match row {
-                                KeysBoxRow::GroupName(name) => {
+                                keys_box::Row::GroupName(name) => {
                                     words.push_str(&format!("{name}\n"));
                                 }
-                                KeysBoxRow::Keys {
-                                    keys,
-                                    what_the_keys_do,
-                                } => {
+                                keys_box::Row::Keys { keys, effect } => {
                                     let squares: Vec<String> = keys
                                         .iter()
-                                        .map(|keys_of_a_binding| {
+                                        .map(|binding_keys| {
                                             format!(
                                                 "[{}]{}",
-                                                keys_of_a_binding.in_the_square,
-                                                if keys_of_a_binding
-                                                    .is_followed_by_the_letter_of_a_mark
-                                                {
+                                                binding_keys.square_text,
+                                                if binding_keys.is_followed_by_mark_letter {
                                                     " letter"
                                                 } else {
                                                     ""
@@ -443,10 +438,7 @@ impl TestReader {
                                             )
                                         })
                                         .collect();
-                                    words.push_str(&format!(
-                                        "  {}  {what_the_keys_do}\n",
-                                        squares.join(" ")
-                                    ));
+                                    words.push_str(&format!("  {}  {effect}\n", squares.join(" ")));
                                 }
                             }
                         }

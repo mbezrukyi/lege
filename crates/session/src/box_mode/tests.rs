@@ -16,23 +16,23 @@ fn action_of(characters: &str, kind: boxes::Kind) -> Option<Action> {
 }
 
 #[test]
-fn g_waits_for_a_second_g_in_a_box() {
+fn g_waits_for_second_g_in_box() {
     assert_eq!(action_of("g", boxes::Kind::TableOfContents), None);
     assert_eq!(
         action_of("gg", boxes::Kind::TableOfContents),
-        Some(Action::Move(Motion::ToTheFirstRow))
+        Some(Action::Move(Motion::ToFirstRow))
     );
 }
 
 #[test]
-fn a_key_of_normal_mode_does_nothing_in_a_box() {
+fn normal_mode_key_does_nothing_in_box() {
     for key in ["?", "t", ":"] {
         assert_eq!(action_of(key, boxes::Kind::TableOfContents), None, "{key}");
     }
 }
 
 #[test]
-fn each_box_has_its_own_keys_beside_the_keys_of_every_box() {
+fn each_box_has_its_own_keys_beside_keys_every_box_shares() {
     assert_eq!(action_of("/", boxes::Kind::TableOfContents), None);
     assert_eq!(
         action_of("/", boxes::Kind::RecentBooks),

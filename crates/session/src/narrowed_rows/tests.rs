@@ -96,7 +96,7 @@ fn removing_the_selected_row_selects_the_row_that_takes_its_place() {
     rows.move_by(Motion::Down, None, ROWS_THAT_FIT);
     rows.remove_the_selected(ROWS_THAT_FIT);
     assert_eq!(shown(&rows), ["0", "> 1", "2"]);
-    rows.move_by(Motion::ToTheLastRow, None, ROWS_THAT_FIT);
+    rows.move_by(Motion::ToLastRow, None, ROWS_THAT_FIT);
     rows.remove_the_selected(ROWS_THAT_FIT);
     assert_eq!(shown(&rows), ["0", "> 1"]);
 }

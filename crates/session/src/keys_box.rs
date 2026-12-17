@@ -38,37 +38,37 @@ impl Group {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ListedAs {
     pub(crate) group: Group,
-    pub(crate) what_the_keys_do: &'static str,
+    pub(crate) effect: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeysOfABinding {
-    pub in_the_square: String,
-    pub is_followed_by_the_letter_of_a_mark: bool,
+pub struct BindingKeys {
+    pub square_text: String,
+    pub is_followed_by_mark_letter: bool,
 }
 
 pub(crate) struct ListedBinding {
-    pub(crate) keys: KeysOfABinding,
+    pub(crate) keys: BindingKeys,
     pub(crate) listed_as: ListedAs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeysBox {
     pub narrowing: Option<Narrowing>,
-    pub shown_rows: Vec<KeysBoxRow>,
+    pub shown_rows: Vec<Row>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum KeysBoxRow {
+pub enum Row {
     GroupName(&'static str),
     Keys {
-        keys: Vec<KeysOfABinding>,
-        what_the_keys_do: &'static str,
+        keys: Vec<BindingKeys>,
+        effect: &'static str,
     },
 }
 
 struct RowOfKeys {
-    keys: Vec<KeysOfABinding>,
+    keys: Vec<BindingKeys>,
     listed_as: ListedAs,
 }
 
@@ -92,10 +92,10 @@ pub(crate) fn name_of(key: Key) -> String {
 fn text_that_narrowing_looks_in(row: &RowOfKeys) -> String {
     let mut text = String::new();
     for keys in &row.keys {
-        text.push_str(&keys.in_the_square);
+        text.push_str(&keys.square_text);
         text.push(' ');
     }
-    text.push_str(row.listed_as.what_the_keys_do);
+    text.push_str(row.listed_as.effect);
     text
 }
 
@@ -129,7 +129,7 @@ impl ListedKeys {
         }
     }
 
-    fn rows_left(&self) -> Vec<KeysBoxRow> {
+    fn rows_left(&self) -> Vec<Row> {
         let mut rows_left = Vec::new();
         let mut group_of_the_row_before = None;
         for IndexInTheWholeList(index) in self.narrowed.rows_left() {
@@ -137,12 +137,12 @@ impl ListedKeys {
                 continue;
             };
             if group_of_the_row_before != Some(row.listed_as.group) {
-                rows_left.push(KeysBoxRow::GroupName(row.listed_as.group.name()));
+                rows_left.push(Row::GroupName(row.listed_as.group.name()));
                 group_of_the_row_before = Some(row.listed_as.group);
             }
-            rows_left.push(KeysBoxRow::Keys {
+            rows_left.push(Row::Keys {
                 keys: row.keys.clone(),
-                what_the_keys_do: row.listed_as.what_the_keys_do,
+                effect: row.listed_as.effect,
             });
         }
         rows_left
@@ -168,15 +168,13 @@ impl ListedKeys {
         self.first_shown_row = match motion {
             Motion::Down => first_shown_row.saturating_add(repeats),
             Motion::Up => first_shown_row.saturating_sub(repeats),
-            Motion::HalfABoxDown => {
+            Motion::HalfBoxDown => {
                 first_shown_row.saturating_add(half_a_box.saturating_mul(repeats))
             }
-            Motion::HalfABoxUp => {
-                first_shown_row.saturating_sub(half_a_box.saturating_mul(repeats))
-            }
-            Motion::ToTheFirstRow | Motion::ToTheLastRow if count.is_some() => first_shown_row,
-            Motion::ToTheFirstRow => 0,
-            Motion::ToTheLastRow => last_first_shown_row,
+            Motion::HalfBoxUp => first_shown_row.saturating_sub(half_a_box.saturating_mul(repeats)),
+            Motion::ToFirstRow | Motion::ToLastRow if count.is_some() => first_shown_row,
+            Motion::ToFirstRow => 0,
+            Motion::ToLastRow => last_first_shown_row,
         }
         .min(last_first_shown_row);
     }

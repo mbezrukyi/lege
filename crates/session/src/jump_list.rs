@@ -6,7 +6,7 @@ const MOST_ENTRIES: usize = 100;
 pub(crate) struct JumpList {
     places_to_go_back_to: Vec<Place>,
     places_to_go_forward_to: Vec<Place>,
-    place_before_the_last_jump: Option<Place>,
+    place_before_last_jump: Option<Place>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +19,7 @@ impl JumpList {
         if self.places_to_go_back_to.len() > MOST_ENTRIES {
             self.places_to_go_back_to.remove(0);
         }
-        self.place_before_the_last_jump = Some(place);
+        self.place_before_last_jump = Some(place);
     }
 
     pub(crate) fn go_back(&mut self, from: Place, steps: StepCount) -> Option<Place> {
@@ -29,7 +29,7 @@ impl JumpList {
             from,
             steps,
         )?;
-        self.place_before_the_last_jump = Some(from);
+        self.place_before_last_jump = Some(from);
         Some(reached)
     }
 
@@ -40,12 +40,12 @@ impl JumpList {
             from,
             steps,
         )?;
-        self.place_before_the_last_jump = Some(from);
+        self.place_before_last_jump = Some(from);
         Some(reached)
     }
 
-    pub(crate) fn place_before_the_last_jump(&self) -> Option<Place> {
-        self.place_before_the_last_jump
+    pub(crate) fn place_before_last_jump(&self) -> Option<Place> {
+        self.place_before_last_jump
     }
 
     #[cfg(test)]

@@ -59,7 +59,10 @@ fn version_prints_to_the_standard_output_with_exit_code_0_and_no_window() {
 
 #[test]
 fn the_default_config_prints_to_the_standard_output_with_exit_code_0_and_no_window() {
-    assert_prints_and_succeeds(&["--default-config"], &session::default_config_file());
+    assert_prints_and_succeeds(
+        &["--default-config"],
+        &session::config::default_config_file(),
+    );
 }
 
 #[test]

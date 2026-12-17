@@ -1,7 +1,7 @@
-use content::{ChapterIndex, CharacterCount, LinkTarget};
+use content::{ChapterIndex, CharacterCount, LinkTarget, WebAddress};
 use layout::links::Link;
 
-use super::{AfterALetter, LinkLabels};
+use super::{AfterLetter, LinkLabels};
 use crate::test_session::{NARROW_WINDOW, TestSession, test_folder};
 use crate::{Event, Key, Start};
 
@@ -17,8 +17,8 @@ fn links(count: usize) -> Vec<Link> {
         .collect()
 }
 
-fn to_chapter(index: usize) -> AfterALetter {
-    AfterALetter::Follow(LinkTarget::InBook {
+fn to_chapter(index: usize) -> AfterLetter {
+    AfterLetter::Follow(LinkTarget::InBook {
         chapter: ChapterIndex(index),
         anchor: None,
     })
@@ -33,7 +33,7 @@ fn letters_of(labels: &LinkLabels) -> Vec<&str> {
 }
 
 #[test]
-fn a_page_with_no_link_has_no_link_labels() {
+fn page_with_no_link_has_no_link_labels() {
     assert!(LinkLabels::of(&[]).is_none());
 }
 
@@ -57,43 +57,43 @@ fn past_26_links_every_link_gets_two_letters() {
 }
 
 #[test]
-fn the_letter_of_a_label_follows_its_link() {
+fn label_letter_follows_its_link() {
     let mut labels = LinkLabels::of(&links(3)).unwrap();
     assert_eq!(labels.type_letter('c'), to_chapter(2));
 }
 
 #[test]
-fn a_label_of_two_letters_is_followed_at_its_last_letter() {
+fn label_with_two_letters_is_followed_at_its_last_letter() {
     let mut labels = LinkLabels::of(&links(30)).unwrap();
-    assert_eq!(labels.type_letter('b'), AfterALetter::MoreLettersToCome);
+    assert_eq!(labels.type_letter('b'), AfterLetter::MoreLettersToCome);
     assert_eq!(letters_of(&labels), ["ba", "bb", "bc", "bd"]);
     assert_eq!(labels.type_letter('d'), to_chapter(29));
 }
 
 #[test]
-fn a_letter_that_starts_no_label_fits_none() {
+fn letter_that_starts_no_label_fits_none() {
     let mut labels = LinkLabels::of(&links(3)).unwrap();
-    assert_eq!(labels.type_letter('x'), AfterALetter::NoLabelFits);
+    assert_eq!(labels.type_letter('x'), AfterLetter::NoLabelFits);
     let mut labels = LinkLabels::of(&links(30)).unwrap();
-    assert_eq!(labels.type_letter('b'), AfterALetter::MoreLettersToCome);
-    assert_eq!(labels.type_letter('z'), AfterALetter::NoLabelFits);
+    assert_eq!(labels.type_letter('b'), AfterLetter::MoreLettersToCome);
+    assert_eq!(labels.type_letter('z'), AfterLetter::NoLabelFits);
 }
 
-const BOOK_OF_LINKS: &str = "links";
-const CHAPTER_OF_THE_INDEX: usize = 0;
-const CHAPTER_OF_THE_COAST: usize = 1;
-const CHAPTER_OF_THE_GAZETTEER: usize = 2;
-const LABEL_OF_THE_LINK_TO_THE_LIGHTHOUSE: &str = "a";
-const LABEL_OF_THE_WEB_LINK: &str = "b";
-const LABEL_OF_THE_LINK_TO_A_MISSING_CHAPTER: &str = "c";
-const LABEL_OF_THE_LINK_TO_A_MISSING_ANCHOR: &str = "d";
-const LABEL_OF_THE_LINK_TO_THE_GAZETTEER: &str = "e";
-const LABEL_OF_THE_LINK_TO_THE_LAST_ENTRY: &str = "f";
-const ERROR_OF_A_LINK_WITH_NO_TARGET: &str = "error: the link's target is not in the book";
+const BOOK_WITH_LINKS: &str = "links";
+const INDEX_CHAPTER: usize = 0;
+const COAST_CHAPTER: usize = 1;
+const GAZETTEER_CHAPTER: usize = 2;
+const LIGHTHOUSE_LINK_LABEL: &str = "a";
+const WEB_LINK_LABEL: &str = "b";
+const MISSING_CHAPTER_LINK_LABEL: &str = "c";
+const MISSING_ANCHOR_LINK_LABEL: &str = "d";
+const GAZETTEER_LINK_LABEL: &str = "e";
+const LAST_ENTRY_LINK_LABEL: &str = "f";
+const MISSING_LINK_TARGET_ERROR: &str = "error: the link's target is not in the book";
 
 #[test]
-fn f_shows_a_link_label_of_one_letter_for_each_link_of_the_page() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+fn f_shows_one_letter_link_label_for_each_link_on_page() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
     assert_eq!(session.link_labels(), None);
     session.press("f");
     assert_eq!(
@@ -110,8 +110,8 @@ fn f_shows_a_link_label_of_one_letter_for_each_link_of_the_page() {
 }
 
 #[test]
-fn escape_or_a_key_that_fits_no_link_label_leaves_link_mode_and_does_nothing_else() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+fn escape_or_key_that_fits_no_link_label_leaves_link_mode_and_does_nothing_else() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
     let place = session.place();
     session.press("f");
     session.press_key(Key::Escape);
@@ -126,46 +126,46 @@ fn escape_or_a_key_that_fits_no_link_label_leaves_link_mode_and_does_nothing_els
 }
 
 #[test]
-fn the_letter_of_a_link_label_follows_the_link_to_its_anchor_as_a_jump() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
-    let place_of_the_index = session.place();
-    session.follow(LABEL_OF_THE_LINK_TO_THE_LIGHTHOUSE);
+fn link_label_letter_follows_link_to_its_anchor_as_jump() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
+    let index_place = session.place();
+    session.follow(LIGHTHOUSE_LINK_LABEL);
     assert_eq!(session.link_labels(), None);
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_COAST);
+    assert_eq!(session.chapter(), COAST_CHAPTER);
     assert_ne!(session.first_line(), "The Coast");
     assert!(session.lines().contains(&"The Lighthouse".to_string()));
     session.press_control('o');
-    assert_eq!(session.place(), place_of_the_index);
+    assert_eq!(session.place(), index_place);
 }
 
 #[test]
-fn a_link_to_a_chapter_goes_to_its_first_page() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
-    session.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_GAZETTEER);
+fn link_to_chapter_goes_to_its_first_page() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
+    session.follow(GAZETTEER_LINK_LABEL);
+    assert_eq!(session.chapter(), GAZETTEER_CHAPTER);
     assert_eq!(session.first_line(), "The Gazetteer");
 }
 
 #[test]
-fn a_link_to_an_anchor_of_the_shown_chapter_is_a_jump_too() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
-    session.follow(LABEL_OF_THE_LINK_TO_THE_LAST_ENTRY);
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_INDEX);
+fn link_to_anchor_in_shown_chapter_is_jump_too() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
+    session.follow(LAST_ENTRY_LINK_LABEL);
+    assert_eq!(session.chapter(), INDEX_CHAPTER);
     assert_eq!(session.command_box(), "closed");
-    session.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
+    session.follow(GAZETTEER_LINK_LABEL);
     session.press_control('o');
     session.press_control('o');
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_INDEX);
+    assert_eq!(session.chapter(), INDEX_CHAPTER);
 }
 
 #[test]
-fn a_web_link_asks_for_its_address_to_be_opened_and_keeps_the_place() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+fn web_link_asks_for_its_address_to_be_opened_and_keeps_place() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
     let place = session.place();
-    let response = session.follow(LABEL_OF_THE_WEB_LINK);
+    let response = session.follow(WEB_LINK_LABEL);
     assert_eq!(
         response.web_address_to_open,
-        Some(crate::WebAddress("https://example.org/tides".to_string()))
+        Some(WebAddress("https://example.org/tides".to_string()))
     );
     assert_eq!(session.place(), place);
     assert_eq!(session.link_labels(), None);
@@ -173,16 +173,13 @@ fn a_web_link_asks_for_its_address_to_be_opened_and_keeps_the_place() {
 }
 
 #[test]
-fn a_link_whose_target_is_missing_shows_an_error_and_keeps_the_place() {
-    for label in [
-        LABEL_OF_THE_LINK_TO_A_MISSING_CHAPTER,
-        LABEL_OF_THE_LINK_TO_A_MISSING_ANCHOR,
-    ] {
-        let mut session = TestSession::open_book(BOOK_OF_LINKS);
+fn link_whose_target_is_missing_shows_error_and_keeps_place() {
+    for label in [MISSING_CHAPTER_LINK_LABEL, MISSING_ANCHOR_LINK_LABEL] {
+        let mut session = TestSession::open_book(BOOK_WITH_LINKS);
         let place = session.place();
         let first_line = session.first_line();
         session.follow(label);
-        assert_eq!(session.command_box(), ERROR_OF_A_LINK_WITH_NO_TARGET);
+        assert_eq!(session.command_box(), MISSING_LINK_TARGET_ERROR);
         assert_eq!(session.place(), place);
         assert_eq!(session.first_line(), first_line);
         session.press_control('o');
@@ -192,9 +189,9 @@ fn a_link_whose_target_is_missing_shows_an_error_and_keeps_the_place() {
 }
 
 #[test]
-fn past_26_links_every_link_label_has_two_letters_and_the_last_letter_follows() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
-    session.follow(LABEL_OF_THE_LINK_TO_THE_GAZETTEER);
+fn past_26_links_every_link_label_has_two_letters_and_last_letter_follows() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
+    session.follow(GAZETTEER_LINK_LABEL);
     session.press("f");
     let labels = session.link_labels().unwrap();
     assert_eq!(labels.len(), 27);
@@ -203,63 +200,63 @@ fn past_26_links_every_link_label_has_two_letters_and_the_last_letter_follows() 
     assert_eq!(labels[26], "ba Byre");
     session.press("b");
     assert_eq!(session.link_labels().unwrap(), ["ba Byre"]);
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    assert_eq!(session.chapter(), GAZETTEER_CHAPTER);
     session.press("a");
     assert_eq!(session.link_labels(), None);
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_INDEX);
+    assert_eq!(session.chapter(), INDEX_CHAPTER);
 }
 
 #[test]
-fn a_click_on_a_link_follows_it_and_a_click_beside_it_does_nothing() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+fn click_on_link_follows_it_and_click_beside_it_does_nothing() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
     let place = session.place();
-    session.click_on_the_word("pilot");
+    session.click_on_word("pilot");
     assert_eq!(session.place(), place);
-    session.click_on_the_word("gazetteer");
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    session.click_on_word("gazetteer");
+    assert_eq!(session.chapter(), GAZETTEER_CHAPTER);
     session.press_control('o');
     assert_eq!(session.place(), place);
-    let response = session.click_on_the_word("tide");
+    let response = session.click_on_word("tide");
     assert_eq!(
         response.web_address_to_open,
-        Some(crate::WebAddress("https://example.org/tides".to_string()))
+        Some(WebAddress("https://example.org/tides".to_string()))
     );
-    session.click_on_the_word("lost");
-    assert_eq!(session.command_box(), ERROR_OF_A_LINK_WITH_NO_TARGET);
+    session.click_on_word("lost");
+    assert_eq!(session.command_box(), MISSING_LINK_TARGET_ERROR);
 }
 
 #[test]
-fn a_click_on_a_link_under_the_command_box_or_a_box_does_nothing() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+fn click_on_link_under_command_box_or_box_does_nothing() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
     let place = session.place();
     session.press(":");
-    session.click_on_the_word("gazetteer");
+    session.click_on_word("gazetteer");
     assert_eq!(session.command_box(), ":[]");
     session.press_key(Key::Escape);
     session.press("t");
-    session.click_on_the_word("gazetteer");
+    session.click_on_word("gazetteer");
     assert!(session.view().shown_box.is_some());
     assert_eq!(session.place(), place);
 }
 
 #[test]
-fn a_click_on_a_link_while_link_labels_show_follows_it_and_leaves_link_mode() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+fn click_on_link_while_link_labels_show_follows_it_and_leaves_link_mode() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
     session.press("f");
-    session.click_on_the_word("gazetteer");
+    session.click_on_word("gazetteer");
     assert_eq!(session.link_labels(), None);
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_GAZETTEER);
+    assert_eq!(session.chapter(), GAZETTEER_CHAPTER);
 }
 
 #[test]
 fn links_runs_by_its_name() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
     session.run("links");
     assert_eq!(session.link_labels().unwrap().len(), 6);
 }
 
 #[test]
-fn f_on_a_page_with_no_link_or_in_the_empty_window_does_nothing() {
+fn f_on_page_with_no_link_or_in_empty_window_does_nothing() {
     let mut session = TestSession::open();
     session.press("f");
     assert_eq!(session.link_labels(), None);
@@ -271,8 +268,8 @@ fn f_on_a_page_with_no_link_or_in_the_empty_window_does_nothing() {
 }
 
 #[test]
-fn the_link_labels_go_away_when_the_page_is_laid_out_again() {
-    let mut session = TestSession::open_book(BOOK_OF_LINKS);
+fn link_labels_go_away_when_page_is_laid_out_again() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKS);
     session.press("f");
     session.send(Event::Resized(NARROW_WINDOW));
     assert_eq!(session.link_labels(), None);

@@ -1,46 +1,45 @@
 use layout::{Pixels, pages};
 
 use crate::test_session::{
-    BOOK_OF_EMPTY_CHAPTERS, CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE, NARROW_WINDOW, TestSession,
-    WINDOW,
+    BOOK_WITH_EMPTY_CHAPTERS, HARBOUR_AFTER_EMPTY_CHAPTER, NARROW_WINDOW, TestSession, WINDOW,
 };
-use crate::{Event, Key, KeyHeldWithTheWheel, KeysBoxRow, WheelDirection, WindowSize, boxes};
+use crate::{Event, HeldKey, Key, WheelDirection, WindowSize, boxes, keys_box};
 
 #[test]
-fn v_shows_the_cursor_on_the_first_word_of_the_page() {
+fn v_shows_cursor_on_first_word_on_page() {
     let mut session = TestSession::open();
-    assert_eq!(session.word_under_the_cursor(), None);
+    assert_eq!(session.word_under_cursor(), None);
     session.press("jv");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("again,"));
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("a"));
-    assert_eq!(session.selected_on_the_page(), None);
+    assert_eq!(session.word_under_cursor().as_deref(), Some("again,"));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("a"));
+    assert_eq!(session.selected_on_page(), None);
 }
 
 #[test]
-fn v_shows_the_cursor_on_the_search_match_when_there_is_one() {
+fn v_shows_cursor_on_current_match_when_there_is_one() {
     let mut session = TestSession::open();
     session.search("quay");
     session.press("v");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("quay,"));
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("q"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("quay,"));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("q"));
 }
 
 #[test]
-fn the_visual_command_runs_by_its_name() {
+fn visual_command_runs_by_its_name() {
     let mut session = TestSession::open();
     session.run("visual");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("The"));
 }
 
 #[test]
-fn every_motion_of_visual_mode_moves_the_cursor() {
+fn every_motion_moves_cursor() {
     let mut session = TestSession::open();
     session.press("v");
     let mut after = |keys: &str| {
         session.press(keys);
         (
-            session.word_under_the_cursor().unwrap(),
-            session.character_under_the_cursor().unwrap(),
+            session.word_under_cursor().unwrap(),
+            session.character_under_cursor().unwrap(),
         )
     };
     let on = |word: &str, character: &str| (word.to_string(), character.to_string());
@@ -61,59 +60,56 @@ fn every_motion_of_visual_mode_moves_the_cursor() {
 }
 
 #[test]
-fn a_motion_past_the_last_line_turns_the_page_and_lands_on_its_first_line() {
+fn motion_past_last_line_turns_page_and_lands_on_its_first_line() {
     let mut session = TestSession::open();
     session.press("v19j");
     assert_eq!(session.first_line(), "The Harbour");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("it."));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("it."));
     session.press("j");
     assert_eq!(
         session.first_line(),
         "again, though everyone had an opinion."
     );
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("again,"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("again,"));
     session.press("k");
     assert_eq!(session.first_line(), "The Harbour");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("it."));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("it."));
 }
 
 #[test]
-fn a_motion_past_the_end_of_a_chapter_lands_in_the_next_chapter() {
+fn motion_past_chapter_end_lands_in_next_chapter() {
     let mut session = TestSession::open();
     session.press("v999j");
     assert_eq!(session.chapter(), 1);
     assert_eq!(session.first_line(), "The Crossing");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("The"));
     session.press("h");
     assert_eq!(session.chapter(), 0);
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("."));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("."));
     session.press("lk");
     assert_eq!(session.chapter(), 0);
-    assert_ne!(session.word_under_the_cursor(), None);
+    assert_ne!(session.word_under_cursor(), None);
 }
 
 #[test]
-fn no_motion_leaves_the_book_at_its_ends() {
+fn no_motion_leaves_book_at_its_ends() {
     let mut session = TestSession::open();
     session.press("vk");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("The"));
     session.press("h{b");
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("T"));
 }
 
 #[test]
 fn v_selects_by_character_and_y_copies_and_leaves() {
     let mut session = TestSession::open();
     session.press("vv");
-    assert_eq!(session.selected_on_the_page().as_deref(), Some("T"));
+    assert_eq!(session.selected_on_page().as_deref(), Some("T"));
     session.press("2e");
-    assert_eq!(
-        session.selected_on_the_page().as_deref(),
-        Some("The Harbour")
-    );
+    assert_eq!(session.selected_on_page().as_deref(), Some("The Harbour"));
     assert_eq!(session.copy().as_deref(), Some("The Harbour"));
-    assert_eq!(session.word_under_the_cursor(), None);
-    assert_eq!(session.selected_on_the_page(), None);
+    assert_eq!(session.word_under_cursor(), None);
+    assert_eq!(session.selected_on_page(), None);
 }
 
 #[test]
@@ -121,11 +117,11 @@ fn y_with_no_selection_copies_nothing_and_leaves() {
     let mut session = TestSession::open();
     session.press("v");
     assert_eq!(session.copy(), None);
-    assert_eq!(session.word_under_the_cursor(), None);
+    assert_eq!(session.word_under_cursor(), None);
 }
 
 #[test]
-fn copied_lines_are_running_text_with_no_hyphen_that_the_layout_added() {
+fn copied_lines_are_running_text_with_no_hyphen_that_layout_added() {
     let mut session = TestSession::open();
     session.search("west be");
     session.press("n");
@@ -136,7 +132,7 @@ fn copied_lines_are_running_text_with_no_hyphen_that_the_layout_added() {
     );
     session.press("vv2ew");
     assert_eq!(
-        session.selected_on_the_page().as_deref(),
+        session.selected_on_page().as_deref(),
         Some("west be fore n")
     );
     assert_eq!(session.copy().as_deref(), Some("west before n"));
@@ -147,7 +143,7 @@ fn capital_v_selects_whole_lines_and_copies_them_as_running_text() {
     let mut session = TestSession::open();
     session.press("vj3wV");
     assert_eq!(
-        session.selected_on_the_page().as_deref(),
+        session.selected_on_page().as_deref(),
         Some("Paragraph 1 of the harbour. A boy sat on a coil of rope and")
     );
     session.press("j");
@@ -161,7 +157,7 @@ fn capital_v_selects_whole_lines_and_copies_them_as_running_text() {
 }
 
 #[test]
-fn two_copied_blocks_are_set_apart_by_a_line_break() {
+fn two_copied_blocks_are_set_apart_by_line_break() {
     let mut session = TestSession::open();
     session.press("vVj");
     assert_eq!(
@@ -171,48 +167,39 @@ fn two_copied_blocks_are_set_apart_by_a_line_break() {
 }
 
 #[test]
-fn the_key_of_the_selection_drops_it_and_the_other_key_switches_its_kind() {
+fn key_that_started_selection_drops_it_and_other_key_switches_its_kind() {
     let mut session = TestSession::open();
     session.press("vjvw");
-    assert_eq!(
-        session.selected_on_the_page().as_deref(),
-        Some("Paragraph 1")
-    );
+    assert_eq!(session.selected_on_page().as_deref(), Some("Paragraph 1"));
     session.press("V");
     assert_eq!(
-        session.selected_on_the_page().as_deref(),
+        session.selected_on_page().as_deref(),
         Some("Paragraph 1 of the harbour. A boy sat on a coil of rope and")
     );
     session.press("v");
-    assert_eq!(
-        session.selected_on_the_page().as_deref(),
-        Some("Paragraph 1")
-    );
+    assert_eq!(session.selected_on_page().as_deref(), Some("Paragraph 1"));
     session.press("v");
-    assert_eq!(session.selected_on_the_page(), None);
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("1"));
+    assert_eq!(session.selected_on_page(), None);
+    assert_eq!(session.word_under_cursor().as_deref(), Some("1"));
 }
 
 #[test]
-fn o_moves_the_cursor_to_the_other_end_of_the_selection() {
+fn o_moves_cursor_to_other_selection_end() {
     let mut session = TestSession::open();
     session.press("vwvw");
-    assert_eq!(session.selected_on_the_page().as_deref(), Some("Harbour P"));
+    assert_eq!(session.selected_on_page().as_deref(), Some("Harbour P"));
     session.press("o");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("Harbour"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("Harbour"));
     session.press("b");
-    assert_eq!(
-        session.selected_on_the_page().as_deref(),
-        Some("The Harbour P")
-    );
+    assert_eq!(session.selected_on_page().as_deref(), Some("The Harbour P"));
 }
 
 #[test]
-fn a_selection_runs_across_pages_and_chapters() {
+fn selection_runs_across_pages_and_chapters() {
     let mut session = TestSession::open();
     session.press("vwv999j");
     assert_eq!(session.chapter(), 1);
-    assert_eq!(session.selected_on_the_page().as_deref(), Some("T"));
+    assert_eq!(session.selected_on_page().as_deref(), Some("T"));
     session.press("e");
     let copied = session.copy().unwrap();
     assert!(
@@ -223,15 +210,15 @@ fn a_selection_runs_across_pages_and_chapters() {
 }
 
 #[test]
-fn o_goes_to_the_other_end_in_another_chapter() {
+fn o_goes_to_other_end_in_another_chapter() {
     let mut session = TestSession::open();
     session.press("vwv999jo");
     assert_eq!(session.chapter(), 0);
     assert_eq!(session.first_line(), "The Harbour");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("Harbour"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("Harbour"));
     assert!(
         session
-            .selected_on_the_page()
+            .selected_on_page()
             .unwrap()
             .starts_with("Harbour Paragraph 1")
     );
@@ -242,8 +229,8 @@ fn escape_leaves_visual_mode_at_any_step() {
     let mut session = TestSession::open();
     session.press("vv2w");
     session.press_key(Key::Escape);
-    assert_eq!(session.word_under_the_cursor(), None);
-    assert_eq!(session.selected_on_the_page(), None);
+    assert_eq!(session.word_under_cursor(), None);
+    assert_eq!(session.selected_on_page(), None);
     session.press("j");
     assert_eq!(
         session.first_line(),
@@ -252,19 +239,19 @@ fn escape_leaves_visual_mode_at_any_step() {
 }
 
 #[test]
-fn the_keys_of_normal_mode_left_out_of_visual_mode_do_nothing_in_it() {
+fn normal_mode_keys_missing_from_visual_mode_do_nothing_in_it() {
     let mut session = TestSession::open();
     session.press("Gggvwv");
     let page = session.lines();
     let cursor = session.view().cursor;
-    let selected = session.selected_on_the_page();
+    let selected = session.selected_on_page();
     let does_nothing = |session: &mut TestSession| {
         assert_eq!(session.view().shown_box, None);
         assert_eq!(session.view().link_labels, None);
         assert_eq!(session.command_box(), "closed");
         assert_eq!(session.lines(), page);
         assert_eq!(session.view().cursor, cursor);
-        assert_eq!(session.selected_on_the_page(), selected);
+        assert_eq!(session.selected_on_page(), selected);
         assert_eq!(session.marks(), "");
     };
     for keys in ["ma", "'a", "''", ":", "t", "f", "q"] {
@@ -281,31 +268,31 @@ fn the_keys_of_normal_mode_left_out_of_visual_mode_do_nothing_in_it() {
 }
 
 #[test]
-fn gg_capital_g_and_double_brackets_move_the_cursor_as_far_as_in_normal_mode() {
+fn gg_capital_g_and_double_brackets_move_cursor_as_far_as_in_normal_mode() {
     let mut session = TestSession::open();
     session.press("v3wG");
     assert_eq!(session.chapter(), 2);
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("sand."));
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("."));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("sand."));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("."));
     session.press("gg");
     assert_eq!(session.chapter(), 0);
     assert_eq!(session.first_line(), "The Harbour");
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("T"));
     session.press("]]");
     assert_eq!(session.chapter(), 1);
     assert_eq!(session.first_line(), "The Crossing");
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("T"));
     session.press("[[");
     assert_eq!(session.chapter(), 0);
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("T"));
     session.press("3]]");
     assert_eq!(session.chapter(), 2);
     assert_eq!(session.first_line(), "The Island");
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("T"));
 }
 
 #[test]
-fn a_count_before_gg_or_capital_g_does_nothing_in_visual_mode() {
+fn count_before_gg_or_capital_g_does_nothing() {
     let mut session = TestSession::open();
     session.press("vw");
     let cursor = session.view().cursor;
@@ -316,7 +303,7 @@ fn a_count_before_gg_or_capital_g_does_nothing_in_visual_mode() {
 }
 
 #[test]
-fn a_count_before_a_percent_sign_moves_the_cursor_to_that_percent_of_the_book() {
+fn count_before_percent_sign_moves_cursor_to_that_book_percent() {
     let mut in_normal_mode = TestSession::open();
     in_normal_mode.press("50%");
     let mut session = TestSession::open();
@@ -330,7 +317,7 @@ fn a_count_before_a_percent_sign_moves_the_cursor_to_that_percent_of_the_book() 
 }
 
 #[test]
-fn v_capital_g_and_y_copy_everything_to_the_last_character_of_the_book() {
+fn v_capital_g_and_y_copy_everything_to_book_last_character() {
     let mut session = TestSession::open();
     session.press("]]vvG");
     let copied = session.copy().unwrap();
@@ -345,7 +332,7 @@ fn v_capital_g_and_y_copy_everything_to_the_last_character_of_the_book() {
 }
 
 #[test]
-fn a_far_motion_of_visual_mode_is_a_jump_that_ctrl_o_goes_back_from_after_escape() {
+fn far_motion_is_jump_that_ctrl_o_goes_back_from_after_escape() {
     let mut session = TestSession::open();
     session.press("j");
     let page_left = session.lines();
@@ -353,7 +340,7 @@ fn a_far_motion_of_visual_mode_is_a_jump_that_ctrl_o_goes_back_from_after_escape
     session.press_key(Key::Escape);
     session.press_control('o');
     assert_eq!(session.lines(), page_left);
-    assert_eq!(session.word_under_the_cursor(), None);
+    assert_eq!(session.word_under_cursor(), None);
 }
 
 fn half_rows_on_page(session: &mut TestSession) -> usize {
@@ -369,7 +356,7 @@ fn half_rows_on_page(session: &mut TestSession) -> usize {
 }
 
 #[test]
-fn ctrl_d_and_ctrl_u_move_the_cursor_by_half_the_lines_of_a_page() {
+fn ctrl_d_and_ctrl_u_move_cursor_by_half_rows_on_page() {
     let mut session = TestSession::open();
     let half = half_rows_on_page(&mut session);
     assert!(half > 1);
@@ -377,10 +364,7 @@ fn ctrl_d_and_ctrl_u_move_the_cursor_by_half_the_lines_of_a_page() {
     let mut is_where_lines_take_it = |session: &mut TestSession, lines: &str| {
         by_lines.press(lines);
         assert_eq!(session.view().cursor, by_lines.view().cursor);
-        assert_eq!(
-            session.selected_on_the_page(),
-            by_lines.selected_on_the_page()
-        );
+        assert_eq!(session.selected_on_page(), by_lines.selected_on_page());
         assert_eq!(session.lines(), by_lines.lines());
     };
     session.press("vv");
@@ -394,16 +378,16 @@ fn ctrl_d_and_ctrl_u_move_the_cursor_by_half_the_lines_of_a_page() {
 }
 
 #[test]
-fn ctrl_d_past_the_end_of_a_chapter_stops_on_its_first_line_and_is_no_jump() {
+fn ctrl_d_past_chapter_end_stops_on_next_chapter_first_line_and_is_no_jump() {
     let mut session = TestSession::open();
     session.press("v99");
     session.press_control('d');
     assert_eq!(session.chapter(), 1);
     assert_eq!(session.first_line(), "The Crossing");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("The"));
     session.press_control('u');
     assert_eq!(session.chapter(), 0);
-    assert_ne!(session.word_under_the_cursor(), None);
+    assert_ne!(session.word_under_cursor(), None);
     session.press_control('d');
     session.press_key(Key::Escape);
     session.press_control('o');
@@ -411,21 +395,21 @@ fn ctrl_d_past_the_end_of_a_chapter_stops_on_its_first_line_and_is_no_jump() {
 }
 
 #[test]
-fn the_wheel_in_visual_mode_turns_a_page_and_puts_the_cursor_on_its_first_character() {
+fn wheel_turns_page_and_puts_cursor_on_its_first_character() {
     let mut session = TestSession::open();
     session.press("vwv");
-    session.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    session.turn_wheel(WheelDirection::TowardsUser, HeldKey::None);
     assert_eq!(
         session.first_line(),
         "again, though everyone had an opinion."
     );
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("a"));
-    assert_eq!(session.selected_on_the_page().as_deref(), Some("a"));
-    session.turn_the_wheel(WheelDirection::AwayFromTheUser, KeyHeldWithTheWheel::None);
+    assert_eq!(session.character_under_cursor().as_deref(), Some("a"));
+    assert_eq!(session.selected_on_page().as_deref(), Some("a"));
+    session.turn_wheel(WheelDirection::AwayFromUser, HeldKey::None);
     assert_eq!(session.first_line(), "The Harbour");
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
-    assert_eq!(session.selected_on_the_page().as_deref(), Some("The H"));
-    session.turn_the_wheel(WheelDirection::TowardsTheUser, KeyHeldWithTheWheel::None);
+    assert_eq!(session.character_under_cursor().as_deref(), Some("T"));
+    assert_eq!(session.selected_on_page().as_deref(), Some("The H"));
+    session.turn_wheel(WheelDirection::TowardsUser, HeldKey::None);
     session.press_key(Key::Escape);
     session.press_control('o');
     assert_eq!(
@@ -435,15 +419,15 @@ fn the_wheel_in_visual_mode_turns_a_page_and_puts_the_cursor_on_its_first_charac
 }
 
 #[test]
-fn the_look_keys_and_the_wheel_with_control_keep_the_cursor_and_the_selection() {
+fn look_keys_and_wheel_with_control_keep_cursor_and_selection() {
     let mut session = TestSession::open();
     session.press("vwv2w");
     let cursor = session.view().cursor;
-    let selected = session.selected_on_the_page();
+    let selected = session.selected_on_page();
     assert_eq!(selected.as_deref(), Some("Harbour Paragraph 1"));
     let keeps_them = |session: &TestSession| {
         assert_eq!(session.view().cursor, cursor);
-        assert_eq!(session.selected_on_the_page(), selected);
+        assert_eq!(session.selected_on_page(), selected);
     };
     session.press("+");
     assert_eq!(session.text_size(), Pixels(20.0));
@@ -467,10 +451,7 @@ fn the_look_keys_and_the_wheel_with_control_keep_the_cursor_and_the_selection() 
         Some(boxes::View::Position(_))
     ));
     keeps_them(&session);
-    session.turn_the_wheel(
-        WheelDirection::AwayFromTheUser,
-        KeyHeldWithTheWheel::Control,
-    );
+    session.turn_wheel(WheelDirection::AwayFromUser, HeldKey::Control);
     assert_eq!(session.text_size(), Pixels(20.0));
     keeps_them(&session);
 }
@@ -480,7 +461,7 @@ const WINDOW_TALL_ENOUGH_FOR_EVERY_KEY: WindowSize = WindowSize {
     height: Pixels(1400.0),
 };
 
-fn rows_of_the_keys_box(session: &TestSession) -> Vec<String> {
+fn keys_box_rows(session: &TestSession) -> Vec<String> {
     let Some(boxes::View::Keys(keys_box)) = session.view().shown_box else {
         return Vec::new();
     };
@@ -488,28 +469,25 @@ fn rows_of_the_keys_box(session: &TestSession) -> Vec<String> {
         .shown_rows
         .iter()
         .map(|row| match row {
-            KeysBoxRow::GroupName(name) => name.to_string(),
-            KeysBoxRow::Keys {
-                keys,
-                what_the_keys_do,
-            } => {
+            keys_box::Row::GroupName(name) => name.to_string(),
+            keys_box::Row::Keys { keys, effect } => {
                 let squares: Vec<&str> = keys
                     .iter()
-                    .map(|keys_of_a_binding| keys_of_a_binding.in_the_square.as_str())
+                    .map(|binding_keys| binding_keys.square_text.as_str())
                     .collect();
-                format!("  {}: {what_the_keys_do}", squares.join(" "))
+                format!("  {}: {effect}", squares.join(" "))
             }
         })
         .collect()
 }
 
 #[test]
-fn the_keys_box_of_visual_mode_lists_the_new_keys_in_their_groups() {
+fn keys_box_lists_new_keys_in_their_groups() {
     let mut session = TestSession::open();
     session.send(Event::Resized(WINDOW_TALL_ENOUGH_FOR_EVERY_KEY));
     session.press("v?");
     assert_eq!(
-        rows_of_the_keys_box(&session),
+        keys_box_rows(&session),
         [
             "Cursor",
             "  h l: character",
@@ -539,27 +517,27 @@ fn the_keys_box_of_visual_mode_lists_the_new_keys_in_their_groups() {
 }
 
 #[test]
-fn a_search_in_visual_mode_moves_the_cursor_and_stretches_the_selection() {
+fn search_moves_cursor_and_stretches_selection() {
     let mut session = TestSession::open();
     session.press("vv");
     session.search("coil");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("coil"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("coil"));
     assert_eq!(
-        session.selected_on_the_page().as_deref(),
+        session.selected_on_page().as_deref(),
         Some("The Harbour Paragraph 1 of the harbour. A boy sat on a c")
     );
     session.press("n");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("coil"));
-    assert!(session.selected_on_the_page().unwrap().len() > 500);
+    assert_eq!(session.word_under_cursor().as_deref(), Some("coil"));
+    assert!(session.selected_on_page().unwrap().len() > 500);
     session.press("N");
     assert_eq!(
-        session.selected_on_the_page().as_deref(),
+        session.selected_on_page().as_deref(),
         Some("The Harbour Paragraph 1 of the harbour. A boy sat on a c")
     );
 }
 
 #[test]
-fn the_cursor_keeps_its_character_when_the_window_changes() {
+fn cursor_keeps_its_character_when_window_changes() {
     let mut session = TestSession::open();
     session.press("v30j");
     let cursor_before = session.view().cursor;
@@ -568,7 +546,7 @@ fn the_cursor_keeps_its_character_when_the_window_changes() {
         height: Pixels(300.0),
     }));
     assert_eq!(session.view().cursor, cursor_before);
-    assert_ne!(session.word_under_the_cursor(), None);
+    assert_ne!(session.word_under_cursor(), None);
 }
 
 #[test]
@@ -588,30 +566,30 @@ fn text_copied_after_new_window_size_is_whole_selection() {
 }
 
 #[test]
-fn a_motion_of_visual_mode_passes_over_empty_chapters_and_stays_in_the_book() {
-    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+fn motion_passes_over_empty_chapters_and_stays_in_book() {
+    let mut session = TestSession::open_book(BOOK_WITH_EMPTY_CHAPTERS);
     session.press("vk");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("The"));
     assert_eq!(session.first_line(), "The Harbour");
     session.press("999j");
     assert_eq!(session.first_line(), "The Crossing");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("The"));
     session.press("h");
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("."));
+    assert_eq!(session.chapter(), HARBOUR_AFTER_EMPTY_CHAPTER);
+    assert_eq!(session.character_under_cursor().as_deref(), Some("."));
     session.press_key(Key::Escape);
     session.press("Gv999j");
     let last_page = session.lines();
-    let last_word = session.word_under_the_cursor();
+    let last_word = session.word_under_cursor();
     assert_ne!(last_word, None);
     session.press("999j");
     assert_eq!(session.lines(), last_page);
-    assert_eq!(session.word_under_the_cursor(), last_word);
+    assert_eq!(session.word_under_cursor(), last_word);
 }
 
 #[test]
-fn gg_and_capital_g_of_visual_mode_land_on_the_ends_of_the_text_that_shows() {
-    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+fn gg_and_capital_g_land_on_shown_text_ends() {
+    let mut session = TestSession::open_book(BOOK_WITH_EMPTY_CHAPTERS);
     session.press("G");
     let last_page = session.lines();
     session.press("ggvG");
@@ -621,7 +599,7 @@ fn gg_and_capital_g_of_visual_mode_land_on_the_ends_of_the_text_that_shows() {
     session.press("l");
     assert_eq!(session.view().cursor, cursor);
     session.press("gg");
-    assert_eq!(session.chapter(), CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE);
+    assert_eq!(session.chapter(), HARBOUR_AFTER_EMPTY_CHAPTER);
     assert_eq!(session.first_line(), "The Harbour");
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("T"));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("T"));
 }

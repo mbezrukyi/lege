@@ -46,27 +46,27 @@ fn a_motion_stops_at_the_ends_of_the_list() {
     assert_eq!(list_box.selected(), 0);
     list_box.move_by(Motion::Down, Some(99), ROWS);
     assert_eq!(list_box.selected(), 19);
-    list_box.move_by(Motion::ToTheFirstRow, None, ROWS);
+    list_box.move_by(Motion::ToFirstRow, None, ROWS);
     assert_eq!(list_box.selected(), 0);
-    list_box.move_by(Motion::ToTheLastRow, None, ROWS);
+    list_box.move_by(Motion::ToLastRow, None, ROWS);
     assert_eq!(list_box.selected(), 19);
 }
 
 #[test]
 fn half_a_box_moves_the_selection_by_half_the_rows_that_fit() {
     let mut list_box = ListBox::open_on(0, ROWS);
-    list_box.move_by(Motion::HalfABoxDown, None, ROWS);
+    list_box.move_by(Motion::HalfBoxDown, None, ROWS);
     assert_eq!(list_box.selected(), 3);
-    list_box.move_by(Motion::HalfABoxDown, Some(2), ROWS);
+    list_box.move_by(Motion::HalfBoxDown, Some(2), ROWS);
     assert_eq!(list_box.selected(), 9);
-    list_box.move_by(Motion::HalfABoxUp, None, ROWS);
+    list_box.move_by(Motion::HalfBoxUp, None, ROWS);
     assert_eq!(list_box.selected(), 6);
 }
 
 #[test]
 fn a_count_before_the_first_or_the_last_row_does_nothing() {
     let mut list_box = ListBox::open_on(4, ROWS);
-    list_box.move_by(Motion::ToTheLastRow, Some(3), ROWS);
+    list_box.move_by(Motion::ToLastRow, Some(3), ROWS);
     assert_eq!(list_box.selected(), 4);
 }
 

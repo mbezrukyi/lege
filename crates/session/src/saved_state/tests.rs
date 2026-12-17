@@ -11,7 +11,7 @@ use super::{Cause, Current, CurrentBook, ForAllBooks, SavedBook, SavedState, WAI
 use crate::mark::{MarkLetter, Marks};
 use crate::percent::Percent;
 use crate::test_session::{TestSession, test_book, test_folder, time_of_the_test};
-use crate::{Event, Theme, Time, ViewChange};
+use crate::{Event, Theme, Time, view};
 
 const TITLE: &str = "The Harbour";
 const SAVED_CHAPTER: ChapterIndex = ChapterIndex(2);
@@ -477,7 +477,7 @@ fn the_place_survives_a_restart() {
 #[test]
 fn the_place_in_a_later_chapter_survives_a_restart() {
     let mut session = TestSession::open();
-    session.turn_to_the_page_that_starts_with("The Crossing");
+    session.turn_to_page_starting_with("The Crossing");
     session.press("j");
     let page_in_second_chapter = session.first_line();
     session.send(Event::CloseRequested);
@@ -550,5 +550,5 @@ fn a_wake_that_writes_the_saved_state_changes_nothing_to_draw() {
     let response = session
         .wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE)
         .expect("the saved state is not due");
-    assert_eq!(response.view_change, ViewChange::Unchanged);
+    assert_eq!(response.view_change, view::Change::Unchanged);
 }

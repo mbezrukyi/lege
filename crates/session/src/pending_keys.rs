@@ -1,5 +1,5 @@
 use crate::Key;
-use crate::command::KEY_BEFORE_THE_MARK_TO_JUMP_TO;
+use crate::command::KEY_BEFORE_MARK_TO_JUMP_TO;
 use crate::keys_box::name_of;
 
 const MOST_COUNT_DIGITS: usize = 5;
@@ -84,7 +84,7 @@ impl PendingKeys {
     }
 
     pub(crate) fn is_awaiting_mark_to_jump_to(&self) -> bool {
-        self.keys == [KEY_BEFORE_THE_MARK_TO_JUMP_TO]
+        self.keys == [KEY_BEFORE_MARK_TO_JUMP_TO]
     }
 
     fn takes_as_count_digit(&mut self, key: Key) -> bool {

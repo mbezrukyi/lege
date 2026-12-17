@@ -14,7 +14,7 @@ use crate::moving::AskedPage;
 use crate::saved_state::{CurrentBook, SavedBook, SavedState};
 use crate::search::{MarkedMatches, Search};
 use crate::visual_mode::VisualMode;
-use crate::{RequestsToTheWindow, Session};
+use crate::{Session, WindowRequests};
 
 const WORDS_FOR_NO_SUCH_FILE: &str = "no such file";
 const WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB: &str = "lege opens only EPUB books";
@@ -135,13 +135,13 @@ impl OpenBook {
         ChapterLengths(self.laid_out_book.chapter_lengths())
     }
 
-    pub(crate) fn pages_of_the_shown_chapter(&self) -> Option<Arc<[Page]>> {
+    pub(crate) fn shown_chapter_pages(&self) -> Option<Arc<[Page]>> {
         self.laid_out_book
             .pages_of(self.shown.as_ref()?.chapter)
             .ok()
     }
 
-    pub(crate) fn show_the_page_of_the_chapter_starting_at(&mut self, start: CharacterCount) {
+    pub(crate) fn show_page_starting_at(&mut self, start: CharacterCount) {
         let Some(shown) = self
             .shown
             .as_ref()
@@ -155,16 +155,16 @@ impl OpenBook {
         };
         if let Ok(page) = self.laid_out_book.page_holding(start_of_the_page) {
             self.shown = Some(page);
-            self.rest_on_the_shown_page();
+            self.rest_on_shown_page();
         }
     }
 
-    pub(crate) fn rest_the_cursor_of(&mut self, visual_mode: &mut VisualMode) {
-        let (Some(shown), Some(pages)) = (&self.shown, self.pages_of_the_shown_chapter()) else {
+    pub(crate) fn rest_cursor_of(&mut self, visual_mode: &mut VisualMode) {
+        let (Some(shown), Some(pages)) = (&self.shown, self.shown_chapter_pages()) else {
             return;
         };
         if let Some(start_of_the_page) = visual_mode.rest_on(shown, &pages) {
-            self.show_the_page_of_the_chapter_starting_at(start_of_the_page);
+            self.show_page_starting_at(start_of_the_page);
         }
     }
 
@@ -175,14 +175,14 @@ impl OpenBook {
         }
     }
 
-    pub(crate) fn rest_on_the_shown_page(&mut self) {
+    pub(crate) fn rest_on_shown_page(&mut self) {
         let Some(shown) = &self.shown else {
             return;
         };
         self.place = shown.start();
     }
 
-    pub(crate) fn end_of_the_shown_page(&self) -> Place {
+    pub(crate) fn shown_page_end(&self) -> Place {
         let Some(shown) = self.shown.as_ref().filter(|shown| {
             shown.chapter == self.place.chapter
                 && shown
@@ -203,10 +203,7 @@ impl OpenBook {
             found: &self.saved_book,
             place: self.place,
             marks: &self.marks,
-            count_percent: Box::new(|| {
-                self.chapter_lengths()
-                    .percent_at(self.end_of_the_shown_page())
-            }),
+            count_percent: Box::new(|| self.chapter_lengths().percent_at(self.shown_page_end())),
         })
     }
 }
@@ -220,7 +217,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn start_with_the_last_book(&mut self) {
+    pub(crate) fn start_with_last_book(&mut self) {
         let Some(last_book) = self.saved_state.last_book() else {
             return;
         };
@@ -262,23 +259,23 @@ impl Session {
         }
     }
 
-    pub(crate) fn open_from_a_box(
+    pub(crate) fn open_from_box(
         &mut self,
         path: &Path,
         moved_book_whose_place_it_takes: Option<SavedBook>,
-    ) -> Result<RequestsToTheWindow, &'static str> {
+    ) -> Result<WindowRequests, &'static str> {
         match self.open(path, moved_book_whose_place_it_takes) {
             Opening::Book(new_book) => self.show_in_place_of_open_book(*new_book)?,
             Opening::Folder(_) => return Err(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB),
             Opening::Failure(reason) => return Err(reason),
         }
-        Ok(RequestsToTheWindow::default())
+        Ok(WindowRequests::default())
     }
 
-    pub(crate) fn open_the_typed_path(
+    pub(crate) fn open_typed_path(
         &mut self,
         typed_path: &str,
-    ) -> Result<RequestsToTheWindow, &'static str> {
+    ) -> Result<WindowRequests, &'static str> {
         let path = match typed_path.strip_prefix(START_OF_A_PATH_IN_THE_HOME_FOLDER) {
             Some(inside_the_home_folder) => std::env::var_os(VARIABLE_OF_THE_HOME_FOLDER)
                 .map_or(PathBuf::from(typed_path), |home_folder| {
@@ -291,7 +288,7 @@ impl Session {
             Opening::Folder(folder) => self.boxes.open_file_picker(&folder),
             Opening::Failure(reason) => return Err(reason),
         }
-        Ok(RequestsToTheWindow::default())
+        Ok(WindowRequests::default())
     }
 
     fn open(&mut self, path: &Path, moved_book_whose_place_it_takes: Option<SavedBook>) -> Opening {
@@ -318,7 +315,7 @@ impl Session {
         self.link_labels = None;
         self.visual_mode = None;
         if let Some(first_page) = first_page {
-            self.show(first_page, AskedPage::OfThePlace);
+            self.show(first_page, AskedPage::AtPlace);
         }
         Ok(())
     }

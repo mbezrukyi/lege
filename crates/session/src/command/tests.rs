@@ -4,7 +4,7 @@ use crate::test_session::{TestSession, WINDOW, test_folder};
 use crate::{Event, Key, Start, Theme};
 
 #[test]
-fn q_and_a_closed_window_ask_to_quit() {
+fn q_and_closed_window_ask_to_quit() {
     let mut session = TestSession::open();
     assert!(!session.send(Event::Key(Key::Character('j'))).should_quit);
     assert!(session.send(Event::Key(Key::Character('q'))).should_quit);
@@ -12,7 +12,7 @@ fn q_and_a_closed_window_ask_to_quit() {
 }
 
 #[test]
-fn the_theme_switches_in_the_empty_window_and_q_quits_and_saves_it() {
+fn theme_switches_in_empty_window_and_q_quits_and_saves_it() {
     let data_folder = test_folder::empty();
     let mut session = TestSession::start(Start::LastBook, &data_folder);
     session.send(Event::Resized(WINDOW));
@@ -25,7 +25,7 @@ fn the_theme_switches_in_the_empty_window_and_q_quits_and_saves_it() {
 }
 
 #[test]
-fn the_names_of_the_commands_are_in_alphabetical_order() {
+fn command_names_are_in_alphabetical_order() {
     let names: Vec<&str> = crate::command::COMMANDS_IN_ALPHABETICAL_ORDER
         .iter()
         .map(|named| named.name)
@@ -62,7 +62,7 @@ fn every_command_runs_by_its_one_name() {
 }
 
 #[test]
-fn delmarks_deletes_the_marks_it_names() {
+fn delmarks_deletes_marks_it_names() {
     let mut session = TestSession::open();
     session.press("mambmcmd");
     assert_eq!(session.marks(), "abcd");
@@ -76,7 +76,7 @@ fn delmarks_deletes_the_marks_it_names() {
 }
 
 #[test]
-fn the_commands_that_move_through_the_book_run_by_their_names() {
+fn commands_that_move_through_book_run_by_their_names() {
     let mut session = TestSession::open();
     session.run("next-chapter");
     assert_eq!(session.first_line(), "The Crossing");
@@ -100,7 +100,7 @@ fn the_commands_that_move_through_the_book_run_by_their_names() {
 }
 
 #[test]
-fn a_wrong_argument_of_a_command_is_an_error_that_keeps_the_typed_text() {
+fn wrong_command_argument_is_error_that_keeps_typed_text() {
     let mut session = TestSession::open();
     for (command, error) in [
         (
@@ -136,7 +136,7 @@ fn a_wrong_argument_of_a_command_is_an_error_that_keeps_the_typed_text() {
 }
 
 #[test]
-fn capital_f_and_the_fullscreen_command_ask_to_toggle_fullscreen() {
+fn capital_f_and_fullscreen_command_ask_to_toggle_fullscreen() {
     let mut session = TestSession::open();
     assert!(
         !session

@@ -9,11 +9,11 @@ pub(crate) enum Motion {
     NextCharacter,
     NextWord,
     PreviousWord,
-    EndOfWord,
+    WordEnd,
     NextLine,
     PreviousLine,
-    StartOfLine,
-    EndOfLine,
+    LineStart,
+    LineEnd,
     NextParagraph,
     PreviousParagraph,
 }
@@ -21,24 +21,24 @@ pub(crate) enum Motion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CursorToLandOn {
     FirstCharacter,
-    FirstCharacterOfTheShownPage,
+    FirstShownCharacter,
     LastCharacter,
-    StartOfTheLastWord,
-    StartOfTheLastLine,
-    StartOfTheLastParagraph,
+    LastWordStart,
+    LastLineStart,
+    LastParagraphStart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CursorOnAPage {
+pub(crate) struct PageCursor {
     pub(crate) character: CharacterCount,
-    pub(crate) start_of_its_page: CharacterCount,
+    pub(crate) page_start: CharacterCount,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Moved {
-    To(CursorOnAPage),
-    PastTheEndOfTheChapter,
-    BeforeTheStartOfTheChapter,
+    To(PageCursor),
+    PastChapterEnd,
+    BeforeChapterStart,
 }
 
 struct ShownWord {
@@ -49,7 +49,7 @@ struct ShownWord {
 }
 
 struct ShownLine {
-    start_of_its_page: CharacterCount,
+    page_start: CharacterCount,
     words: Range<usize>,
     starts_block: bool,
 }
@@ -68,18 +68,18 @@ struct Cursor {
 const MIDDLE_OF_A_CHARACTER: f32 = 0.5;
 
 impl Motion {
-    pub(crate) fn cursor_to_land_on_in_the_previous_chapter(self) -> CursorToLandOn {
+    pub(crate) fn cursor_to_land_on_in_previous_chapter(self) -> CursorToLandOn {
         match self {
-            Motion::PreviousWord => CursorToLandOn::StartOfTheLastWord,
-            Motion::PreviousLine => CursorToLandOn::StartOfTheLastLine,
-            Motion::PreviousParagraph => CursorToLandOn::StartOfTheLastParagraph,
+            Motion::PreviousWord => CursorToLandOn::LastWordStart,
+            Motion::PreviousLine => CursorToLandOn::LastLineStart,
+            Motion::PreviousParagraph => CursorToLandOn::LastParagraphStart,
             Motion::PreviousCharacter
             | Motion::NextCharacter
             | Motion::NextWord
-            | Motion::EndOfWord
+            | Motion::WordEnd
             | Motion::NextLine
-            | Motion::StartOfLine
-            | Motion::EndOfLine
+            | Motion::LineStart
+            | Motion::LineEnd
             | Motion::NextParagraph => CursorToLandOn::LastCharacter,
         }
     }
@@ -88,20 +88,20 @@ impl Motion {
         match self {
             Motion::NextCharacter
             | Motion::NextWord
-            | Motion::EndOfWord
+            | Motion::WordEnd
             | Motion::NextLine
-            | Motion::EndOfLine
+            | Motion::LineEnd
             | Motion::NextParagraph => true,
             Motion::PreviousCharacter
             | Motion::PreviousWord
             | Motion::PreviousLine
-            | Motion::StartOfLine
+            | Motion::LineStart
             | Motion::PreviousParagraph => false,
         }
     }
 
     fn is_repeated_by_a_count(self) -> bool {
-        !matches!(self, Motion::StartOfLine | Motion::EndOfLine)
+        !matches!(self, Motion::LineStart | Motion::LineEnd)
     }
 }
 
@@ -136,7 +136,7 @@ impl ShownText {
                 let first_word = text.words.len();
                 text.words.extend(words);
                 text.lines.push(ShownLine {
-                    start_of_its_page: page.start,
+                    page_start: page.start,
                     words: first_word..text.words.len(),
                     starts_block: does_a_block_start,
                 });
@@ -146,7 +146,7 @@ impl ShownText {
         text
     }
 
-    pub(crate) fn at_or_after(&self, character: CharacterCount) -> Option<CursorOnAPage> {
+    pub(crate) fn at_or_after(&self, character: CharacterCount) -> Option<PageCursor> {
         let cursor = self
             .word_holding(character)
             .map(|word| Cursor {
@@ -168,31 +168,26 @@ impl ShownText {
         Some(self.on_its_page(cursor))
     }
 
-    pub(crate) fn first_on_the_page_starting_at(
-        &self,
-        start_of_the_page: CharacterCount,
-    ) -> Option<CursorOnAPage> {
-        Some(self.on_its_page(self.first_of_the_page_starting_at(start_of_the_page)?))
+    pub(crate) fn first_on_page(&self, page_start: CharacterCount) -> Option<PageCursor> {
+        Some(self.on_its_page(self.first_of_the_page_starting_at(page_start)?))
     }
 
     pub(crate) fn landing(
         &self,
         on: CursorToLandOn,
-        start_of_the_shown_page: CharacterCount,
-    ) -> Option<CursorOnAPage> {
+        shown_page_start: CharacterCount,
+    ) -> Option<PageCursor> {
         let last_word = self.words.len().checked_sub(1)?;
         let last_line = self.lines.len().checked_sub(1)?;
         let cursor = match on {
             CursorToLandOn::FirstCharacter => self.start_of(0),
-            CursorToLandOn::FirstCharacterOfTheShownPage => {
-                self.first_of_the_page_starting_at(start_of_the_shown_page)?
+            CursorToLandOn::FirstShownCharacter => {
+                self.first_of_the_page_starting_at(shown_page_start)?
             }
             CursorToLandOn::LastCharacter => self.end_of(last_word),
-            CursorToLandOn::StartOfTheLastWord => {
-                self.start_of(self.first_piece_of_the_word(last_word))
-            }
-            CursorToLandOn::StartOfTheLastLine => self.start_of(self.lines[last_line].words.start),
-            CursorToLandOn::StartOfTheLastParagraph => self.start_of(
+            CursorToLandOn::LastWordStart => self.start_of(self.first_piece_of_the_word(last_word)),
+            CursorToLandOn::LastLineStart => self.start_of(self.lines[last_line].words.start),
+            CursorToLandOn::LastParagraphStart => self.start_of(
                 self.lines[self.first_line_of_the_block(last_line)]
                     .words
                     .start,
@@ -221,9 +216,9 @@ impl ShownText {
 
     pub(crate) fn moved(&self, from: CharacterCount, motion: Motion, repeats: usize) -> Moved {
         let past_the_chapter = if motion.goes_forward() {
-            Moved::PastTheEndOfTheChapter
+            Moved::PastChapterEnd
         } else {
-            Moved::BeforeTheStartOfTheChapter
+            Moved::BeforeChapterStart
         };
         let Some(word) = self.word_holding(from) else {
             return past_the_chapter;
@@ -282,7 +277,7 @@ impl ShownText {
                 let last_piece_of_the_word_before = first_piece.checked_sub(1)?;
                 Some(self.start_of(self.first_piece_of_the_word(last_piece_of_the_word_before)))
             }
-            Motion::EndOfWord => {
+            Motion::WordEnd => {
                 let end = self.end_of(self.last_piece_of_the_word(cursor.word));
                 if cursor.character < end.character {
                     return Some(end);
@@ -298,8 +293,8 @@ impl ShownText {
             Motion::PreviousLine => line
                 .checked_sub(1)
                 .map(|line_above| self.nearest_on_the_line(line_above, self.middle_of(cursor))),
-            Motion::StartOfLine => Some(self.start_of(self.lines[line].words.start)),
-            Motion::EndOfLine => Some(self.end_of(self.lines[line].words.end - 1)),
+            Motion::LineStart => Some(self.start_of(self.lines[line].words.start)),
+            Motion::LineEnd => Some(self.end_of(self.lines[line].words.end - 1)),
             Motion::NextParagraph => (line + 1..self.lines.len())
                 .find(|later_line| self.lines[*later_line].starts_block)
                 .map(|first_line| self.start_of(self.lines[first_line].words.start)),
@@ -320,7 +315,7 @@ impl ShownText {
         let line = self
             .lines
             .iter()
-            .find(|line| line.start_of_its_page == start_of_the_page)?;
+            .find(|line| line.page_start == start_of_the_page)?;
         Some(self.start_of(line.words.start))
     }
 
@@ -344,10 +339,10 @@ impl ShownText {
         }
     }
 
-    fn on_its_page(&self, cursor: Cursor) -> CursorOnAPage {
-        CursorOnAPage {
+    fn on_its_page(&self, cursor: Cursor) -> PageCursor {
+        PageCursor {
             character: CharacterCount(cursor.character),
-            start_of_its_page: self.lines[self.words[cursor.word].line].start_of_its_page,
+            page_start: self.lines[self.words[cursor.word].line].page_start,
         }
     }
 

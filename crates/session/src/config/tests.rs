@@ -1,8 +1,7 @@
 use layout::{CharacterWidths, LineHeights, Pixels};
 
 use super::{
-    Colour, Config, FontFamiliesOfTheSystem, FontFamily, ReadConfig, Settings, default_config_file,
-    read,
+    Colour, Config, FontFamily, ReadConfig, Settings, SystemFontFamilies, default_config_file, read,
 };
 use crate::test_session::{
     TestSession, config_folder_of, test_book, test_folder, time_of_the_test, write_config_file,
@@ -43,7 +42,7 @@ book_icon = "#2f6ea8"
 "##;
 
 fn read_with_no_font_of_the_system(text: &str) -> ReadConfig {
-    read(text, &FontFamiliesOfTheSystem::default())
+    read(text, &SystemFontFamilies::default())
 }
 
 fn settings_of(text: &str) -> Settings {
@@ -260,7 +259,7 @@ fn a_font_must_be_a_name_that_the_system_has() {
         first_mistake_of("reading_font = 12\n"),
         "config.toml line 1: reading_font must be the name of a font"
     );
-    let known = FontFamiliesOfTheSystem(vec!["Charter".to_string()]);
+    let known = SystemFontFamilies(vec!["Charter".to_string()]);
     let read_config = read(
         "reading_font = \"Charter\"\ninterface_font = \"Charte\"\n",
         &known,
@@ -292,7 +291,7 @@ fn a_file_that_is_not_toml_gives_every_default_and_names_the_line() {
 fn reload_reads_file_again_with_same_folder_and_fonts() {
     let data_folder = test_folder::empty();
     let folder = config_folder_of(&data_folder);
-    let font_families = FontFamiliesOfTheSystem(vec!["Charter".to_string()]);
+    let font_families = SystemFontFamilies(vec!["Charter".to_string()]);
     let (mut config, mistake) = Config::read_in(&folder, font_families);
     assert_eq!(mistake, None);
     assert_eq!(*config.settings(), Settings::default());

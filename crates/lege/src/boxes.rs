@@ -1,9 +1,10 @@
 use gpui::{Div, Hsla, ParentElement, SharedString, Styled, div, px, rems};
-use session::{
-    BookStrip, ContentsRow, FilePickerBox, FileRow, KeysBox, KeysBoxRow, KeysOfABinding,
-    KindOfFile, Narrowing, PositionBox, RecentBookRow, RecentBooksBox, StateMark, TableOfContents,
-    boxes,
-};
+use session::contents_box::{ContentsRow, TableOfContents};
+use session::file_picker::{FilePickerBox, FileRow, KindOfFile};
+use session::keys_box::BindingKeys;
+use session::narrowed_rows::Narrowing;
+use session::recent_books::{RecentBookRow, RecentBooksBox, StateMark};
+use session::{BookStrip, KeysBox, PositionBox, boxes, keys_box};
 
 use crate::icons::{ColoursOfAnIcon, Icon, drawn};
 use crate::reader_window::{height_of_a_row, text_cursor};
@@ -232,7 +233,7 @@ fn parts_of_the_file_picker(file_picker: &FilePickerBox, colours: &Colours) -> V
     parts
 }
 
-fn square_of_a_key(keys: &KeysOfABinding, colours: &Colours) -> Div {
+fn square_of_a_key(keys: &BindingKeys, colours: &Colours) -> Div {
     div()
         .flex()
         .flex_none()
@@ -244,34 +245,28 @@ fn square_of_a_key(keys: &KeysOfABinding, colours: &Colours) -> Div {
         .border_1()
         .border_color(colours.hairline)
         .text_size(rems(TEXT_SIZE_OF_A_KEY_IN_INTERFACE_TEXT_SIZES))
-        .child(SharedString::new(keys.in_the_square.as_str()))
+        .child(SharedString::new(keys.square_text.as_str()))
 }
 
-fn row_of_the_keys_box(row: &KeysBoxRow, colours: &Colours) -> Div {
+fn row_of_the_keys_box(row: &keys_box::Row, colours: &Colours) -> Div {
     let row_of_the_box = div()
         .flex()
         .items_center()
         .h(height_of_a_row())
         .px(px(PADDING_AT_THE_SIDES_OF_A_BOX));
     match row {
-        KeysBoxRow::GroupName(name) => row_of_the_box
+        keys_box::Row::GroupName(name) => row_of_the_box
             .text_color(colours.grey_text)
             .child(SharedString::new(*name)),
-        KeysBoxRow::Keys {
-            keys,
-            what_the_keys_do,
-        } => {
-            let squares_and_words = keys.iter().flat_map(|keys_of_a_binding| {
-                let word_for_the_letter = keys_of_a_binding
-                    .is_followed_by_the_letter_of_a_mark
-                    .then(|| {
-                        div()
-                            .flex_none()
-                            .text_color(colours.grey_text)
-                            .child(WORD_FOR_THE_LETTER_OF_A_MARK)
-                    });
-                std::iter::once(square_of_a_key(keys_of_a_binding, colours))
-                    .chain(word_for_the_letter)
+        keys_box::Row::Keys { keys, effect } => {
+            let squares_and_words = keys.iter().flat_map(|binding_keys| {
+                let word_for_the_letter = binding_keys.is_followed_by_mark_letter.then(|| {
+                    div()
+                        .flex_none()
+                        .text_color(colours.grey_text)
+                        .child(WORD_FOR_THE_LETTER_OF_A_MARK)
+                });
+                std::iter::once(square_of_a_key(binding_keys, colours)).chain(word_for_the_letter)
             });
             row_of_the_box
                 .child(
@@ -283,7 +278,7 @@ fn row_of_the_keys_box(row: &KeysBoxRow, colours: &Colours) -> Div {
                         .w(px(WIDTH_OF_THE_KEYS_OF_A_ROW))
                         .children(squares_and_words),
                 )
-                .child(name_of_a_row(what_the_keys_do))
+                .child(name_of_a_row(effect))
         }
     }
 }

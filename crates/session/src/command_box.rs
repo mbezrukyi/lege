@@ -53,7 +53,7 @@ impl CommandBox {
             Key::Backspace if typed_command.has_only_its_sign() => return None,
             Key::Backspace => typed_command.delete_last_character(),
             Key::Character(character) => typed_command.type_character(character),
-            Key::Tab => typed_command.walk_to_the_next_match(),
+            Key::Tab => typed_command.move_to_next_completion(),
             Key::Control(_) => {}
         }
         self.typed_command = Some(typed_command);

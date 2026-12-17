@@ -24,7 +24,7 @@ fn an_empty_jump_list_goes_nowhere() {
     let mut jump_list = JumpList::default();
     assert_eq!(jump_list.go_back(place(5), ONE_STEP), None);
     assert_eq!(jump_list.go_forward(place(5), ONE_STEP), None);
-    assert_eq!(jump_list.place_before_the_last_jump(), None);
+    assert_eq!(jump_list.place_before_last_jump(), None);
 }
 
 #[test]
@@ -115,11 +115,11 @@ fn back_passes_over_the_place_the_user_is_at() {
 fn the_place_before_the_last_jump_follows_every_jump() {
     let mut jump_list = JumpList::default();
     jump_list.leave(place(1));
-    assert_eq!(jump_list.place_before_the_last_jump(), Some(place(1)));
+    assert_eq!(jump_list.place_before_last_jump(), Some(place(1)));
     jump_list.leave(place(2));
-    assert_eq!(jump_list.place_before_the_last_jump(), Some(place(2)));
+    assert_eq!(jump_list.place_before_last_jump(), Some(place(2)));
     jump_list.go_back(place(3), ONE_STEP);
-    assert_eq!(jump_list.place_before_the_last_jump(), Some(place(3)));
+    assert_eq!(jump_list.place_before_last_jump(), Some(place(3)));
     jump_list.go_forward(place(2), ONE_STEP);
-    assert_eq!(jump_list.place_before_the_last_jump(), Some(place(2)));
+    assert_eq!(jump_list.place_before_last_jump(), Some(place(2)));
 }

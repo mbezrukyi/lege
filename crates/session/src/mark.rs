@@ -9,7 +9,7 @@ const LAST_LETTER: char = 'z';
 pub(crate) struct MarkLetter(char);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct SetOfMarkLetters {
+pub(crate) struct MarkLetters {
     bit_of_each_letter: u32,
 }
 
@@ -39,7 +39,7 @@ impl MarkLetter {
     }
 }
 
-impl SetOfMarkLetters {
+impl MarkLetters {
     pub(crate) fn insert(&mut self, letter: MarkLetter) {
         self.bit_of_each_letter |= letter.bit();
     }

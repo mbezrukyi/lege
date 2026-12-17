@@ -10,10 +10,10 @@ pub(crate) struct RowCounts {
 pub(crate) enum Motion {
     Down,
     Up,
-    ToTheFirstRow,
-    ToTheLastRow,
-    HalfABoxDown,
-    HalfABoxUp,
+    ToFirstRow,
+    ToLastRow,
+    HalfBoxDown,
+    HalfBoxUp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,15 +48,15 @@ impl ListBox {
         self.selected = match motion {
             Motion::Down => self.selected.saturating_add(repeats),
             Motion::Up => self.selected.saturating_sub(repeats),
-            Motion::HalfABoxDown => self
+            Motion::HalfBoxDown => self
                 .selected
                 .saturating_add(half_a_box.saturating_mul(repeats)),
-            Motion::HalfABoxUp => self
+            Motion::HalfBoxUp => self
                 .selected
                 .saturating_sub(half_a_box.saturating_mul(repeats)),
-            Motion::ToTheFirstRow | Motion::ToTheLastRow if count.is_some() => self.selected,
-            Motion::ToTheFirstRow => 0,
-            Motion::ToTheLastRow => last_row,
+            Motion::ToFirstRow | Motion::ToLastRow if count.is_some() => self.selected,
+            Motion::ToFirstRow => 0,
+            Motion::ToLastRow => last_row,
         }
         .min(last_row);
         self.keep_the_selection_shown(rows);

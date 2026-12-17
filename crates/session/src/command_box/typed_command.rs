@@ -1,16 +1,16 @@
 use super::Sign;
 use crate::command::{Command, Takes, command_named, names_starting_with};
 
-const SIGN_OF_A_COMMAND: char = ':';
-const SIGN_OF_A_SEARCH: char = '/';
+const COMMAND_SIGN: char = ':';
+const SEARCH_SIGN: char = '/';
 const WORDS_FOR_NO_SUCH_COMMAND: &str = "no such command";
-const WORDS_FOR_A_COMMAND_THAT_TAKES_NO_ARGUMENT: &str = "the command takes no argument";
+const WORDS_FOR_UNEXPECTED_ARGUMENT: &str = "the command takes no argument";
 
 #[derive(Debug)]
 pub(crate) struct TypedCommand {
     sign: Sign,
-    text_after_its_sign: String,
-    presses_of_tab: usize,
+    text_with_sign: String,
+    tab_presses: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,20 +24,20 @@ impl TypedCommand {
     pub(crate) fn new(sign: Sign) -> TypedCommand {
         TypedCommand {
             sign,
-            text_after_its_sign: String::from(match sign {
-                Sign::Command => SIGN_OF_A_COMMAND,
-                Sign::Search => SIGN_OF_A_SEARCH,
+            text_with_sign: String::from(match sign {
+                Sign::Command => COMMAND_SIGN,
+                Sign::Search => SEARCH_SIGN,
             }),
-            presses_of_tab: 0,
+            tab_presses: 0,
         }
     }
 
     pub(crate) fn text(&self) -> &str {
-        &self.text_after_its_sign
+        &self.text_with_sign
     }
 
     pub(crate) fn into_text(self) -> String {
-        self.text_after_its_sign
+        self.text_with_sign
     }
 
     pub(crate) fn has_only_its_sign(&self) -> bool {
@@ -45,23 +45,23 @@ impl TypedCommand {
     }
 
     pub(crate) fn type_character(&mut self, character: char) {
-        self.text_after_its_sign.push(character);
-        self.presses_of_tab = 0;
+        self.text_with_sign.push(character);
+        self.tab_presses = 0;
     }
 
     pub(crate) fn delete_last_character(&mut self) {
         if !self.has_only_its_sign() {
-            self.text_after_its_sign.pop();
+            self.text_with_sign.pop();
         }
-        self.presses_of_tab = 0;
+        self.tab_presses = 0;
     }
 
-    pub(crate) fn walk_to_the_next_match(&mut self) {
-        self.presses_of_tab += 1;
+    pub(crate) fn move_to_next_completion(&mut self) {
+        self.tab_presses += 1;
     }
 
     pub(crate) fn completion(&self) -> &'static str {
-        self.matching_name()
+        self.completed_name()
             .map_or("", |name| &name[self.typed().len()..])
     }
 
@@ -74,7 +74,7 @@ impl TypedCommand {
         }
         let (name, argument) = match self.typed().split_once(char::is_whitespace) {
             Some((name, argument)) => (name, argument.trim()),
-            None => (self.matching_name().unwrap_or(self.typed()), ""),
+            None => (self.completed_name().unwrap_or(self.typed()), ""),
         };
         if name.is_empty() && argument.is_empty() {
             return Meaning::Nothing;
@@ -82,7 +82,7 @@ impl TypedCommand {
         match command_named(name) {
             None => Meaning::Mistake(WORDS_FOR_NO_SUCH_COMMAND),
             Some(Takes::NoArgument(_)) if !argument.is_empty() => {
-                Meaning::Mistake(WORDS_FOR_A_COMMAND_THAT_TAKES_NO_ARGUMENT)
+                Meaning::Mistake(WORDS_FOR_UNEXPECTED_ARGUMENT)
             }
             Some(Takes::NoArgument(command)) => Meaning::Command(command.clone()),
             Some(Takes::Argument(command_with)) => match command_with(argument) {
@@ -93,28 +93,24 @@ impl TypedCommand {
     }
 
     fn typed(&self) -> &str {
-        let sign_length = self
-            .text_after_its_sign
-            .chars()
-            .next()
-            .map_or(0, char::len_utf8);
-        &self.text_after_its_sign[sign_length..]
+        let sign_length = self.text_with_sign.chars().next().map_or(0, char::len_utf8);
+        &self.text_with_sign[sign_length..]
     }
 
-    fn matching_name(&self) -> Option<&'static str> {
+    fn completed_name(&self) -> Option<&'static str> {
         let typed = self.typed();
         if self.sign == Sign::Search || typed.contains(char::is_whitespace) {
             return None;
         }
-        let matches_to_pass = if typed.is_empty() {
-            self.presses_of_tab.checked_sub(1)?
+        let names_to_pass = if typed.is_empty() {
+            self.tab_presses.checked_sub(1)?
         } else {
-            self.presses_of_tab
+            self.tab_presses
         };
-        let match_count = names_starting_with(typed).count();
-        if match_count == 0 {
+        let name_count = names_starting_with(typed).count();
+        if name_count == 0 {
             return None;
         }
-        names_starting_with(typed).nth(matches_to_pass % match_count)
+        names_starting_with(typed).nth(names_to_pass % name_count)
     }
 }

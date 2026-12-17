@@ -1,11 +1,10 @@
 use std::path::PathBuf;
 
 use crate::boxes::Request;
-use crate::command::listed_bindings_of_normal_mode;
+use crate::command::listed_normal_mode_bindings;
 use crate::file_picker::folder_to_start_in;
 use crate::list_box::Motion;
-use crate::visual_mode::listed_bindings_of_visual_mode;
-use crate::{Key, RequestsToTheWindow, Session, boxes, pending_keys};
+use crate::{Key, Session, WindowRequests, boxes, pending_keys, visual_mode};
 
 const NO_RECENT_BOOKS: &str = "there are no recent books";
 const NO_TABLE_OF_CONTENTS: &str = "this book has no table of contents";
@@ -56,22 +55,22 @@ static BINDINGS: [Binding; 11] = [
     },
     Binding {
         keys: &[Key::Character('g'), Key::Character('g')],
-        action: Action::Move(Motion::ToTheFirstRow),
+        action: Action::Move(Motion::ToFirstRow),
         boxes: EVERY_BOX,
     },
     Binding {
         keys: &[Key::Character('G')],
-        action: Action::Move(Motion::ToTheLastRow),
+        action: Action::Move(Motion::ToLastRow),
         boxes: EVERY_BOX,
     },
     Binding {
         keys: &[Key::Control('d')],
-        action: Action::Move(Motion::HalfABoxDown),
+        action: Action::Move(Motion::HalfBoxDown),
         boxes: EVERY_BOX,
     },
     Binding {
         keys: &[Key::Control('u')],
-        action: Action::Move(Motion::HalfABoxUp),
+        action: Action::Move(Motion::HalfBoxUp),
         boxes: EVERY_BOX,
     },
     Binding {
@@ -155,9 +154,9 @@ impl Session {
 
     pub(crate) fn open_keys_box(&mut self) {
         if self.visual_mode.is_some() {
-            self.boxes.open_keys_box(listed_bindings_of_visual_mode());
+            self.boxes.open_keys_box(visual_mode::listed_bindings());
         } else {
-            self.boxes.open_keys_box(listed_bindings_of_normal_mode());
+            self.boxes.open_keys_box(listed_normal_mode_bindings());
         }
     }
 
@@ -167,19 +166,19 @@ impl Session {
             .map(|open_book| open_book.saved_book.path.clone())
     }
 
-    pub(crate) fn press_in_box_mode(&mut self, key: Key) -> RequestsToTheWindow {
+    pub(crate) fn press_in_box_mode(&mut self, key: Key) -> WindowRequests {
         let Some((request, typed)) = self.boxes.press(key, &mut self.pending_keys) else {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         };
         let done = match request {
-            Request::OpenBook { path, moved_book } => self.open_from_a_box(&path, moved_book),
+            Request::OpenBook { path, moved_book } => self.open_from_box(&path, moved_book),
             Request::ForgetBook(book) => {
                 if let Err(error) = self.saved_state.remove_book(&book) {
                     eprintln!("lege: a book was not removed from the saved state: {error}");
                 }
-                Ok(RequestsToTheWindow::default())
+                Ok(WindowRequests::default())
             }
-            Request::JumpToChapter(chapter) => Ok(self.jump_to_the_start_of(chapter)),
+            Request::JumpToChapter(chapter) => Ok(self.jump_to_start_of(chapter)),
             Request::ShowError(reason) => Err(reason),
         };
         self.requests_or_shown_mistake(done, typed)

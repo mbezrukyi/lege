@@ -4,7 +4,7 @@ use laid_out_book::{BookPage, Direction, LaidOutBook};
 
 use crate::jump_list::StepCount;
 use crate::visual_mode::VisualMode;
-use crate::{RequestsToTheWindow, Session};
+use crate::{Session, WindowRequests};
 
 const NOT_FOUND: &str = "not found";
 const CONTINUED_FROM_START: &str = "search continued from the start";
@@ -140,14 +140,14 @@ impl Search {
 }
 
 impl Session {
-    pub(crate) fn start_search(&mut self, text: &str, typed: &str) -> RequestsToTheWindow {
+    pub(crate) fn start_search(&mut self, text: &str, typed: &str) -> WindowRequests {
         let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
         let (Some(text), Some(from), Some(open_book)) = (
             SearchedText::of(text),
-            cursor.or(self.start_of_the_shown_page()),
+            cursor.or(self.shown_page_start()),
             &mut self.open_book,
         ) else {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         };
         open_book.search = Search::start(&text, typed, from, &open_book.laid_out_book);
         match open_book.search.as_ref().map(Search::current).cloned() {
@@ -155,25 +155,25 @@ impl Session {
             None => {
                 self.command_box
                     .show_error(NOT_FOUND, Some(typed.to_string()));
-                RequestsToTheWindow::default()
+                WindowRequests::default()
             }
         }
     }
 
-    pub(crate) fn step_through_matches(&mut self, step: Step) -> RequestsToTheWindow {
+    pub(crate) fn step_through_matches(&mut self, step: Step) -> WindowRequests {
         let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
         let Some(open_book) = &mut self.open_book else {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         };
         let origin = match (cursor, &open_book.shown) {
             (None, Some(page)) => Origin::ShownPage(page),
             (cursor, _) => Origin::Cursor(cursor.unwrap_or(open_book.place)),
         };
         let Some(search) = &mut open_book.search else {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         };
         let Some(stepped) = search.step(step, origin) else {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         };
         let typed = search.typed().to_string();
         let requests = self.show_match(typed, &stepped.current);
@@ -186,7 +186,7 @@ impl Session {
         requests
     }
 
-    fn show_match(&mut self, typed: String, current: &CurrentMatch) -> RequestsToTheWindow {
+    fn show_match(&mut self, typed: String, current: &CurrentMatch) -> WindowRequests {
         self.command_box
             .show_match(typed, current.number, current.match_count);
         self.jump_to_place(current.found.place())

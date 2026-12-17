@@ -1,5 +1,5 @@
 use crate::test_session::{TestSession, WINDOW, test_book};
-use crate::{Event, Key, ViewChange};
+use crate::{Event, Key, view};
 
 #[test]
 fn view_holds_bytes_of_pictures_on_its_page() {
@@ -22,7 +22,7 @@ fn view_with_no_page_holds_no_pictures() {
 fn session_on_first_page() -> TestSession {
     let mut session = TestSession::start_with_no_window("three-chapters");
     let response = session.send(Event::Resized(WINDOW));
-    assert_eq!(response.view_change, ViewChange::Changed);
+    assert_eq!(response.view_change, view::Change::Changed);
     assert!(session.view().page.is_some());
     session
 }
@@ -31,19 +31,19 @@ fn session_on_first_page() -> TestSession {
 fn a_key_that_does_nothing_changes_nothing_to_draw() {
     let mut session = session_on_first_page();
     let response = session.press_key(Key::Escape);
-    assert_eq!(response.view_change, ViewChange::Unchanged);
+    assert_eq!(response.view_change, view::Change::Unchanged);
 }
 
 #[test]
 fn a_page_turn_changes_the_view() {
     let mut session = session_on_first_page();
     let response = session.press_key(Key::Character('j'));
-    assert_eq!(response.view_change, ViewChange::Changed);
+    assert_eq!(response.view_change, view::Change::Changed);
 }
 
 #[test]
 fn a_switch_of_the_theme_changes_the_view() {
     let mut session = session_on_first_page();
     let response = session.press_control('r');
-    assert_eq!(response.view_change, ViewChange::Changed);
+    assert_eq!(response.view_change, view::Change::Changed);
 }

@@ -110,10 +110,10 @@ fn clear_removes_what_shows_and_keeps_typed_text() {
 fn click_removes_error_and_keeps_typed_text() {
     let mut session = TestSession::open();
     session.run("qiut");
-    session.click_on_the_word("Harbour");
+    session.click_on_word("Harbour");
     assert_eq!(session.command_box(), "closed");
     session.press(":th");
-    session.click_on_the_word("Harbour");
+    session.click_on_word("Harbour");
     assert_eq!(session.command_box(), ":th[eme]");
 }
 
@@ -320,5 +320,5 @@ fn an_error_goes_away_on_the_next_key_and_the_empty_window_stays() {
     let response = session.press_key(Key::Character('j'));
     assert!(!response.should_quit);
     assert_eq!(session.command_box(), "closed");
-    assert!(session.view().hints_of_the_empty_window.is_some());
+    assert!(session.view().empty_window_hints.is_some());
 }

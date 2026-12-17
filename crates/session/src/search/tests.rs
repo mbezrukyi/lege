@@ -9,7 +9,7 @@ use layout::{CharacterWidths, LineHeights, Pixels, pages};
 use super::{MarkedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
 use crate::test_session::{TestSession, WINDOW, one_thread_resources, test_book, test_folder};
-use crate::{Event, Key, KeyHeldWithTheWheel, Start, WheelDirection, WindowSize};
+use crate::{Event, HeldKey, Key, Start, WheelDirection, WindowSize};
 
 const TEXT_WITH_MATCH_IN_FIRST_TWO_CHAPTERS: &str = "Paragraph 14 of the";
 
@@ -166,7 +166,7 @@ fn click_removes_match_count_and_keeps_matches_marked() {
     let mut session = TestSession::open();
     session.search("island");
     assert_eq!(session.command_box(), "/island, match 1 of 2");
-    session.click_on_the_word("Island");
+    session.click_on_word("Island");
     assert_eq!(session.command_box(), "closed");
     assert_eq!(session.marked_matches(), ["Island, current", "island"]);
 }
@@ -377,10 +377,7 @@ fn matches_and_current_match_stay_after_new_text_size() {
     session.press("n");
     assert_eq!(session.command_box(), "/quay, match 2 of 16");
     let text_size = session.text_size();
-    session.turn_the_wheel(
-        WheelDirection::AwayFromTheUser,
-        KeyHeldWithTheWheel::Control,
-    );
+    session.turn_wheel(WheelDirection::AwayFromUser, HeldKey::Control);
     assert!(session.text_size() > text_size);
     assert_eq!(session.command_box(), "/quay, match 2 of 16");
 }

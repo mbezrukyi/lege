@@ -88,16 +88,13 @@ fn a_book_opened_through_a_link_is_the_same_book() {
 
 #[test]
 fn a_place_past_the_end_of_a_changed_file_lands_on_the_last_page() {
-    let mut last_page_of_shorter_book = TestSession::open_book("page-structure");
-    last_page_of_shorter_book.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
+    let mut shorter_book = TestSession::open_book("page-structure");
+    shorter_book.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
     let mut session = TestSession::open();
     session.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
     session.press("q");
-    std::fs::copy(last_page_of_shorter_book.book_path(), session.book_path()).unwrap();
-    assert_eq!(
-        session.start_again().lines(),
-        last_page_of_shorter_book.lines()
-    );
+    std::fs::copy(shorter_book.book_path(), session.book_path()).unwrap();
+    assert_eq!(session.start_again().lines(), shorter_book.lines());
 }
 
 #[test]
@@ -137,10 +134,10 @@ fn with_no_last_book_the_empty_window_shows_its_four_hints_and_no_error() {
     let session = TestSession::start(Start::LastBook, &test_folder::empty());
     let view = session.view();
     let hints: Vec<(&str, &str)> = view
-        .hints_of_the_empty_window
+        .empty_window_hints
         .unwrap()
         .iter()
-        .map(|hint| (hint.key, hint.what_the_key_does))
+        .map(|hint| (hint.key, hint.effect))
         .collect();
     assert_eq!(
         hints,
@@ -159,7 +156,7 @@ fn with_no_last_book_the_empty_window_shows_its_four_hints_and_no_error() {
 #[test]
 fn an_open_book_shows_no_hints() {
     let session = TestSession::start_with_no_window("three-chapters");
-    assert!(session.view().hints_of_the_empty_window.is_none());
+    assert!(session.view().empty_window_hints.is_none());
     assert_eq!(session.command_box(), "closed");
 }
 
@@ -168,7 +165,7 @@ fn a_path_that_does_not_exist_gives_the_empty_window_with_no_such_file() {
     let data_folder = test_folder::empty();
     let missing = data_folder.join("missing.epub");
     let session = TestSession::start(Start::Path(missing), &data_folder);
-    assert!(session.view().hints_of_the_empty_window.is_some());
+    assert!(session.view().empty_window_hints.is_some());
     assert_eq!(session.command_box(), "error: no such file");
 }
 
@@ -176,7 +173,7 @@ fn a_path_that_does_not_exist_gives_the_empty_window_with_no_such_file() {
 fn a_folder_gives_the_empty_window_with_no_error() {
     let data_folder = test_folder::empty();
     let session = TestSession::start(Start::Path(data_folder.clone()), &data_folder);
-    assert!(session.view().hints_of_the_empty_window.is_some());
+    assert!(session.view().empty_window_hints.is_some());
     assert_eq!(session.command_box(), "closed");
 }
 
@@ -207,7 +204,7 @@ fn a_book_that_does_not_open_gives_its_words_and_never_enters_the_saved_state() 
         let data_folder = test_folder::empty();
         let mut session = TestSession::start(Start::Path(path.clone()), &data_folder);
         assert_eq!(session.command_box(), format!("error: {words}"), "{path:?}");
-        assert!(session.view().hints_of_the_empty_window.is_some());
+        assert!(session.view().empty_window_hints.is_some());
         session.press_key(Key::Character('q'));
         assert_eq!(last_book(&data_folder), None, "{path:?}");
         assert!(!data_folder.join("books").exists(), "{path:?}");
@@ -217,7 +214,7 @@ fn a_book_that_does_not_open_gives_its_words_and_never_enters_the_saved_state() 
 #[test]
 fn a_book_with_obfuscated_fonts_opens_with_no_error() {
     let session = TestSession::start_with_no_window("obfuscated-font-and-locked-picture");
-    assert!(session.view().hints_of_the_empty_window.is_none());
+    assert!(session.view().empty_window_hints.is_none());
     assert_eq!(session.command_box(), "closed");
 }
 
@@ -243,7 +240,7 @@ fn escape_on_recent_books_at_start_shows_empty_window() {
     let mut session = started_on_recent_books();
     session.press_key(Key::Escape);
     assert_eq!(session.view().shown_box, None);
-    assert!(session.view().hints_of_the_empty_window.is_some());
+    assert!(session.view().empty_window_hints.is_some());
     session.press("b");
     assert!(matches!(
         session.view().shown_box,
@@ -288,7 +285,7 @@ fn a_book_where_every_chapter_is_empty_gives_the_empty_window_and_never_enters_t
         time_of_the_test(),
     );
     assert_eq!(session.command_box(), ERROR_OF_AN_EMPTY_BOOK);
-    assert!(session.view().hints_of_the_empty_window.is_some());
+    assert!(session.view().empty_window_hints.is_some());
     assert!(session.view().page.is_none());
     assert_eq!(session.view().title, "lege");
     session.press("q");

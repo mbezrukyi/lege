@@ -207,7 +207,7 @@ fn quote_awaits_mark_to_jump_to_until_next_key() {
 }
 
 #[test]
-fn a_count_shows_as_a_pending_key_and_repeats_a_page_turn() {
+fn count_shows_as_pending_key_and_repeats_page_turn() {
     let mut session = TestSession::open();
     session.press("jjj");
     let fourth_page = session.first_line();
@@ -222,7 +222,7 @@ fn a_count_shows_as_a_pending_key_and_repeats_a_page_turn() {
 }
 
 #[test]
-fn a_count_of_several_digits_holds_a_zero() {
+fn count_with_several_digits_holds_zero() {
     let mut session = TestSession::open();
     session.press("0");
     assert_eq!(session.pending_key_and_count(), None);
@@ -259,18 +259,18 @@ fn count_in_visual_mode_takes_no_first_zero_and_at_most_five_digits() {
 
 #[test]
 fn click_drops_pending_keys_in_every_mode() {
-    for key_of_mode in ["", "t", "v"] {
+    for mode_key in ["", "t", "v"] {
         let mut session = TestSession::open();
-        session.press(key_of_mode);
+        session.press(mode_key);
         session.press("3g");
         assert_eq!(session.pending_key_and_count().as_deref(), Some("3g"));
-        session.click_on_the_word("masts,");
-        assert_eq!(session.pending_key_and_count(), None, "{key_of_mode}");
+        session.click_on_word("masts,");
+        assert_eq!(session.pending_key_and_count(), None, "{mode_key}");
     }
 }
 
 #[test]
-fn a_pending_key_shows_until_its_second_key() {
+fn pending_key_shows_until_its_second_key() {
     let mut session = TestSession::open();
     session.press("jj");
     session.press("g");
@@ -282,14 +282,14 @@ fn a_pending_key_shows_until_its_second_key() {
 }
 
 #[test]
-fn a_count_shows_before_a_pending_key() {
+fn count_shows_before_pending_key() {
     let mut session = TestSession::open();
     session.press("12g");
     assert_eq!(session.pending_key_and_count().as_deref(), Some("12g"));
 }
 
 #[test]
-fn escape_clears_a_pending_key_and_a_count() {
+fn escape_clears_pending_key_and_count() {
     let mut session = TestSession::open();
     session.press("5g");
     session.press_key(Key::Escape);
@@ -303,7 +303,7 @@ fn escape_clears_a_pending_key_and_a_count() {
 }
 
 #[test]
-fn a_second_key_that_fits_nothing_drops_both_keys_and_does_nothing() {
+fn second_key_that_fits_nothing_drops_both_keys_and_does_nothing() {
     let mut session = TestSession::open();
     session.press("j");
     let second_page = session.first_line();
@@ -314,7 +314,7 @@ fn a_second_key_that_fits_nothing_drops_both_keys_and_does_nothing() {
 }
 
 #[test]
-fn a_key_that_fits_nothing_drops_the_count() {
+fn key_that_fits_nothing_drops_count() {
     let mut session = TestSession::open();
     session.press("5x");
     assert_eq!(session.pending_key_and_count(), None);
@@ -325,7 +325,7 @@ fn a_key_that_fits_nothing_drops_the_count() {
 }
 
 #[test]
-fn a_capital_or_a_digit_after_m_or_a_quote_drops_the_pending_key() {
+fn capital_or_digit_after_m_or_quote_drops_pending_key() {
     let mut session = TestSession::open();
     for keys in ["mA", "'A", "m1", "'1"] {
         session.press(keys);

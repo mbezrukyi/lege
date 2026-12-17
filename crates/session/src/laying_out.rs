@@ -1,7 +1,7 @@
 use laid_out_book::{FontFamilies, PageSetup};
 use layout::{Pixels, pages};
 
-use crate::{RequestsToTheWindow, Session, WindowSize};
+use crate::{Session, WindowRequests, WindowSize};
 
 pub(crate) const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 pub(crate) const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
@@ -9,36 +9,36 @@ pub(crate) const LARGEST_TEXT_SIZE: Pixels = Pixels(40.0);
 pub(crate) const TEXT_SIZE_STEP: Pixels = Pixels(2.0);
 
 impl Session {
-    pub(crate) fn resize(&mut self, window_size: WindowSize) -> RequestsToTheWindow {
+    pub(crate) fn resize(&mut self, window_size: WindowSize) -> WindowRequests {
         if self.window_size == Some(window_size) {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         }
         self.window_size = Some(window_size);
         self.boxes.resize(window_size.height);
         self.lay_out_again()
     }
 
-    pub(crate) fn change_text_size(&mut self, text_size: Pixels) -> RequestsToTheWindow {
+    pub(crate) fn change_text_size(&mut self, text_size: Pixels) -> WindowRequests {
         let text_size = Pixels(text_size.0.clamp(SMALLEST_TEXT_SIZE.0, LARGEST_TEXT_SIZE.0));
         if text_size == self.text_size {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         }
         self.text_size = text_size;
         self.lay_out_again()
     }
 
-    pub(crate) fn lay_out_again(&mut self) -> RequestsToTheWindow {
+    pub(crate) fn lay_out_again(&mut self) -> WindowRequests {
         if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.stay_in_the_shown_chapter();
+            visual_mode.stay_in_shown_chapter();
         }
         let Some(page_setup) = self.page_setup() else {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         };
         let Some(open_book) = &self.open_book else {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         };
         open_book.laid_out_book.lay_out_for(page_setup);
-        self.show_the_page_of_the_place()
+        self.show_page_at_place()
     }
 
     pub(crate) fn page_setup(&self) -> Option<PageSetup> {

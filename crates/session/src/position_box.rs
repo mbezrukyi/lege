@@ -37,7 +37,7 @@ impl OpenBook {
                     .flatten()
                     .map(|(letter, place)| (letter.character(), *place)),
             ),
-            percent: chapter_lengths.percent_at(self.end_of_the_shown_page()),
+            percent: chapter_lengths.percent_at(self.shown_page_end()),
         }
     }
 }

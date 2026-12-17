@@ -1,6 +1,7 @@
 use gpui::{Hsla, Rgba};
 use layout::Tone;
-use session::{Colour, Settings, Theme};
+use session::Theme;
+use session::config::{Colour, Settings};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Colours {

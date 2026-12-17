@@ -24,7 +24,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Ok(Request::PrintDefaultConfig) => {
-            print!("{}", session::default_config_file());
+            print!("{}", session::config::default_config_file());
             return ExitCode::SUCCESS;
         }
         Err(mistake) => {

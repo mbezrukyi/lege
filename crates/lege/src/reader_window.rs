@@ -16,9 +16,12 @@ use laid_out_book::search::Match;
 use layout::highlights::{self, Highlight};
 use layout::pages::{Line, Page, Word};
 use layout::{Pixels, Tone};
+use session::link_labels::LinkLabel;
+use session::mouse::PressCount;
+use session::view::{self, Pictures};
 use session::{
-    Event, Key, KeyHeldWithTheWheel, KeyHint, LinkLabel, NotchCount, Pictures, PointInTheWindow,
-    PressCount, Session, Time, View, ViewChange, WheelDirection, WindowSize, command_box,
+    Event, HeldKey, Key, KeyHint, NotchCount, Session, Time, View, WheelDirection, WindowPoint,
+    WindowSize, command_box,
 };
 
 use crate::boxes::box_over_the_dimmed_page;
@@ -113,7 +116,7 @@ impl ReaderWindow {
         if let Some(text) = response.text_to_copy {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
-        if response.view_change == ViewChange::Changed {
+        if response.view_change == view::Change::Changed {
             let title = self.session.view().title;
             if title != self.shown_title {
                 self.shown_title = title;
@@ -204,15 +207,15 @@ impl ReaderWindow {
         self.notches_of_the_wheel_not_yet_whole -= whole_notches;
         let turned = Event::WheelTurned {
             direction: if whole_notches > 0.0 {
-                WheelDirection::AwayFromTheUser
+                WheelDirection::AwayFromUser
             } else {
-                WheelDirection::TowardsTheUser
+                WheelDirection::TowardsUser
             },
             notches: NotchCount(whole_notches.abs() as usize),
             held_key: if event.modifiers.control {
-                KeyHeldWithTheWheel::Control
+                HeldKey::Control
             } else {
-                KeyHeldWithTheWheel::None
+                HeldKey::None
             },
         };
         self.handle(turned, window, cx);
@@ -232,8 +235,8 @@ impl ReaderWindow {
     }
 }
 
-fn point_in_the_window(position: gpui::Point<gpui::Pixels>) -> PointInTheWindow {
-    PointInTheWindow {
+fn point_in_the_window(position: gpui::Point<gpui::Pixels>) -> WindowPoint {
+    WindowPoint {
         left: Pixels(f32::from(position.x)),
         top: Pixels(f32::from(position.y)),
     }
@@ -322,7 +325,7 @@ impl Render for ReaderWindow {
         let fonts = Fonts::of(&view.settings);
         window.set_rem_size(px(view.settings.interface_text_size.0));
         let empty_window = view
-            .hints_of_the_empty_window
+            .empty_window_hints
             .map(|hints| empty_window(hints, &colours));
         let command_box = view
             .command_box
@@ -429,11 +432,7 @@ fn empty_window(hints: &[KeyHint], colours: &Colours) -> Div {
                     .text_color(colours.text)
                     .child(hint.key),
             )
-            .child(
-                div()
-                    .text_color(colours.grey_text)
-                    .child(hint.what_the_key_does),
-            )
+            .child(div().text_color(colours.grey_text).child(hint.effect))
     });
     div()
         .absolute()

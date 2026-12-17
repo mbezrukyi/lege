@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use layout::{CharacterWidths, LineHeights, Pixels};
 use toml::de::{DeTable, DeValue};
 
-use crate::{RequestsToTheWindow, Session, Theme};
+use crate::{Session, Theme, WindowRequests};
 
 const NAME_OF_THE_CONFIG_FILE: &str = "config.toml";
 const DEFAULT_READING_FONT: &str = "Literata";
@@ -117,7 +117,7 @@ pub struct ColoursOfATheme {
 pub struct FontFamily(pub String);
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct FontFamiliesOfTheSystem(pub Vec<String>);
+pub struct SystemFontFamilies(pub Vec<String>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
@@ -149,7 +149,7 @@ struct ReadConfig {
 
 pub(crate) struct Config {
     folder: PathBuf,
-    font_families: FontFamiliesOfTheSystem,
+    font_families: SystemFontFamilies,
     settings: Settings,
 }
 
@@ -190,7 +190,7 @@ impl fmt::Display for Colour {
     }
 }
 
-impl FontFamiliesOfTheSystem {
+impl SystemFontFamilies {
     fn has(&self, family: &str) -> bool {
         SHIPPED_FONT_FAMILIES.contains(&family) || self.0.iter().any(|known| known == family)
     }
@@ -224,7 +224,7 @@ impl Settings {
 impl Config {
     pub(crate) fn read_in(
         folder: &Path,
-        font_families: FontFamiliesOfTheSystem,
+        font_families: SystemFontFamilies,
     ) -> (Config, Option<Mistake>) {
         let ReadConfig {
             settings,
@@ -318,7 +318,7 @@ pub fn default_config_file() -> String {
     lines.join("\n")
 }
 
-fn read_file_in(folder: &Path, font_families: &FontFamiliesOfTheSystem) -> ReadConfig {
+fn read_file_in(folder: &Path, font_families: &SystemFontFamilies) -> ReadConfig {
     match fs::read_to_string(folder.join(NAME_OF_THE_CONFIG_FILE)) {
         Ok(text) => read(&text, font_families),
         Err(error) if error.kind() == io::ErrorKind::NotFound => ReadConfig {
@@ -338,7 +338,7 @@ fn read_file_in(folder: &Path, font_families: &FontFamiliesOfTheSystem) -> ReadC
     }
 }
 
-fn read(text: &str, font_families: &FontFamiliesOfTheSystem) -> ReadConfig {
+fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
     let mut settings = Settings::default();
     let entries = match DeTable::parse(text) {
         Ok(entries) => entries.into_inner(),
@@ -463,7 +463,7 @@ fn what_is_wrong_with_a_colour(name: &str) -> String {
 fn font_family(
     name: &str,
     value: &DeValue<'_>,
-    font_families: &FontFamiliesOfTheSystem,
+    font_families: &SystemFontFamilies,
 ) -> Result<FontFamily, String> {
     let DeValue::String(family) = value else {
         return Err(format!("{name} must be the name of a font"));
@@ -504,18 +504,18 @@ fn whole_number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Resu
 }
 
 impl Session {
-    pub(crate) fn show_mistake_of_the_config_file(&mut self, mistake: &Mistake) {
+    pub(crate) fn show_config_mistake(&mut self, mistake: &Mistake) {
         eprintln!("lege: {mistake}");
         self.command_box.show_error(mistake.to_string(), None);
     }
 
-    pub(crate) fn reload_the_config_file(&mut self) -> RequestsToTheWindow {
+    pub(crate) fn reload_config_file(&mut self) -> WindowRequests {
         let page_setup_before = self.page_setup();
         if let Some(mistake) = self.config.reload() {
-            self.show_mistake_of_the_config_file(&mistake);
+            self.show_config_mistake(&mistake);
         }
         if self.page_setup() == page_setup_before {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         }
         self.lay_out_again()
     }

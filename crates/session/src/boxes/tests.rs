@@ -1,6 +1,6 @@
 use layout::Pixels;
 
-use crate::test_session::{BOOK_OF_EMPTY_CHAPTERS, TestSession, WINDOW};
+use crate::test_session::{BOOK_WITH_EMPTY_CHAPTERS, TestSession, WINDOW};
 use crate::{Event, Key, Percent, WindowSize, boxes};
 
 fn shown_rows_of_the_table_of_contents(session: &TestSession) -> Vec<String> {
@@ -117,7 +117,7 @@ fn error_in_box_shows_typed_keys() {
 
 #[test]
 fn an_entry_of_the_table_of_contents_for_an_empty_chapter_lands_on_the_next_that_shows_something() {
-    let mut session = TestSession::open_book(BOOK_OF_EMPTY_CHAPTERS);
+    let mut session = TestSession::open_book(BOOK_WITH_EMPTY_CHAPTERS);
     session.press("G");
     let last_page_of_the_book = session.lines();
     session.press("gg");

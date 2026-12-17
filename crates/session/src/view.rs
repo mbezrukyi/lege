@@ -14,22 +14,22 @@ use crate::search::MarkedMatches;
 use crate::{KeyHint, Session, Theme, boxes, command_box};
 
 const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
-const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
+const EMPTY_WINDOW_HINTS: [KeyHint; 4] = [
     KeyHint {
         key: "o",
-        what_the_key_does: "open a book",
+        effect: "open a book",
     },
     KeyHint {
         key: ":",
-        what_the_key_does: "type a command",
+        effect: "type a command",
     },
     KeyHint {
         key: "q",
-        what_the_key_does: "quit",
+        effect: "quit",
     },
     KeyHint {
         key: "?",
-        what_the_key_does: "show the keys",
+        effect: "show the keys",
     },
 ];
 
@@ -45,7 +45,7 @@ pub struct View {
     pub selection: Option<Range<CharacterCount>>,
     pub theme: Theme,
     pub settings: Settings,
-    pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
+    pub empty_window_hints: Option<&'static [KeyHint]>,
     pub command_box: Option<command_box::View>,
     pub shown_box: Option<boxes::View>,
     pub pending_key_and_count: Option<String>,
@@ -57,7 +57,7 @@ pub struct Pictures {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewChange {
+pub enum Change {
     Changed,
     Unchanged,
 }
@@ -121,10 +121,7 @@ impl Session {
                 .and_then(|(visual_mode, shown)| visual_mode.selected_in(shown.chapter)),
             theme: self.theme,
             settings: self.config.settings().clone(),
-            hints_of_the_empty_window: self
-                .open_book
-                .is_none()
-                .then_some(&HINTS_OF_THE_EMPTY_WINDOW),
+            empty_window_hints: self.open_book.is_none().then_some(&EMPTY_WINDOW_HINTS),
             command_box: self.command_box.view(),
             shown_box: self.boxes.view(self.open_book.as_ref(), marks),
             pending_key_and_count: Some(self.pending_keys.text()).filter(|text| !text.is_empty()),

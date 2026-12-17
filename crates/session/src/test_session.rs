@@ -14,9 +14,8 @@ use layout::{FixedWidthMeasurer, Pixels};
 
 use crate::saved_state::{SavedBook, SavedState};
 use crate::{
-    Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel, NotchCount,
-    PointInTheWindow, PressCount, Response, Session, Start, Time, View, WheelDirection, WindowSize,
-    command_box,
+    Event, Folders, HeldKey, Key, NotchCount, PressCount, Response, Session, Start,
+    SystemFontFamilies, Time, View, WheelDirection, WindowPoint, WindowSize, command_box,
 };
 
 const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
@@ -29,8 +28,8 @@ pub(crate) const NARROW_WINDOW: WindowSize = WindowSize {
     width: Pixels(300.0),
     height: Pixels(700.0),
 };
-pub(crate) const BOOK_OF_EMPTY_CHAPTERS: &str = "empty-chapters";
-pub(crate) const CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE: usize = 1;
+pub(crate) const BOOK_WITH_EMPTY_CHAPTERS: &str = "empty-chapters";
+pub(crate) const HARBOUR_AFTER_EMPTY_CHAPTER: usize = 1;
 pub(crate) const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
 
 pub(crate) struct TestSession {
@@ -105,7 +104,7 @@ impl TestSession {
             session: Session::start(
                 start.clone(),
                 &folders,
-                FontFamiliesOfTheSystem(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
+                SystemFontFamilies(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
                 one_thread_resources(),
                 now,
             ),
@@ -181,11 +180,7 @@ impl TestSession {
         self.saved_state().for_all_books().text_size
     }
 
-    pub(crate) fn turn_the_wheel(
-        &mut self,
-        direction: WheelDirection,
-        held_key: KeyHeldWithTheWheel,
-    ) {
+    pub(crate) fn turn_wheel(&mut self, direction: WheelDirection, held_key: HeldKey) {
         self.send(Event::WheelTurned {
             direction,
             notches: NotchCount(1),
@@ -274,7 +269,7 @@ impl TestSession {
             .collect()
     }
 
-    pub(crate) fn turn_to_the_page_that_starts_with(&mut self, first_line: &str) {
+    pub(crate) fn turn_to_page_starting_with(&mut self, first_line: &str) {
         let mut turned_pages = 0;
         while self.first_line() != first_line {
             self.press("j");
@@ -330,13 +325,13 @@ impl TestSession {
         )
     }
 
-    pub(crate) fn point_on_the_word(&self, text: &str) -> PointInTheWindow {
+    pub(crate) fn point_on_word(&self, text: &str) -> WindowPoint {
         let page = self.view().page.unwrap();
         page.lines
             .iter()
             .find_map(|line| {
                 let word = line.words.iter().find(|word| word.text == text)?;
-                Some(PointInTheWindow {
+                Some(WindowPoint {
                     left: word.left + word.width / 2.0,
                     top: line.top + line.height / 2.0,
                 })
@@ -344,8 +339,8 @@ impl TestSession {
             .unwrap()
     }
 
-    pub(crate) fn click_on_the_word(&mut self, text: &str) -> Response {
-        let point = self.point_on_the_word(text);
+    pub(crate) fn click_on_word(&mut self, text: &str) -> Response {
+        let point = self.point_on_word(text);
         self.send(Event::MousePressed {
             point,
             press_count: PressCount(1),
@@ -353,8 +348,8 @@ impl TestSession {
         self.send(Event::MouseReleased(point))
     }
 
-    pub(crate) fn double_click_on_the_word(&mut self, text: &str) {
-        let point = self.point_on_the_word(text);
+    pub(crate) fn double_click_on_word(&mut self, text: &str) {
+        let point = self.point_on_word(text);
         for press_count in [1, 2] {
             self.send(Event::MousePressed {
                 point,
@@ -364,20 +359,20 @@ impl TestSession {
         }
     }
 
-    pub(crate) fn press_mouse_at(&mut self, point: PointInTheWindow) {
+    pub(crate) fn press_mouse_at(&mut self, point: WindowPoint) {
         self.send(Event::MousePressed {
             point,
             press_count: PressCount(1),
         });
     }
 
-    pub(crate) fn move_pressed_mouse_to(&mut self, point: PointInTheWindow) {
+    pub(crate) fn move_pressed_mouse_to(&mut self, point: WindowPoint) {
         self.send(Event::MouseMovedWhilePressed(point));
     }
 
-    pub(crate) fn drag_from_the_word_to_the_word(&mut self, pressed: &str, released: &str) {
-        let point_of_the_press = self.point_on_the_word(pressed);
-        let point_of_the_release = self.point_on_the_word(released);
+    pub(crate) fn drag_from_word_to_word(&mut self, pressed: &str, released: &str) {
+        let point_of_the_press = self.point_on_word(pressed);
+        let point_of_the_release = self.point_on_word(released);
         self.press_mouse_at(point_of_the_press);
         self.move_pressed_mouse_to(point_of_the_release);
         self.send(Event::MouseReleased(point_of_the_release));
@@ -407,7 +402,7 @@ impl TestSession {
         pieces.join(" ")
     }
 
-    pub(crate) fn word_under_the_cursor(&self) -> Option<String> {
+    pub(crate) fn word_under_cursor(&self) -> Option<String> {
         let cursor = self.view().cursor?;
         let page = self.view().page.unwrap();
         page.lines
@@ -421,12 +416,12 @@ impl TestSession {
             .map(|word| word.text.clone())
     }
 
-    pub(crate) fn character_under_the_cursor(&self) -> Option<String> {
+    pub(crate) fn character_under_cursor(&self) -> Option<String> {
         let cursor = self.view().cursor?;
         Some(self.characters_shown_among(&cursor))
     }
 
-    pub(crate) fn selected_on_the_page(&self) -> Option<String> {
+    pub(crate) fn selected_on_page(&self) -> Option<String> {
         let selection = self.view().selection?;
         Some(self.characters_shown_among(&selection))
     }

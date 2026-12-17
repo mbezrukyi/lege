@@ -1,6 +1,6 @@
 use layout::links;
 
-use crate::{PointInTheWindow, RequestsToTheWindow, Session};
+use crate::{Session, WindowPoint, WindowRequests};
 
 const CLICK: PressCount = PressCount(1);
 const DOUBLE_CLICK: PressCount = PressCount(2);
@@ -10,17 +10,17 @@ pub struct PressCount(pub usize);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Gesture {
-    Click(PointInTheWindow),
-    DoubleClick(PointInTheWindow),
+    Click(WindowPoint),
+    DoubleClick(WindowPoint),
     Drag {
-        press: PointInTheWindow,
-        pointer: PointInTheWindow,
+        press: WindowPoint,
+        pointer: WindowPoint,
     },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Press {
-    point: PointInTheWindow,
+    point: WindowPoint,
     count: PressCount,
     has_dragged: bool,
 }
@@ -31,7 +31,7 @@ pub(crate) struct Mouse {
 }
 
 impl Mouse {
-    pub(crate) fn press(&mut self, point: PointInTheWindow, count: PressCount) -> Option<Gesture> {
+    pub(crate) fn press(&mut self, point: WindowPoint, count: PressCount) -> Option<Gesture> {
         self.press = Some(Press {
             point,
             count,
@@ -40,7 +40,7 @@ impl Mouse {
         (count == DOUBLE_CLICK).then_some(Gesture::DoubleClick(point))
     }
 
-    pub(crate) fn move_to(&mut self, point: PointInTheWindow) -> Option<Gesture> {
+    pub(crate) fn move_to(&mut self, point: WindowPoint) -> Option<Gesture> {
         let press = self.press.as_mut().filter(|press| press.count == CLICK)?;
         press.has_dragged |= press.point != point;
         press.has_dragged.then_some(Gesture::Drag {
@@ -49,38 +49,34 @@ impl Mouse {
         })
     }
 
-    pub(crate) fn release(&mut self, point: PointInTheWindow) -> Option<Gesture> {
+    pub(crate) fn release(&mut self, point: WindowPoint) -> Option<Gesture> {
         let press = self.press.take()?;
         (press.count == CLICK && !press.has_dragged).then_some(Gesture::Click(point))
     }
 }
 
 impl Session {
-    pub(crate) fn press_mouse(
-        &mut self,
-        point: PointInTheWindow,
-        count: PressCount,
-    ) -> RequestsToTheWindow {
+    pub(crate) fn press_mouse(&mut self, point: WindowPoint, count: PressCount) -> WindowRequests {
         self.pending_keys.drop();
         self.command_box.clear();
         let gesture = self.mouse.press(point, count);
         self.respond_to_gesture(gesture)
     }
 
-    pub(crate) fn respond_to_gesture(&mut self, gesture: Option<Gesture>) -> RequestsToTheWindow {
-        match gesture.filter(|_| !self.is_the_page_under_a_box()) {
+    pub(crate) fn respond_to_gesture(&mut self, gesture: Option<Gesture>) -> WindowRequests {
+        match gesture.filter(|_| !self.is_page_covered()) {
             Some(Gesture::Click(point)) => return self.click(point),
-            Some(Gesture::DoubleClick(point)) => self.select_the_word_at(point),
+            Some(Gesture::DoubleClick(point)) => self.select_word_at(point),
             Some(Gesture::Drag { press, pointer }) => self.select_between(press, pointer),
             None => {}
         }
-        RequestsToTheWindow::default()
+        WindowRequests::default()
     }
 
-    fn click(&mut self, point: PointInTheWindow) -> RequestsToTheWindow {
+    fn click(&mut self, point: WindowPoint) -> WindowRequests {
         if self.visual_mode.is_some() {
             self.click_in_visual_mode(point);
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         }
         let target = self
             .open_book
@@ -89,9 +85,9 @@ impl Session {
             .and_then(|shown| links::link_at(&shown.page, point.left, point.top))
             .map(|link| link.target.clone());
         let Some(target) = target else {
-            return RequestsToTheWindow::default();
+            return WindowRequests::default();
         };
-        self.leave_what_the_mouse_interrupts();
+        self.leave_what_mouse_interrupts();
         self.follow(target)
     }
 }
