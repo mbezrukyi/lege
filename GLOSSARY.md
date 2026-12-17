@@ -210,7 +210,7 @@ _Avoid_: Prefix, partial command, key sequence
 ### Boxes
 
 **Box**:
-A framed list or panel that opens over the page and dims it, such as recent books or the table of contents.
+A list or panel that opens over the page and dims it, such as recent books or the table of contents.
 
 _Avoid_: Pop-up, dialog, overlay, modal
 
