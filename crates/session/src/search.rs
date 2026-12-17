@@ -141,10 +141,13 @@ impl Search {
 impl Session {
     pub(crate) fn start_search(&mut self, text: &str, typed: &str) -> RequestsToTheWindow {
         let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
-        let (Some(text), Some(open_book)) = (SearchedText::of(text), &mut self.open_book) else {
+        let (Some(text), Some(from), Some(open_book)) = (
+            SearchedText::of(text),
+            cursor.or(self.start_of_the_shown_page()),
+            &mut self.open_book,
+        ) else {
             return RequestsToTheWindow::default();
         };
-        let from = cursor.unwrap_or(open_book.place);
         open_book.search = Search::start(&text, typed, from, &open_book.laid_out_book);
         match open_book.search.as_ref().map(Search::current).cloned() {
             Some(first) => self.show_match(typed.to_string(), &first),

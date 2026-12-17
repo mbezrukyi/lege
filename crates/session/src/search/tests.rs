@@ -150,6 +150,20 @@ fn unmarked_matches_are_marked_again_by_step() {
 }
 
 #[test]
+fn search_starts_from_shown_page_start_after_new_text_size() {
+    let mut session = TestSession::open();
+    session.press("jj");
+    let line_at_place = session.first_line();
+    session.press("-");
+    let first_line = session.first_line();
+    assert_ne!(first_line, line_at_place);
+    let first_word = first_line.split(' ').next().unwrap();
+    session.search(first_word);
+    assert_eq!(session.first_line(), first_line);
+    assert!(session.marked_matches()[0].ends_with(", current"));
+}
+
+#[test]
 fn a_search_goes_to_the_first_match_from_the_place_and_counts_the_matches() {
     let mut session = TestSession::open();
     session.search("island");
