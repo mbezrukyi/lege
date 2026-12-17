@@ -740,6 +740,18 @@ fn count_in_visual_mode_takes_no_first_zero_and_at_most_five_digits() {
 }
 
 #[test]
+fn click_drops_pending_keys_in_every_mode() {
+    for key_of_mode in ["", "t", "v"] {
+        let mut session = TestSession::open();
+        session.press(key_of_mode);
+        session.press("3g");
+        assert_eq!(session.pending_key_and_count().as_deref(), Some("3g"));
+        session.click_on_the_word("masts,");
+        assert_eq!(session.pending_key_and_count(), None, "{key_of_mode}");
+    }
+}
+
+#[test]
 fn a_count_turns_pages_across_chapters() {
     let mut counted = TestSession::open();
     let mut one_by_one = TestSession::open();

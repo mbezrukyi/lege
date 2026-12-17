@@ -672,6 +672,7 @@ impl Session {
     ) -> RequestsToTheWindow {
         self.press_of_the_mouse = None;
         self.drag = None;
+        self.pending_keys.drop();
         if self.is_the_page_under_a_box() {
             return RequestsToTheWindow::default();
         }
