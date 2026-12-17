@@ -164,6 +164,16 @@ fn search_starts_from_shown_page_start_after_new_text_size() {
 }
 
 #[test]
+fn click_removes_match_count_and_keeps_matches_marked() {
+    let mut session = TestSession::open();
+    session.search("island");
+    assert_eq!(session.command_box(), "/island, match 1 of 2");
+    session.click_on_the_word("Island");
+    assert_eq!(session.command_box(), "closed");
+    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
+}
+
+#[test]
 fn a_search_goes_to_the_first_match_from_the_place_and_counts_the_matches() {
     let mut session = TestSession::open();
     session.search("island");

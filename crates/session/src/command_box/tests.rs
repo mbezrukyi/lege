@@ -107,6 +107,17 @@ fn clear_removes_what_shows_and_keeps_typed_text() {
 }
 
 #[test]
+fn click_removes_error_and_keeps_typed_text() {
+    let mut session = TestSession::open();
+    session.run("qiut");
+    session.click_on_the_word("Harbour");
+    assert_eq!(session.command_box(), "closed");
+    session.press(":th");
+    session.click_on_the_word("Harbour");
+    assert_eq!(session.command_box(), ":th[eme]");
+}
+
+#[test]
 fn a_colon_opens_the_command_box_with_no_grey_part() {
     let mut session = TestSession::open();
     session.press(":");
