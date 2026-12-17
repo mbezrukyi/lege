@@ -4,19 +4,19 @@ use content::{
 };
 use css::Stylesheet;
 
-use super::{FilesOfBook, read_chapter};
+use super::{BookFiles, read_chapter};
 
 struct TestFiles;
 
-impl FilesOfBook for TestFiles {
-    fn href_of_chapter(&self) -> &str {
-        HREF_OF_CHAPTER
+impl BookFiles for TestFiles {
+    fn chapter_href(&self) -> &str {
+        CHAPTER_HREF
     }
 
-    fn stylesheet(&self, href_of_referrer: &str, url: &str) -> Option<Stylesheet> {
-        let css_text = match (href_of_referrer, url) {
-            (HREF_OF_CHAPTER, "style.css") => STYLESHEET,
-            (HREF_OF_CHAPTER, "print.css") => STYLESHEET_FOR_PRINT,
+    fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet> {
+        let css_text = match (referrer_href, url) {
+            (CHAPTER_HREF, "style.css") => STYLESHEET,
+            (CHAPTER_HREF, "print.css") => STYLESHEET_FOR_PRINT,
             ("style.css", "verse.css") => IMPORTED_STYLESHEET,
             _ => return None,
         };
@@ -53,7 +53,7 @@ impl FilesOfBook for TestFiles {
     }
 }
 
-const HREF_OF_CHAPTER: &str = "chapter.xhtml";
+const CHAPTER_HREF: &str = "chapter.xhtml";
 const STYLESHEET: &str = "@import 'verse.css'; .ship { font-style: italic }
     .note, .aside > p { display: none } .veiled { visibility: hidden }
     .part { page-break-before: always } .colophon { page-break-after: always }
@@ -153,7 +153,7 @@ fn paragraphs_and_headings_become_blocks() {
 }
 
 #[test]
-fn italic_and_bold_come_from_tags_and_from_a_class() {
+fn italic_and_bold_come_from_tags_and_class() {
     insta::assert_snapshot!(content_of(
         "<p>The <span class=\"ship\">Arrow</span> was <em>very</em> <b>fast</b>.</p>"
     ));
@@ -165,14 +165,14 @@ fn text_outside_any_paragraph_is_kept() {
 }
 
 #[test]
-fn a_block_quote_keeps_its_blocks_inside() {
+fn block_quote_keeps_blocks_inside() {
     insta::assert_snapshot!(outline_of(
         "<p>Before.</p><blockquote><p>First quoted.</p><p>Second quoted.</p></blockquote><p>After.</p>"
     ));
 }
 
 #[test]
-fn lists_keep_their_kind_their_items_and_their_nesting() {
+fn lists_keep_kind_items_and_nesting() {
     insta::assert_snapshot!(outline_of(
         "<ul><li>Rope</li><li><p>Sail</p><ol><li>Main</li><li>Jib</li></ol></li></ul>\
          <ol><li>One</li>loose<li>Two</li></ol><li>No list</li>"
@@ -180,7 +180,7 @@ fn lists_keep_their_kind_their_items_and_their_nesting() {
 }
 
 #[test]
-fn a_centred_line_comes_from_the_stylesheet_and_from_the_tag() {
+fn centred_line_comes_from_stylesheet_and_tag() {
     insta::assert_snapshot!(outline_of(
         "<p class=\"verse\">O Captain!</p><div class=\"verse\"><h2>Part <em>Two</em></h2></div>\
          <center>* * *</center><p>Plain.</p>"
@@ -188,7 +188,7 @@ fn a_centred_line_comes_from_the_stylesheet_and_from_the_tag() {
 }
 
 #[test]
-fn the_language_of_the_chapter_goes_before_the_language_of_the_book() {
+fn chapter_language_goes_before_book_language() {
     let language_of = |html_attributes| chapter_of(html_attributes, "").language;
     assert_eq!(language_of(""), Some(LanguageTag("en".to_string())));
     assert_eq!(
@@ -202,14 +202,14 @@ fn the_language_of_the_chapter_goes_before_the_language_of_the_book() {
 }
 
 #[test]
-fn a_code_block_keeps_its_line_breaks_and_its_indent() {
+fn code_block_keeps_line_breaks_and_indent() {
     insta::assert_snapshot!(outline_of(
         "<p>Before.</p><pre>\n<code>fn main() {\n\t<b>run</b>();<br/>}\n</code></pre><p>After.</p><pre>  \n </pre>"
     ));
 }
 
 #[test]
-fn a_table_keeps_its_rows_and_the_text_of_its_cells() {
+fn table_keeps_rows_and_cell_text() {
     insta::assert_snapshot!(outline_of(
         "<table><caption>Ships</caption><thead><tr><th>Ship</th><th>Day</th></tr></thead>\
          <tbody><tr><td><p>The <em>Arrow</em></p><p>of the north</p></td><td class=\"verse\">Thursday</td></tr>\
@@ -218,7 +218,7 @@ fn a_table_keeps_its_rows_and_the_text_of_its_cells() {
 }
 
 #[test]
-fn a_picture_is_a_block_with_its_file_and_its_description() {
+fn picture_is_block_with_file_and_description() {
     insta::assert_snapshot!(outline_of(
         "<p>Before <img src=\"lighthouse.png\" alt=\"A  lighthouse\n at dusk\"/> after.</p>\
          <svg><image xlink:href=\"lighthouse.png\"/></svg>\
@@ -228,7 +228,7 @@ fn a_picture_is_a_block_with_its_file_and_its_description() {
 }
 
 #[test]
-fn text_that_the_stylesheet_hides_is_left_out() {
+fn text_hidden_by_stylesheet_is_left_out() {
     insta::assert_snapshot!(outline_of(
         "<p>Shown.</p><p class=\"note\">A hidden paragraph.</p>\
          <p>Kept<span class=\"note\"> and hidden</span>.</p>\
@@ -246,7 +246,7 @@ fn text_that_the_stylesheet_hides_is_left_out() {
 }
 
 #[test]
-fn an_element_that_starts_or_ends_a_page_leaves_a_page_break() {
+fn element_that_starts_or_ends_page_leaves_page_break() {
     insta::assert_snapshot!(outline_of(
         "<p>End of part one.</p><h2 class=\"part\">Part Two</h2><p>It began.</p>\
          <div class=\"colophon\"><p>Printed on the island.</p></div><p>After.</p>\
@@ -256,7 +256,7 @@ fn an_element_that_starts_or_ends_a_page_leaves_a_page_break() {
 }
 
 #[test]
-fn a_block_of_only_non_breaking_spaces_or_line_breaks_is_a_blank_line() {
+fn block_with_only_non_breaking_spaces_or_line_breaks_is_blank_line() {
     insta::assert_snapshot!(outline_of(
         "<p>All men are mortal.</p><p>&#160;</p><p>Socrates is a man.</p><p><br/></p>\
          <p>Socrates is mortal.</p><p> \u{a0} <span>\u{a0}</span></p><p>So it follows.</p>\
@@ -265,7 +265,7 @@ fn a_block_of_only_non_breaking_spaces_or_line_breaks_is_a_blank_line() {
 }
 
 #[test]
-fn a_line_break_with_no_text_before_it_on_its_line_is_a_blank_line() {
+fn line_break_with_no_text_before_it_on_its_line_is_blank_line() {
     insta::assert_snapshot!(outline_of(
         "<p>Between two blocks.</p><br/><p>A line,<br/>the next line.<br/> <br/>A line apart.<br/></p>\
          <p><br/>After its own blank line.</p>\
@@ -274,7 +274,7 @@ fn a_line_break_with_no_text_before_it_on_its_line_is_a_blank_line() {
 }
 
 #[test]
-fn an_empty_block_is_a_blank_line_only_with_a_height_above_zero() {
+fn empty_block_is_blank_line_only_with_height_above_zero() {
     insta::assert_snapshot!(outline_of(
         "<p>All men are mortal.</p><div class=\"empty-line\"></div><p>Socrates is a man.</p>\
          <div></div><p></p><div class=\"anchor\"></div><div style=\"height: 50%\"> </div>\
@@ -283,7 +283,7 @@ fn an_empty_block_is_a_blank_line_only_with_a_height_above_zero() {
 }
 
 #[test]
-fn a_horizontal_rule_is_a_block_of_its_own() {
+fn horizontal_rule_is_its_own_block() {
     assert_eq!(
         outline_of(
             "<p>The first scene.</p><hr/><p>The second scene.</p>\
@@ -297,7 +297,7 @@ fn a_horizontal_rule_is_a_block_of_its_own() {
 }
 
 #[test]
-fn a_horizontal_rule_that_is_not_displayed_shows_nothing_and_a_hidden_one_is_a_blank_line() {
+fn horizontal_rule_not_displayed_shows_nothing_and_hidden_one_is_blank_line() {
     assert_eq!(
         outline_of("<p>One.</p><hr class=\"note\"/><p>Two.</p><hr class=\"veiled\"/><p>Three.</p>"),
         "paragraph Start: One.\n\
@@ -308,7 +308,7 @@ fn a_horizontal_rule_that_is_not_displayed_shows_nothing_and_a_hidden_one_is_a_b
 }
 
 #[test]
-fn a_horizontal_rule_holds_no_characters_and_none_stays_in_a_table_cell() {
+fn horizontal_rule_holds_no_characters_and_none_stays_in_table_cell() {
     assert_eq!(
         anchors_of("<p>One.</p><hr/><p id=\"after\">Two.</p>"),
         [("after".to_string(), 4)]
@@ -320,7 +320,7 @@ fn a_horizontal_rule_holds_no_characters_and_none_stays_in_a_table_cell() {
 }
 
 #[test]
-fn a_blank_line_holds_no_characters() {
+fn blank_line_holds_no_characters() {
     let chapter = chapter_of(
         "",
         "<p>One.</p><p>&#160;</p><br/><div class=\"empty-line\"></div><p id=\"two\">Two.</p>",
@@ -332,7 +332,7 @@ fn a_blank_line_holds_no_characters() {
 }
 
 #[test]
-fn a_width_rule_under_600_pixels_holds_and_one_under_500_pixels_does_not() {
+fn width_rule_under_600_pixels_holds_and_one_under_500_pixels_does_not() {
     let body = "<p class=\"hidden-under-600\">The long table.</p>\
                 <p class=\"hidden-under-500\">The short table.</p>";
     assert_eq!(outline_of(body), "paragraph Start: The short table.\n");
@@ -364,7 +364,7 @@ fn anchors_of(body: &str) -> Vec<(String, usize)> {
 }
 
 #[test]
-fn a_link_is_a_span_with_its_target() {
+fn link_is_span_with_its_target() {
     assert_eq!(
         links_of(
             "<p>See <a href=\"https://example.org/tides\">the tides</a>, \
@@ -403,7 +403,7 @@ fn a_link_is_a_span_with_its_target() {
 }
 
 #[test]
-fn an_a_element_with_no_href_is_no_link() {
+fn link_element_with_no_href_is_no_link() {
     assert_eq!(
         links_of("<p>The <a id=\"quay\">quay</a> was empty.</p>"),
         []
@@ -411,7 +411,7 @@ fn an_a_element_with_no_href_is_no_link() {
 }
 
 #[test]
-fn an_anchor_is_the_count_of_characters_before_the_text_that_follows_it() {
+fn anchor_counts_characters_before_text_that_follows_it() {
     assert_eq!(
         anchors_of(
             "<h1 id=\"title\">Quay</h1><p>The <span id=\"lamp\">lamp</span> \
@@ -430,7 +430,7 @@ fn an_anchor_is_the_count_of_characters_before_the_text_that_follows_it() {
 }
 
 #[test]
-fn an_anchor_counts_code_pictures_and_the_cells_of_a_table() {
+fn anchor_counts_code_pictures_and_table_cells() {
     let body = "<pre>one\ntwo</pre><p id=\"after-code\">A</p>\
                 <img src=\"lighthouse.png\" alt=\"\"/><p id=\"after-picture\">B</p>\
                 <table><tr><td><p>ab</p><p>cd</p></td><td><b id=\"in-cell\">ef</b>gh</td></tr></table>\

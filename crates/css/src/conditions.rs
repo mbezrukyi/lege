@@ -1,12 +1,12 @@
 use content::Pixels;
 
-use crate::properties::is_on_the_short_list;
+use crate::properties::is_on_short_list;
 
-const PIXELS_IN_A_POINT: f32 = 96.0 / 72.0;
-const PIXELS_IN_AN_INCH: f32 = 96.0;
-const PIXELS_IN_A_CENTIMETRE: f32 = 96.0 / 2.54;
-const PIXELS_IN_A_MILLIMETRE: f32 = 96.0 / 25.4;
-const LARGEST_DIFFERENCE_OF_EQUAL_WIDTHS: Pixels = Pixels(0.5);
+const POINT: Pixels = Pixels(96.0 / 72.0);
+const INCH: Pixels = Pixels(96.0);
+const CENTIMETRE: Pixels = Pixels(96.0 / 2.54);
+const MILLIMETRE: Pixels = Pixels(96.0 / 25.4);
+const EQUAL_WIDTH_TOLERANCE: Pixels = Pixels(0.5);
 const MEDIA_THAT_LEGE_IS: [&str; 2] = ["all", "screen"];
 const SCREEN: Screen = Screen {
     width: Pixels(594.0),
@@ -51,7 +51,7 @@ fn media_feature_holds(feature: &str) -> bool {
         "min-width" | "min-device-width" => SCREEN.width >= width,
         "max-width" | "max-device-width" => SCREEN.width <= width,
         "width" | "device-width" => {
-            SCREEN.width.max(width) - SCREEN.width.min(width) <= LARGEST_DIFFERENCE_OF_EQUAL_WIDTHS
+            SCREEN.width.max(width) - SCREEN.width.min(width) <= EQUAL_WIDTH_TOLERANCE
         }
         _ => false,
     }
@@ -66,10 +66,10 @@ fn length(text: &str) -> Option<Pixels> {
     match &text[unit_start..] {
         "px" | "" => Some(Pixels(number)),
         "em" | "rem" => Some(SCREEN.text_size * number),
-        "pt" => Some(Pixels(number * PIXELS_IN_A_POINT)),
-        "in" => Some(Pixels(number * PIXELS_IN_AN_INCH)),
-        "cm" => Some(Pixels(number * PIXELS_IN_A_CENTIMETRE)),
-        "mm" => Some(Pixels(number * PIXELS_IN_A_MILLIMETRE)),
+        "pt" => Some(POINT * number),
+        "in" => Some(INCH * number),
+        "cm" => Some(CENTIMETRE * number),
+        "mm" => Some(MILLIMETRE * number),
         _ => None,
     }
 }
@@ -139,5 +139,5 @@ fn in_parentheses_holds(inside: &str) -> bool {
     }
     inside
         .split_once(':')
-        .is_some_and(|(property_name, _)| is_on_the_short_list(property_name))
+        .is_some_and(|(property_name, _)| is_on_short_list(property_name))
 }

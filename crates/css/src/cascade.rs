@@ -7,7 +7,7 @@ use crate::properties::{
 use crate::selector::Specificity;
 use crate::stylesheet::{Imports, NoImports, Rule, Stylesheet, read_stylesheet};
 
-const DEFAULT_STYLES_OF_HTML: &str = "
+const HTML_DEFAULT_STYLES: &str = "
     i, cite, em, var, address, dfn { font-style: italic }
     b, strong, h1, h2, h3, h4, h5, h6, th { font-weight: bold }
     center, caption, th { text-align: center }
@@ -18,7 +18,7 @@ const DEFAULT_STYLES_OF_HTML: &str = "
     param, rp, template, [hidden], input[type=hidden], audio:not([controls]), dialog:not([open])
     { display: none }
 ";
-const ELEMENTS_THAT_THE_ALIGN_ATTRIBUTE_ALIGNS: [&str; 14] = [
+const ELEMENTS_WITH_ALIGN_ATTRIBUTE: [&str; 14] = [
     "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "tr", "thead", "tbody", "tfoot",
 ];
 const LEAST_BOLD_WEIGHT: u16 = 600;
@@ -29,7 +29,7 @@ static DEFAULT_RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     let mut rules = Vec::new();
     read_stylesheet(
         &Stylesheet {
-            css_text: DEFAULT_STYLES_OF_HTML.to_string(),
+            css_text: HTML_DEFAULT_STYLES.to_string(),
             ..Stylesheet::default()
         },
         &NoImports,
@@ -71,8 +71,8 @@ enum Origin {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Strength {
-    OfSelector(Specificity),
-    OfStyleAttribute,
+    Selector(Specificity),
+    StyleAttribute,
 }
 
 type Precedence = (bool, Origin, Strength, usize);
@@ -127,9 +127,8 @@ impl Styles {
         read_stylesheet(stylesheet, imports, &mut self.book_rules);
     }
 
-    pub fn style_of<E: Element>(&self, element: &E, style_of_parent: &Style) -> Style {
+    pub fn style_of<E: Element>(&self, element: &E, parent: &Style) -> Style {
         let winners = self.winners_on(element);
-        let parent = style_of_parent;
         Style {
             is_italic: match winners.of(Property::FontStyle) {
                 Some(Specified::Italic(is_italic)) => is_italic,
@@ -192,29 +191,24 @@ impl Styles {
                 else {
                     continue;
                 };
-                let precedence = (
-                    false,
-                    origin,
-                    Strength::OfSelector(specificity),
-                    position + 1,
-                );
+                let precedence = (false, origin, Strength::Selector(specificity), position + 1);
                 for declaration in &rule.declarations {
                     winners.offer(precedence, declaration);
                 }
             }
         }
-        if let Some(declaration) = declaration_of_the_align_attribute(element) {
-            let weakest_of_the_book = (
+        if let Some(declaration) = align_attribute_declaration(element) {
+            let weakest_book_precedence = (
                 false,
                 Origin::Book,
-                Strength::OfSelector(Specificity::ZERO),
+                Strength::Selector(Specificity::ZERO),
                 0,
             );
-            winners.offer(weakest_of_the_book, &declaration);
+            winners.offer(weakest_book_precedence, &declaration);
         }
         if let Some(style_attribute) = element.attribute("style") {
             for (position, declaration) in declarations_of(style_attribute).iter().enumerate() {
-                let precedence = (false, Origin::Book, Strength::OfStyleAttribute, position);
+                let precedence = (false, Origin::Book, Strength::StyleAttribute, position);
                 winners.offer(precedence, declaration);
             }
         }
@@ -222,8 +216,8 @@ impl Styles {
     }
 }
 
-fn declaration_of_the_align_attribute(element: &impl Element) -> Option<Declaration> {
-    if !ELEMENTS_THAT_THE_ALIGN_ATTRIBUTE_ALIGNS.contains(&element.name()) {
+fn align_attribute_declaration(element: &impl Element) -> Option<Declaration> {
+    if !ELEMENTS_WITH_ALIGN_ATTRIBUTE.contains(&element.name()) {
         return None;
     }
     let text_align = match element.attribute("align")?.to_ascii_lowercase().as_str() {
@@ -239,17 +233,17 @@ fn declaration_of_the_align_attribute(element: &impl Element) -> Option<Declarat
     })
 }
 
-fn bolder_than(weight_of_parent: u16) -> u16 {
-    match weight_of_parent {
+fn bolder_than(parent_weight: u16) -> u16 {
+    match parent_weight {
         0..350 => NORMAL_WEIGHT,
         350..550 => BOLD_WEIGHT,
         _ => HEAVIEST_NAMED_WEIGHT,
     }
 }
 
-fn lighter_than(weight_of_parent: u16) -> u16 {
-    match weight_of_parent {
-        0..LIGHTEST_NAMED_WEIGHT => weight_of_parent,
+fn lighter_than(parent_weight: u16) -> u16 {
+    match parent_weight {
+        0..LIGHTEST_NAMED_WEIGHT => parent_weight,
         LIGHTEST_NAMED_WEIGHT..550 => LIGHTEST_NAMED_WEIGHT,
         550..750 => NORMAL_WEIGHT,
         _ => BOLD_WEIGHT,

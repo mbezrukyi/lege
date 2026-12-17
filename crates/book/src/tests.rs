@@ -5,17 +5,17 @@ mod test_folder;
 
 use content::{AnchorName, Block, ChapterIndex, LinkTarget, PictureHref, WebAddress};
 
-use crate::{Book, OpenFailure, percent_decoded, resolve_href, scheme_of};
+use crate::{Book, open_error, percent_decoded, resolve_href, scheme_of};
 
 #[test]
-fn a_test_book_opens_with_its_title_and_chapters() {
+fn test_book_opens_with_title_and_chapters() {
     let book = Book::open(&test_book::zipped("three-chapters")).unwrap();
     assert_eq!(book.title().as_deref(), Some("Three Chapters"));
     assert_eq!(book.chapter_count(), 3);
 }
 
 #[test]
-fn the_table_of_contents_keeps_every_level_with_the_chapter_of_each_entry() {
+fn table_of_contents_keeps_every_level_with_chapter_for_each_entry() {
     let book = Book::open(&test_book::zipped("nested-contents")).unwrap();
     let entries: Vec<String> = book
         .table_of_contents()
@@ -44,31 +44,31 @@ fn the_table_of_contents_keeps_every_level_with_the_chapter_of_each_entry() {
 }
 
 #[test]
-fn a_book_with_no_table_of_contents_gives_no_entries() {
+fn book_with_no_table_of_contents_gives_no_entries() {
     let book = Book::open(&test_book::zipped("no-contents")).unwrap();
     assert_eq!(book.table_of_contents(), []);
 }
 
 #[test]
-fn a_chapter_leaves_the_book_as_content() {
+fn chapter_leaves_book_as_content() {
     let book = Book::open(&test_book::zipped("three-chapters")).unwrap();
     let chapter = book.chapter(ChapterIndex(2)).unwrap();
     insta::assert_debug_snapshot!(chapter);
 }
 
 #[test]
-fn a_copy_of_a_book_has_its_fingerprint_and_another_book_has_another() {
+fn book_copy_has_same_fingerprint_and_another_book_has_another() {
     let path = test_book::zipped("three-chapters");
-    let path_of_copy = path.with_extension("copy.epub");
-    std::fs::copy(&path, &path_of_copy).unwrap();
+    let copy_path = path.with_extension("copy.epub");
+    std::fs::copy(&path, &copy_path).unwrap();
     let book = Book::open(&path).unwrap();
-    let copy = Book::open(&path_of_copy).unwrap();
+    let copy = Book::open(&copy_path).unwrap();
     let other_book = Book::open(&test_book::zipped("page-structure")).unwrap();
     assert_eq!(book.fingerprint(), copy.fingerprint());
     assert_ne!(book.fingerprint(), other_book.fingerprint());
 }
 
-fn failure_of(path: &std::path::Path) -> OpenFailure {
+fn failure_of(path: &std::path::Path) -> open_error::Failure {
     match Book::open(path) {
         Ok(_) => panic!("{} opened", path.display()),
         Err(error) => error.failure,
@@ -82,59 +82,59 @@ fn file_with(bytes: &[u8]) -> std::path::PathBuf {
 }
 
 #[test]
-fn a_file_that_is_no_zip_file_is_not_an_epub() {
+fn file_that_is_no_zip_file_is_not_epub() {
     assert_eq!(
         failure_of(std::path::Path::new("Cargo.toml")),
-        OpenFailure::NotAnEpub
+        open_error::Failure::NotEpub
     );
-    assert_eq!(failure_of(&file_with(b"")), OpenFailure::NotAnEpub);
+    assert_eq!(failure_of(&file_with(b"")), open_error::Failure::NotEpub);
 }
 
 #[test]
-fn a_zip_file_with_no_sign_of_an_epub_is_not_an_epub() {
+fn zip_file_with_no_epub_sign_is_not_epub() {
     let path = test_folder::empty().join("photos.zip");
     let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
     archive
         .start_file("harbour.jpg", zip::write::SimpleFileOptions::default())
         .unwrap();
     archive.finish().unwrap();
-    assert_eq!(failure_of(&path), OpenFailure::NotAnEpub);
+    assert_eq!(failure_of(&path), open_error::Failure::NotEpub);
 }
 
 #[test]
-fn an_epub_cut_short_is_damaged() {
+fn epub_cut_short_is_damaged() {
     let whole = std::fs::read(test_book::zipped("three-chapters")).unwrap();
     assert_eq!(
         failure_of(&file_with(&whole[..whole.len() / 2])),
-        OpenFailure::Damaged
+        open_error::Failure::Damaged
     );
 }
 
 #[test]
-fn an_epub_with_no_container_file_is_damaged() {
+fn epub_with_no_container_file_is_damaged() {
     assert_eq!(
         failure_of(&test_book::zipped("no-container")),
-        OpenFailure::Damaged
+        open_error::Failure::Damaged
     );
 }
 
 #[test]
-fn an_epub_where_no_chapter_can_be_read_is_damaged() {
+fn epub_where_no_chapter_can_be_read_is_damaged() {
     assert_eq!(
         failure_of(&test_book::zipped("no-chapter-can-be-read")),
-        OpenFailure::Damaged
+        open_error::Failure::Damaged
     );
 }
 
 #[test]
-fn an_epub_where_every_entry_of_the_reading_order_names_no_file_is_damaged() {
+fn epub_where_every_reading_order_entry_names_no_file_is_damaged() {
     assert_eq!(
         failure_of(&test_book::zipped("every-entry-names-no-file")),
-        OpenFailure::Damaged
+        open_error::Failure::Damaged
     );
 }
 
-const BOOK_OF_ENTRIES_THAT_NAME_NO_FILE: &str = "entries-that-name-no-file";
+const BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE: &str = "entries-that-name-no-file";
 
 fn first_text_of(book: &Book, chapter: ChapterIndex) -> String {
     let blocks = book.chapter(chapter).unwrap().blocks;
@@ -149,29 +149,29 @@ fn first_text_of(book: &Book, chapter: ChapterIndex) -> String {
 }
 
 #[test]
-fn a_first_entry_of_the_reading_order_that_names_no_file_is_no_chapter() {
-    let book = Book::open(&test_book::zipped(BOOK_OF_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
+fn first_reading_order_entry_that_names_no_file_is_no_chapter() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
     assert_eq!(first_text_of(&book, ChapterIndex(0)), "The Harbour");
 }
 
 #[test]
-fn a_middle_entry_of_the_reading_order_that_names_no_file_is_no_chapter() {
-    let book = Book::open(&test_book::zipped(BOOK_OF_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
+fn middle_reading_order_entry_that_names_no_file_is_no_chapter() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
     assert_eq!(book.chapter_count(), 2);
     assert_eq!(first_text_of(&book, ChapterIndex(1)), "The Crossing");
     assert!(book.chapter(ChapterIndex(2)).is_err());
 }
 
 #[test]
-fn the_table_of_contents_and_a_link_count_only_the_entries_that_name_a_file() {
-    let book = Book::open(&test_book::zipped(BOOK_OF_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
-    let chapters_of_entries: Vec<ChapterIndex> = book
+fn table_of_contents_and_link_count_only_entries_that_name_file() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
+    let entry_chapters: Vec<ChapterIndex> = book
         .table_of_contents()
         .iter()
         .map(|entry| entry.chapter)
         .collect();
-    assert_eq!(chapters_of_entries, [ChapterIndex(0), ChapterIndex(1)]);
-    let targets_of_links: Vec<LinkTarget> = book
+    assert_eq!(entry_chapters, [ChapterIndex(0), ChapterIndex(1)]);
+    let link_targets: Vec<LinkTarget> = book
         .chapter(ChapterIndex(0))
         .unwrap()
         .blocks
@@ -184,7 +184,7 @@ fn the_table_of_contents_and_a_link_count_only_the_entries_that_name_a_file() {
         .filter_map(|span| span.link)
         .collect();
     assert_eq!(
-        targets_of_links,
+        link_targets,
         [LinkTarget::InBook {
             chapter: ChapterIndex(1),
             anchor: None
@@ -193,29 +193,29 @@ fn the_table_of_contents_and_a_link_count_only_the_entries_that_name_a_file() {
 }
 
 #[test]
-fn an_epub_with_a_locked_chapter_is_locked_by_drm() {
+fn epub_with_locked_chapter_is_locked_by_drm() {
     assert_eq!(
         failure_of(&test_book::zipped("locked-by-drm")),
-        OpenFailure::LockedByDrm
+        open_error::Failure::LockedByDrm
     );
 }
 
 #[test]
-fn an_epub_with_obfuscated_fonts_and_a_locked_picture_opens() {
+fn epub_with_obfuscated_fonts_and_locked_picture_opens() {
     let book = Book::open(&test_book::zipped("obfuscated-font-and-locked-picture")).unwrap();
     assert!(book.chapter(ChapterIndex(0)).is_ok());
 }
 
 #[test]
-fn a_file_with_no_permission_to_read_it_cannot_be_read() {
+fn file_with_no_read_permission_cannot_be_read() {
     use std::os::unix::fs::PermissionsExt;
     let path = test_book::zipped("three-chapters");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
-    assert_eq!(failure_of(&path), OpenFailure::FileCannotBeRead);
+    assert_eq!(failure_of(&path), open_error::Failure::FileCannotBeRead);
 }
 
 #[test]
-fn an_href_resolves_against_the_folder_of_the_chapter() {
+fn href_resolves_against_chapter_folder() {
     assert_eq!(
         resolve_href("/EPUB/text/one.xhtml", "../css/style.css"),
         "/EPUB/css/style.css"
@@ -226,15 +226,15 @@ fn an_href_resolves_against_the_folder_of_the_chapter() {
     );
 }
 
-const BOOK_OF_EVERY_KIND_OF_BLOCK: &str = "code-tables-pictures";
-const CHAPTER_OF_PICTURES: ChapterIndex = ChapterIndex(0);
-const CHAPTER_OF_CODE_AND_A_TABLE: ChapterIndex = ChapterIndex(1);
-const CHAPTER_MISSING_FROM_THE_ARCHIVE: ChapterIndex = ChapterIndex(2);
+const BOOK_WITH_EVERY_BLOCK_KIND: &str = "code-tables-pictures";
+const CHAPTER_WITH_PICTURES: ChapterIndex = ChapterIndex(0);
+const CHAPTER_WITH_CODE_AND_TABLE: ChapterIndex = ChapterIndex(1);
+const CHAPTER_MISSING_FROM_ARCHIVE: ChapterIndex = ChapterIndex(2);
 const CHAPTER_THAT_IS_NOT_TEXT: ChapterIndex = ChapterIndex(4);
-const CHAPTER_THAT_IS_A_PICTURE: ChapterIndex = ChapterIndex(5);
+const CHAPTER_THAT_IS_PICTURE: ChapterIndex = ChapterIndex(5);
 
 fn blocks_that_are_not_text(chapter: ChapterIndex) -> Vec<Block> {
-    Book::open(&test_book::zipped(BOOK_OF_EVERY_KIND_OF_BLOCK))
+    Book::open(&test_book::zipped(BOOK_WITH_EVERY_BLOCK_KIND))
         .unwrap()
         .chapter(chapter)
         .unwrap()
@@ -245,19 +245,19 @@ fn blocks_that_are_not_text(chapter: ChapterIndex) -> Vec<Block> {
 }
 
 #[test]
-fn a_picture_leaves_the_book_with_its_size_or_with_only_its_description() {
-    insta::assert_debug_snapshot!(blocks_that_are_not_text(CHAPTER_OF_PICTURES));
+fn picture_leaves_book_with_size_or_only_description() {
+    insta::assert_debug_snapshot!(blocks_that_are_not_text(CHAPTER_WITH_PICTURES));
 }
 
 #[test]
-fn a_code_block_and_a_table_leave_the_book_as_content() {
-    insta::assert_debug_snapshot!(blocks_that_are_not_text(CHAPTER_OF_CODE_AND_A_TABLE));
+fn code_block_and_table_leave_book_as_content() {
+    insta::assert_debug_snapshot!(blocks_that_are_not_text(CHAPTER_WITH_CODE_AND_TABLE));
 }
 
 #[test]
-fn the_bytes_of_a_picture_are_read_by_its_href() {
-    let book = Book::open(&test_book::zipped(BOOK_OF_EVERY_KIND_OF_BLOCK)).unwrap();
-    let Block::Picture(picture) = &blocks_that_are_not_text(CHAPTER_OF_PICTURES)[0] else {
+fn picture_bytes_are_read_by_href() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_EVERY_BLOCK_KIND)).unwrap();
+    let Block::Picture(picture) = &blocks_that_are_not_text(CHAPTER_WITH_PICTURES)[0] else {
         panic!("the first block that is not text is no picture");
     };
     let bytes = book.picture(&picture.file.as_ref().unwrap().href).unwrap();
@@ -269,22 +269,22 @@ fn the_bytes_of_a_picture_are_read_by_its_href() {
 }
 
 #[test]
-fn a_chapter_that_is_missing_or_is_not_text_cannot_be_read() {
-    let book = Book::open(&test_book::zipped(BOOK_OF_EVERY_KIND_OF_BLOCK)).unwrap();
-    assert!(book.chapter(CHAPTER_MISSING_FROM_THE_ARCHIVE).is_err());
+fn chapter_that_is_missing_or_not_text_cannot_be_read() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_EVERY_BLOCK_KIND)).unwrap();
+    assert!(book.chapter(CHAPTER_MISSING_FROM_ARCHIVE).is_err());
     assert!(book.chapter(CHAPTER_THAT_IS_NOT_TEXT).is_err());
-    assert!(book.chapter(CHAPTER_OF_PICTURES).is_ok());
+    assert!(book.chapter(CHAPTER_WITH_PICTURES).is_ok());
 }
 
 #[test]
-fn the_stylesheets_of_a_book_are_read_with_their_imports_and_their_media() {
+fn book_stylesheets_are_read_with_imports_and_media() {
     let book = Book::open(&test_book::zipped("css-short-list")).unwrap();
     insta::assert_debug_snapshot!(book.chapter(ChapterIndex(0)).unwrap().blocks);
 }
 
 #[test]
-fn a_picture_in_the_reading_order_is_a_chapter_of_that_picture() {
-    let blocks = blocks_that_are_not_text(CHAPTER_THAT_IS_A_PICTURE);
+fn picture_in_reading_order_is_chapter_with_that_picture() {
+    let blocks = blocks_that_are_not_text(CHAPTER_THAT_IS_PICTURE);
     let [Block::Picture(picture)] = blocks.as_slice() else {
         panic!("the chapter is not one picture: {blocks:?}");
     };
@@ -296,15 +296,15 @@ fn a_picture_in_the_reading_order_is_a_chapter_of_that_picture() {
     );
 }
 
-const BOOK_OF_LINKS: &str = "links";
-const CHAPTER_OF_THE_INDEX: ChapterIndex = ChapterIndex(0);
-const CHAPTER_OF_THE_COAST: ChapterIndex = ChapterIndex(1);
-const CHAPTER_OF_THE_GAZETTEER: ChapterIndex = ChapterIndex(2);
+const BOOK_WITH_LINKS: &str = "links";
+const INDEX_CHAPTER: ChapterIndex = ChapterIndex(0);
+const COAST_CHAPTER: ChapterIndex = ChapterIndex(1);
+const GAZETTEER_CHAPTER: ChapterIndex = ChapterIndex(2);
 
 #[test]
-fn a_link_leaves_the_book_with_the_chapter_or_the_web_address_it_leads_to() {
-    let book = Book::open(&test_book::zipped(BOOK_OF_LINKS)).unwrap();
-    let chapter = book.chapter(CHAPTER_OF_THE_INDEX).unwrap();
+fn link_leaves_book_with_chapter_or_web_address_it_leads_to() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_LINKS)).unwrap();
+    let chapter = book.chapter(INDEX_CHAPTER).unwrap();
     let mut links = Vec::new();
     for block in chapter.blocks {
         if let Block::Paragraph(paragraph) = block {
@@ -325,7 +325,7 @@ fn a_link_leaves_the_book_with_the_chapter_or_the_web_address_it_leads_to() {
         [
             (
                 "the lighthouse".to_string(),
-                in_book(CHAPTER_OF_THE_COAST, Some("lighthouse"))
+                in_book(COAST_CHAPTER, Some("lighthouse"))
             ),
             (
                 "tide tables".to_string(),
@@ -334,24 +334,24 @@ fn a_link_leaves_the_book_with_the_chapter_or_the_web_address_it_leads_to() {
             ("the lost chart".to_string(), LinkTarget::Missing),
             (
                 "torn note".to_string(),
-                in_book(CHAPTER_OF_THE_COAST, Some("torn-note"))
+                in_book(COAST_CHAPTER, Some("torn-note"))
             ),
             (
                 "the gazetteer".to_string(),
-                in_book(CHAPTER_OF_THE_GAZETTEER, None)
+                in_book(GAZETTEER_CHAPTER, None)
             ),
             (
                 "the last entry".to_string(),
-                in_book(CHAPTER_OF_THE_INDEX, Some("last-entry"))
+                in_book(INDEX_CHAPTER, Some("last-entry"))
             ),
         ]
     );
 }
 
 #[test]
-fn the_anchors_of_a_chapter_leave_the_book_with_their_character_counts() {
-    let book = Book::open(&test_book::zipped(BOOK_OF_LINKS)).unwrap();
-    let chapter = book.chapter(CHAPTER_OF_THE_INDEX).unwrap();
+fn chapter_anchors_leave_book_with_character_counts() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_LINKS)).unwrap();
+    let chapter = book.chapter(INDEX_CHAPTER).unwrap();
     let names: Vec<&str> = chapter
         .anchors
         .iter()
@@ -362,7 +362,7 @@ fn the_anchors_of_a_chapter_leave_the_book_with_their_character_counts() {
 }
 
 #[test]
-fn a_link_with_encoded_characters_or_another_scheme_is_read_as_what_it_names() {
+fn link_with_encoded_characters_or_another_scheme_is_read_as_what_it_names() {
     assert_eq!(percent_decoded("chapter%202.xhtml"), "chapter 2.xhtml");
     assert_eq!(percent_decoded("100%"), "100%");
     assert_eq!(scheme_of("https://example.org"), Some("https"));
@@ -371,13 +371,13 @@ fn a_link_with_encoded_characters_or_another_scheme_is_read_as_what_it_names() {
     assert_eq!(scheme_of("text/chapter-2.xhtml"), None);
 }
 
-const BOOK_OF_SVG_PICTURES: &str = "svg-pictures";
-const CHAPTER_WITH_SVG_FILES_IN_THE_TEXT: ChapterIndex = ChapterIndex(0);
-const CHAPTER_OF_ONE_SVG_FILE_IN_THE_TEXT: ChapterIndex = ChapterIndex(1);
-const CHAPTER_THAT_IS_AN_SVG_FILE: ChapterIndex = ChapterIndex(2);
+const BOOK_WITH_SVG_PICTURES: &str = "svg-pictures";
+const CHAPTER_WITH_SVG_FILES_IN_TEXT: ChapterIndex = ChapterIndex(0);
+const CHAPTER_WITH_ONE_SVG_FILE_IN_TEXT: ChapterIndex = ChapterIndex(1);
+const CHAPTER_THAT_IS_SVG_FILE: ChapterIndex = ChapterIndex(2);
 
-fn names_and_sizes_of_the_pictures(chapter: ChapterIndex) -> Vec<(String, u32, u32)> {
-    Book::open(&test_book::zipped(BOOK_OF_SVG_PICTURES))
+fn picture_names_and_sizes(chapter: ChapterIndex) -> Vec<(String, u32, u32)> {
+    Book::open(&test_book::zipped(BOOK_WITH_SVG_PICTURES))
         .unwrap()
         .chapter(chapter)
         .unwrap()
@@ -395,24 +395,24 @@ fn names_and_sizes_of_the_pictures(chapter: ChapterIndex) -> Vec<(String, u32, u
 }
 
 #[test]
-fn an_svg_file_in_the_text_is_a_picture_with_the_size_of_its_root_element() {
+fn svg_file_in_text_is_picture_with_root_element_size() {
     assert_eq!(
-        names_and_sizes_of_the_pictures(CHAPTER_WITH_SVG_FILES_IN_THE_TEXT),
+        picture_names_and_sizes(CHAPTER_WITH_SVG_FILES_IN_TEXT),
         [
             ("buoy.svg".to_string(), 240, 120),
             ("tide-table.svg".to_string(), 240, 60)
         ]
     );
     assert_eq!(
-        names_and_sizes_of_the_pictures(CHAPTER_OF_ONE_SVG_FILE_IN_THE_TEXT),
+        picture_names_and_sizes(CHAPTER_WITH_ONE_SVG_FILE_IN_TEXT),
         [("buoy.svg".to_string(), 240, 120)]
     );
 }
 
 #[test]
-fn an_svg_file_in_the_reading_order_is_a_chapter_of_that_picture() {
+fn svg_file_in_reading_order_is_chapter_with_that_picture() {
     assert_eq!(
-        names_and_sizes_of_the_pictures(CHAPTER_THAT_IS_AN_SVG_FILE),
+        picture_names_and_sizes(CHAPTER_THAT_IS_SVG_FILE),
         [("signal-flag.svg".to_string(), 400, 300)]
     );
 }

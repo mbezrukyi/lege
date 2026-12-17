@@ -11,7 +11,7 @@ fn places_order_by_chapter_and_then_by_characters() {
 }
 
 #[test]
-fn a_chapter_with_nothing_to_read_has_no_length() {
+fn chapter_with_nothing_to_read_has_no_length() {
     let chapter = Chapter {
         blocks: vec![
             Block::Picture(Picture {

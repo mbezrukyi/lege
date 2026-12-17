@@ -13,7 +13,7 @@ fn encryption_xml(method: &str, uri: &str) -> String {
 }
 
 #[test]
-fn a_file_with_a_method_of_font_obfuscation_is_not_locked() {
+fn file_with_font_obfuscation_method_is_not_locked() {
     for method in [
         "http://www.idpf.org/2008/embedding",
         "http://ns.adobe.com/pdf/enc#RC",
@@ -24,7 +24,7 @@ fn a_file_with_a_method_of_font_obfuscation_is_not_locked() {
 }
 
 #[test]
-fn a_file_with_any_other_method_is_locked() {
+fn file_with_any_other_method_is_locked() {
     let locked = hrefs_locked_by_drm(&encryption_xml(
         "http://www.w3.org/2001/04/xmlenc#aes128-cbc",
         "EPUB/text/chapter-1.xhtml",
@@ -33,7 +33,7 @@ fn a_file_with_any_other_method_is_locked() {
 }
 
 #[test]
-fn a_locked_file_is_named_from_the_archive_root_with_its_percent_codes_read() {
+fn locked_file_is_named_from_archive_root_with_percent_codes_read() {
     let locked = hrefs_locked_by_drm(&encryption_xml(
         "http://www.w3.org/2001/04/xmlenc#aes256-cbc",
         "EPUB/text/chapter%20one%2x.xhtml",

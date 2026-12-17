@@ -13,14 +13,14 @@ pub struct Stylesheet {
 }
 
 pub trait Imports {
-    fn stylesheet(&self, href_of_importer: &str, url: &str) -> Option<Stylesheet>;
+    fn stylesheet(&self, importer_href: &str, url: &str) -> Option<Stylesheet>;
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoImports;
 
 impl Imports for NoImports {
-    fn stylesheet(&self, _href_of_importer: &str, _url: &str) -> Option<Stylesheet> {
+    fn stylesheet(&self, _importer_href: &str, _url: &str) -> Option<Stylesheet> {
         None
     }
 }

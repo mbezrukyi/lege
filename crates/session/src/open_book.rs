@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
+use book::{Book, ContentsEntry, ContentsLevel, open_error};
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{EveryChapterIsEmpty, LaidOutBook, PageOfTheBook, WorkOfLaidOutBooks};
 use layout::Page;
@@ -71,10 +71,10 @@ impl OpenBook {
             Err(error) => {
                 eprintln!("lege: {}: {error}", path.display());
                 return Opening::Failure(match error.failure {
-                    OpenFailure::NotAnEpub => WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB,
-                    OpenFailure::Damaged => WORDS_FOR_A_DAMAGED_BOOK,
-                    OpenFailure::LockedByDrm => WORDS_FOR_A_BOOK_LOCKED_BY_DRM,
-                    OpenFailure::FileCannotBeRead => WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ,
+                    open_error::Failure::NotEpub => WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB,
+                    open_error::Failure::Damaged => WORDS_FOR_A_DAMAGED_BOOK,
+                    open_error::Failure::LockedByDrm => WORDS_FOR_A_BOOK_LOCKED_BY_DRM,
+                    open_error::Failure::FileCannotBeRead => WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ,
                 });
             }
         };
