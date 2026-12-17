@@ -103,7 +103,7 @@ fn narrowing_line(narrowing: &Narrowing, colours: &Colours) -> Div {
 fn icon_colours(drawing: impl Into<Hsla>, colours: &Colours) -> icons::Colours {
     icons::Colours {
         drawing: drawing.into(),
-        unfilled_ring: colours.hairline.into(),
+        unfilled_ring: colours.grey_fill.into(),
         behind: colours.box_fill.into(),
     }
 }

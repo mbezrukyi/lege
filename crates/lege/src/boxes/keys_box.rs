@@ -69,7 +69,7 @@ fn square(keys: &BindingKeys, colours: &Colours) -> Div {
         .h(SQUARE_HEIGHT)
         .min_w(SQUARE_HEIGHT)
         .px(SQUARE_PADDING)
-        .bg(colours.hairline)
+        .bg(colours.grey_fill)
         .rounded(SQUARE_CORNER_RADIUS)
         .text_size(SQUARE_TEXT_SIZE)
         .child(SharedString::new(keys.square_text.as_str()))
