@@ -18,6 +18,7 @@ mod moving;
 mod narrowed_rows;
 mod open_book;
 mod pending_keys;
+mod percent;
 mod position_box;
 mod recent_books;
 mod saved_state;
@@ -53,6 +54,7 @@ pub use mouse::PressCount;
 pub use narrowed_rows::Narrowing;
 use open_book::OpenBook;
 use pending_keys::{PendingKeys, Pressed};
+pub use percent::Percent;
 pub use position_box::PositionBox;
 pub use recent_books::{RecentBookRow, RecentBooksBox, StateMark};
 use saved_state::{Cause, SavedState};
@@ -206,7 +208,7 @@ impl Session {
             pending_keys: PendingKeys::default(),
             window_size: None,
             work_of_laid_out_books,
-            text_size: Pixels(for_all_books.text_size),
+            text_size: for_all_books.text_size,
             theme: for_all_books.theme,
             config,
             saved_state,

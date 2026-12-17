@@ -6,7 +6,7 @@ use std::sync::Arc;
 use book::Book;
 use content::ChapterIndex;
 use laid_out_book::{FontFamiliesOfThePage, LaidOutBook, SettingsOfTheLayout, ThreadCount};
-use layout::{PageSettings, Pixels};
+use layout::{CharacterWidths, LineHeights, PageSettings, Pixels};
 
 use crate::gpui_measurer::WordWidths;
 use crate::work_sharing;
@@ -25,10 +25,10 @@ fn settings_with(window_height: Pixels, text_size: Pixels) -> SettingsOfTheLayou
             window_width: WINDOW_WIDER_THAN_COLUMN,
             window_height,
             line_spacing: 1.5,
-            vertical_margin_in_lines: 2.0,
+            vertical_margin: LineHeights(2.0),
         },
         text_size,
-        column_width_in_characters: 66,
+        column_width: CharacterWidths(66),
         fonts: FontFamiliesOfThePage {
             reading: "Literata".to_string(),
             code: "JetBrains Mono".to_string(),

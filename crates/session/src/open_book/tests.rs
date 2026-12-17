@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::WORDS_FOR_AN_EMPTY_BOOK;
+use crate::percent::Percent;
 use crate::saved_state::{Current, CurrentBook, SavedBook, SavedState};
 use crate::test_session::{
     MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES, TestSession, WINDOW, test_book, test_folder,
@@ -10,7 +11,6 @@ use crate::test_session::{
 use crate::{Event, Key, Start, View, boxes, command_box};
 
 const LONG_ENOUGH_TO_TELL_TWO_READINGS_APART: Duration = Duration::from_secs(5);
-const PERCENT_THAT_NO_PAGE_GIVES: usize = 99;
 const BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY: &str = "every-chapter-empty";
 const ERROR_OF_AN_EMPTY_BOOK: &str = "error: the book is empty";
 
@@ -466,11 +466,15 @@ fn book_closed_before_its_first_page_is_not_saved() {
     assert_eq!(recent_book_count(&session.data_folder), 0);
 }
 
-fn saved_percent(session: &TestSession) -> usize {
+fn percent_that_no_page_gives() -> Percent {
+    Percent::of(99).unwrap()
+}
+
+fn saved_percent(session: &TestSession) -> Percent {
     SavedState::in_folder(&session.data_folder)
         .last_book()
         .unwrap()
-        .progress_in_percent
+        .progress
 }
 
 fn session_closed_with_percent_that_no_page_gives() -> TestSession {
@@ -478,13 +482,13 @@ fn session_closed_with_percent_that_no_page_gives() -> TestSession {
     session.press("jq");
     let mut saved_state = SavedState::in_folder(&session.data_folder);
     let mut found = saved_state.last_book().unwrap();
-    found.is_percent_out_of_date = true;
+    found.is_progress_out_of_date = true;
     let current = Current {
         book: Some(CurrentBook {
             found: &found,
             place: found.place,
             marks: &found.marks,
-            count_percent: Box::new(|| PERCENT_THAT_NO_PAGE_GIVES),
+            count_percent: Box::new(percent_that_no_page_gives),
         }),
         for_all_books: saved_state.for_all_books(),
     };
@@ -496,11 +500,11 @@ fn session_closed_with_percent_that_no_page_gives() -> TestSession {
 fn saved_percent_stays_until_place_moves() {
     let session = session_closed_with_percent_that_no_page_gives();
     let mut started_again = session.start_again();
-    assert_eq!(saved_percent(&session), PERCENT_THAT_NO_PAGE_GIVES);
+    assert_eq!(saved_percent(&session), percent_that_no_page_gives());
     started_again.press("+q");
-    assert_eq!(saved_percent(&session), PERCENT_THAT_NO_PAGE_GIVES);
+    assert_eq!(saved_percent(&session), percent_that_no_page_gives());
     session.start_again().press("jq");
-    assert_ne!(saved_percent(&session), PERCENT_THAT_NO_PAGE_GIVES);
+    assert_ne!(saved_percent(&session), percent_that_no_page_gives());
 }
 
 #[test]
@@ -508,7 +512,7 @@ fn saved_percent_is_counted_again_for_changed_file() {
     let session = session_closed_with_percent_that_no_page_gives();
     copy_test_book("page-structure", session.book_path());
     session.start_again();
-    assert_ne!(saved_percent(&session), PERCENT_THAT_NO_PAGE_GIVES);
+    assert_ne!(saved_percent(&session), percent_that_no_page_gives());
 }
 
 #[test]

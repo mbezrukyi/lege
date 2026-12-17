@@ -2,10 +2,10 @@ use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{ChapterCount, Direction, LaidOutBook, PageCount, PageOfTheBook};
 use layout::Pixels;
 
-use crate::chapter_lengths::Percent;
 use crate::jump_list::{JumpList, StepCount};
 use crate::laying_out::TEXT_SIZE_STEP;
 use crate::mark::MarkLetter;
+use crate::percent::Percent;
 use crate::{KeyHeldWithTheWheel, NotchCount, RequestsToTheWindow, Session, WheelDirection};
 
 const WORDS_FOR_A_MARK_THAT_IS_NOT_SET: &str = "mark not set";

@@ -1,19 +1,24 @@
 use std::ops::Range;
 
+mod character_widths;
 mod code;
 mod direction;
 mod fixed_width_measurer;
 mod hyphenation;
 mod justification;
 mod line_breaking;
+mod line_heights;
 mod links;
 mod marks;
 mod pages;
 mod pointing;
 mod table;
+mod text_sizes;
 
+pub use character_widths::CharacterWidths;
 pub use content::Pixels;
 pub use fixed_width_measurer::FixedWidthMeasurer;
+pub use line_heights::LineHeights;
 pub use links::{LinkOfThePage, link_at};
 pub use marks::{Mark, marks_of};
 pub use pages::{

@@ -5,7 +5,6 @@ use laid_out_book::{Direction, PageCount, PageOfTheBook, PointOfAWord};
 use layout::{Page, rows_on_a_page, word_at, word_nearest_to};
 
 use crate::Match;
-use crate::chapter_lengths::Percent;
 use crate::command::{
     Command, FULLSCREEN, LARGER_AND_SMALLER_TEXT, NEXT_AND_PREVIOUS_CHAPTER, PERCENT_OF_THE_BOOK,
     POSITION, SIGN_OF_A_COUNT, START_AND_END_OF_THE_BOOK, SWITCH_THE_THEME,
@@ -14,6 +13,7 @@ use crate::command_box::Sign;
 use crate::jump_list::StepCount;
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::pending_keys::{self, Pressed};
+use crate::percent::Percent;
 use crate::search;
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 use crate::{Key, PointInTheWindow, RequestsToTheWindow, Session};

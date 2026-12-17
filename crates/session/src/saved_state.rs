@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::laying_out::{DEFAULT_TEXT_SIZE, LARGEST_TEXT_SIZE, SMALLEST_TEXT_SIZE};
 use crate::mark::{MarkLetter, Marks};
 use crate::open_book::OpenBook;
+use crate::percent::Percent;
 use crate::{Session, Theme, Time};
 
 const BOOKS_FOLDER: &str = "books";
@@ -49,7 +50,7 @@ pub(crate) struct CurrentBook<'a> {
     pub(crate) found: &'a SavedBook,
     pub(crate) place: Place,
     pub(crate) marks: &'a Marks,
-    pub(crate) count_percent: Box<dyn Fn() -> usize + 'a>,
+    pub(crate) count_percent: Box<dyn Fn() -> Percent + 'a>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -60,8 +61,8 @@ pub(crate) struct SavedBook {
     pub(crate) title: String,
     pub(crate) place: Place,
     pub(crate) last_read: SystemTime,
-    pub(crate) progress_in_percent: usize,
-    pub(crate) is_percent_out_of_date: bool,
+    pub(crate) progress: Percent,
+    pub(crate) is_progress_out_of_date: bool,
     pub(crate) marks: Marks,
 }
 
@@ -72,7 +73,7 @@ impl SavedBook {
 
     pub(crate) fn found_at(self, path: &Path, fingerprint: &Fingerprint, title: &str) -> SavedBook {
         SavedBook {
-            is_percent_out_of_date: self.fingerprint != *fingerprint,
+            is_progress_out_of_date: self.fingerprint != *fingerprint,
             path: path.to_path_buf(),
             fingerprint: fingerprint.clone(),
             title: title.to_string(),
@@ -88,7 +89,7 @@ impl SavedBook {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct ForAllBooks {
-    pub(crate) text_size: f32,
+    pub(crate) text_size: Pixels,
     pub(crate) theme: Theme,
 }
 
@@ -99,7 +100,7 @@ struct BookFile {
     title: String,
     last_read: u64,
     #[serde(default)]
-    progress: usize,
+    progress: Percent,
     place: PlaceInBookFile,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     marks: BTreeMap<String, PlaceInBookFile>,
@@ -130,7 +131,7 @@ impl PlaceInBookFile {
 impl Default for ForAllBooks {
     fn default() -> ForAllBooks {
         ForAllBooks {
-            text_size: DEFAULT_TEXT_SIZE.0,
+            text_size: DEFAULT_TEXT_SIZE,
             theme: Theme::default(),
         }
     }
@@ -209,9 +210,9 @@ impl SavedState {
                 }
             }
         };
-        if book.is_percent_out_of_date || book.place != current.place {
-            book.progress_in_percent = (current.count_percent)();
-            book.is_percent_out_of_date = false;
+        if book.is_progress_out_of_date || book.place != current.place {
+            book.progress = (current.count_percent)();
+            book.is_progress_out_of_date = false;
         }
         book.place = current.place;
         book.marks.clone_from(current.marks);
@@ -242,8 +243,8 @@ impl SavedState {
                 title: title.to_string(),
                 place: Place::default(),
                 last_read: SystemTime::UNIX_EPOCH,
-                progress_in_percent: 0,
-                is_percent_out_of_date: false,
+                progress: Percent::ZERO,
+                is_progress_out_of_date: false,
                 marks: Marks::new(),
             },
         }
@@ -294,7 +295,7 @@ impl SavedState {
             fingerprint: book.fingerprint.0.clone(),
             title: book.title.clone(),
             last_read: last_read.as_secs(),
-            progress: book.progress_in_percent,
+            progress: book.progress,
             place: PlaceInBookFile::of(book.place),
             marks: book
                 .marks
@@ -358,12 +359,13 @@ fn read_for_all_books(folder: &Path) -> ForAllBooks {
     let read: ForAllBooks = fs::read_to_string(folder.join(FILE_FOR_ALL_BOOKS))
         .ok()
         .and_then(|text| toml::from_str(&text).ok())
-        .filter(|read: &ForAllBooks| !read.text_size.is_nan())
+        .filter(|read: &ForAllBooks| !read.text_size.0.is_nan())
         .unwrap_or_default();
     ForAllBooks {
         text_size: read
             .text_size
-            .clamp(SMALLEST_TEXT_SIZE.0, LARGEST_TEXT_SIZE.0),
+            .max(SMALLEST_TEXT_SIZE)
+            .min(LARGEST_TEXT_SIZE),
         ..read
     }
 }
@@ -377,8 +379,8 @@ fn read_book(file: PathBuf) -> Option<SavedBook> {
         title: book_file.title,
         place: book_file.place.place(),
         last_read: SystemTime::UNIX_EPOCH + Duration::from_secs(book_file.last_read),
-        progress_in_percent: book_file.progress,
-        is_percent_out_of_date: false,
+        progress: book_file.progress,
+        is_progress_out_of_date: false,
         marks: book_file
             .marks
             .iter()
@@ -419,10 +421,7 @@ impl Session {
 fn current_values(open_book: Option<&OpenBook>, text_size: Pixels, theme: Theme) -> Current<'_> {
     Current {
         book: open_book.and_then(OpenBook::to_save),
-        for_all_books: ForAllBooks {
-            text_size: text_size.0,
-            theme,
-        },
+        for_all_books: ForAllBooks { text_size, theme },
     }
 }
 

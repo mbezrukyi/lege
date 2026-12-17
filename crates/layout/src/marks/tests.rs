@@ -1,7 +1,7 @@
 use content::{Alignment, Block, Chapter, CharacterCount, LanguageTag, Paragraph, Span};
 
 use super::marks_of;
-use crate::{Column, FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
+use crate::{Column, FixedWidthMeasurer, LineHeights, Page, PageSettings, Pixels, lay_out};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -11,7 +11,7 @@ const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(400.0),
     window_height: Pixels(1000.0),
     line_spacing: 2.0,
-    vertical_margin_in_lines: 1.0,
+    vertical_margin: LineHeights(1.0),
 };
 const SENTENCE_OF_LONG_WORDS: &str =
     "Nobody remembered when the extraordinarily patient harbourmaster had disappeared.";

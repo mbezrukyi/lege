@@ -1,25 +1,13 @@
 use content::{ChapterIndex, CharacterCount, Place};
 
-const WHOLE_BOOK_IN_PERCENT: usize = 100;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Percent(usize);
+use crate::percent::Percent;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ChapterLengths(pub(crate) Vec<CharacterCount>);
 
-impl Percent {
-    pub(crate) fn of(number: usize) -> Option<Percent> {
-        (number <= WHOLE_BOOK_IN_PERCENT).then_some(Percent(number))
-    }
-}
-
 impl ChapterLengths {
-    pub(crate) fn percent_at(&self, place: Place) -> usize {
+    pub(crate) fn percent_at(&self, place: Place) -> Percent {
         let length_of_the_book: usize = self.0.iter().map(|length| length.0).sum();
-        if length_of_the_book == 0 {
-            return 0;
-        }
         let characters_in_earlier_chapters: usize = self
             .0
             .iter()
@@ -32,12 +20,12 @@ impl ChapterLengths {
                 .characters_from_chapter_start
                 .0
                 .min(length_of_the_chapter);
-        characters_before_the_place * WHOLE_BOOK_IN_PERCENT / length_of_the_book
+        Percent::from_part(characters_before_the_place, length_of_the_book)
     }
 
-    pub(crate) fn place_at(&self, Percent(percent): Percent) -> Place {
+    pub(crate) fn place_at(&self, percent: Percent) -> Place {
         let length_of_the_book: usize = self.0.iter().map(|length| length.0).sum();
-        let characters_before_the_place = length_of_the_book * percent / WHOLE_BOOK_IN_PERCENT;
+        let characters_before_the_place = percent.part_of(length_of_the_book);
         let mut characters_before_the_chapter = 0;
         let mut place = Place::default();
         for (index, length) in self.0.iter().enumerate() {

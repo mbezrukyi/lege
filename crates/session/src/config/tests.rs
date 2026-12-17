@@ -1,4 +1,4 @@
-use layout::Pixels;
+use layout::{CharacterWidths, LineHeights, Pixels};
 
 use super::{
     Colour, Config, FontFamiliesOfTheSystem, FontFamily, ReadConfig, Settings, default_config_file,
@@ -95,8 +95,8 @@ fn every_line_of_the_default_config_file_is_read() {
     assert_eq!(settings.code_font, FontFamily("Literata".to_string()));
     assert_eq!(settings.interface_text_size, Pixels(16.0));
     assert_eq!(settings.line_spacing, 1.5);
-    assert_eq!(settings.column_width_in_characters, 50);
-    assert_eq!(settings.vertical_margin_in_lines, 3.0);
+    assert_eq!(settings.column_width, CharacterWidths(50));
+    assert_eq!(settings.vertical_margin, LineHeights(3.0));
     for theme in [Theme::Dark, Theme::Light] {
         let colours = settings.colours_of(theme);
         let default_colours = defaults.colours_of(theme);
@@ -181,7 +181,7 @@ fn a_bad_value_keeps_its_default_and_every_valid_entry_applies() {
         read_config.settings,
         Settings {
             line_spacing: 2.0,
-            vertical_margin_in_lines: 1.0,
+            vertical_margin: LineHeights(1.0),
             ..Settings::default()
         }
     );
@@ -250,7 +250,7 @@ fn the_column_width_is_a_whole_number_and_the_other_numbers_take_a_fraction() {
         "config.toml line 1: column_width must be a whole number"
     );
     let settings = settings_of("vertical_margin = 1.5\ninterface_text_size = 13.5\n");
-    assert_eq!(settings.vertical_margin_in_lines, 1.5);
+    assert_eq!(settings.vertical_margin, LineHeights(1.5));
     assert_eq!(settings.interface_text_size, Pixels(13.5));
 }
 
@@ -402,8 +402,8 @@ fn a_mistake_in_the_config_file_shows_at_the_start_and_costs_only_its_own_entry(
     );
     let settings = session.view().settings;
     assert_eq!(settings.line_spacing, 2.0);
-    assert_eq!(settings.column_width_in_characters, 66);
-    assert_eq!(settings.vertical_margin_in_lines, 1.0);
+    assert_eq!(settings.column_width, CharacterWidths(66));
+    assert_eq!(settings.vertical_margin, LineHeights(1.0));
 }
 
 #[test]

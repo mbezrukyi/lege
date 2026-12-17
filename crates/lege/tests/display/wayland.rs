@@ -2,6 +2,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use crate::test_folder;
 use crate::{
@@ -12,7 +13,7 @@ use crate::{
 };
 
 const SWAY_CONFIG: &str = "xwayland disable\noutput HEADLESS-1 resolution 1280x800\n";
-const WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS: &str = "500";
+const WAIT_BEFORE_FIRST_KEY: Duration = Duration::from_millis(500);
 const PIXEL_BYTES_OF_THE_OUTPUT: usize = 1280 * 800 * 3;
 const START_OF_THE_NAME_OF_THE_CONTROL_SOCKET: &str = "sway-ipc.";
 const NAME_OF_THE_ENTER_KEY: &str = "Return";
@@ -57,6 +58,10 @@ impl HeadlessWayland {
     }
 }
 
+fn wait_for_wtype() -> String {
+    WAIT_BEFORE_FIRST_KEY.as_millis().to_string()
+}
+
 impl Drop for HeadlessWayland {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.runtime_folder).ok();
@@ -77,7 +82,7 @@ impl Display for HeadlessWayland {
     fn press(&self, key: &str) {
         let pressed = self
             .command("wtype")
-            .args(["-s", WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS, key])
+            .args(["-s", &wait_for_wtype(), key])
             .status()
             .unwrap();
         assert!(pressed.success());
@@ -86,12 +91,7 @@ impl Display for HeadlessWayland {
     fn press_enter(&self) {
         let pressed = self
             .command("wtype")
-            .args([
-                "-s",
-                WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS,
-                "-k",
-                NAME_OF_THE_ENTER_KEY,
-            ])
+            .args(["-s", &wait_for_wtype(), "-k", NAME_OF_THE_ENTER_KEY])
             .status()
             .unwrap();
         assert!(pressed.success());

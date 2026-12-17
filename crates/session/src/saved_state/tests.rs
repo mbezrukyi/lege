@@ -5,22 +5,27 @@ use std::time::{Duration, SystemTime};
 
 use book::Fingerprint;
 use content::{ChapterIndex, CharacterCount, Place};
+use layout::Pixels;
 
 use super::{Cause, Current, CurrentBook, ForAllBooks, SavedBook, SavedState, WAIT_AFTER_LAST_KEY};
 use crate::mark::{MarkLetter, Marks};
+use crate::percent::Percent;
 use crate::test_session::{TestSession, test_book, test_folder, time_of_the_test};
 use crate::{Event, Theme, Time, ViewChange};
 
 const TITLE: &str = "The Harbour";
 const SAVED_CHAPTER: ChapterIndex = ChapterIndex(2);
 const SAVED_CHARACTERS: CharacterCount = CharacterCount(1530);
-const SAVED_SECONDS_SINCE_1970: u64 = 1_800_000_000;
-const COUNTED_PERCENT: usize = 42;
+const SAVED_LAST_READ_SINCE_1970: Duration = Duration::from_secs(1_800_000_000);
 const SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(900);
 const REST_OF_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(100);
 
 fn fingerprint(text: &str) -> Fingerprint {
     Fingerprint(text.to_string())
+}
+
+fn counted_percent() -> Percent {
+    Percent::of(42).unwrap()
 }
 
 fn files_in(folder: &Path) -> Vec<PathBuf> {
@@ -39,7 +44,7 @@ fn write_a_book_with_a_place(folder: &Path, book_path: &Path, fingerprint_text: 
         chapter: SAVED_CHAPTER,
         characters_from_chapter_start: SAVED_CHARACTERS,
     };
-    book.last_read = SystemTime::UNIX_EPOCH + Duration::from_secs(SAVED_SECONDS_SINCE_1970);
+    book.last_read = SystemTime::UNIX_EPOCH + SAVED_LAST_READ_SINCE_1970;
     saved_state.write_book(&book).unwrap();
 }
 
@@ -76,7 +81,7 @@ fn a_written_book_is_read_back_as_it_was() {
     assert_eq!(book.place.characters_from_chapter_start, SAVED_CHARACTERS);
     assert_eq!(
         book.last_read,
-        SystemTime::UNIX_EPOCH + Duration::from_secs(SAVED_SECONDS_SINCE_1970)
+        SystemTime::UNIX_EPOCH + SAVED_LAST_READ_SINCE_1970
     );
 }
 
@@ -157,13 +162,28 @@ fn a_book_file_that_cannot_be_read_is_ignored() {
 }
 
 #[test]
+fn book_file_with_progress_above_100_fails_to_read() {
+    let folder = test_folder::empty();
+    let saved_state = SavedState::in_folder(&folder);
+    write_a_book_with_a_place(&folder, Path::new("/books/harbour.epub"), "00aa");
+    let book_file = folder.join("books/00aa.toml");
+    let written = fs::read_to_string(&book_file).unwrap();
+    for (progress, is_read) in [(100, true), (101, false)] {
+        let edited = written.replace("progress = 0", &format!("progress = {progress}"));
+        assert_ne!(edited, written);
+        fs::write(&book_file, edited).unwrap();
+        assert_eq!(saved_state.last_book().is_some(), is_read);
+    }
+}
+
+#[test]
 fn the_text_size_and_the_theme_are_the_defaults_until_they_are_written() {
     let folder = test_folder::empty();
     let mut saved_state = SavedState::in_folder(&folder);
     assert_eq!(saved_state.for_all_books(), ForAllBooks::default());
     assert_eq!(ForAllBooks::default().theme, Theme::Dark);
     let chosen = ForAllBooks {
-        text_size: 21.0,
+        text_size: Pixels(21.0),
         theme: Theme::Light,
     };
     saved_state.write_for_all_books(chosen).unwrap();
@@ -269,7 +289,7 @@ fn text_size_outside_its_limits_is_read_as_nearest_limit_and_counts_as_written()
         .unwrap();
         let mut saved_state = SavedState::in_folder(&folder);
         let for_all_books = saved_state.for_all_books();
-        assert_eq!(for_all_books.text_size, read);
+        assert_eq!(for_all_books.text_size, Pixels(read));
         let current = Current {
             book: None,
             for_all_books,
@@ -316,7 +336,7 @@ impl BookInHand {
                 marks: &self.marks,
                 count_percent: Box::new(|| {
                     self.percent_counts.set(self.percent_counts.get() + 1);
-                    COUNTED_PERCENT
+                    counted_percent()
                 }),
             }),
             for_all_books: ForAllBooks::default(),
@@ -399,10 +419,7 @@ fn percent_is_counted_only_once_place_moved() {
     saved_state.write_now(now, &book.current());
     saved_state.write_now(now, &book.current());
     assert_eq!(book.percent_counts.get(), 1);
-    assert_eq!(
-        saved_state.last_book().unwrap().progress_in_percent,
-        COUNTED_PERCENT
-    );
+    assert_eq!(saved_state.last_book().unwrap().progress, counted_percent());
 }
 
 #[test]

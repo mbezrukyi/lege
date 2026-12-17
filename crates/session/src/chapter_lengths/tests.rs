@@ -1,6 +1,7 @@
 use content::{ChapterIndex, CharacterCount, Place};
 
-use super::{ChapterLengths, Percent};
+use super::ChapterLengths;
+use crate::percent::Percent;
 
 fn lengths(of_chapters: &[usize]) -> ChapterLengths {
     ChapterLengths(of_chapters.iter().copied().map(CharacterCount).collect())
@@ -15,13 +16,6 @@ fn place(chapter: usize, characters: usize) -> Place {
 
 fn place_at(lengths: &ChapterLengths, percent: usize) -> Place {
     lengths.place_at(Percent::of(percent).unwrap())
-}
-
-#[test]
-fn a_percent_is_a_number_up_to_100() {
-    assert!(Percent::of(0).is_some());
-    assert!(Percent::of(100).is_some());
-    assert!(Percent::of(101).is_none());
 }
 
 #[test]

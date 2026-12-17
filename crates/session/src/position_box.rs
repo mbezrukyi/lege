@@ -1,12 +1,13 @@
 use crate::book_strip::BookStrip;
 use crate::contents_box::entry_holding;
 use crate::open_book::OpenBook;
+use crate::percent::Percent;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PositionBox {
     pub chapter_name: String,
     pub book_strip: BookStrip,
-    pub percent: usize,
+    pub percent: Percent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

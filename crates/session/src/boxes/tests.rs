@@ -1,7 +1,7 @@
 use layout::Pixels;
 
 use crate::test_session::{BOOK_OF_EMPTY_CHAPTERS, TestSession, WINDOW};
-use crate::{Event, Key, WindowSize, boxes};
+use crate::{Event, Key, Percent, WindowSize, boxes};
 
 fn shown_rows_of_the_table_of_contents(session: &TestSession) -> Vec<String> {
     match session.view().shown_box {
@@ -64,7 +64,7 @@ fn position_box_shows_percent_and_lengths_of_pieces_right_after_book_opens() {
         .iter()
         .map(|piece| piece.share_of_the_book)
         .collect();
-    assert_eq!(position_box.percent, 0);
+    assert_eq!(position_box.percent, Percent::ZERO);
     assert!(shares[0] > shares[1] && shares[1] > shares[2]);
 }
 

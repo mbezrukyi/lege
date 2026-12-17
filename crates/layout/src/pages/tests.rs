@@ -8,7 +8,7 @@ use super::{
     Column, FirstParagraph, Flow, Geometry, Page, PageSettings, column_of_window, lay_out,
     lay_out_notice, page_holding,
 };
-use crate::{FixedWidthMeasurer, Pixels, Tone, Typeface};
+use crate::{CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, Tone, Typeface};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -18,9 +18,9 @@ const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(400.0),
     window_height: Pixels(200.0),
     line_spacing: 2.0,
-    vertical_margin_in_lines: 1.0,
+    vertical_margin: LineHeights(1.0),
 };
-const CHARACTERS_OF_THE_COLUMN: usize = 30;
+const COLUMN_WIDTH: CharacterWidths = CharacterWidths(30);
 const TALL_WINDOW: PageSettings = PageSettings {
     window_height: Pixels(1000.0),
     ..SETTINGS
@@ -157,7 +157,7 @@ fn a_chapter_becomes_pages_of_whole_lines_in_a_centred_column() {
 
 #[test]
 fn no_line_is_cut_by_the_vertical_margin() {
-    let margin = COLUMN.text_size.0 * SETTINGS.line_spacing * SETTINGS.vertical_margin_in_lines;
+    let margin = (COLUMN.text_size * SETTINGS.line_spacing * SETTINGS.vertical_margin).0;
     for page in lay_out(&chapter(), COLUMN, &SETTINGS, &FixedWidthMeasurer) {
         for line in &page.lines {
             assert!(line.top.0 >= margin, "a line starts at {}", line.top.0);
@@ -286,7 +286,7 @@ fn a_narrow_window_shrinks_the_column() {
     let column = column_of_window(
         settings.window_width,
         COLUMN.text_size,
-        CHARACTERS_OF_THE_COLUMN,
+        COLUMN_WIDTH,
         &FixedWidthMeasurer,
     );
     let pages = lay_out(&chapter(), column, &settings, &FixedWidthMeasurer);

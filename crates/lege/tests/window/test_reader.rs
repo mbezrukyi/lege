@@ -379,7 +379,7 @@ impl TestReader {
                     }
                     Some(boxes::View::Position(position_box)) => {
                         words.push_str(&format!(
-                            "position box: {}, {}%\n",
+                            "position box: {}, {}\n",
                             position_box.chapter_name, position_box.percent
                         ));
                         words.push_str(&words_of_the_book_strip(&position_box.book_strip));
@@ -390,7 +390,7 @@ impl TestReader {
                         for row in &recent_books.shown_rows {
                             let state_mark = match row.state_mark {
                                 StateMark::NotStarted => "not started".to_string(),
-                                StateMark::ReadTo { percent } => format!("read to {percent}%"),
+                                StateMark::ReadTo { percent } => format!("read to {percent}"),
                                 StateMark::Finished => "finished".to_string(),
                                 StateMark::Moved => "moved".to_string(),
                             };
@@ -648,7 +648,7 @@ fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
         .map(|piece| {
             format!(
                 "{:.0}%{}{}",
-                piece.share_of_the_book * WHOLE_IN_PERCENT,
+                piece.share_of_the_book * PERCENT_PER_WHOLE,
                 if piece.holds_the_place { " place" } else { "" },
                 if piece.is_selected { " selected" } else { "" }
             )
@@ -660,7 +660,7 @@ fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
             "mark {} in piece {} at {:.0}%\n",
             mark.letter,
             mark.piece.0 + 1,
-            mark.share_of_the_piece * WHOLE_IN_PERCENT
+            mark.share_of_the_piece * PERCENT_PER_WHOLE
         ));
     }
     words
@@ -669,7 +669,7 @@ fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
 const NAME_OF_THE_SPACE_KEY: &str = "space";
 const FIRST_PRESS: usize = 1;
 const SECOND_PRESS: usize = 2;
-const WHOLE_IN_PERCENT: f32 = 100.0;
+const PERCENT_PER_WHOLE: f32 = 100.0;
 const DRAWS_TO_SETTLE: usize = 3;
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;
 const DARK_ACCENT: [u8; 4] = [0xe0, 0xa4, 0x58, 0xff];

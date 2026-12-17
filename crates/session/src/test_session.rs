@@ -177,7 +177,7 @@ impl TestSession {
     }
 
     pub(crate) fn text_size(&mut self) -> Pixels {
-        Pixels(self.saved_state().for_all_books().text_size)
+        self.saved_state().for_all_books().text_size
     }
 
     pub(crate) fn turn_the_wheel(

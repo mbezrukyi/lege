@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
-use layout::{FixedWidthMeasurer, Measurer, PageSettings, Pixels, TextStyle};
+use layout::{
+    CharacterWidths, FixedWidthMeasurer, LineHeights, Measurer, PageSettings, Pixels, TextStyle,
+};
 
 use crate::held_chapters::{
     AskedChapter, ChapterToLayOut, ChapterToSearch, HeldChapters, LaidOutChapter, NotLaidOutYet,
@@ -39,10 +41,10 @@ fn settings_with(text_size: Pixels) -> SettingsOfTheLayout {
             window_width: Pixels(500.0),
             window_height: Pixels(300.0),
             line_spacing: 1.5,
-            vertical_margin_in_lines: 2.0,
+            vertical_margin: LineHeights(2.0),
         },
         text_size,
-        column_width_in_characters: 66,
+        column_width: CharacterWidths(66),
         fonts: FontFamiliesOfThePage {
             reading: "A Reading Font".to_string(),
             code: "A Code Font".to_string(),

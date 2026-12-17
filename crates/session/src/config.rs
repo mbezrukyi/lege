@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use layout::Pixels;
+use layout::{CharacterWidths, LineHeights, Pixels};
 use toml::de::{DeTable, DeValue};
 
 use crate::{RequestsToTheWindow, Session, Theme};
@@ -19,8 +19,8 @@ const SHIPPED_FONT_FAMILIES: [&str; 3] = [
 ];
 const DEFAULT_INTERFACE_TEXT_SIZE: Pixels = Pixels(14.0);
 const DEFAULT_LINE_SPACING: f32 = 1.45;
-const DEFAULT_COLUMN_WIDTH_IN_CHARACTERS: usize = 66;
-const DEFAULT_VERTICAL_MARGIN_IN_LINES: f32 = 2.0;
+const DEFAULT_COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
+const DEFAULT_VERTICAL_MARGIN: LineHeights = LineHeights(2.0);
 const LIMITS_OF_THE_INTERFACE_TEXT_SIZE: Limits = Limits {
     least: 10.0,
     most: 20.0,
@@ -126,8 +126,8 @@ pub struct Settings {
     pub code_font: FontFamily,
     pub interface_text_size: Pixels,
     pub line_spacing: f32,
-    pub column_width_in_characters: usize,
-    pub vertical_margin_in_lines: f32,
+    pub column_width: CharacterWidths,
+    pub vertical_margin: LineHeights,
     pub dark_theme: ColoursOfATheme,
     pub light_theme: ColoursOfATheme,
 }
@@ -204,8 +204,8 @@ impl Default for Settings {
             code_font: FontFamily(DEFAULT_CODE_FONT.to_string()),
             interface_text_size: DEFAULT_INTERFACE_TEXT_SIZE,
             line_spacing: DEFAULT_LINE_SPACING,
-            column_width_in_characters: DEFAULT_COLUMN_WIDTH_IN_CHARACTERS,
-            vertical_margin_in_lines: DEFAULT_VERTICAL_MARGIN_IN_LINES,
+            column_width: DEFAULT_COLUMN_WIDTH,
+            vertical_margin: DEFAULT_VERTICAL_MARGIN,
             dark_theme: DEFAULT_DARK_THEME,
             light_theme: DEFAULT_LIGHT_THEME,
         }
@@ -297,13 +297,10 @@ pub fn default_config_file() -> String {
             settings.interface_text_size.0
         ),
         format!("{NAME_OF_THE_LINE_SPACING} = {}", settings.line_spacing),
-        format!(
-            "{NAME_OF_THE_COLUMN_WIDTH} = {}",
-            settings.column_width_in_characters
-        ),
+        format!("{NAME_OF_THE_COLUMN_WIDTH} = {}", settings.column_width.0),
         format!(
             "{NAME_OF_THE_VERTICAL_MARGIN} = {}",
-            settings.vertical_margin_in_lines
+            settings.vertical_margin.0
         ),
     ];
     let themes = [
@@ -378,11 +375,11 @@ fn read(text: &str, font_families: &FontFamiliesOfTheSystem) -> ReadConfig {
                     .map(|line_spacing| settings.line_spacing = line_spacing),
                 NAME_OF_THE_COLUMN_WIDTH => {
                     whole_number_within(&LIMITS_OF_THE_COLUMN_WIDTH, name, value)
-                        .map(|characters| settings.column_width_in_characters = characters)
+                        .map(|width| settings.column_width = CharacterWidths(width))
                 }
                 NAME_OF_THE_VERTICAL_MARGIN => {
                     number_within(&LIMITS_OF_THE_VERTICAL_MARGIN, name, value)
-                        .map(|lines| settings.vertical_margin_in_lines = lines)
+                        .map(|margin| settings.vertical_margin = LineHeights(margin))
                 }
                 NAME_OF_THE_THEMES => match value {
                     DeValue::Table(themes) => {

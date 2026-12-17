@@ -3,7 +3,7 @@ use std::sync::Arc;
 use book::Book;
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{Direction, LaidOutBook, PageOfTheBook, SearchedText, SettingsOfTheLayout};
-use layout::{PageSettings, Pixels};
+use layout::{CharacterWidths, LineHeights, PageSettings, Pixels};
 
 use super::{MarkedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
@@ -22,10 +22,10 @@ fn laid_out_book() -> LaidOutBook {
             window_width: WINDOW.width,
             window_height: WINDOW.height,
             line_spacing: 1.5,
-            vertical_margin_in_lines: 2.0,
+            vertical_margin: LineHeights(2.0),
         },
         text_size: Pixels(18.0),
-        column_width_in_characters: 66,
+        column_width: CharacterWidths(66),
         fonts: FontFamiliesOfThePage {
             reading: "A Reading Font".to_string(),
             code: "A Code Font".to_string(),

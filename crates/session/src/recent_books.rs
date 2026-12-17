@@ -3,14 +3,13 @@ use std::path::PathBuf;
 use content::Place;
 
 use crate::narrowed_rows::{IndexInTheWholeList, NarrowedRows, Narrowing};
+use crate::percent::Percent;
 use crate::saved_state::SavedBook;
-
-const PERCENT_OF_A_FINISHED_BOOK: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StateMark {
     NotStarted,
-    ReadTo { percent: usize },
+    ReadTo { percent: Percent },
     Finished,
     Moved,
 }
@@ -44,11 +43,11 @@ fn state_mark_of(saved_book: &SavedBook) -> StateMark {
         StateMark::Moved
     } else if saved_book.place == Place::default() {
         StateMark::NotStarted
-    } else if saved_book.progress_in_percent >= PERCENT_OF_A_FINISHED_BOOK {
+    } else if saved_book.progress == Percent::WHOLE {
         StateMark::Finished
     } else {
         StateMark::ReadTo {
-            percent: saved_book.progress_in_percent,
+            percent: saved_book.progress,
         }
     }
 }

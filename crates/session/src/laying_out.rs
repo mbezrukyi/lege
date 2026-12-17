@@ -49,10 +49,10 @@ impl Session {
                 window_width: window_size.width,
                 window_height: window_size.height,
                 line_spacing: settings.line_spacing,
-                vertical_margin_in_lines: settings.vertical_margin_in_lines,
+                vertical_margin: settings.vertical_margin,
             },
             text_size: self.text_size,
-            column_width_in_characters: settings.column_width_in_characters,
+            column_width: settings.column_width,
             fonts: FontFamiliesOfThePage {
                 reading: settings.reading_font.0.clone(),
                 code: settings.code_font.0.clone(),

@@ -10,8 +10,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{
-    Measurer, Page, PageSettings, Pixels, Word, character_at, column_of_window, lay_out,
-    lay_out_notice,
+    CharacterWidths, Measurer, Page, PageSettings, Pixels, Word, character_at, column_of_window,
+    lay_out, lay_out_notice,
 };
 
 use held_chapters::{AskedChapter, ChapterToLayOut, HeldChapters, LaidOutChapter, NotLaidOutYet};
@@ -33,7 +33,7 @@ pub struct FontFamiliesOfThePage {
 pub struct SettingsOfTheLayout {
     pub page: PageSettings,
     pub text_size: Pixels,
-    pub column_width_in_characters: usize,
+    pub column_width: CharacterWidths,
     pub fonts: FontFamiliesOfThePage,
 }
 
@@ -222,7 +222,7 @@ impl Shared {
         let column = column_of_window(
             settings.page.window_width,
             settings.text_size,
-            settings.column_width_in_characters,
+            settings.column_width,
             measurer,
         );
         let pages_of_the_notice = || {

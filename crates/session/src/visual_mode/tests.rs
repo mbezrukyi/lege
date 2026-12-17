@@ -363,7 +363,7 @@ fn half_rows_on_page(session: &mut TestSession) -> usize {
         window_width: WINDOW.width,
         window_height: WINDOW.height,
         line_spacing: settings.line_spacing,
-        vertical_margin_in_lines: settings.vertical_margin_in_lines,
+        vertical_margin: settings.vertical_margin,
     };
     layout::rows_on_a_page(text_size, &page_settings) / 2
 }

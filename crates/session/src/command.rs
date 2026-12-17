@@ -1,15 +1,14 @@
 use content::ChapterIndex;
 use laid_out_book::{ChapterCount, Direction, PageCount};
 
-use crate::chapter_lengths::Percent;
 use crate::command_box::Sign;
 use crate::jump_list::{JumpList, StepCount};
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::laying_out::TEXT_SIZE_STEP;
 use crate::mark::{MarkLetter, SetOfMarkLetters};
+use crate::percent::{Percent, WORDS_FOR_WRONG_PERCENT};
 use crate::{Key, RequestsToTheWindow, Session, Theme, pending_keys, search};
 
-const WORDS_FOR_A_WRONG_PERCENT: &str = "a percent is a number from 0 to 100";
 const WORDS_FOR_A_WRONG_MARK: &str = "a mark is a letter from a to z";
 const WORDS_FOR_A_SEARCH_WITH_NO_TEXT: &str = "a search needs its text";
 pub(crate) const KEY_BEFORE_THE_MARK_TO_JUMP_TO: Key = Key::Character('\'');
@@ -186,7 +185,7 @@ fn percent(argument: &str) -> Result<Command, &'static str> {
         .ok()
         .and_then(Percent::of)
         .map(Command::Percent)
-        .ok_or(WORDS_FOR_A_WRONG_PERCENT)
+        .ok_or(WORDS_FOR_WRONG_PERCENT)
 }
 
 fn search(argument: &str) -> Result<Command, &'static str> {

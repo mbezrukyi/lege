@@ -1,4 +1,4 @@
-use content::PictureSize;
+use content::{PictureSize, Pixels};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
@@ -7,19 +7,19 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
 const UNIT_OF_PIXELS: &str = "px";
 const UNIT_OF_POINTS: &str = "pt";
 const SIGN_OF_A_PERCENT: char = '%';
-const PIXELS_OF_A_POINT: f32 = 4.0 / 3.0;
+const POINT: Pixels = Pixels(4.0 / 3.0);
 const NUMBERS_OF_A_VIEW_BOX: usize = 4;
 const WIDTH_IN_A_VIEW_BOX: usize = 2;
 const HEIGHT_IN_A_VIEW_BOX: usize = 3;
 
 enum Length {
-    Pixels(f32),
+    Fixed(Pixels),
     ShareOfTheViewBox,
 }
 
 struct ViewBoxSize {
-    width: f32,
-    height: f32,
+    width: Pixels,
+    height: Pixels,
 }
 
 pub(crate) fn size_of_svg(bytes: &[u8]) -> Option<PictureSize> {
@@ -55,17 +55,17 @@ fn attribute_of(root: &BytesStart<'_>, name: &str) -> Option<String> {
         .map(|attribute| attribute.value.to_string())
 }
 
-fn pixels_of(written: Option<String>, pixels_in_the_view_box: Option<f32>) -> Option<u32> {
+fn pixels_of(written: Option<String>, side_of_view_box: Option<Pixels>) -> Option<u32> {
     let length = match written {
         Some(written) => length_of(&written)?,
         None => Length::ShareOfTheViewBox,
     };
-    let pixels = match length {
-        Length::Pixels(pixels) => pixels,
-        Length::ShareOfTheViewBox => pixels_in_the_view_box?,
-    }
-    .round();
-    (pixels >= 1.0 && pixels <= u32::MAX as f32).then_some(pixels as u32)
+    let Pixels(side) = match length {
+        Length::Fixed(side) => side,
+        Length::ShareOfTheViewBox => side_of_view_box?,
+    };
+    let side = side.round();
+    (side >= 1.0 && side <= u32::MAX as f32).then_some(side as u32)
 }
 
 fn length_of(written: &str) -> Option<Length> {
@@ -73,13 +73,16 @@ fn length_of(written: &str) -> Option<Length> {
     if written.ends_with(SIGN_OF_A_PERCENT) {
         return Some(Length::ShareOfTheViewBox);
     }
-    let (number, pixels_of_one) = if let Some(number) = written.strip_suffix(UNIT_OF_POINTS) {
-        (number, PIXELS_OF_A_POINT)
+    let (number, unit) = if let Some(number) = written.strip_suffix(UNIT_OF_POINTS) {
+        (number, POINT)
     } else {
-        (written.strip_suffix(UNIT_OF_PIXELS).unwrap_or(written), 1.0)
+        (
+            written.strip_suffix(UNIT_OF_PIXELS).unwrap_or(written),
+            Pixels(1.0),
+        )
     };
     let number: f32 = number.trim_end().parse().ok()?;
-    Some(Length::Pixels(number * pixels_of_one))
+    Some(Length::Fixed(unit * number))
 }
 
 fn view_box_size(numbers: &str) -> Option<ViewBoxSize> {
@@ -89,8 +92,8 @@ fn view_box_size(numbers: &str) -> Option<ViewBoxSize> {
         .map(|number| number.parse().ok())
         .collect::<Option<_>>()?;
     (numbers.len() == NUMBERS_OF_A_VIEW_BOX).then(|| ViewBoxSize {
-        width: numbers[WIDTH_IN_A_VIEW_BOX],
-        height: numbers[HEIGHT_IN_A_VIEW_BOX],
+        width: Pixels(numbers[WIDTH_IN_A_VIEW_BOX]),
+        height: Pixels(numbers[HEIGHT_IN_A_VIEW_BOX]),
     })
 }
 

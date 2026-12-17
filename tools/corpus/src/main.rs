@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use book::Book;
 use content::ChapterIndex;
-use layout::{FixedWidthMeasurer, PageSettings, Pixels, column_of_window, lay_out};
+use layout::{
+    CharacterWidths, FixedWidthMeasurer, LineHeights, PageSettings, Pixels, column_of_window,
+    lay_out,
+};
 
 use letters::Letters;
 
@@ -15,12 +18,12 @@ const CORPUS_FOLDER_IN_HOME: &str = ".local/share/lege-corpus";
 const FOLDER_WITH_NO_BOOK: &str = "spike";
 const EXTENSION_OF_A_BOOK: &str = "epub";
 const TEXT_SIZE: Pixels = Pixels(18.0);
-const CHARACTERS_OF_THE_COLUMN: usize = 66;
+const COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(1600.0),
     window_height: Pixels(900.0),
     line_spacing: 1.45,
-    vertical_margin_in_lines: 2.0,
+    vertical_margin: LineHeights(2.0),
 };
 
 #[derive(Default)]
@@ -129,7 +132,7 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
     let column = column_of_window(
         SETTINGS.window_width,
         TEXT_SIZE,
-        CHARACTERS_OF_THE_COLUMN,
+        COLUMN_WIDTH,
         &FixedWidthMeasurer,
     );
     let mut chapters_that_show_something = 0;

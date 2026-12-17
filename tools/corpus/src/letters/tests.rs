@@ -1,7 +1,7 @@
 use content::{
     Alignment, Block, Chapter, LanguageTag, List, ListItem, ListKind, Paragraph, Picture, Span,
 };
-use layout::{Column, FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
+use layout::{Column, FixedWidthMeasurer, LineHeights, Page, PageSettings, Pixels, lay_out};
 
 use super::Letters;
 
@@ -13,7 +13,7 @@ const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(600.0),
     window_height: Pixels(400.0),
     line_spacing: 1.45,
-    vertical_margin_in_lines: 2.0,
+    vertical_margin: LineHeights(2.0),
 };
 
 fn paragraph(text: &str) -> Block {

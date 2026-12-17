@@ -23,9 +23,7 @@ const WIDTH_OF_THE_THINNEST_PIECE: f32 = 3.0;
 const HEIGHT_OF_THE_MARKS: f32 = 16.0;
 const TEXT_SIZE_OF_A_MARK_IN_INTERFACE_TEXT_SIZES: f32 = 11.0 / 14.0;
 const HALF_THE_WIDTH_OF_A_MARK: f32 = 3.0;
-const SIGN_OF_PERCENT: char = '%';
 const GAP_BETWEEN_AN_ICON_AND_A_NAME: f32 = 10.0;
-const WHOLE_BOOK_IN_PERCENT: f32 = 100.0;
 const WIDTH_OF_THE_KEYS_OF_A_ROW: f32 = 136.0;
 const GAP_BETWEEN_TWO_KEYS: f32 = 6.0;
 const HEIGHT_OF_THE_SQUARE_OF_A_KEY: f32 = 20.0;
@@ -172,7 +170,7 @@ fn row_of_recent_books(row: &RecentBookRow, colours: &Colours) -> Div {
         StateMark::NotStarted => (Icon::EmptyRing, colours.accent),
         StateMark::ReadTo { percent } => (
             Icon::RingFilledTo {
-                share: percent as f32 / WHOLE_BOOK_IN_PERCENT,
+                share: percent.share(),
             },
             colours.accent,
         ),
@@ -314,10 +312,7 @@ fn parts_of_the_position_box(
     let percent = div()
         .flex_none()
         .text_color(colours.grey_text)
-        .child(SharedString::new(format!(
-            "{}{SIGN_OF_PERCENT}",
-            position_box.percent
-        )));
+        .child(SharedString::new(position_box.percent.to_string()));
     let chapter_and_percent = div()
         .flex()
         .items_center()

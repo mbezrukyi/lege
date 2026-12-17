@@ -4,7 +4,7 @@ use content::{
 };
 
 use super::link_at;
-use crate::{Column, FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
+use crate::{Column, FixedWidthMeasurer, LineHeights, Page, PageSettings, Pixels, lay_out};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -14,7 +14,7 @@ const SETTINGS: PageSettings = PageSettings {
     window_width: Pixels(400.0),
     window_height: Pixels(200.0),
     line_spacing: 2.0,
-    vertical_margin_in_lines: 1.0,
+    vertical_margin: LineHeights(1.0),
 };
 const TO_THE_COAST: LinkTarget = LinkTarget::InBook {
     chapter: ChapterIndex(1),
