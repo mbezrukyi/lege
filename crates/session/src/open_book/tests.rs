@@ -24,6 +24,15 @@ fn recent_book_count(data_folder: &Path) -> usize {
         .len()
 }
 
+fn started_on_recent_books() -> TestSession {
+    let mut session = TestSession::open();
+    session.press("q");
+    std::fs::remove_file(session.book_path()).unwrap();
+    let mut started_again = TestSession::start(Start::LastBook, &session.data_folder);
+    started_again.send(Event::Resized(WINDOW));
+    started_again
+}
+
 #[test]
 fn a_session_shows_no_page_before_it_knows_the_window() {
     let session = TestSession::start_with_no_window("three-chapters");
@@ -225,6 +234,28 @@ fn a_last_book_that_was_deleted_starts_on_recent_books_with_no_error() {
         last_book(&session.data_folder).as_deref(),
         Some(session.book_path())
     );
+}
+
+#[test]
+fn escape_on_recent_books_at_start_shows_empty_window() {
+    let mut session = started_on_recent_books();
+    session.press_key(Key::Escape);
+    assert_eq!(session.view().shown_box, None);
+    assert!(session.view().hints_of_the_empty_window.is_some());
+    session.press("b");
+    assert!(matches!(
+        session.view().shown_box,
+        Some(ShownBox::RecentBooks(_))
+    ));
+}
+
+#[test]
+fn q_on_recent_books_at_start_does_nothing() {
+    let mut session = started_on_recent_books();
+    let view_before = session.view();
+    let response = session.press_key(Key::Character('q'));
+    assert!(!response.should_quit);
+    assert!(session.view() == view_before);
 }
 
 #[test]

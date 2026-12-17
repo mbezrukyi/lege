@@ -213,7 +213,6 @@ pub struct Session {
     is_last_book_awaiting_page: bool,
     recent_books: Option<RecentBooks>,
     file_picker: Option<FilePicker>,
-    is_started_on_recent_books: bool,
     command_box: CommandBox,
     contents_box: Option<ListBox>,
     keys_box: Option<ListedKeys>,
@@ -247,7 +246,6 @@ impl Session {
             is_last_book_awaiting_page: false,
             recent_books: None,
             file_picker: None,
-            is_started_on_recent_books: false,
             command_box: CommandBox::default(),
             contents_box: None,
             keys_box: None,
@@ -424,14 +422,9 @@ impl Session {
         }
     }
 
-    fn is_nothing_behind_recent_books(&self) -> bool {
-        self.is_started_on_recent_books && self.open_book.is_none()
-    }
-
     fn close_the_open_box(&mut self, kind: KindOfBox) {
         match kind {
             KindOfBox::FilePicker => self.file_picker = None,
-            KindOfBox::RecentBooks if self.is_nothing_behind_recent_books() => {}
             KindOfBox::RecentBooks => self.recent_books = None,
             KindOfBox::TableOfContents => self.contents_box = None,
             KindOfBox::Keys => self.keys_box = None,
@@ -512,8 +505,7 @@ impl Session {
             }
             BoxAction::ChooseTheSelectedRow
             | BoxAction::RemoveTheSelectedRow
-            | BoxAction::GoUpAFolder
-            | BoxAction::Quit => {}
+            | BoxAction::GoUpAFolder => {}
         }
     }
 
@@ -523,7 +515,6 @@ impl Session {
         count: Option<usize>,
     ) -> Result<RequestsToTheWindow, &'static str> {
         let rows_that_fit = self.rows_that_fit_in_a_box();
-        let is_nothing_behind = self.is_nothing_behind_recent_books();
         let Some(recent_books) = &mut self.recent_books else {
             return Ok(RequestsToTheWindow::default());
         };
@@ -531,12 +522,6 @@ impl Session {
             BoxAction::Move(motion) => recent_books.rows.move_by(motion, count, rows_that_fit),
             BoxAction::Narrow => recent_books.rows.start_narrowing(rows_that_fit),
             BoxAction::GoUpAFolder => {}
-            BoxAction::Quit => {
-                return Ok(RequestsToTheWindow {
-                    should_quit: is_nothing_behind,
-                    ..RequestsToTheWindow::default()
-                });
-            }
             BoxAction::RemoveTheSelectedRow => {
                 let Some(selected) = recent_books.selected() else {
                     return Ok(RequestsToTheWindow::default());
@@ -590,7 +575,7 @@ impl Session {
             BoxAction::Move(motion) => file_picker.rows.move_by(motion, count, rows_that_fit),
             BoxAction::Narrow => file_picker.rows.start_narrowing(rows_that_fit),
             BoxAction::GoUpAFolder => file_picker.go_up_a_folder(rows_that_fit),
-            BoxAction::RemoveTheSelectedRow | BoxAction::Quit => {}
+            BoxAction::RemoveTheSelectedRow => {}
             BoxAction::ChooseTheSelectedRow => {
                 let Some(chosen) = file_picker.selected() else {
                     return Ok(RequestsToTheWindow::default());
@@ -634,10 +619,9 @@ impl Session {
                     None => RequestsToTheWindow::default(),
                 }
             }
-            BoxAction::RemoveTheSelectedRow
-            | BoxAction::GoUpAFolder
-            | BoxAction::Narrow
-            | BoxAction::Quit => RequestsToTheWindow::default(),
+            BoxAction::RemoveTheSelectedRow | BoxAction::GoUpAFolder | BoxAction::Narrow => {
+                RequestsToTheWindow::default()
+            }
         }
     }
 

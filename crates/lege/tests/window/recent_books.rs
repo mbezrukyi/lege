@@ -291,11 +291,6 @@ fn when_the_last_book_has_moved_lege_starts_on_recent_books_with_the_next_book_s
         "{recent_books_with_no_book_behind}"
     );
     assert_eq!(started_again.title(), "lege");
-    started_again.press("escape");
-    assert_eq!(
-        started_again.words_of_the_window(),
-        recent_books_with_no_book_behind
-    );
     started_again.press("enter");
     assert_eq!(started_again.words_of_the_window(), "a page\n");
     assert_eq!(started_again.lines_of_the_page(), shelf.page_of_the_harbour);
@@ -305,11 +300,16 @@ fn when_the_last_book_has_moved_lege_starts_on_recent_books_with_the_next_book_s
 }
 
 #[test]
-fn q_quits_from_recent_books_with_no_book_behind() {
+fn escape_on_recent_books_with_no_book_behind_shows_empty_window() {
     let (mut reader, shelf) = reader_of_three_books();
     reader.press("q");
     fs::remove_file(&shelf.no_contents).unwrap();
     let mut started_again = reader.start_again_with(Start::LastBook);
+    started_again.press("escape");
+    assert_eq!(
+        started_again.words_of_the_window(),
+        HINTS_OF_THE_EMPTY_WINDOW
+    );
     started_again.press("q");
     assert!(!started_again.is_open());
 }

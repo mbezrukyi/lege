@@ -232,7 +232,6 @@ impl Session {
     }
 
     fn start_on_recent_books(&mut self) {
-        self.is_started_on_recent_books = true;
         self.recent_books = Some(RecentBooks::of(
             self.saved_state.books_most_recent_first(),
             ROW_OF_THE_BOOK_AFTER_THE_LAST_BOOK,

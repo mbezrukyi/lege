@@ -25,7 +25,6 @@ pub(crate) enum BoxAction {
     RemoveTheSelectedRow,
     GoUpAFolder,
     Narrow,
-    Quit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +58,7 @@ const BOXES_THAT_NARROW: &[KindOfBox] = &[
     KindOfBox::Keys,
 ];
 
-static BINDINGS_OF_BOX_MODE: [BoxBinding; 12] = [
+static BINDINGS_OF_BOX_MODE: [BoxBinding; 11] = [
     BoxBinding {
         keys: &[Key::Character('j')],
         action: BoxAction::Move(Motion::Down),
@@ -103,11 +102,6 @@ static BINDINGS_OF_BOX_MODE: [BoxBinding; 12] = [
     BoxBinding {
         keys: &[Key::Character('d'), Key::Character('d')],
         action: BoxAction::RemoveTheSelectedRow,
-        boxes: &[KindOfBox::RecentBooks],
-    },
-    BoxBinding {
-        keys: &[Key::Character('q')],
-        action: BoxAction::Quit,
         boxes: &[KindOfBox::RecentBooks],
     },
     BoxBinding {
