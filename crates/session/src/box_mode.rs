@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use book::ContentsTarget;
+
 use crate::boxes::Request;
 use crate::command::listed_normal_mode_bindings;
 use crate::file_picker::folder_to_start_in;
@@ -131,8 +133,8 @@ impl Session {
             self.command_box.show_message(NO_TABLE_OF_CONTENTS);
             return;
         }
-        self.boxes
-            .open_contents_box(&open_book.contents, open_book.place.chapter);
+        let selected = open_book.entry_holding_shown_page().unwrap_or(0);
+        self.boxes.open_contents_box(&open_book.contents, selected);
     }
 
     pub(crate) fn open_recent_books(&mut self) {
@@ -178,10 +180,18 @@ impl Session {
                 }
                 Ok(WindowRequests::default())
             }
-            Request::JumpToChapter(chapter) => Ok(self.jump_to_start_of(chapter)),
+            Request::JumpToContentsTarget(target) => Ok(self.jump_to_contents_target(target)),
             Request::ShowError(reason) => Err(reason),
         };
         self.requests_or_shown_mistake(done, typed)
+    }
+
+    fn jump_to_contents_target(&mut self, target: ContentsTarget) -> WindowRequests {
+        let Some(open_book) = &self.open_book else {
+            return WindowRequests::default();
+        };
+        let place = open_book.contents_target_place(&target);
+        self.jump_to_place(place)
     }
 }
 

@@ -27,7 +27,7 @@ fn table_of_contents_keeps_every_level_with_chapter_for_each_entry() {
                 "{}{} in chapter {}",
                 "  ".repeat(entry.level.0),
                 entry.name,
-                entry.chapter.0
+                entry.target.chapter.0
             )
         })
         .collect();
@@ -41,6 +41,26 @@ fn table_of_contents_keeps_every_level_with_chapter_for_each_entry() {
             "Part Two: Summer in chapter 4",
             "  The Island in chapter 5",
             "Afterword in chapter 6",
+        ]
+    );
+}
+
+#[test]
+fn contents_entry_keeps_anchor_it_points_at() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_LINKS)).unwrap();
+    let entry_anchors: Vec<Option<AnchorName>> = book
+        .table_of_contents()
+        .into_iter()
+        .map(|entry| entry.target.anchor)
+        .collect();
+    assert_eq!(
+        entry_anchors,
+        [
+            None,
+            None,
+            Some(AnchorName("lighthouse".to_string())),
+            Some(AnchorName("torn-note".to_string())),
+            None,
         ]
     );
 }
@@ -170,7 +190,7 @@ fn table_of_contents_and_link_count_only_entries_that_name_file() {
     let entry_chapters: Vec<ChapterIndex> = book
         .table_of_contents()
         .iter()
-        .map(|entry| entry.chapter)
+        .map(|entry| entry.target.chapter)
         .collect();
     assert_eq!(entry_chapters, [ChapterIndex(0), ChapterIndex(1)]);
     let link_targets: Vec<LinkTarget> = book
@@ -508,7 +528,7 @@ fn table_of_contents_finds_chapter_by_raw_or_encoded_name() {
     let entry_chapters: Vec<ChapterIndex> = book
         .table_of_contents()
         .iter()
-        .map(|entry| entry.chapter)
+        .map(|entry| entry.target.chapter)
         .collect();
     assert_eq!(
         entry_chapters,

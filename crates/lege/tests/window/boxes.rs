@@ -34,10 +34,10 @@ fn t_opens_table_of_contents_with_every_level_and_book_strip() {
 }
 
 #[test]
-fn table_of_contents_opens_with_selection_on_chapter_user_is_in() {
+fn table_of_contents_opens_with_selection_on_last_entry_that_starts_on_shown_page() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]]]t");
-    assert_eq!(selected_row(&mut window), "The Crossing");
+    assert_eq!(selected_row(&mut window), "The Tide");
     assert_eq!(
         book_strip(&mut window),
         "book strip: 73% place selected | 27% | 1%"
@@ -117,7 +117,7 @@ fn ctrl_g_shows_position_box_until_next_key_which_also_does_its_action() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: The Crossing, 55%\nbook strip: 73% place | 27% | 1%\n"
+        "a page\nposition box: The Tide, 55%\nbook strip: 73% place | 27% | 1%\n"
     );
     window.press("j");
     assert_eq!(window.words(), "a page\n");
@@ -227,7 +227,7 @@ fn empty_window_opens_no_box() {
 #[test]
 fn table_of_contents_is_drawn_over_dimmed_page_as_its_reference_picture() {
     let mut window = TestWindow::open(BOOK);
-    window.type_keys("]]]]]]tjj");
+    window.type_keys("]]]]]]tj");
     assert_matches_reference("table-of-contents-over-dimmed-page", &window.picture());
 }
 
@@ -242,6 +242,6 @@ fn position_box_with_marks_is_drawn_as_its_reference_picture() {
 fn table_of_contents_in_light_theme_is_drawn_as_its_reference_picture() {
     let mut window = TestWindow::open(BOOK);
     window.press("ctrl-r");
-    window.type_keys("]]]]]]tjj");
+    window.type_keys("]]]]]]tj");
     assert_matches_reference("table-of-contents-in-light-theme", &window.picture());
 }

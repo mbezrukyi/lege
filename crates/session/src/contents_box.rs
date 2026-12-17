@@ -1,5 +1,7 @@
-use book::{ContentsEntry, ContentsLevel};
-use content::ChapterIndex;
+use std::cmp::Reverse;
+
+use book::{ContentsEntry, ContentsLevel, ContentsTarget};
+use content::{CharacterCount, Place};
 
 use crate::book_strip::{BookStrip, PieceIndex};
 use crate::list_box::{ListBox, Motion, RowCounts};
@@ -19,24 +21,13 @@ pub struct Row {
 }
 
 pub(crate) struct ContentsBox {
-    chapters: Vec<ChapterIndex>,
+    targets: Vec<ContentsTarget>,
     list_box: ListBox,
 }
 
-pub(crate) fn entry_holding(contents: &[ContentsEntry], chapter: ChapterIndex) -> Option<usize> {
-    let mut entry_holding_chapter: Option<(usize, ChapterIndex)> = None;
-    for (index, entry) in contents.iter().enumerate() {
-        let starts_later = entry_holding_chapter.is_none_or(|(_, start)| entry.chapter > start);
-        if entry.chapter <= chapter && starts_later {
-            entry_holding_chapter = Some((index, entry.chapter));
-        }
-    }
-    entry_holding_chapter.map(|(index, _)| index)
-}
-
-fn row_counts(chapters: &[ChapterIndex], rows_that_fit: usize) -> RowCounts {
+fn row_counts(targets: &[ContentsTarget], rows_that_fit: usize) -> RowCounts {
     RowCounts {
-        in_list: chapters.len(),
+        in_list: targets.len(),
         that_fit: rows_that_fit,
     }
 }
@@ -44,28 +35,28 @@ fn row_counts(chapters: &[ChapterIndex], rows_that_fit: usize) -> RowCounts {
 impl ContentsBox {
     pub(crate) fn open_on(
         contents: &[ContentsEntry],
-        chapter: ChapterIndex,
+        selected: usize,
         rows_that_fit: usize,
     ) -> ContentsBox {
-        let chapters: Vec<ChapterIndex> = contents.iter().map(|entry| entry.chapter).collect();
-        let selected = entry_holding(contents, chapter).unwrap_or(0);
+        let targets: Vec<ContentsTarget> =
+            contents.iter().map(|entry| entry.target.clone()).collect();
         ContentsBox {
-            list_box: ListBox::open_on(selected, row_counts(&chapters, rows_that_fit)),
-            chapters,
+            list_box: ListBox::open_on(selected, row_counts(&targets, rows_that_fit)),
+            targets,
         }
     }
 
-    pub(crate) fn selected_chapter(&self) -> Option<ChapterIndex> {
-        self.chapters.get(self.list_box.selected()).copied()
+    pub(crate) fn selected_target(&self) -> Option<ContentsTarget> {
+        self.targets.get(self.list_box.selected()).cloned()
     }
 
     pub(crate) fn move_by(&mut self, motion: Motion, count: Option<usize>, rows_that_fit: usize) {
-        let rows = row_counts(&self.chapters, rows_that_fit);
+        let rows = row_counts(&self.targets, rows_that_fit);
         self.list_box.move_by(motion, count, rows);
     }
 
     pub(crate) fn keep_selection_shown(&mut self, rows_that_fit: usize) {
-        let rows = row_counts(&self.chapters, rows_that_fit);
+        let rows = row_counts(&self.targets, rows_that_fit);
         self.list_box.keep_selection_shown(rows);
     }
 
@@ -80,7 +71,7 @@ impl ContentsBox {
         let selected_piece = PieceIndex(top_level_entries_up_to_selected.saturating_sub(1));
         let shown_rows = self
             .list_box
-            .shown_rows(row_counts(&self.chapters, rows_that_fit))
+            .shown_rows(row_counts(&self.targets, rows_that_fit))
             .filter_map(|index| {
                 let entry = open_book.contents.get(index)?;
                 Some(Row {
@@ -99,5 +90,40 @@ impl ContentsBox {
             ),
             shown_rows,
         }
+    }
+}
+
+impl OpenBook {
+    pub(crate) fn contents_target_place(&self, target: &ContentsTarget) -> Place {
+        target
+            .anchor
+            .as_ref()
+            .and_then(|anchor| self.laid_out_book.anchor_place(target.chapter, anchor))
+            .unwrap_or(Place {
+                chapter: target.chapter,
+                distance_from_chapter_start: CharacterCount(0),
+            })
+    }
+
+    pub(crate) fn entry_holding_shown_page(&self) -> Option<usize> {
+        let page_end = self.shown_page_end();
+        let mut targets_latest_chapter_first: Vec<(usize, &ContentsTarget)> = self
+            .contents
+            .iter()
+            .map(|entry| &entry.target)
+            .enumerate()
+            .filter(|(_, target)| target.chapter <= page_end.chapter)
+            .collect();
+        targets_latest_chapter_first.sort_by_key(|(_, target)| Reverse(target.chapter));
+        targets_latest_chapter_first
+            .chunk_by(|(_, target), (_, next_target)| target.chapter == next_target.chapter)
+            .find_map(|chapter_targets| {
+                chapter_targets
+                    .iter()
+                    .map(|(index, target)| (*index, self.contents_target_place(target)))
+                    .filter(|(_, start)| *start <= self.place || *start < page_end)
+                    .min_by_key(|(_, start)| Reverse(*start))
+                    .map(|(index, _)| index)
+            })
     }
 }

@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use book::ContentsEntry;
-use content::ChapterIndex;
+use book::{ContentsEntry, ContentsTarget};
 use layout::Pixels;
 
 use crate::Key;
@@ -44,7 +43,7 @@ pub(crate) enum Request {
         moved_book: Option<SavedBook>,
     },
     ForgetBook(SavedBook),
-    JumpToChapter(ChapterIndex),
+    JumpToContentsTarget(ContentsTarget),
     ShowError(&'static str),
 }
 
@@ -113,8 +112,8 @@ impl Boxes {
         }
     }
 
-    pub(crate) fn open_contents_box(&mut self, contents: &[ContentsEntry], chapter: ChapterIndex) {
-        let contents_box = ContentsBox::open_on(contents, chapter, self.rows_that_fit());
+    pub(crate) fn open_contents_box(&mut self, contents: &[ContentsEntry], selected: usize) {
+        let contents_box = ContentsBox::open_on(contents, selected, self.rows_that_fit());
         self.stack.push(OpenBox::TableOfContents(contents_box));
     }
 
@@ -215,9 +214,9 @@ impl Boxes {
             OpenBox::TableOfContents(contents_box) => match action {
                 Action::Move(motion) => contents_box.move_by(motion, count, rows_that_fit),
                 Action::ChooseSelectedRow => {
-                    let chapter = contents_box.selected_chapter();
+                    let target = contents_box.selected_target();
                     self.stack.pop();
-                    return chapter.map(Request::JumpToChapter);
+                    return target.map(Request::JumpToContentsTarget);
                 }
                 Action::RemoveSelectedRow | Action::GoUpFolder | Action::Narrow => {}
             },
