@@ -6,7 +6,7 @@ use std::sync::Arc;
 use book::Book;
 use content::ChapterIndex;
 use laid_out_book::{FontFamiliesOfThePage, LaidOutBook, SettingsOfTheLayout, ThreadCount};
-use layout::{CharacterWidths, LineHeights, PageSettings, Pixels};
+use layout::{CharacterWidths, LineHeights, Pixels, pages};
 
 use crate::gpui_measurer::WordWidths;
 use crate::work_sharing;
@@ -21,7 +21,7 @@ const FOUR_WORKERS: ThreadCount = ThreadCount(4);
 
 fn settings_with(window_height: Pixels, text_size: Pixels) -> SettingsOfTheLayout {
     SettingsOfTheLayout {
-        page: PageSettings {
+        page: pages::Dimensions {
             window_width: WINDOW_WIDER_THAN_COLUMN,
             window_height,
             line_spacing: 1.5,

@@ -1,5 +1,6 @@
 use content::CharacterCount;
-use layout::{Line, Page, Pixels, TextStyle, Word};
+use layout::pages::{Line, Page, Word};
+use layout::{Pixels, TextStyle};
 
 use super::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
 
@@ -17,9 +18,9 @@ fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
     for lines_of_page in lines_of_pages {
         let mut lines = Vec::new();
         for (row, drawn_line) in lines_of_page.iter().enumerate() {
-            let starts_a_block = drawn_line.starts_with(SIGN_OF_A_BLOCK_START);
+            let starts_block = drawn_line.starts_with(SIGN_OF_A_BLOCK_START);
             let is_joined_to_the_line_before =
-                is_first_line || starts_a_block || does_a_hyphen_end_the_line_before;
+                is_first_line || starts_block || does_a_hyphen_end_the_line_before;
             if !is_joined_to_the_line_before {
                 characters += 1;
             }
@@ -46,7 +47,7 @@ fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
                     width: Pixels(width),
                     text: text.to_string(),
                     style: TextStyle::reading(Pixels(10.0)),
-                    characters_of_the_chapter: Some(
+                    characters_in_chapter: Some(
                         CharacterCount(characters)..CharacterCount(characters + character_count),
                     ),
                 });
@@ -58,8 +59,8 @@ fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
                 top: Pixels(row as f32 * LINE_HEIGHT),
                 height: Pixels(LINE_HEIGHT),
                 start,
-                starts_a_block,
-                height_of_a_mark: Pixels(LINE_HEIGHT),
+                starts_block,
+                highlight_height: Pixels(LINE_HEIGHT),
                 words,
             });
         }

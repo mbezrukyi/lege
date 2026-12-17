@@ -1,4 +1,4 @@
-use layout::link_at;
+use layout::links;
 
 use crate::{PointInTheWindow, RequestsToTheWindow, Session};
 
@@ -86,7 +86,7 @@ impl Session {
             .open_book
             .as_ref()
             .and_then(|open_book| open_book.shown.as_ref())
-            .and_then(|shown| link_at(&shown.page, point.left, point.top))
+            .and_then(|shown| links::link_at(&shown.page, point.left, point.top))
             .map(|link| link.target.clone());
         let Some(target) = target else {
             return RequestsToTheWindow::default();

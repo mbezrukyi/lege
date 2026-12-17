@@ -6,18 +6,18 @@ use crate::pages::{Page, Word};
 use crate::{Measurer, Pixels};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Mark {
+pub struct Highlight {
     pub left: Pixels,
     pub top: Pixels,
     pub width: Pixels,
     pub height: Pixels,
 }
 
-pub fn marks_of(
+pub fn highlights_of(
     page: &Page,
     characters: &Range<CharacterCount>,
     measurer: &dyn Measurer,
-) -> Vec<Mark> {
+) -> Vec<Highlight> {
     page.lines
         .iter()
         .filter_map(|line| {
@@ -31,11 +31,11 @@ pub fn marks_of(
                     Some((leftmost, rightmost)) => (leftmost.min(left), rightmost.max(right)),
                 });
             }
-            edges.map(|(left, right)| Mark {
+            edges.map(|(left, right)| Highlight {
                 left,
-                top: line.top + (line.height - line.height_of_a_mark) / 2.0,
+                top: line.top + (line.height - line.highlight_height) / 2.0,
                 width: right - left,
-                height: line.height_of_a_mark,
+                height: line.highlight_height,
             })
         })
         .collect()
@@ -46,24 +46,24 @@ fn edges_in_word(
     characters: &Range<CharacterCount>,
     measurer: &dyn Measurer,
 ) -> Option<(Pixels, Pixels)> {
-    let of_word = word.characters_of_the_chapter.as_ref()?;
-    if of_word.end <= characters.start || characters.end <= of_word.start {
+    let word_characters = word.characters_in_chapter.as_ref()?;
+    if word_characters.end <= characters.start || characters.end <= word_characters.start {
         return None;
     }
-    let starts_before_the_word = characters.start <= of_word.start;
-    let ends_after_the_word = characters.end >= of_word.end;
-    if starts_before_the_word && ends_after_the_word {
+    let starts_before_word = characters.start <= word_characters.start;
+    let ends_after_word = characters.end >= word_characters.end;
+    if starts_before_word && ends_after_word {
         return Some((word.left, word.left + word.width));
     }
-    let marked_of_the_word = characters.start.0.saturating_sub(of_word.start.0)
-        ..characters.end.0.min(of_word.end.0) - of_word.start.0;
-    let edges = measurer.edges_of_characters(&word.text, word.style, marked_of_the_word);
-    let left = if starts_before_the_word {
+    let characters_in_word = characters.start.0.saturating_sub(word_characters.start.0)
+        ..characters.end.0.min(word_characters.end.0) - word_characters.start.0;
+    let edges = measurer.character_edges(&word.text, word.style, characters_in_word);
+    let left = if starts_before_word {
         word.left
     } else {
         word.left + edges.start
     };
-    let right = if ends_after_the_word {
+    let right = if ends_after_word {
         word.left + word.width
     } else {
         word.left + edges.end

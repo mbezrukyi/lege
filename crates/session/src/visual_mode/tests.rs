@@ -1,4 +1,4 @@
-use layout::{PageSettings, Pixels};
+use layout::{Pixels, pages};
 
 use crate::test_session::{
     BOOK_OF_EMPTY_CHAPTERS, CHAPTER_OF_THE_HARBOUR_AFTER_AN_EMPTY_ONE, NARROW_WINDOW, TestSession,
@@ -359,13 +359,13 @@ fn a_far_motion_of_visual_mode_is_a_jump_that_ctrl_o_goes_back_from_after_escape
 fn half_rows_on_page(session: &mut TestSession) -> usize {
     let text_size = session.text_size();
     let settings = session.view().settings;
-    let page_settings = PageSettings {
+    let page_dimensions = pages::Dimensions {
         window_width: WINDOW.width,
         window_height: WINDOW.height,
         line_spacing: settings.line_spacing,
         vertical_margin: settings.vertical_margin,
     };
-    layout::rows_on_a_page(text_size, &page_settings) / 2
+    pages::rows_on_page(text_size, &page_dimensions) / 2
 }
 
 #[test]

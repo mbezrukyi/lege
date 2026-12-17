@@ -56,7 +56,7 @@ fn lines_of(spans: &[Span], widths: LineWidths, hyphenator: Hyphenator) -> Vec<S
                     format!("{}@{}", pieces.join(""), word.start.0)
                 })
                 .collect();
-            let end = if line.is_last_of_block { " <end>" } else { "" };
+            let end = if line.is_last_in_block { " <end>" } else { "" };
             format!("{}{end}", words.join(" "))
         })
         .collect()
@@ -70,7 +70,7 @@ fn every_line(width: f32) -> LineWidths {
 }
 
 #[test]
-fn a_word_that_does_not_fit_starts_the_next_line() {
+fn word_that_does_not_fit_starts_next_line() {
     insta::assert_debug_snapshot!(lines_of(
         &[plain("one two three four five")],
         every_line(60.0),
@@ -79,7 +79,7 @@ fn a_word_that_does_not_fit_starts_the_next_line() {
 }
 
 #[test]
-fn the_first_line_has_its_own_width() {
+fn first_line_has_its_own_width() {
     insta::assert_debug_snapshot!(lines_of(
         &[plain("one two three four five")],
         LineWidths {
@@ -100,7 +100,7 @@ fn spans_with_no_space_between_them_stay_one_word() {
 }
 
 #[test]
-fn a_word_wider_than_the_column_gets_a_line_of_its_own() {
+fn word_wider_than_column_gets_its_own_line() {
     insta::assert_debug_snapshot!(lines_of(
         &[plain("a extraordinarily b")],
         every_line(40.0),
@@ -109,7 +109,7 @@ fn a_word_wider_than_the_column_gets_a_line_of_its_own() {
 }
 
 #[test]
-fn a_word_at_the_end_of_a_line_is_hyphenated_as_far_as_it_fits() {
+fn word_at_line_end_is_hyphenated_as_far_as_it_fits() {
     insta::assert_debug_snapshot!(lines_of(
         &[plain("the captain sailed extraordinarily far")],
         every_line(80.0),
@@ -118,7 +118,7 @@ fn a_word_at_the_end_of_a_line_is_hyphenated_as_far_as_it_fits() {
 }
 
 #[test]
-fn a_word_wider_than_the_column_is_hyphenated_over_several_lines() {
+fn word_wider_than_column_is_hyphenated_over_several_lines() {
     insta::assert_debug_snapshot!(lines_of(
         &[plain("a extraordinarily b")],
         every_line(40.0),
@@ -127,7 +127,7 @@ fn a_word_wider_than_the_column_is_hyphenated_over_several_lines() {
 }
 
 #[test]
-fn a_hyphenated_word_keeps_the_styles_of_its_pieces() {
+fn hyphenated_word_keeps_piece_styles() {
     insta::assert_debug_snapshot!(lines_of(
         &[plain("so extra"), italic("ordinarily"), plain(" far")],
         every_line(50.0),
@@ -136,7 +136,7 @@ fn a_hyphenated_word_keeps_the_styles_of_its_pieces() {
 }
 
 #[test]
-fn a_compound_breaks_after_its_own_hyphen_and_gets_no_second_one() {
+fn compound_breaks_after_its_own_hyphen_and_gets_no_second_one() {
     insta::assert_debug_snapshot!(lines_of(
         &[plain("the old sea-dog")],
         every_line(60.0),

@@ -5,33 +5,33 @@ use super::{HyphenAtBreak, Hyphenator};
 fn broken(word: &str, language: &str) -> String {
     let hyphenator = Hyphenator::for_language(Some(&LanguageTag(language.to_string())));
     let mut text = String::new();
-    let mut offset_of_part = 0;
+    let mut part_offset = 0;
     for opportunity in hyphenator.break_opportunities(word) {
-        text.push_str(&word[offset_of_part..opportunity.offset_in_word]);
+        text.push_str(&word[part_offset..opportunity.offset_in_word]);
         text.push(match opportunity.hyphen {
             HyphenAtBreak::Added => '|',
             HyphenAtBreak::AlreadyThere => '/',
         });
-        offset_of_part = opportunity.offset_in_word;
+        part_offset = opportunity.offset_in_word;
     }
-    text.push_str(&word[offset_of_part..]);
+    text.push_str(&word[part_offset..]);
     text
 }
 
 #[test]
-fn a_word_breaks_between_its_syllables() {
+fn word_breaks_between_syllables() {
     assert_eq!(broken("extraordinarily", "en"), "ex|tra|or|di|nar|ily");
     assert_eq!(broken("Extraordinarily", "en-GB"), "Ex|tra|or|di|nar|ily");
 }
 
 #[test]
-fn the_syllables_follow_the_language() {
+fn syllables_follow_language() {
     assert_eq!(broken("Wanderung", "de"), "Wan|de|rung");
     assert_ne!(broken("Wanderung", "en"), "Wan|de|rung");
 }
 
 #[test]
-fn punctuation_around_a_word_stays_with_its_letters() {
+fn punctuation_around_word_stays_with_letters() {
     assert_eq!(
         broken("\u{201c}captain,\u{201d}", "en"),
         "\u{201c}cap|tain,\u{201d}"
@@ -39,13 +39,13 @@ fn punctuation_around_a_word_stays_with_its_letters() {
 }
 
 #[test]
-fn a_compound_breaks_after_its_own_hyphen() {
+fn compound_breaks_after_its_own_hyphen() {
     assert_eq!(broken("sea-captain", "en"), "sea-/cap|tain");
     assert_eq!(broken("-captain-", "en"), "-cap|tain-");
 }
 
 #[test]
-fn a_web_address_breaks_after_a_slash() {
+fn web_address_breaks_after_slash() {
     assert_eq!(
         broken("example.org/books/logic", "tlh"),
         "example.org//books//logic"
@@ -53,12 +53,12 @@ fn a_web_address_breaks_after_a_slash() {
 }
 
 #[test]
-fn a_soft_hyphen_is_a_break() {
+fn soft_hyphen_is_break() {
     assert_eq!(broken("to\u{ad}do", "en"), "to\u{ad}|do");
 }
 
 #[test]
-fn an_unknown_language_breaks_only_at_a_hyphen() {
+fn unknown_language_breaks_only_at_hyphen() {
     assert_eq!(broken("sea-captain", "tlh"), "sea-/captain");
     let no_language = Hyphenator::for_language(None);
     assert!(

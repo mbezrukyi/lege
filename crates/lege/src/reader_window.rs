@@ -12,7 +12,9 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ParentElement, Render, ScrollDelta, ScrollEvent, SharedString,
     Size, Styled, Task, TextAlign, TextRun, Window, canvas, div, fill, font, point, px, rems, size,
 };
-use layout::{Line, Mark, Page, Pixels, Tone, Word, marks_of};
+use layout::highlights::{self, Highlight};
+use layout::pages::{Line, Page, Word};
+use layout::{Pixels, Tone};
 use session::{
     Event, Key, KeyHeldWithTheWheel, KeyHint, LinkLabel, Match, NotchCount, Pictures,
     PointInTheWindow, PressCount, Session, Time, View, ViewChange, WheelDirection, WindowSize,
@@ -351,7 +353,7 @@ impl Render for ReaderWindow {
                     |_, _, _| {},
                     move |bounds_of_the_window, _, window, cx| {
                         if let Some(page) = &view.page {
-                            let marks = MarksOnThePage::of(
+                            let highlights = PageHighlights::of(
                                 page,
                                 &view.matches_on_the_page,
                                 view.current_match.as_ref(),
@@ -365,7 +367,15 @@ impl Render for ReaderWindow {
                                 fonts: &fonts,
                             };
                             let shaped_words = &mut *shaped_words.borrow_mut();
-                            paint_page(page, &marks, &pictures, look, shaped_words, window, cx);
+                            paint_page(
+                                page,
+                                &highlights,
+                                &pictures,
+                                look,
+                                shaped_words,
+                                window,
+                                cx,
+                            );
                             if let Some(link_labels) = &view.link_labels {
                                 window.paint_quad(fill(
                                     bounds_of_the_window,
@@ -539,14 +549,14 @@ struct Look<'a> {
 }
 
 #[derive(Default)]
-struct MarksOnThePage {
-    of_the_other_matches: Vec<Mark>,
-    of_the_current_match: Vec<Mark>,
-    of_the_selection: Vec<Mark>,
-    of_the_cursor: Vec<Mark>,
+struct PageHighlights {
+    of_the_other_matches: Vec<Highlight>,
+    of_the_current_match: Vec<Highlight>,
+    of_the_selection: Vec<Highlight>,
+    of_the_cursor: Vec<Highlight>,
 }
 
-impl MarksOnThePage {
+impl PageHighlights {
     fn of(
         page: &Page,
         matches_on_the_page: &[Match],
@@ -555,10 +565,10 @@ impl MarksOnThePage {
         cursor: Option<&Range<CharacterCount>>,
         fonts: &Fonts,
         cx: &gpui::App,
-    ) -> MarksOnThePage {
-        let mut marks = MarksOnThePage::default();
+    ) -> PageHighlights {
+        let mut highlights = PageHighlights::default();
         if matches_on_the_page.is_empty() && selection.is_none() && cursor.is_none() {
-            return marks;
+            return highlights;
         }
         let measurer = GpuiMeasurer::new(
             cx.text_system().clone(),
@@ -566,38 +576,38 @@ impl MarksOnThePage {
             Arc::default(),
         );
         if let Some(selection) = selection {
-            marks.of_the_selection = marks_of(page, selection, &measurer);
+            highlights.of_the_selection = highlights::highlights_of(page, selection, &measurer);
         }
         if let Some(cursor) = cursor {
-            marks.of_the_cursor = marks_of(page, cursor, &measurer);
+            highlights.of_the_cursor = highlights::highlights_of(page, cursor, &measurer);
         }
         for found in matches_on_the_page {
-            let marks_of_the_match = marks_of(page, &found.characters, &measurer);
+            let match_highlights = highlights::highlights_of(page, &found.characters, &measurer);
             if current_match == Some(found) {
-                marks.of_the_current_match.extend(marks_of_the_match);
+                highlights.of_the_current_match.extend(match_highlights);
             } else {
-                marks.of_the_other_matches.extend(marks_of_the_match);
+                highlights.of_the_other_matches.extend(match_highlights);
             }
         }
-        marks
+        highlights
     }
 }
 
-fn holds(line: &Line, mark: &Mark) -> bool {
-    let middle_of_the_mark = mark.top + mark.height / 2.0;
-    line.top <= middle_of_the_mark && middle_of_the_mark < line.top + line.height
+fn holds(line: &Line, highlight: &Highlight) -> bool {
+    let highlight_middle = highlight.top + highlight.height / 2.0;
+    line.top <= highlight_middle && highlight_middle < line.top + line.height
 }
 
-fn bounds_of(mark: &Mark) -> Bounds<gpui::Pixels> {
+fn bounds_of(highlight: &Highlight) -> Bounds<gpui::Pixels> {
     Bounds::new(
-        point(px(mark.left.0), px(mark.top.0)),
-        size(px(mark.width.0), px(mark.height.0)),
+        point(px(highlight.left.0), px(highlight.top.0)),
+        size(px(highlight.width.0), px(highlight.height.0)),
     )
 }
 
 fn paint_page(
     page: &Page,
-    marks: &MarksOnThePage,
+    highlights: &PageHighlights,
     pictures: &HashMap<PictureHref, LoadedPicture>,
     look: Look<'_>,
     shaped_words: &mut ShapedWords,
@@ -607,29 +617,29 @@ fn paint_page(
     let Look { colours, fonts } = look;
     let colour_of_the_tone = |tone: Tone| colours.color_of(tone);
     let colour_of_the_ground = |_: Tone| Hsla::from(colours.ground);
-    for mark in &marks.of_the_other_matches {
-        window.paint_quad(fill(bounds_of(mark), colours.other_matches));
+    for highlight in &highlights.of_the_other_matches {
+        window.paint_quad(fill(bounds_of(highlight), colours.other_matches));
     }
     paint_underlines_of_the_links(page, look, shaped_words, window, cx);
     for line in &page.lines {
         paint_line(line, &colour_of_the_tone, fonts, shaped_words, window, cx);
     }
-    let colour_of_the_cursor = if marks.of_the_selection.is_empty() {
+    let colour_of_the_cursor = if highlights.of_the_selection.is_empty() {
         colours.accent
     } else {
         colours.text
     };
-    let marks_over_the_text = [
-        (&marks.of_the_current_match, colours.accent),
-        (&marks.of_the_selection, colours.accent),
-        (&marks.of_the_cursor, colour_of_the_cursor),
+    let highlights_over_text = [
+        (&highlights.of_the_current_match, colours.accent),
+        (&highlights.of_the_selection, colours.accent),
+        (&highlights.of_the_cursor, colour_of_the_cursor),
     ];
-    for (marks_of_one_colour, colour) in marks_over_the_text {
-        for mark in marks_of_one_colour {
-            let bounds = bounds_of(mark);
+    for (highlights_in_one_colour, colour) in highlights_over_text {
+        for highlight in highlights_in_one_colour {
+            let bounds = bounds_of(highlight);
             window.paint_quad(fill(bounds, colour));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                for line in page.lines.iter().filter(|line| holds(line, mark)) {
+                for line in page.lines.iter().filter(|line| holds(line, highlight)) {
                     paint_line(line, &colour_of_the_ground, fonts, shaped_words, window, cx);
                 }
             });
@@ -707,21 +717,19 @@ struct Baseline {
 
 fn baseline_of_the_text(
     page: &Page,
-    mark: &Mark,
+    highlight: &Highlight,
     characters: &Range<CharacterCount>,
     fonts: &Fonts,
     window: &Window,
 ) -> Option<Baseline> {
-    let line = page.lines.iter().find(|line| holds(line, mark))?;
+    let line = page.lines.iter().find(|line| holds(line, highlight))?;
     let style = line
         .words
         .iter()
         .find(|word| {
-            word.characters_of_the_chapter
-                .as_ref()
-                .is_some_and(|of_word| {
-                    of_word.start < characters.end && characters.start < of_word.end
-                })
+            word.characters_in_chapter.as_ref().is_some_and(|of_word| {
+                of_word.start < characters.end && characters.start < of_word.end
+            })
         })?
         .style;
     let shaped = window.text_system().shape_line(
@@ -761,8 +769,9 @@ fn paint_underlines_of_the_links(
     );
     let colour_of_the_ground = |_: Tone| Hsla::from(colours.ground);
     for link in &page.links {
-        for mark in marks_of(page, &link.characters, &measurer) {
-            let Some(baseline) = baseline_of_the_text(page, &mark, &link.characters, fonts, window)
+        for highlight in highlights::highlights_of(page, &link.characters, &measurer) {
+            let Some(baseline) =
+                baseline_of_the_text(page, &highlight, &link.characters, fonts, window)
             else {
                 continue;
             };
@@ -773,22 +782,20 @@ fn paint_underlines_of_the_links(
                 .round()
                 .max(LEAST_THICKNESS_OF_AN_UNDERLINE);
             let bounds = Bounds::new(
-                point(px(mark.left.0), px(top)),
-                size(px(mark.width.0), px(thickness)),
+                point(px(highlight.left.0), px(top)),
+                size(px(highlight.width.0), px(thickness)),
             );
             window.paint_quad(fill(bounds, colours.grey_text));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                for line in page.lines.iter().filter(|line| holds(line, &mark)) {
+                for line in page.lines.iter().filter(|line| holds(line, &highlight)) {
                     let words_of_the_link: Vec<Word> = line
                         .words
                         .iter()
                         .filter(|word| {
-                            word.characters_of_the_chapter
-                                .as_ref()
-                                .is_some_and(|of_word| {
-                                    of_word.start < link.characters.end
-                                        && link.characters.start < of_word.end
-                                })
+                            word.characters_in_chapter.as_ref().is_some_and(|of_word| {
+                                of_word.start < link.characters.end
+                                    && link.characters.start < of_word.end
+                            })
                         })
                         .cloned()
                         .collect();
@@ -834,30 +841,37 @@ fn paint_links_with_their_labels(
         Arc::default(),
     );
     let colour_of_the_tone = |tone: Tone| colours.color_of(tone);
-    let marks_of_each_link: Vec<Vec<Mark>> = link_labels
+    let highlights_by_link: Vec<Vec<Highlight>> = link_labels
         .iter()
-        .map(|link_label| marks_of(page, &link_label.characters, &measurer))
+        .map(|link_label| highlights::highlights_of(page, &link_label.characters, &measurer))
         .collect();
-    for mark in marks_of_each_link.iter().flatten() {
-        let bounds = bounds_of(mark);
+    for highlight in highlights_by_link.iter().flatten() {
+        let bounds = bounds_of(highlight);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for line in page.lines.iter().filter(|line| holds(line, mark)) {
+            for line in page.lines.iter().filter(|line| holds(line, highlight)) {
                 paint_line(line, &colour_of_the_tone, fonts, shaped_words, window, cx);
             }
         });
     }
-    for (link_label, marks_of_the_link) in link_labels.iter().zip(&marks_of_each_link) {
-        if let Some(last_mark) = marks_of_the_link.last() {
+    for (link_label, link_highlights) in link_labels.iter().zip(&highlights_by_link) {
+        if let Some(last_highlight) = link_highlights.last() {
             let baseline =
-                baseline_of_the_text(page, last_mark, &link_label.characters, fonts, window);
-            paint_link_label(&link_label.letters, last_mark, baseline, look, window, cx);
+                baseline_of_the_text(page, last_highlight, &link_label.characters, fonts, window);
+            paint_link_label(
+                &link_label.letters,
+                last_highlight,
+                baseline,
+                look,
+                window,
+                cx,
+            );
         }
     }
 }
 
 fn paint_link_label(
     letters: &str,
-    last_mark_of_the_link: &Mark,
+    last_link_highlight: &Highlight,
     baseline_of_the_link: Option<Baseline>,
     look: Look<'_>,
     window: &mut Window,
@@ -872,7 +886,7 @@ fn paint_link_label(
         underline: None,
         strikethrough: None,
     };
-    let line_height = last_mark_of_the_link.height.0;
+    let line_height = last_link_highlight.height.0;
     let height = line_height * HEIGHT_OF_A_LINK_LABEL_IN_LINE_HEIGHTS;
     let padding_at_a_side = line_height * PADDING_AT_THE_SIDES_OF_A_LINK_LABEL_IN_LINE_HEIGHTS;
     let shaped = window.text_system().shape_line(
@@ -881,8 +895,8 @@ fn paint_link_label(
         &[run],
         None,
     );
-    let left = last_mark_of_the_link.left.0
-        + last_mark_of_the_link.width.0
+    let left = last_link_highlight.left.0
+        + last_link_highlight.width.0
         + line_height * GAP_BETWEEN_A_LINK_AND_ITS_LABEL_IN_LINE_HEIGHTS;
     let top = match baseline_of_the_link {
         Some(baseline) => {
@@ -890,7 +904,7 @@ fn paint_link_label(
                 - line_height * LINK_LABEL_ABOVE_THE_BASELINE_IN_LINE_HEIGHTS
                 - height
         }
-        None => last_mark_of_the_link.top.0 + (line_height - height) / 2.0,
+        None => last_link_highlight.top.0 + (line_height - height) / 2.0,
     };
     let bounds = Bounds::new(
         point(px(left), px(top)),

@@ -289,11 +289,9 @@ impl TestSession {
             .iter()
             .flat_map(|line| &line.words)
             .filter(|word| {
-                word.characters_of_the_chapter
-                    .as_ref()
-                    .is_some_and(|of_word| {
-                        of_word.start < characters.end && characters.start < of_word.end
-                    })
+                word.characters_in_chapter.as_ref().is_some_and(|of_word| {
+                    of_word.start < characters.end && characters.start < of_word.end
+                })
             })
             .map(|word| word.text.as_str())
             .collect();
@@ -391,7 +389,7 @@ impl TestSession {
             .iter()
             .flat_map(|line| &line.words)
             .filter_map(|word| {
-                let of_word = word.characters_of_the_chapter.as_ref()?;
+                let of_word = word.characters_in_chapter.as_ref()?;
                 let piece: String = word
                     .text
                     .chars()
@@ -415,7 +413,7 @@ impl TestSession {
             .iter()
             .flat_map(|line| &line.words)
             .find(|word| {
-                word.characters_of_the_chapter
+                word.characters_in_chapter
                     .as_ref()
                     .is_some_and(|of_word| of_word.contains(&cursor.start))
             })

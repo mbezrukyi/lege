@@ -2,7 +2,7 @@ use std::mem;
 use std::sync::{Arc, OnceLock};
 
 use content::{Chapter, ChapterIndex, CharacterCount, Place};
-use layout::{Page, page_holding};
+use layout::pages::{self, Page};
 
 use crate::search::{SearchOfTheBook, SearchedText};
 use crate::{ChapterCount, Direction, FontFamiliesOfThePage, PageCount, SettingsOfTheLayout};
@@ -324,7 +324,7 @@ impl HeldChapters {
         if !pages_of_the_chapter.is_empty() {
             return Ok(Some(PageInItsChapter {
                 chapter: place.chapter,
-                index_in_the_chapter: page_holding(
+                index_in_the_chapter: pages::page_holding(
                     &pages_of_the_chapter,
                     place.distance_from_chapter_start,
                 ),

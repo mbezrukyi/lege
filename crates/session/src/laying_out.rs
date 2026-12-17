@@ -1,5 +1,5 @@
 use laid_out_book::{FontFamiliesOfThePage, SettingsOfTheLayout};
-use layout::{PageSettings, Pixels};
+use layout::{Pixels, pages};
 
 use crate::{RequestsToTheWindow, Session, WindowSize};
 
@@ -45,7 +45,7 @@ impl Session {
         let window_size = self.window_size?;
         let settings = self.config.settings();
         Some(SettingsOfTheLayout {
-            page: PageSettings {
+            page: pages::Dimensions {
                 window_width: window_size.width,
                 window_height: window_size.height,
                 line_spacing: settings.line_spacing,

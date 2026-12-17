@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::{Font, Hsla, ShapedLine, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
 use gpui_wgpu::CosmicTextSystem;
-use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_the_widths_of_the_text_before};
+use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_preceding_text_width};
 
 use crate::fonts::{FontsOfThePage, add_the_shipped_fonts_to};
 
@@ -85,11 +85,11 @@ impl Measurer for GpuiMeasurer {
         })
     }
 
-    fn edges_of_characters(
+    fn character_edges(
         &self,
         text: &str,
         style: TextStyle,
-        characters_of_the_text: Range<usize>,
+        characters: Range<usize>,
     ) -> Range<Pixels> {
         let shaped = self.shaped(text, style);
         let glyphs: Vec<GlyphOfTheText> = shaped
@@ -104,20 +104,15 @@ impl Measurer for GpuiMeasurer {
         let do_the_glyphs_run_from_left_to_right = glyphs
             .is_sorted_by(|one, next| one.first_byte <= next.first_byte && one.left <= next.left);
         if !do_the_glyphs_run_from_left_to_right {
-            return edges_by_the_widths_of_the_text_before(
-                self,
-                text,
-                style,
-                characters_of_the_text,
-            );
+            return edges_by_preceding_text_width(self, text, style, characters);
         }
         let byte_of = |character: usize| {
             text.char_indices()
                 .nth(character)
                 .map_or(text.len(), |(byte, _)| byte)
         };
-        let first_byte = byte_of(characters_of_the_text.start);
-        let byte_after_the_last = byte_of(characters_of_the_text.end);
+        let first_byte = byte_of(characters.start);
+        let byte_after_the_last = byte_of(characters.end);
         let left = glyphs
             .iter()
             .rfind(|glyph| glyph.first_byte <= first_byte)

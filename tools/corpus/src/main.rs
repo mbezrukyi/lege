@@ -7,10 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use book::Book;
 use content::ChapterIndex;
-use layout::{
-    CharacterWidths, FixedWidthMeasurer, LineHeights, PageSettings, Pixels, column_of_window,
-    lay_out,
-};
+use layout::{CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, pages};
 
 use letters::Letters;
 
@@ -19,7 +16,7 @@ const FOLDER_WITH_NO_BOOK: &str = "spike";
 const EXTENSION_OF_A_BOOK: &str = "epub";
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
-const SETTINGS: PageSettings = PageSettings {
+const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(1600.0),
     window_height: Pixels(900.0),
     line_spacing: 1.45,
@@ -129,8 +126,8 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
             return report;
         }
     };
-    let column = column_of_window(
-        SETTINGS.window_width,
+    let column = pages::window_column(
+        DIMENSIONS.window_width,
         TEXT_SIZE,
         COLUMN_WIDTH,
         &FixedWidthMeasurer,
@@ -147,7 +144,7 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
                     };
                 }
             };
-            let pages = lay_out(&chapter, column, &SETTINGS, &FixedWidthMeasurer);
+            let pages = pages::lay_out(&chapter, column, &DIMENSIONS, &FixedWidthMeasurer);
             let letters_of_the_content = Letters::of_content(&chapter);
             let letters_of_the_pages = Letters::of_pages(&pages);
             if letters_of_the_pages != letters_of_the_content {

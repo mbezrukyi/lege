@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{
-    CharacterWidths, FixedWidthMeasurer, LineHeights, Measurer, PageSettings, Pixels, TextStyle,
+    CharacterWidths, FixedWidthMeasurer, LineHeights, Measurer, Pixels, TextStyle, pages,
 };
 
 use crate::held_chapters::{
@@ -37,7 +37,7 @@ struct BookOnOneThread {
 
 fn settings_with(text_size: Pixels) -> SettingsOfTheLayout {
     SettingsOfTheLayout {
-        page: PageSettings {
+        page: pages::Dimensions {
             window_width: Pixels(500.0),
             window_height: Pixels(300.0),
             line_spacing: 1.5,

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use content::{Block, Chapter, Span};
-use layout::Page;
+use layout::pages::Page;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Letters {

@@ -227,7 +227,7 @@ impl TestReader {
                     .iter()
                     .flat_map(|line| &line.words)
                     .find(|word| {
-                        word.characters_of_the_chapter
+                        word.characters_in_chapter
                             .as_ref()
                             .is_some_and(|of_word| of_word.contains(&cursor.start))
                     })
@@ -247,11 +247,9 @@ impl TestReader {
                     .iter()
                     .flat_map(|line| &line.words)
                     .filter(|word| {
-                        word.characters_of_the_chapter
-                            .as_ref()
-                            .is_some_and(|of_word| {
-                                of_word.start < selection.end && selection.start < of_word.end
-                            })
+                        word.characters_in_chapter.as_ref().is_some_and(|of_word| {
+                            of_word.start < selection.end && selection.start < of_word.end
+                        })
                     })
                     .map(|word| word.text.as_str())
                     .collect();
@@ -545,12 +543,10 @@ impl TestReader {
                             .iter()
                             .flat_map(|line| &line.words)
                             .filter(|word| {
-                                word.characters_of_the_chapter
-                                    .as_ref()
-                                    .is_some_and(|of_word| {
-                                        of_word.start < found.characters.end
-                                            && found.characters.start < of_word.end
-                                    })
+                                word.characters_in_chapter.as_ref().is_some_and(|of_word| {
+                                    of_word.start < found.characters.end
+                                        && found.characters.start < of_word.end
+                                })
                             })
                             .map(|word| word.text.as_str())
                             .collect();

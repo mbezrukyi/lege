@@ -1,14 +1,14 @@
 use super::wrapped_lines;
 
-fn wrapped(code: &str, characters_on_a_line: usize) -> Vec<(usize, String)> {
-    wrapped_lines(code, characters_on_a_line)
+fn wrapped(code: &str, characters_per_line: usize) -> Vec<(usize, String)> {
+    wrapped_lines(code, characters_per_line)
         .into_iter()
         .map(|line| (line.characters_before, line.text))
         .collect()
 }
 
 #[test]
-fn the_line_breaks_and_the_indent_of_the_book_are_kept() {
+fn book_line_breaks_and_indent_are_kept() {
     assert_eq!(
         wrapped("fn main() {\n    run();\n\n}", 40),
         vec![
@@ -21,7 +21,7 @@ fn the_line_breaks_and_the_indent_of_the_book_are_kept() {
 }
 
 #[test]
-fn a_long_line_wraps_after_its_last_space_that_fits() {
+fn long_line_wraps_after_last_space_that_fits() {
     assert_eq!(
         wrapped("let harbour = lighthouse.keeper();", 16),
         vec![
@@ -33,7 +33,7 @@ fn a_long_line_wraps_after_its_last_space_that_fits() {
 }
 
 #[test]
-fn a_line_with_no_space_is_cut_at_the_width() {
+fn line_with_no_space_is_cut_at_width() {
     assert_eq!(
         wrapped("abcdefghij", 4),
         vec![
@@ -45,7 +45,7 @@ fn a_line_with_no_space_is_cut_at_the_width() {
 }
 
 #[test]
-fn a_line_is_not_broken_inside_its_indent() {
+fn line_is_not_broken_inside_indent() {
     assert_eq!(
         wrapped("        abcdefghij", 10),
         vec![(0, "        ab".to_string()), (10, "cdefghij".to_string())]

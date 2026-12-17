@@ -9,10 +9,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
-use layout::{
-    CharacterWidths, Measurer, Page, PageSettings, Pixels, Word, character_at, column_of_window,
-    lay_out, lay_out_notice,
-};
+use layout::pages::{self, Page, Word};
+use layout::{CharacterWidths, Measurer, Pixels};
 
 use held_chapters::{AskedChapter, ChapterToLayOut, HeldChapters, LaidOutChapter, NotLaidOutYet};
 use search::SearchOfTheBook;
@@ -31,7 +29,7 @@ pub struct FontFamiliesOfThePage {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsOfTheLayout {
-    pub page: PageSettings,
+    pub page: pages::Dimensions,
     pub text_size: Pixels,
     pub column_width: CharacterWidths,
     pub fonts: FontFamiliesOfThePage,
@@ -219,14 +217,14 @@ impl Shared {
     ) -> Vec<Page> {
         let settings = &to_lay_out.settings;
         let measurer = measurer_of(&settings.fonts, held_measurer, &self.measurers);
-        let column = column_of_window(
+        let column = pages::window_column(
             settings.page.window_width,
             settings.text_size,
             settings.column_width,
             measurer,
         );
         let pages_of_the_notice = || {
-            lay_out_notice(
+            pages::lay_out_notice(
                 WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ,
                 column,
                 &settings.page,
@@ -234,7 +232,7 @@ impl Shared {
             )
         };
         let laid_out = catch_unwind(AssertUnwindSafe(|| match self.read(to_lay_out.chapter) {
-            Some(chapter) => lay_out(&chapter, column, &settings.page, measurer),
+            Some(chapter) => pages::lay_out(&chapter, column, &settings.page, measurer),
             None => pages_of_the_notice(),
         }));
         let did_the_layout_panic = laid_out.is_err();
@@ -417,7 +415,7 @@ impl LaidOutBook {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let measurer = measurer_of(&fonts, &mut held_measurer, &self.shared.measurers);
-        character_at(&point.word, point.left, measurer)
+        point.word.character_at(point.left, measurer)
     }
 }
 

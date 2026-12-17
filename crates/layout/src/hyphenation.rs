@@ -1,10 +1,9 @@
 use content::LanguageTag;
 use hypher::Lang;
 
-const LETTERS_OF_AN_ISO_CODE: usize = 2;
+const ISO_CODE_LENGTH: usize = 2;
 const SOFT_HYPHEN: char = '\u{ad}';
-const CHARACTERS_THAT_END_A_PART_OF_A_COMPOUND: [char; 5] =
-    ['-', '\u{2010}', '\u{2013}', '\u{2014}', '/'];
+const CHARACTERS_THAT_END_COMPOUND_PART: [char; 5] = ['-', '\u{2010}', '\u{2013}', '\u{2014}', '/'];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HyphenAtBreak {
@@ -32,14 +31,14 @@ impl Hyphenator {
 
     pub(crate) fn break_opportunities(&self, word: &str) -> Vec<BreakOpportunity> {
         let mut opportunities = Vec::new();
-        let mut start_of_letters: Option<usize> = None;
-        let end_of_word = std::iter::once((word.len(), ' '));
-        for (offset, character) in word.char_indices().chain(end_of_word) {
+        let mut letters_start: Option<usize> = None;
+        let word_end = std::iter::once((word.len(), ' '));
+        for (offset, character) in word.char_indices().chain(word_end) {
             if character.is_alphabetic() {
-                start_of_letters.get_or_insert(offset);
+                letters_start.get_or_insert(offset);
                 continue;
             }
-            if let Some(start) = start_of_letters.take() {
+            if let Some(start) = letters_start.take() {
                 self.add_breaks_between_syllables(&word[start..offset], start, &mut opportunities);
             }
             let offset_after = offset + character.len_utf8();
@@ -51,7 +50,7 @@ impl Hyphenator {
                     offset_in_word: offset_after,
                     hyphen: HyphenAtBreak::Added,
                 });
-            } else if CHARACTERS_THAT_END_A_PART_OF_A_COMPOUND.contains(&character) {
+            } else if CHARACTERS_THAT_END_COMPOUND_PART.contains(&character) {
                 opportunities.push(BreakOpportunity {
                     offset_in_word: offset_after,
                     hyphen: HyphenAtBreak::AlreadyThere,
@@ -64,13 +63,13 @@ impl Hyphenator {
     fn add_breaks_between_syllables(
         &self,
         letters: &str,
-        offset_of_letters: usize,
+        letters_offset: usize,
         opportunities: &mut Vec<BreakOpportunity>,
     ) {
         let Some(language) = self.language else {
             return;
         };
-        let mut offset_in_word = offset_of_letters;
+        let mut offset_in_word = letters_offset;
         let mut syllables = hypher::hyphenate(letters, language).peekable();
         while let Some(syllable) = syllables.next() {
             offset_in_word += syllable.len();
@@ -86,7 +85,7 @@ impl Hyphenator {
 
 fn language_of(tag: &str) -> Option<Lang> {
     let primary = tag.split(['-', '_']).next()?.to_ascii_lowercase();
-    let iso_code: [u8; LETTERS_OF_AN_ISO_CODE] = primary.as_bytes().try_into().ok()?;
+    let iso_code: [u8; ISO_CODE_LENGTH] = primary.as_bytes().try_into().ok()?;
     Lang::from_iso(iso_code)
 }
 

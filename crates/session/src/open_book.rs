@@ -4,7 +4,7 @@ use std::sync::Arc;
 use book::{Book, ContentsEntry, ContentsLevel, open_error};
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{EveryChapterIsEmpty, LaidOutBook, PageOfTheBook, WorkOfLaidOutBooks};
-use layout::Page;
+use layout::pages::Page;
 
 use crate::book_strip::PiecesOfTheBook;
 use crate::chapter_lengths::ChapterLengths;

@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use content::CharacterCount;
-use layout::Page;
+use layout::pages::Page;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Motion {
@@ -51,7 +51,7 @@ struct ShownWord {
 struct ShownLine {
     start_of_its_page: CharacterCount,
     words: Range<usize>,
-    starts_a_block: bool,
+    starts_block: bool,
 }
 
 pub(crate) struct ShownText {
@@ -114,13 +114,13 @@ impl ShownText {
         let mut does_a_block_start = false;
         for page in pages {
             for line in &page.lines {
-                does_a_block_start |= line.starts_a_block;
+                does_a_block_start |= line.starts_block;
                 let line_index = text.lines.len();
                 let mut words: Vec<ShownWord> = line
                     .words
                     .iter()
                     .filter_map(|word| {
-                        let of_word = word.characters_of_the_chapter.as_ref()?;
+                        let of_word = word.characters_in_chapter.as_ref()?;
                         (of_word.start < of_word.end).then_some(ShownWord {
                             line: line_index,
                             characters: of_word.start.0..of_word.end.0,
@@ -138,7 +138,7 @@ impl ShownText {
                 text.lines.push(ShownLine {
                     start_of_its_page: page.start,
                     words: first_word..text.words.len(),
-                    starts_a_block: does_a_block_start,
+                    starts_block: does_a_block_start,
                 });
                 does_a_block_start = false;
             }
@@ -301,7 +301,7 @@ impl ShownText {
             Motion::StartOfLine => Some(self.start_of(self.lines[line].words.start)),
             Motion::EndOfLine => Some(self.end_of(self.lines[line].words.end - 1)),
             Motion::NextParagraph => (line + 1..self.lines.len())
-                .find(|later_line| self.lines[*later_line].starts_a_block)
+                .find(|later_line| self.lines[*later_line].starts_block)
                 .map(|first_line| self.start_of(self.lines[first_line].words.start)),
             Motion::PreviousParagraph => {
                 let first_line = self.first_line_of_the_block(line);
@@ -356,8 +356,8 @@ impl ShownText {
             return false;
         };
         let line = &self.lines[self.words[word].line];
-        let starts_a_block = line.starts_a_block && line.words.start == word;
-        !starts_a_block && self.words[before].characters.end == self.words[word].characters.start
+        let starts_block = line.starts_block && line.words.start == word;
+        !starts_block && self.words[before].characters.end == self.words[word].characters.start
     }
 
     fn first_piece_of_the_word(&self, mut word: usize) -> usize {
@@ -377,7 +377,7 @@ impl ShownText {
     fn first_line_of_the_block(&self, line: usize) -> usize {
         (0..=line)
             .rev()
-            .find(|line_above| self.lines[*line_above].starts_a_block)
+            .find(|line_above| self.lines[*line_above].starts_block)
             .unwrap_or(0)
     }
 

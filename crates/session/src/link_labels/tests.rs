@@ -1,13 +1,13 @@
 use content::{ChapterIndex, CharacterCount, LinkTarget};
-use layout::LinkOfThePage;
+use layout::links::Link;
 
 use super::{AfterALetter, LinkLabels};
 use crate::test_session::{NARROW_WINDOW, TestSession, test_folder};
 use crate::{Event, Key, Start};
 
-fn links(count: usize) -> Vec<LinkOfThePage> {
+fn links(count: usize) -> Vec<Link> {
     (0..count)
-        .map(|index| LinkOfThePage {
+        .map(|index| Link {
             characters: CharacterCount(index * 10)..CharacterCount(index * 10 + 5),
             target: LinkTarget::InBook {
                 chapter: ChapterIndex(index),

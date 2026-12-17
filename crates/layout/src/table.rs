@@ -17,11 +17,11 @@ pub(crate) fn column_widths(
             .map(|narrowest| room * (*narrowest / narrowest_sum))
             .collect();
     }
-    let share_of_the_stretch = (room - narrowest_sum) / (natural_sum - narrowest_sum);
+    let stretch_share = (room - narrowest_sum) / (natural_sum - narrowest_sum);
     natural_widths
         .iter()
         .zip(narrowest_widths)
-        .map(|(natural, narrowest)| *narrowest + (*natural - *narrowest) * share_of_the_stretch)
+        .map(|(natural, narrowest)| *narrowest + (*natural - *narrowest) * stretch_share)
         .collect()
 }
 

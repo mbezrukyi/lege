@@ -1,6 +1,6 @@
 use content::CharacterCount;
 
-use super::{LineAlignment, LineFrame, place_words};
+use super::{LineAlignment, LineFrame, position_words};
 use crate::direction::Direction;
 use crate::line_breaking::{BrokenLine, MeasuredPiece, UnbrokenWord};
 use crate::{Pixels, TextStyle};
@@ -15,7 +15,7 @@ const STYLE: TextStyle = TextStyle::reading(Pixels(10.0));
 const HEBREW_WORD: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
 const ARABIC_WORD: &str = "\u{633}\u{644}\u{627}\u{645}";
 
-fn line(words: &[&[&str]], is_last_of_block: bool) -> BrokenLine {
+fn line(words: &[&[&str]], is_last_in_block: bool) -> BrokenLine {
     BrokenLine {
         words: words
             .iter()
@@ -26,22 +26,22 @@ fn line(words: &[&[&str]], is_last_of_block: bool) -> BrokenLine {
                         text: text.to_string(),
                         style: STYLE,
                         width: Pixels(text.chars().count() as f32 * CHARACTER_WIDTH),
-                        characters_of_the_chapter: CharacterCount(0)..CharacterCount(0),
+                        characters_in_chapter: CharacterCount(0)..CharacterCount(0),
                     })
                     .collect(),
                 start: CharacterCount(0),
             })
             .collect(),
-        is_last_of_block,
+        is_last_in_block,
     }
 }
 
-fn placed(line: BrokenLine, alignment: LineAlignment) -> String {
-    placed_in_a_block(line, alignment, Direction::LeftToRight)
+fn positioned(line: BrokenLine, alignment: LineAlignment) -> String {
+    positioned_in_block(line, alignment, Direction::LeftToRight)
 }
 
-fn placed_in_a_block(line: BrokenLine, alignment: LineAlignment, direction: Direction) -> String {
-    let words: Vec<String> = place_words(line, FRAME, alignment, SPACE_WIDTH, direction)
+fn positioned_in_block(line: BrokenLine, alignment: LineAlignment, direction: Direction) -> String {
+    let words: Vec<String> = position_words(line, FRAME, alignment, SPACE_WIDTH, direction)
         .iter()
         .map(|word| {
             format!(
@@ -59,9 +59,9 @@ const INNER_LINE: bool = false;
 const LAST_LINE: bool = true;
 
 #[test]
-fn a_justified_line_fills_the_frame_with_equal_gaps() {
+fn justified_line_fills_frame_with_equal_gaps() {
     assert_eq!(
-        placed(
+        positioned(
             line(&[&["aaaa"], &["bbbb"], &["cccc"]], INNER_LINE),
             LineAlignment::Justified
         ),
@@ -70,9 +70,9 @@ fn a_justified_line_fills_the_frame_with_equal_gaps() {
 }
 
 #[test]
-fn the_pieces_of_one_word_stay_together_in_a_justified_line() {
+fn word_pieces_stay_together_in_justified_line() {
     assert_eq!(
-        placed(
+        positioned(
             line(&[&["aa", "bb"], &["cccc"]], INNER_LINE),
             LineAlignment::Justified
         ),
@@ -81,9 +81,9 @@ fn the_pieces_of_one_word_stay_together_in_a_justified_line() {
 }
 
 #[test]
-fn the_last_line_of_a_justified_block_keeps_its_spaces() {
+fn last_line_in_justified_block_keeps_spaces() {
     assert_eq!(
-        placed(
+        positioned(
             line(&[&["aaaa"], &["bbbb"]], LAST_LINE),
             LineAlignment::Justified
         ),
@@ -92,18 +92,18 @@ fn the_last_line_of_a_justified_block_keeps_its_spaces() {
 }
 
 #[test]
-fn a_justified_line_of_one_word_starts_at_the_left() {
+fn justified_line_with_one_word_starts_at_left() {
     assert_eq!(
-        placed(line(&[&["aaaa"]], INNER_LINE), LineAlignment::Justified),
+        positioned(line(&[&["aaaa"]], INNER_LINE), LineAlignment::Justified),
         "aaaa@100..120"
     );
 }
 
 #[test]
-fn a_line_wider_than_the_frame_keeps_its_spaces() {
+fn line_wider_than_frame_keeps_spaces() {
     let wide_word = "a".repeat(50);
     assert_eq!(
-        placed(
+        positioned(
             line(&[&[wide_word.as_str()], &["b"]], INNER_LINE),
             LineAlignment::Justified
         ),
@@ -112,9 +112,9 @@ fn a_line_wider_than_the_frame_keeps_its_spaces() {
 }
 
 #[test]
-fn a_centred_line_has_the_same_space_on_both_sides() {
+fn centred_line_has_same_space_on_both_sides() {
     assert_eq!(
-        placed(
+        positioned(
             line(&[&["aaaa"], &["bbbb"]], INNER_LINE),
             LineAlignment::Centred
         ),
@@ -123,9 +123,9 @@ fn a_centred_line_has_the_same_space_on_both_sides() {
 }
 
 #[test]
-fn a_line_aligned_to_the_end_stops_at_the_right_edge() {
+fn line_aligned_to_end_stops_at_right_edge() {
     assert_eq!(
-        placed(
+        positioned(
             line(&[&["aaaa"], &["bbbb"]], INNER_LINE),
             LineAlignment::End
         ),
@@ -134,9 +134,9 @@ fn a_line_aligned_to_the_end_stops_at_the_right_edge() {
 }
 
 #[test]
-fn a_line_aligned_to_the_start_keeps_its_spaces() {
+fn line_aligned_to_start_keeps_spaces() {
     assert_eq!(
-        placed(
+        positioned(
             line(&[&["aaaa"], &["bbbb"]], INNER_LINE),
             LineAlignment::Start
         ),
@@ -145,9 +145,9 @@ fn a_line_aligned_to_the_start_keeps_its_spaces() {
 }
 
 #[test]
-fn a_line_from_right_to_left_starts_at_the_right_of_the_frame() {
+fn line_from_right_to_left_starts_at_right_edge() {
     assert_eq!(
-        placed_in_a_block(
+        positioned_in_block(
             line(&[&[HEBREW_WORD], &[ARABIC_WORD], &["abc"]], LAST_LINE),
             LineAlignment::Justified,
             Direction::RightToLeft
@@ -157,9 +157,9 @@ fn a_line_from_right_to_left_starts_at_the_right_of_the_frame() {
 }
 
 #[test]
-fn a_justified_line_from_right_to_left_fills_the_frame() {
+fn justified_line_from_right_to_left_fills_frame() {
     assert_eq!(
-        placed_in_a_block(
+        positioned_in_block(
             line(&[&[HEBREW_WORD], &[ARABIC_WORD]], INNER_LINE),
             LineAlignment::Justified,
             Direction::RightToLeft
@@ -169,9 +169,9 @@ fn a_justified_line_from_right_to_left_fills_the_frame() {
 }
 
 #[test]
-fn the_pieces_of_a_word_from_right_to_left_run_from_the_right() {
+fn word_pieces_from_right_to_left_run_from_right() {
     assert_eq!(
-        placed_in_a_block(
+        positioned_in_block(
             line(&[&[HEBREW_WORD, ARABIC_WORD]], LAST_LINE),
             LineAlignment::Start,
             Direction::RightToLeft

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use book::Book;
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{Direction, LaidOutBook, PageOfTheBook, SearchedText, SettingsOfTheLayout};
-use layout::{CharacterWidths, LineHeights, PageSettings, Pixels};
+use layout::{CharacterWidths, LineHeights, Pixels, pages};
 
 use super::{MarkedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
@@ -18,7 +18,7 @@ fn laid_out_book() -> LaidOutBook {
     let book = Book::open(&test_book::zipped("three-chapters")).unwrap();
     let laid_out_book = LaidOutBook::of(Arc::new(book), &work_on_one_thread());
     laid_out_book.lay_out_for(SettingsOfTheLayout {
-        page: PageSettings {
+        page: pages::Dimensions {
             window_width: WINDOW.width,
             window_height: WINDOW.height,
             line_spacing: 1.5,

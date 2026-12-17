@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{Direction, PageCount, PageOfTheBook, PointOfAWord};
-use layout::{Page, rows_on_a_page, word_at, word_nearest_to};
+use layout::pages::{self, Page};
 
 use crate::Match;
 use crate::command::{
@@ -540,7 +540,7 @@ impl Session {
     fn half_the_lines_of_a_page(&self) -> usize {
         self.settings_of_the_layout()
             .map_or(1, |settings| {
-                rows_on_a_page(settings.text_size, &settings.page) / 2
+                pages::rows_on_page(settings.text_size, &settings.page) / 2
             })
             .max(1)
     }
@@ -651,8 +651,8 @@ impl Session {
             .and_then(|open_book| open_book.shown.as_ref());
         let selected = shown.and_then(|shown| visual_mode.selected_in(shown.chapter));
         let clicked_characters = shown
-            .and_then(|shown| word_at(&shown.page, point.left, point.top))
-            .and_then(|word| word.characters_of_the_chapter.clone());
+            .and_then(|shown| shown.page.word_at(point.left, point.top))
+            .and_then(|word| word.characters_in_chapter.clone());
         let is_the_click_inside = match (&selected, &clicked_characters) {
             (Some(selected), Some(clicked)) => {
                 clicked.start < selected.end && selected.start < clicked.end
@@ -678,8 +678,10 @@ impl Session {
         else {
             return;
         };
-        let word = word_at(&shown.page, point.left, point.top)
-            .and_then(|word| word.characters_of_the_chapter.clone())
+        let word = shown
+            .page
+            .word_at(point.left, point.top)
+            .and_then(|word| word.characters_in_chapter.clone())
             .and_then(|of_word| ShownText::of(&pages).word_around(of_word.start));
         let Some(word) = word else {
             return;
@@ -724,7 +726,7 @@ impl Session {
             return;
         };
         let character_under = |point: PointInTheWindow| {
-            let word = word_nearest_to(&shown.page, point.left, point.top)?.clone();
+            let word = shown.page.word_nearest_to(point.left, point.top)?.clone();
             open_book.laid_out_book.character_under(&PointOfAWord {
                 word,
                 left: point.left,

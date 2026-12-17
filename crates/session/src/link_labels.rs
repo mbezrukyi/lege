@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget};
-use layout::LinkOfThePage;
+use layout::links::Link;
 
 use crate::{Key, RequestsToTheWindow, Session};
 
@@ -31,7 +31,7 @@ pub(crate) enum AfterALetter {
 }
 
 impl LinkLabels {
-    pub(crate) fn of(links: &[LinkOfThePage]) -> Option<LinkLabels> {
+    pub(crate) fn of(links: &[Link]) -> Option<LinkLabels> {
         if links.is_empty() {
             return None;
         }
