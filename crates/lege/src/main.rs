@@ -4,13 +4,13 @@ use std::process::ExitCode;
 use lege::command_line::{self, Request};
 use session::Folders;
 
-const EXIT_CODE_OF_A_WRONG_COMMAND_LINE: u8 = 2;
-const VARIABLE_OF_THE_DATA_HOME: &str = "XDG_DATA_HOME";
-const VARIABLE_OF_THE_CONFIG_HOME: &str = "XDG_CONFIG_HOME";
-const VARIABLE_OF_THE_HOME_FOLDER: &str = "HOME";
-const DATA_HOME_INSIDE_THE_HOME_FOLDER: &str = ".local/share";
-const CONFIG_HOME_INSIDE_THE_HOME_FOLDER: &str = ".config";
-const NAME_OF_THE_FOLDER_OF_LEGE: &str = "lege";
+const MISTAKE_EXIT_CODE: u8 = 2;
+const DATA_HOME_VARIABLE: &str = "XDG_DATA_HOME";
+const CONFIG_HOME_VARIABLE: &str = "XDG_CONFIG_HOME";
+const HOME_FOLDER_VARIABLE: &str = "HOME";
+const DEFAULT_DATA_HOME: &str = ".local/share";
+const DEFAULT_CONFIG_HOME: &str = ".config";
+const LEGE_FOLDER_NAME: &str = "lege";
 
 fn main() -> ExitCode {
     let start = match command_line::parse(std::env::args_os().skip(1)) {
@@ -29,14 +29,11 @@ fn main() -> ExitCode {
         }
         Err(mistake) => {
             eprintln!("{mistake}");
-            return ExitCode::from(EXIT_CODE_OF_A_WRONG_COMMAND_LINE);
+            return ExitCode::from(MISTAKE_EXIT_CODE);
         }
     };
-    let data = folder_of_lege_in(VARIABLE_OF_THE_DATA_HOME, DATA_HOME_INSIDE_THE_HOME_FOLDER);
-    let config = folder_of_lege_in(
-        VARIABLE_OF_THE_CONFIG_HOME,
-        CONFIG_HOME_INSIDE_THE_HOME_FOLDER,
-    );
+    let data = lege_folder(DATA_HOME_VARIABLE, DEFAULT_DATA_HOME);
+    let config = lege_folder(CONFIG_HOME_VARIABLE, DEFAULT_CONFIG_HOME);
     let (Some(data), Some(config)) = (data, config) else {
         eprintln!("lege: no folder for the saved state and the config file, since HOME is not set");
         return ExitCode::FAILURE;
@@ -45,16 +42,13 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn folder_of_lege_in(
-    variable_of_the_home: &str,
-    home_inside_the_home_folder: &str,
-) -> Option<PathBuf> {
-    let home = std::env::var_os(variable_of_the_home)
+fn lege_folder(home_variable: &str, default_home: &str) -> Option<PathBuf> {
+    let home = std::env::var_os(home_variable)
         .map(PathBuf::from)
         .filter(|home| home.is_absolute())
         .or_else(|| {
-            let home_folder = PathBuf::from(std::env::var_os(VARIABLE_OF_THE_HOME_FOLDER)?);
-            Some(home_folder.join(home_inside_the_home_folder))
+            let home_folder = PathBuf::from(std::env::var_os(HOME_FOLDER_VARIABLE)?);
+            Some(home_folder.join(default_home))
         })?;
-    Some(home.join(NAME_OF_THE_FOLDER_OF_LEGE))
+    Some(home.join(LEGE_FOLDER_NAME))
 }

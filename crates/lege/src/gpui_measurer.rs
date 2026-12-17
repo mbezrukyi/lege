@@ -8,28 +8,28 @@ use gpui::{Font, Hsla, ShapedLine, SharedString, TextRun, TextSystem, WindowText
 use gpui_wgpu::CosmicTextSystem;
 use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_preceding_text_width};
 
-use crate::fonts::{FontFamilies, add_the_shipped_fonts_to};
+use crate::fonts::{FontFamilies, add_shipped_fonts};
 
 pub(crate) use word_widths::WordWidths;
 
-const TEXTS_SHAPED_UNTIL_GPUI_FORGETS_THEM: usize = 4096;
-const SYSTEM_FONT_FAMILY_OF_THE_WINDOW: &str = "IBM Plex Sans";
+const MOST_REMEMBERED_TEXTS: usize = 4096;
+const WINDOW_FALLBACK_FONT_FAMILY: &str = "IBM Plex Sans";
 const WORD_THAT_WARMS: &str = "harbour";
 const TEXT_SIZE_THAT_WARMS: Pixels = Pixels(18.0);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct LookOfAWord {
+pub(crate) struct WordLook {
     font_family: SharedString,
-    bits_of_the_size: u32,
+    size_bits: u32,
     is_italic: bool,
     is_bold: bool,
 }
 
-impl LookOfAWord {
-    pub(crate) fn of(style: TextStyle, font_families: &FontFamilies) -> LookOfAWord {
-        LookOfAWord {
+impl WordLook {
+    pub(crate) fn of(style: TextStyle, font_families: &FontFamilies) -> WordLook {
+        WordLook {
             font_family: font_family_of(style, font_families).clone(),
-            bits_of_the_size: style.size.0.to_bits(),
+            size_bits: style.size.0.to_bits(),
             is_italic: style.is_italic,
             is_bold: style.is_bold,
         }
@@ -38,8 +38,8 @@ impl LookOfAWord {
 
 pub(crate) struct GpuiMeasurer {
     text_system: Arc<TextSystem>,
-    text_system_that_remembers: RefCell<WindowTextSystem>,
-    texts_shaped_since_it_forgot: Cell<usize>,
+    window_text_system: RefCell<WindowTextSystem>,
+    remembered_text_count: Cell<usize>,
     font_families: FontFamilies,
     widths: Arc<WordWidths>,
 }
@@ -52,23 +52,23 @@ impl GpuiMeasurer {
     ) -> GpuiMeasurer {
         GpuiMeasurer {
             font_families,
-            text_system_that_remembers: RefCell::new(WindowTextSystem::new(text_system.clone())),
-            texts_shaped_since_it_forgot: Cell::new(0),
+            window_text_system: RefCell::new(WindowTextSystem::new(text_system.clone())),
+            remembered_text_count: Cell::new(0),
             text_system,
             widths,
         }
     }
 
     fn shaped(&self, text: &str, style: TextStyle) -> ShapedLine {
-        if self.texts_shaped_since_it_forgot.get() >= TEXTS_SHAPED_UNTIL_GPUI_FORGETS_THEM {
-            self.text_system_that_remembers
+        if self.remembered_text_count.get() >= MOST_REMEMBERED_TEXTS {
+            self.window_text_system
                 .replace(WindowTextSystem::new(self.text_system.clone()));
-            self.texts_shaped_since_it_forgot.set(0);
+            self.remembered_text_count.set(0);
         }
-        self.texts_shaped_since_it_forgot
-            .set(self.texts_shaped_since_it_forgot.get() + 1);
+        self.remembered_text_count
+            .set(self.remembered_text_count.get() + 1);
         let run = text_run(text, style, Hsla::default(), &self.font_families);
-        self.text_system_that_remembers.borrow().shape_line(
+        self.window_text_system.borrow().shape_line(
             SharedString::new(text),
             px(style.size.0),
             &[run],
@@ -79,7 +79,7 @@ impl GpuiMeasurer {
 
 impl Measurer for GpuiMeasurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
-        let look = LookOfAWord::of(style, &self.font_families);
+        let look = WordLook::of(style, &self.font_families);
         self.widths.width_of(text, &look, || {
             Pixels(f32::from(self.shaped(text, style).width()))
         })
@@ -92,18 +92,18 @@ impl Measurer for GpuiMeasurer {
         characters: Range<usize>,
     ) -> Range<Pixels> {
         let shaped = self.shaped(text, style);
-        let glyphs: Vec<GlyphOfTheText> = shaped
+        let glyphs: Vec<Glyph> = shaped
             .runs
             .iter()
             .flat_map(|run| run.glyphs.iter())
-            .map(|glyph| GlyphOfTheText {
+            .map(|glyph| Glyph {
                 first_byte: glyph.index,
                 left: f32::from(glyph.position.x),
             })
             .collect();
-        let do_the_glyphs_run_from_left_to_right = glyphs
+        let are_glyphs_left_to_right = glyphs
             .is_sorted_by(|one, next| one.first_byte <= next.first_byte && one.left <= next.left);
-        if !do_the_glyphs_run_from_left_to_right {
+        if !are_glyphs_left_to_right {
             return edges_by_preceding_text_width(self, text, style, characters);
         }
         let byte_of = |character: usize| {
@@ -112,20 +112,20 @@ impl Measurer for GpuiMeasurer {
                 .map_or(text.len(), |(byte, _)| byte)
         };
         let first_byte = byte_of(characters.start);
-        let byte_after_the_last = byte_of(characters.end);
+        let end_byte = byte_of(characters.end);
         let left = glyphs
             .iter()
             .rfind(|glyph| glyph.first_byte <= first_byte)
             .map_or(0.0, |glyph| glyph.left);
         let right = glyphs
             .iter()
-            .find(|glyph| glyph.first_byte >= byte_after_the_last)
+            .find(|glyph| glyph.first_byte >= end_byte)
             .map_or(f32::from(shaped.width()), |glyph| glyph.left);
         Pixels(left)..Pixels(right.max(left))
     }
 }
 
-struct GlyphOfTheText {
+struct Glyph {
     first_byte: usize,
     left: f32,
 }
@@ -164,22 +164,20 @@ fn font_of(style: TextStyle, font_families: &FontFamilies) -> Font {
     font
 }
 
-pub(crate) fn shaper_of_a_worker() -> Arc<TextSystem> {
-    let shaper = TextSystem::new(Arc::new(CosmicTextSystem::new(
-        SYSTEM_FONT_FAMILY_OF_THE_WINDOW,
-    )));
-    add_the_shipped_fonts_to(&shaper);
-    Arc::new(shaper)
+pub(crate) fn worker_text_system() -> Arc<TextSystem> {
+    let text_system = TextSystem::new(Arc::new(CosmicTextSystem::new(WINDOW_FALLBACK_FONT_FAMILY)));
+    add_shipped_fonts(&text_system);
+    Arc::new(text_system)
 }
 
-pub(crate) fn warm(shaper: Arc<TextSystem>, font_families: FontFamilies) {
-    let measurer = GpuiMeasurer::new(shaper, font_families, Arc::default());
-    for style in styles_of_the_page(TEXT_SIZE_THAT_WARMS) {
+pub(crate) fn warm(text_system: Arc<TextSystem>, font_families: FontFamilies) {
+    let measurer = GpuiMeasurer::new(text_system, font_families, Arc::default());
+    for style in page_styles(TEXT_SIZE_THAT_WARMS) {
         measurer.width_of(WORD_THAT_WARMS, style);
     }
 }
 
-fn styles_of_the_page(size: Pixels) -> impl Iterator<Item = TextStyle> {
+fn page_styles(size: Pixels) -> impl Iterator<Item = TextStyle> {
     [Typeface::Reading, Typeface::Code]
         .into_iter()
         .flat_map(move |typeface| {

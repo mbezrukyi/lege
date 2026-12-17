@@ -1,36 +1,13 @@
 use std::collections::HashMap;
-use std::ops::{Add, AddAssign, SubAssign};
 use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use layout::Pixels;
 
-use super::LookOfAWord;
+use super::WordLook;
+use crate::bytes::Bytes;
 
 const LARGEST_SIZE: Bytes = Bytes(16 * 1024 * 1024);
 const ENTRY_SIZE_BESIDE_WORD: Bytes = Bytes(64);
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, PartialOrd)]
-struct Bytes(usize);
-
-impl Add for Bytes {
-    type Output = Bytes;
-
-    fn add(self, other: Bytes) -> Bytes {
-        Bytes(self.0 + other.0)
-    }
-}
-
-impl AddAssign for Bytes {
-    fn add_assign(&mut self, other: Bytes) {
-        self.0 += other.0;
-    }
-}
-
-impl SubAssign for Bytes {
-    fn sub_assign(&mut self, other: Bytes) {
-        self.0 -= other.0;
-    }
-}
 
 #[derive(Default)]
 pub(crate) struct WordWidths {
@@ -39,7 +16,7 @@ pub(crate) struct WordWidths {
 
 #[derive(Default)]
 struct Table {
-    looks: HashMap<LookOfAWord, LookWidths>,
+    looks: HashMap<WordLook, LookWidths>,
     arrivals: u64,
     size: Bytes,
 }
@@ -54,7 +31,7 @@ impl WordWidths {
     pub(crate) fn width_of(
         &self,
         word: &str,
-        look: &LookOfAWord,
+        look: &WordLook,
         measure: impl FnOnce() -> Pixels,
     ) -> Pixels {
         if let Some(width) = self.read().held(word, look) {
@@ -85,11 +62,11 @@ impl WordWidths {
 }
 
 impl Table {
-    fn held(&self, word: &str, look: &LookOfAWord) -> Option<Pixels> {
+    fn held(&self, word: &str, look: &WordLook) -> Option<Pixels> {
         self.looks.get(look)?.widths.get(word).copied()
     }
 
-    fn hold(&mut self, word: &str, look: &LookOfAWord, width: Pixels) -> Vec<LookWidths> {
+    fn hold(&mut self, word: &str, look: &WordLook, width: Pixels) -> Vec<LookWidths> {
         let entry_size = size_of(word);
         let mut forgotten = Vec::new();
         while self.size + entry_size > LARGEST_SIZE {

@@ -4,7 +4,8 @@ use std::sync::Arc;
 use gpui::{LineLayout, SharedString};
 use layout::{Pixels, TextStyle};
 
-use super::{LARGEST_SIZE_IN_BYTES, ShapedWords, size_in_bytes_of};
+use super::{LARGEST_SIZE, ShapedWords, entry_size_of};
+use crate::bytes::Bytes;
 use crate::fonts::{FontFamilies, Fonts};
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
@@ -40,7 +41,7 @@ fn fonts_with_reading(reading: &'static str) -> Fonts {
 }
 
 #[test]
-fn a_word_is_shaped_once() {
+fn word_is_shaped_once() {
     let mut shaped_words = ShapedWords::default();
     let shaping = CountedShaping::new();
     let fonts = fonts_with_reading("Literata");
@@ -53,7 +54,7 @@ fn a_word_is_shaped_once() {
 }
 
 #[test]
-fn a_word_is_shaped_again_for_another_text_size() {
+fn word_is_shaped_again_for_another_text_size() {
     let mut shaped_words = ShapedWords::default();
     let shaping = CountedShaping::new();
     let fonts = fonts_with_reading("Literata");
@@ -73,7 +74,7 @@ fn a_word_is_shaped_again_for_another_text_size() {
 }
 
 #[test]
-fn a_word_is_shaped_again_for_bold_and_for_italic() {
+fn word_is_shaped_again_for_bold_and_for_italic() {
     let mut shaped_words = ShapedWords::default();
     let shaping = CountedShaping::new();
     let fonts = fonts_with_reading("Literata");
@@ -93,7 +94,7 @@ fn a_word_is_shaped_again_for_bold_and_for_italic() {
 }
 
 #[test]
-fn a_word_is_shaped_again_for_another_font() {
+fn word_is_shaped_again_for_another_font() {
     let mut shaped_words = ShapedWords::default();
     let shaping = CountedShaping::new();
     let style = TextStyle::reading(TEXT_SIZE);
@@ -120,21 +121,21 @@ fn a_word_is_shaped_again_for_another_font() {
 }
 
 #[test]
-fn the_table_never_grows_past_its_largest_size() {
+fn shaped_words_never_grow_past_largest_size() {
     let mut shaped_words = ShapedWords::default();
     let shaping = CountedShaping::new();
     let fonts = fonts_with_reading("Literata");
     let style = TextStyle::reading(TEXT_SIZE);
-    let size_of_one_word = size_in_bytes_of("word 0000000", &LineLayout::default());
-    let words_that_fill_the_table_twice = 2 * LARGEST_SIZE_IN_BYTES / size_of_one_word;
-    for number in 0..words_that_fill_the_table_twice {
+    let word_size = entry_size_of("word 0000000", &LineLayout::default());
+    let words_filling_twice = 2 * LARGEST_SIZE.0 / word_size.0;
+    for number in 0..words_filling_twice {
         shaping.shape(
             &mut shaped_words,
             &format!("word {number:07}"),
             style,
             &fonts,
         );
-        assert!(shaped_words.size_in_bytes <= LARGEST_SIZE_IN_BYTES);
+        assert!(shaped_words.size <= LARGEST_SIZE);
     }
-    assert!(shaped_words.size_in_bytes > 0);
+    assert!(shaped_words.size > Bytes(0));
 }

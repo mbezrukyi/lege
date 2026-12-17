@@ -12,7 +12,7 @@ use gpui::{
 };
 use image::RgbaImage;
 use laid_out_book::ThreadCount;
-use lege::ReaderWindow;
+use lege::Window;
 use session::file_picker::FileKind;
 use session::narrowed_rows::Narrowing;
 use session::recent_books::StateMark;
@@ -36,7 +36,7 @@ fn folders_of_a_first_start() -> Folders {
 
 pub struct TestReader {
     cx: HeadlessAppContext,
-    window: WindowHandle<ReaderWindow>,
+    window: WindowHandle<Window>,
     start: Start,
     data_folder: PathBuf,
     config_folder: PathBuf,
@@ -81,17 +81,17 @@ impl TestReader {
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
             gpui_platform::current_headless_renderer()
         });
-        cx.update(|cx| lege::load_fonts(cx));
+        cx.update(|cx| lege::fonts::load(cx));
         let now = Time {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
         };
-        let font_families = cx.update(|cx| lege::font_families_of_the_system(cx));
+        let font_families = cx.update(|cx| lege::fonts::system_font_families(cx));
         let resources = lege::laid_out_book_resources(NO_WORKER);
         let session = Session::start(start.clone(), &folders, font_families, resources, now);
         let window = cx
             .open_window(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), |window, cx| {
-                cx.new(|cx| ReaderWindow::new(session, window, cx))
+                cx.new(|cx| Window::new(session, window, cx))
             })
             .unwrap();
         let mut reader = TestReader {

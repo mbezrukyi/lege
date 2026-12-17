@@ -45,17 +45,17 @@ impl Fonts {
     }
 }
 
-pub fn load_fonts(cx: &App) {
-    add_the_shipped_fonts_to(cx.text_system());
+pub fn load(cx: &App) {
+    add_shipped_fonts(cx.text_system());
 }
 
-pub(crate) fn add_the_shipped_fonts_to(text_system: &TextSystem) {
+pub(crate) fn add_shipped_fonts(text_system: &TextSystem) {
     let fonts = FONT_FILES.into_iter().map(Cow::Borrowed).collect();
     if let Err(error) = text_system.add_fonts(fonts) {
         eprintln!("lege: the fonts did not load: {error}");
     }
 }
 
-pub fn font_families_of_the_system(cx: &App) -> SystemFontFamilies {
+pub fn system_font_families(cx: &App) -> SystemFontFamilies {
     SystemFontFamilies(cx.text_system().all_font_names())
 }

@@ -1,5 +1,4 @@
-use crate::text_sizes::TextSizes;
-use crate::{Measurer, Pixels, TextStyle};
+use crate::{Measurer, Pixels, TextSizes, TextStyle};
 
 const CHARACTER_WIDTH: TextSizes = TextSizes(0.5);
 

@@ -3,7 +3,7 @@ use std::ops::Mul;
 use crate::Pixels;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct TextSizes(pub(crate) f32);
+pub struct TextSizes(pub f32);
 
 impl Mul<TextSizes> for Pixels {
     type Output = Pixels;

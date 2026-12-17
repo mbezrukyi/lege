@@ -12,8 +12,7 @@ use crate::justification::{LineAlignment, LineFrame, position_words};
 use crate::line_breaking::{BrokenLine, LineBreaker, LineWidths};
 use crate::links::{Link, add_links_of, put_links_on_their_pages};
 use crate::table::column_widths;
-use crate::text_sizes::TextSizes;
-use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextStyle, Tone, Typeface};
+use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle, Tone, Typeface};
 
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);

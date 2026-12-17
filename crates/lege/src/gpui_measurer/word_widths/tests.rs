@@ -3,9 +3,10 @@ use std::cell::Cell;
 use gpui::SharedString;
 use layout::{Pixels, TextStyle};
 
-use super::{Bytes, LARGEST_SIZE, WordWidths, size_of};
+use super::{LARGEST_SIZE, WordWidths, size_of};
+use crate::bytes::Bytes;
 use crate::fonts::FontFamilies;
-use crate::gpui_measurer::LookOfAWord;
+use crate::gpui_measurer::WordLook;
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const LARGER_TEXT_SIZE: Pixels = Pixels(19.0);
@@ -22,7 +23,7 @@ impl CountedMeasuring {
         }
     }
 
-    fn measure(&self, widths: &WordWidths, word: &str, look: &LookOfAWord) {
+    fn measure(&self, widths: &WordWidths, word: &str, look: &WordLook) {
         widths.width_of(word, look, || {
             self.count.set(self.count.get() + 1);
             MEASURED_WIDTH
@@ -30,12 +31,12 @@ impl CountedMeasuring {
     }
 }
 
-fn look_in(text_size: Pixels) -> LookOfAWord {
+fn look_in(text_size: Pixels) -> WordLook {
     let font_families = FontFamilies {
         reading: SharedString::new("Literata"),
         code: SharedString::new("JetBrains Mono"),
     };
-    LookOfAWord::of(TextStyle::reading(text_size), &font_families)
+    WordLook::of(TextStyle::reading(text_size), &font_families)
 }
 
 fn numbered_word(number: usize) -> String {

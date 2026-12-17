@@ -18,6 +18,7 @@ pub use character_widths::CharacterWidths;
 pub use content::Pixels;
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use line_heights::LineHeights;
+pub use text_sizes::TextSizes;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {
