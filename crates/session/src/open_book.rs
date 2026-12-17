@@ -300,7 +300,6 @@ impl Session {
         self.keys_box = None;
         self.link_labels = None;
         self.visual_mode = None;
-        self.press_of_the_mouse = None;
         self.is_position_box_shown = false;
         if let Some(first_page) = first_page {
             self.show(first_page, AskedPage::OfThePlace);

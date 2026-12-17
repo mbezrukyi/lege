@@ -9,6 +9,7 @@ mod keys_box;
 mod link_labels;
 mod list_box;
 mod mark;
+mod mouse;
 mod narrowed_rows;
 mod open_book;
 mod pending_keys;
@@ -31,7 +32,7 @@ use laid_out_book::{
 pub use laid_out_book::{
     FontFamiliesOfThePage, Match, SharedPage, ThreadCount, WorkOfLaidOutBooks,
 };
-use layout::{PageSettings, Pixels, link_at};
+use layout::{PageSettings, Pixels};
 
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use chapter_lengths::Percent;
@@ -49,6 +50,8 @@ pub use keys_box::{KeysBox, KeysBoxRow, KeysOfABinding};
 pub use link_labels::LinkLabel;
 use link_labels::{AfterALetter, LinkLabels};
 use list_box::{BoxAction, KindOfBox, ListBox, RowCounts};
+use mouse::Mouse;
+pub use mouse::PressCount;
 use narrowed_rows::NarrowedRows;
 pub use narrowed_rows::Narrowing;
 use open_book::OpenBook;
@@ -60,8 +63,7 @@ use serde::{Deserialize, Serialize};
 use shown_box::entry_holding;
 pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
 pub use view::{Pictures, View, ViewChange};
-pub use visual_mode::PressCount;
-use visual_mode::{Drag, PressOfTheMouse, VisualMode, listed_bindings_of_visual_mode};
+use visual_mode::{VisualMode, listed_bindings_of_visual_mode};
 
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
@@ -219,8 +221,7 @@ pub struct Session {
     keys_box: Option<ListedKeys>,
     link_labels: Option<LinkLabels>,
     visual_mode: Option<VisualMode>,
-    press_of_the_mouse: Option<PressOfTheMouse>,
-    drag: Option<Drag>,
+    mouse: Mouse,
     is_position_box_shown: bool,
     pending_keys: PendingKeys,
     window_size: Option<WindowSize>,
@@ -258,8 +259,7 @@ impl Session {
             keys_box: None,
             link_labels: None,
             visual_mode: None,
-            press_of_the_mouse: None,
-            drag: None,
+            mouse: Mouse::default(),
             is_position_box_shown: false,
             pending_keys: PendingKeys::default(),
             window_size: None,
@@ -335,9 +335,15 @@ impl Session {
             Event::Key(key) if self.link_labels.is_some() => self.press_in_link_mode(key),
             Event::Key(key) if self.visual_mode.is_some() => self.press_in_visual_mode(key),
             Event::Key(key) => self.press_in_normal_mode(key),
-            Event::MousePressed { point, press_count } => self.press_the_mouse(point, press_count),
-            Event::MouseMovedWhilePressed(point) => self.move_the_pressed_mouse(point),
-            Event::MouseReleased(point) => self.release_the_mouse(point),
+            Event::MousePressed { point, press_count } => self.press_mouse(point, press_count),
+            Event::MouseMovedWhilePressed(point) => {
+                let gesture = self.mouse.move_to(point);
+                self.respond_to_gesture(gesture)
+            }
+            Event::MouseReleased(point) => {
+                let gesture = self.mouse.release(point);
+                self.respond_to_gesture(gesture)
+            }
             Event::WheelTurned {
                 direction,
                 notches,
@@ -426,6 +432,10 @@ impl Session {
         } else {
             None
         }
+    }
+
+    fn is_the_page_under_a_box(&self) -> bool {
+        self.command_box.is_taking_text() || self.kind_of_the_open_box().is_some()
     }
 
     fn narrowed_rows_of_the_open_box(&mut self) -> Option<&mut NarrowedRows> {
@@ -682,27 +692,6 @@ impl Session {
             .and_then(|open_book| open_book.shown.as_ref())
             .map_or(&[][..], |shown| &shown.page.links);
         self.link_labels = LinkLabels::of(links_of_the_shown_page);
-    }
-
-    fn click(&mut self, point: PointInTheWindow) -> RequestsToTheWindow {
-        if self.is_the_page_under_a_box() {
-            return RequestsToTheWindow::default();
-        }
-        if self.visual_mode.is_some() {
-            self.click_in_visual_mode(point);
-            return RequestsToTheWindow::default();
-        }
-        let target = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref())
-            .and_then(|shown| link_at(&shown.page, point.left, point.top))
-            .map(|link| link.target.clone());
-        let Some(target) = target else {
-            return RequestsToTheWindow::default();
-        };
-        self.leave_what_the_mouse_interrupts();
-        self.follow(target)
     }
 
     fn follow(&mut self, target: LinkTarget) -> RequestsToTheWindow {
@@ -1113,7 +1102,6 @@ impl Session {
             return;
         };
         self.link_labels = None;
-        self.drag = None;
         let is_the_place_on_the_page =
             asked == AskedPage::OfThePlace && open_book.place.chapter == page.chapter;
         let is_first_page = open_book.shown.is_none();

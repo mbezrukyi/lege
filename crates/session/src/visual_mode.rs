@@ -38,22 +38,6 @@ pub(crate) struct VisualMode {
     cursor_to_land_on: Option<CursorToLandOn>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PressCount(pub usize);
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PressOfTheMouse {
-    at: PointInTheWindow,
-    count: PressCount,
-    has_dragged: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Drag {
-    chapter: ChapterIndex,
-    character_of_the_press: CharacterCount,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ActionOfVisualMode {
     Move(Motion),
@@ -69,9 +53,6 @@ enum ActionOfVisualMode {
     Leave,
     OpenKeysBox,
 }
-
-const PRESSES_OF_A_CLICK: PressCount = PressCount(1);
-const PRESSES_OF_A_DOUBLE_CLICK: PressCount = PressCount(2);
 
 const fn listed(group: Group, what_the_keys_do: &'static str) -> Option<ListedAs> {
     Some(ListedAs {
@@ -659,60 +640,6 @@ impl Session {
         }
     }
 
-    pub(crate) fn is_the_page_under_a_box(&self) -> bool {
-        self.command_box.is_taking_text() || self.kind_of_the_open_box().is_some()
-    }
-
-    pub(crate) fn press_the_mouse(
-        &mut self,
-        point: PointInTheWindow,
-        count: PressCount,
-    ) -> RequestsToTheWindow {
-        self.press_of_the_mouse = None;
-        self.drag = None;
-        self.pending_keys.drop();
-        self.command_box.clear();
-        if self.is_the_page_under_a_box() {
-            return RequestsToTheWindow::default();
-        }
-        self.press_of_the_mouse = Some(PressOfTheMouse {
-            at: point,
-            count,
-            has_dragged: false,
-        });
-        if count == PRESSES_OF_A_DOUBLE_CLICK {
-            self.select_the_word_at(point);
-        }
-        RequestsToTheWindow::default()
-    }
-
-    pub(crate) fn move_the_pressed_mouse(
-        &mut self,
-        point: PointInTheWindow,
-    ) -> RequestsToTheWindow {
-        let Some(press) = &mut self.press_of_the_mouse else {
-            return RequestsToTheWindow::default();
-        };
-        let is_a_drag =
-            press.count == PRESSES_OF_A_CLICK && (press.has_dragged || press.at != point);
-        if !is_a_drag {
-            return RequestsToTheWindow::default();
-        }
-        press.has_dragged = true;
-        let pressed_at = press.at;
-        self.drag_from_the_press_to(pressed_at, point);
-        RequestsToTheWindow::default()
-    }
-
-    pub(crate) fn release_the_mouse(&mut self, point: PointInTheWindow) -> RequestsToTheWindow {
-        match self.press_of_the_mouse.take() {
-            Some(press) if press.count == PRESSES_OF_A_CLICK && !press.has_dragged => {
-                self.click(point)
-            }
-            _ => RequestsToTheWindow::default(),
-        }
-    }
-
     pub(crate) fn click_in_visual_mode(&mut self, point: PointInTheWindow) {
         let Some(visual_mode) = &self.visual_mode else {
             return;
@@ -742,7 +669,7 @@ impl Session {
         self.pending_keys.drop();
     }
 
-    fn select_the_word_at(&mut self, point: PointInTheWindow) {
+    pub(crate) fn select_the_word_at(&mut self, point: PointInTheWindow) {
         let Some(open_book) = &self.open_book else {
             return;
         };
@@ -788,25 +715,13 @@ impl Session {
         self.leave_what_the_mouse_interrupts();
     }
 
-    fn drag_from_the_press_to(
-        &mut self,
-        pressed_at: PointInTheWindow,
-        dragged_to: PointInTheWindow,
-    ) {
-        let ends = self.ends_of_the_drag(pressed_at, dragged_to);
-        self.drag = ends.map(|(drag, _)| drag);
-        if let Some((drag, character)) = ends {
-            self.select_by_character(drag.chapter, drag.character_of_the_press, character);
-        }
-    }
-
-    fn ends_of_the_drag(
-        &self,
-        pressed_at: PointInTheWindow,
-        dragged_to: PointInTheWindow,
-    ) -> Option<(Drag, CharacterCount)> {
-        let open_book = self.open_book.as_ref()?;
-        let shown = open_book.shown.as_ref()?;
+    pub(crate) fn select_between(&mut self, press: PointInTheWindow, pointer: PointInTheWindow) {
+        let Some(open_book) = &self.open_book else {
+            return;
+        };
+        let Some(shown) = &open_book.shown else {
+            return;
+        };
         let character_under = |point: PointInTheWindow| {
             let word = word_nearest_to(&shown.page, point.left, point.top)?.clone();
             open_book.laid_out_book.character_under(&PointOfAWord {
@@ -814,13 +729,11 @@ impl Session {
                 left: point.left,
             })
         };
-        let drag = match self.drag {
-            Some(drag) => drag,
-            None => Drag {
-                chapter: shown.chapter,
-                character_of_the_press: character_under(pressed_at)?,
-            },
+        let (Some(other_end), Some(cursor)) = (character_under(press), character_under(pointer))
+        else {
+            return;
         };
-        Some((drag, character_under(dragged_to)?))
+        let chapter = shown.chapter;
+        self.select_by_character(chapter, other_end, cursor);
     }
 }

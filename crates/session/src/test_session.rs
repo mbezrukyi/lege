@@ -324,7 +324,7 @@ impl TestSession {
         )
     }
 
-    fn point_on_the_word(&self, text: &str) -> PointInTheWindow {
+    pub(crate) fn point_on_the_word(&self, text: &str) -> PointInTheWindow {
         let page = self.view().page.unwrap();
         page.lines
             .iter()
@@ -358,14 +358,22 @@ impl TestSession {
         }
     }
 
+    pub(crate) fn press_mouse_at(&mut self, point: PointInTheWindow) {
+        self.send(Event::MousePressed {
+            point,
+            press_count: PressCount(1),
+        });
+    }
+
+    pub(crate) fn move_pressed_mouse_to(&mut self, point: PointInTheWindow) {
+        self.send(Event::MouseMovedWhilePressed(point));
+    }
+
     pub(crate) fn drag_from_the_word_to_the_word(&mut self, pressed: &str, released: &str) {
         let point_of_the_press = self.point_on_the_word(pressed);
         let point_of_the_release = self.point_on_the_word(released);
-        self.send(Event::MousePressed {
-            point: point_of_the_press,
-            press_count: PressCount(1),
-        });
-        self.send(Event::MouseMovedWhilePressed(point_of_the_release));
+        self.press_mouse_at(point_of_the_press);
+        self.move_pressed_mouse_to(point_of_the_release);
         self.send(Event::MouseReleased(point_of_the_release));
     }
 

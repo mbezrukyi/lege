@@ -1820,29 +1820,6 @@ fn the_cursor_keeps_its_character_when_the_window_changes() {
 }
 
 #[test]
-fn a_double_click_selects_the_word_and_enters_visual_mode() {
-    let mut session = TestSession::open();
-    session.double_click_on_the_word("gulls");
-    assert_eq!(session.selected_on_the_page().as_deref(), Some("gulls"));
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("s"));
-    session.press("e");
-    assert_eq!(session.copy().as_deref(), Some("gulls walked"));
-}
-
-#[test]
-fn a_drag_selects_from_the_character_of_the_press_to_the_character_under_the_pointer() {
-    let mut session = TestSession::open();
-    session.drag_from_the_word_to_the_word("boy", "rope");
-    assert_eq!(
-        session.selected_on_the_page().as_deref(),
-        Some("oy sat on a coil of rop")
-    );
-    assert_eq!(session.character_under_the_cursor().as_deref(), Some("p"));
-    session.press("l");
-    assert_eq!(session.copy().as_deref(), Some("oy sat on a coil of rope"));
-}
-
-#[test]
 fn text_copied_after_new_window_size_is_whole_selection() {
     let mut session = TestSession::open();
     session.press("vwv999je");
@@ -1856,27 +1833,6 @@ fn text_copied_after_new_window_size_is_whole_selection() {
         "{copied}"
     );
     assert!(copied.ends_with(".\nThe"), "{copied}");
-}
-
-#[test]
-fn a_click_outside_a_selection_drops_it_and_a_click_inside_keeps_it() {
-    let mut session = TestSession::open();
-    session.drag_from_the_word_to_the_word("boy", "rope");
-    session.click_on_the_word("coil");
-    assert_ne!(session.selected_on_the_page(), None);
-    session.click_on_the_word("masts,");
-    assert_eq!(session.selected_on_the_page(), None);
-    assert_eq!(session.word_under_the_cursor(), None);
-}
-
-#[test]
-fn a_plain_click_on_text_does_nothing() {
-    let mut session = TestSession::open();
-    session.click_on_the_word("masts,");
-    assert_eq!(session.word_under_the_cursor(), None);
-    session.press("v");
-    session.click_on_the_word("masts,");
-    assert_eq!(session.word_under_the_cursor().as_deref(), Some("The"));
 }
 
 #[test]
