@@ -1,7 +1,7 @@
 use std::fmt;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use layout::Pixels;
 use toml::de::{DeTable, DeValue};
@@ -142,9 +142,15 @@ pub(crate) struct Mistake {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ReadConfig {
-    pub(crate) settings: Settings,
-    pub(crate) first_mistake: Option<Mistake>,
+struct ReadConfig {
+    settings: Settings,
+    first_mistake: Option<Mistake>,
+}
+
+pub(crate) struct Config {
+    folder: PathBuf,
+    font_families: FontFamiliesOfTheSystem,
+    settings: Settings,
 }
 
 struct Limits {
@@ -213,13 +219,36 @@ impl Settings {
             Theme::Light => &self.light_theme,
         }
     }
+}
 
-    pub(crate) fn lay_out_a_page_as(&self, other: &Settings) -> bool {
-        self.reading_font == other.reading_font
-            && self.code_font == other.code_font
-            && self.line_spacing == other.line_spacing
-            && self.column_width_in_characters == other.column_width_in_characters
-            && self.vertical_margin_in_lines == other.vertical_margin_in_lines
+impl Config {
+    pub(crate) fn read_in(
+        folder: &Path,
+        font_families: FontFamiliesOfTheSystem,
+    ) -> (Config, Option<Mistake>) {
+        let ReadConfig {
+            settings,
+            first_mistake,
+        } = read_file_in(folder, &font_families);
+        let config = Config {
+            folder: folder.to_path_buf(),
+            font_families,
+            settings,
+        };
+        (config, first_mistake)
+    }
+
+    pub(crate) fn reload(&mut self) -> Option<Mistake> {
+        let ReadConfig {
+            settings,
+            first_mistake,
+        } = read_file_in(&self.folder, &self.font_families);
+        self.settings = settings;
+        first_mistake
+    }
+
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.settings
     }
 }
 
@@ -292,7 +321,7 @@ pub fn default_config_file() -> String {
     lines.join("\n")
 }
 
-pub(crate) fn read_in(folder: &Path, font_families: &FontFamiliesOfTheSystem) -> ReadConfig {
+fn read_file_in(folder: &Path, font_families: &FontFamiliesOfTheSystem) -> ReadConfig {
     match fs::read_to_string(folder.join(NAME_OF_THE_CONFIG_FILE)) {
         Ok(text) => read(&text, font_families),
         Err(error) if error.kind() == io::ErrorKind::NotFound => ReadConfig {
@@ -312,7 +341,7 @@ pub(crate) fn read_in(folder: &Path, font_families: &FontFamiliesOfTheSystem) ->
     }
 }
 
-pub(crate) fn read(text: &str, font_families: &FontFamiliesOfTheSystem) -> ReadConfig {
+fn read(text: &str, font_families: &FontFamiliesOfTheSystem) -> ReadConfig {
     let mut settings = Settings::default();
     let entries = match DeTable::parse(text) {
         Ok(entries) => entries.into_inner(),

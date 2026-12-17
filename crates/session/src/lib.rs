@@ -38,10 +38,10 @@ pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use chapter_lengths::Percent;
 use command::{BINDINGS_OF_NORMAL_MODE, Command, listed_bindings_of_normal_mode};
 use command_box::{CommandBox, Sign};
-use config::Mistake;
 pub use config::{
     Colour, ColoursOfATheme, FontFamiliesOfTheSystem, FontFamily, Settings, default_config_file,
 };
+use config::{Config, Mistake};
 use file_picker::{FilePicker, folder_to_start_in};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
 use jump_list::{JumpList, StepCount};
@@ -228,9 +228,7 @@ pub struct Session {
     work_of_laid_out_books: WorkOfLaidOutBooks,
     text_size: Pixels,
     theme: Theme,
-    settings: Settings,
-    config_folder: PathBuf,
-    font_families: FontFamiliesOfTheSystem,
+    config: Config,
     saved_state: SavedState,
     is_text_size_or_theme_unsaved: bool,
     write_due: Option<Instant>,
@@ -245,7 +243,7 @@ impl Session {
         now: Time,
     ) -> Session {
         let saved_state = SavedState::in_folder(&folders.data);
-        let read_config = config::read_in(&folders.config, &font_families);
+        let (config, mistake) = Config::read_in(&folders.config, font_families);
         let for_all_books = saved_state.for_all_books();
         let mut session = Session {
             now,
@@ -270,14 +268,12 @@ impl Session {
                     .clamp(SMALLEST_TEXT_SIZE.0, LARGEST_TEXT_SIZE.0),
             ),
             theme: for_all_books.theme,
-            settings: read_config.settings,
-            config_folder: folders.config.clone(),
-            font_families,
+            config,
             saved_state,
             is_text_size_or_theme_unsaved: false,
             write_due: None,
         };
-        if let Some(mistake) = read_config.first_mistake {
+        if let Some(mistake) = mistake {
             session.show_mistake_of_the_config_file(&mistake);
         }
         match start {
@@ -293,13 +289,11 @@ impl Session {
     }
 
     fn reload_the_config_file(&mut self) -> RequestsToTheWindow {
-        let read_config = config::read_in(&self.config_folder, &self.font_families);
-        let does_a_page_stay_as_laid_out = read_config.settings.lay_out_a_page_as(&self.settings);
-        self.settings = read_config.settings;
-        if let Some(mistake) = read_config.first_mistake {
+        let layout_settings_before = self.settings_of_the_layout();
+        if let Some(mistake) = self.config.reload() {
             self.show_mistake_of_the_config_file(&mistake);
         }
-        if does_a_page_stay_as_laid_out {
+        if self.settings_of_the_layout() == layout_settings_before {
             return RequestsToTheWindow::default();
         }
         self.lay_out_again()
@@ -1180,18 +1174,19 @@ impl Session {
 
     fn settings_of_the_layout(&self) -> Option<SettingsOfTheLayout> {
         let window_size = self.window_size?;
+        let settings = self.config.settings();
         Some(SettingsOfTheLayout {
             page: PageSettings {
                 window_width: window_size.width,
                 window_height: window_size.height,
-                line_spacing: self.settings.line_spacing,
-                vertical_margin_in_lines: self.settings.vertical_margin_in_lines,
+                line_spacing: settings.line_spacing,
+                vertical_margin_in_lines: settings.vertical_margin_in_lines,
             },
             text_size: self.text_size,
-            column_width_in_characters: self.settings.column_width_in_characters,
+            column_width_in_characters: settings.column_width_in_characters,
             fonts: FontFamiliesOfThePage {
-                reading: self.settings.reading_font.0.clone(),
-                code: self.settings.code_font.0.clone(),
+                reading: settings.reading_font.0.clone(),
+                code: settings.code_font.0.clone(),
             },
         })
     }

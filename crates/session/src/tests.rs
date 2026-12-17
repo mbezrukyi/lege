@@ -2,10 +2,7 @@ use std::time::Duration;
 
 use layout::{PageSettings, Pixels};
 
-use crate::test_session::{
-    TestSession, WINDOW, config_folder_of, test_book, test_folder, time_of_the_test,
-    write_config_file,
-};
+use crate::test_session::{TestSession, WINDOW, test_book, test_folder};
 use crate::{
     Event, Key, KeyHeldWithTheWheel, KeysBoxRow, NotchCount, ShownBox, Start, Theme, ViewChange,
     WheelDirection, WindowSize,
@@ -1833,104 +1830,6 @@ fn text_copied_after_new_window_size_is_whole_selection() {
         "{copied}"
     );
     assert!(copied.ends_with(".\nThe"), "{copied}");
-}
-
-#[test]
-fn the_config_file_sets_the_column_width_from_the_start() {
-    let data_folder = test_folder::empty();
-    let book_path = test_book::zipped("three-chapters");
-    let widest_line = |session: &TestSession| {
-        let lengths = session.lines().into_iter().map(|line| line.chars().count());
-        lengths.max().unwrap()
-    };
-    let with_defaults = TestSession::open_at(&book_path, &data_folder, time_of_the_test());
-    write_config_file(&data_folder, "column_width = 30\n");
-    let with_a_narrow_column = TestSession::open_at(&book_path, &data_folder, time_of_the_test());
-    assert!(widest_line(&with_defaults) > 30);
-    assert!(widest_line(&with_a_narrow_column) <= 30);
-    assert_eq!(with_a_narrow_column.command_box(), "closed");
-}
-
-#[test]
-fn reload_reads_the_config_file_again_and_keeps_the_place() {
-    let mut session = TestSession::open();
-    session.press("jj");
-    let place = session.place();
-    let lines_before = session.lines();
-    write_config_file(
-        &session.data_folder,
-        "column_width = 30\nline_spacing = 2\n",
-    );
-    session.run("reload");
-    assert_eq!(session.command_box(), "closed");
-    assert_eq!(session.place(), place);
-    assert!(session.view().page.unwrap().start <= place.characters_from_chapter_start);
-    assert!(session.lines().len() < lines_before.len());
-    std::fs::remove_file(config_folder_of(&session.data_folder).join("config.toml")).unwrap();
-    session.run("reload");
-    assert_eq!(session.place(), place);
-    assert_eq!(session.lines(), lines_before);
-}
-
-#[test]
-fn a_mistake_in_the_config_file_shows_at_the_start_and_costs_only_its_own_entry() {
-    let data_folder = test_folder::empty();
-    write_config_file(
-        &data_folder,
-        "line_spacing = 2\ncolumn_width = \"wide\"\nvertical_margin = 1\n",
-    );
-    let session = TestSession::open_at(
-        &test_book::zipped("three-chapters"),
-        &data_folder,
-        time_of_the_test(),
-    );
-    assert_eq!(
-        session.command_box(),
-        "error: config.toml line 2: column_width must be a number"
-    );
-    let settings = session.view().settings;
-    assert_eq!(settings.line_spacing, 2.0);
-    assert_eq!(settings.column_width_in_characters, 66);
-    assert_eq!(settings.vertical_margin_in_lines, 1.0);
-}
-
-#[test]
-fn reload_shows_a_mistake_as_the_start_does_and_the_next_key_removes_it() {
-    let mut session = TestSession::open();
-    write_config_file(&session.data_folder, "colum_width = 30\n");
-    session.run("reload");
-    assert_eq!(
-        session.command_box(),
-        "error: config.toml line 1: unknown setting colum_width"
-    );
-    session.press("j");
-    assert_eq!(session.command_box(), "closed");
-}
-
-#[test]
-fn the_error_of_the_book_shows_before_a_mistake_in_the_config_file() {
-    let data_folder = test_folder::empty();
-    write_config_file(&data_folder, "colum_width = 30\n");
-    let missing = data_folder.join("missing.epub");
-    let session = TestSession::start(Start::Path(missing), &data_folder);
-    assert_eq!(session.command_box(), "error: no such file");
-}
-
-#[test]
-fn a_font_of_the_system_is_taken_and_a_font_it_lacks_falls_back_to_the_shipped_font() {
-    let data_folder = test_folder::empty();
-    write_config_file(
-        &data_folder,
-        "reading_font = \"A Font Of The System\"\ncode_font = \"No Such Font\"\n",
-    );
-    let session = TestSession::start(Start::LastBook, &data_folder);
-    let settings = session.view().settings;
-    assert_eq!(settings.reading_font.0, "A Font Of The System");
-    assert_eq!(settings.code_font.0, "JetBrains Mono");
-    assert_eq!(
-        session.command_box(),
-        "error: config.toml line 2: the system has no font No Such Font"
-    );
 }
 
 #[test]

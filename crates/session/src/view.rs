@@ -96,7 +96,7 @@ impl Session {
                 .zip(shown)
                 .and_then(|(visual_mode, shown)| visual_mode.selected_in(shown.chapter)),
             theme: self.theme,
-            settings: self.settings.clone(),
+            settings: self.config.settings().clone(),
             hints_of_the_empty_window: self
                 .open_book
                 .is_none()

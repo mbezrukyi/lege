@@ -1,9 +1,13 @@
 use layout::Pixels;
 
 use super::{
-    Colour, FontFamiliesOfTheSystem, FontFamily, ReadConfig, Settings, default_config_file, read,
+    Colour, Config, FontFamiliesOfTheSystem, FontFamily, ReadConfig, Settings, default_config_file,
+    read,
 };
-use crate::Theme;
+use crate::test_session::{
+    TestSession, config_folder_of, test_book, test_folder, time_of_the_test, write_config_file,
+};
+use crate::{Start, Theme};
 
 const DEFAULT_CONFIG_FILE: &str = r##"reading_font = "Literata"
 interface_font = "Inter"
@@ -281,5 +285,162 @@ fn a_file_that_is_not_toml_gives_every_default_and_names_the_line() {
     assert_eq!(
         read_config.first_mistake.unwrap().to_string(),
         "config.toml line 2: the file is not valid TOML"
+    );
+}
+
+#[test]
+fn reload_reads_file_again_with_same_folder_and_fonts() {
+    let data_folder = test_folder::empty();
+    let folder = config_folder_of(&data_folder);
+    let font_families = FontFamiliesOfTheSystem(vec!["Charter".to_string()]);
+    let (mut config, mistake) = Config::read_in(&folder, font_families);
+    assert_eq!(mistake, None);
+    assert_eq!(*config.settings(), Settings::default());
+    write_config_file(
+        &data_folder,
+        "reading_font = \"Charter\"\ncolumn_width = 5\n",
+    );
+    assert_eq!(
+        config.reload().unwrap().to_string(),
+        "config.toml line 2: column_width must be from 20 to 200"
+    );
+    let with_system_font = Settings {
+        reading_font: FontFamily("Charter".to_string()),
+        ..Settings::default()
+    };
+    assert_eq!(*config.settings(), with_system_font);
+    std::fs::remove_file(folder.join("config.toml")).unwrap();
+    assert_eq!(config.reload(), None);
+    assert_eq!(*config.settings(), Settings::default());
+}
+
+#[test]
+fn reload_that_changes_no_layout_setting_keeps_page_as_it_was() {
+    let mut session = TestSession::open();
+    session.press("j");
+    let before = session.view();
+    write_config_file(
+        &session.data_folder,
+        "interface_font = \"Literata\"\ninterface_text_size = 16\n[theme.dark]\naccent = \"#000000\"\n",
+    );
+    session.run("reload");
+    let after = session.view();
+    assert_ne!(after.settings, before.settings);
+    assert!(after.page == before.page);
+}
+
+#[test]
+fn reload_lays_book_out_again_for_each_layout_setting() {
+    for changed_setting in [
+        "reading_font = \"Inter\"",
+        "code_font = \"Inter\"",
+        "line_spacing = 2",
+        "column_width = 30",
+        "vertical_margin = 5",
+    ] {
+        let mut session = TestSession::open();
+        let page_before = session.view().page;
+        write_config_file(&session.data_folder, changed_setting);
+        session.run("reload");
+        assert_eq!(session.command_box(), "closed", "{changed_setting}");
+        assert!(session.view().page != page_before, "{changed_setting}");
+    }
+}
+
+#[test]
+fn the_config_file_sets_the_column_width_from_the_start() {
+    let data_folder = test_folder::empty();
+    let book_path = test_book::zipped("three-chapters");
+    let widest_line = |session: &TestSession| {
+        let lengths = session.lines().into_iter().map(|line| line.chars().count());
+        lengths.max().unwrap()
+    };
+    let with_defaults = TestSession::open_at(&book_path, &data_folder, time_of_the_test());
+    write_config_file(&data_folder, "column_width = 30\n");
+    let with_a_narrow_column = TestSession::open_at(&book_path, &data_folder, time_of_the_test());
+    assert!(widest_line(&with_defaults) > 30);
+    assert!(widest_line(&with_a_narrow_column) <= 30);
+    assert_eq!(with_a_narrow_column.command_box(), "closed");
+}
+
+#[test]
+fn reload_reads_the_config_file_again_and_keeps_the_place() {
+    let mut session = TestSession::open();
+    session.press("jj");
+    let place = session.place();
+    let lines_before = session.lines();
+    write_config_file(
+        &session.data_folder,
+        "column_width = 30\nline_spacing = 2\n",
+    );
+    session.run("reload");
+    assert_eq!(session.command_box(), "closed");
+    assert_eq!(session.place(), place);
+    assert!(session.view().page.unwrap().start <= place.characters_from_chapter_start);
+    assert!(session.lines().len() < lines_before.len());
+    std::fs::remove_file(config_folder_of(&session.data_folder).join("config.toml")).unwrap();
+    session.run("reload");
+    assert_eq!(session.place(), place);
+    assert_eq!(session.lines(), lines_before);
+}
+
+#[test]
+fn a_mistake_in_the_config_file_shows_at_the_start_and_costs_only_its_own_entry() {
+    let data_folder = test_folder::empty();
+    write_config_file(
+        &data_folder,
+        "line_spacing = 2\ncolumn_width = \"wide\"\nvertical_margin = 1\n",
+    );
+    let session = TestSession::open_at(
+        &test_book::zipped("three-chapters"),
+        &data_folder,
+        time_of_the_test(),
+    );
+    assert_eq!(
+        session.command_box(),
+        "error: config.toml line 2: column_width must be a number"
+    );
+    let settings = session.view().settings;
+    assert_eq!(settings.line_spacing, 2.0);
+    assert_eq!(settings.column_width_in_characters, 66);
+    assert_eq!(settings.vertical_margin_in_lines, 1.0);
+}
+
+#[test]
+fn reload_shows_a_mistake_as_the_start_does_and_the_next_key_removes_it() {
+    let mut session = TestSession::open();
+    write_config_file(&session.data_folder, "colum_width = 30\n");
+    session.run("reload");
+    assert_eq!(
+        session.command_box(),
+        "error: config.toml line 1: unknown setting colum_width"
+    );
+    session.press("j");
+    assert_eq!(session.command_box(), "closed");
+}
+
+#[test]
+fn the_error_of_the_book_shows_before_a_mistake_in_the_config_file() {
+    let data_folder = test_folder::empty();
+    write_config_file(&data_folder, "colum_width = 30\n");
+    let missing = data_folder.join("missing.epub");
+    let session = TestSession::start(Start::Path(missing), &data_folder);
+    assert_eq!(session.command_box(), "error: no such file");
+}
+
+#[test]
+fn a_font_of_the_system_is_taken_and_a_font_it_lacks_falls_back_to_the_shipped_font() {
+    let data_folder = test_folder::empty();
+    write_config_file(
+        &data_folder,
+        "reading_font = \"A Font Of The System\"\ncode_font = \"No Such Font\"\n",
+    );
+    let session = TestSession::start(Start::LastBook, &data_folder);
+    let settings = session.view().settings;
+    assert_eq!(settings.reading_font.0, "A Font Of The System");
+    assert_eq!(settings.code_font.0, "JetBrains Mono");
+    assert_eq!(
+        session.command_box(),
+        "error: config.toml line 2: the system has no font No Such Font"
     );
 }
