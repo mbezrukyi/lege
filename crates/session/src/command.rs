@@ -267,7 +267,7 @@ const BACK_TO_THE_PLACE_BEFORE_THE_JUMP: ListedAs =
     listed(Group::Jumps, "back to the place before the jump");
 const TABLE_OF_CONTENTS: ListedAs = listed(Group::Boxes, "table of contents");
 const RECENT_BOOKS: ListedAs = listed(Group::Boxes, "recent books");
-const OPEN_A_FILE: ListedAs = listed(Group::Boxes, "open a file");
+const OPEN_BOOK: ListedAs = listed(Group::Boxes, "open a book");
 pub(crate) const POSITION: ListedAs = listed(Group::Boxes, "position");
 const COMMAND: ListedAs = listed(Group::Boxes, "command");
 const KEYS: ListedAs = listed(Group::Boxes, "keys");
@@ -383,7 +383,7 @@ pub(crate) static BINDINGS_OF_NORMAL_MODE: [Binding; 29] = [
     Binding {
         keys: &[character('o')],
         runs: Runs::Command(Command::OpenFilePicker),
-        listed_as: OPEN_A_FILE,
+        listed_as: OPEN_BOOK,
     },
     Binding {
         keys: &[control('g')],

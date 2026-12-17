@@ -134,7 +134,7 @@ fn with_no_last_book_the_empty_window_shows_its_four_hints_and_no_error() {
     assert_eq!(
         hints,
         [
-            ("o", "open a file"),
+            ("o", "open a book"),
             (":", "type a command"),
             ("q", "quit"),
             ("?", "show the keys"),

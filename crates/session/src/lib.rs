@@ -80,7 +80,7 @@ const HEIGHT_OF_A_ROW_OF_A_BOX: Pixels = Pixels(28.0);
 const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
     KeyHint {
         key: "o",
-        what_the_key_does: "open a file",
+        what_the_key_does: "open a book",
     },
     KeyHint {
         key: ":",

@@ -23,7 +23,7 @@ Jumps
 Boxes
   [t]  table of contents
   [b]  recent books
-  [o]  open a file
+  [o]  open a book
   [Ctrl-g]  position
   [:]  command
   [?]  keys

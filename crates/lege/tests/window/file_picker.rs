@@ -8,7 +8,7 @@ use crate::test_reader::TestReader;
 use crate::{test_book, test_folder};
 
 const HINTS_OF_THE_EMPTY_WINDOW: &str = "\
-o  open a file
+o  open a book
 :  type a command
 q  quit
 ?  show the keys
