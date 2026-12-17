@@ -244,6 +244,13 @@ impl Word {
         Some(last.max(characters.start))
     }
 
+    pub(crate) fn chapter_characters(&self) -> impl Iterator<Item = (CharacterCount, char)> + '_ {
+        self.characters_in_chapter
+            .iter()
+            .flat_map(|characters| (characters.start.0..characters.end.0).map(CharacterCount))
+            .zip(self.text.chars())
+    }
+
     pub(crate) fn edges_of(&self, distances_from_start: Range<Pixels>) -> Range<Pixels> {
         if self.is_right_to_left() {
             let right = self.left + self.width;

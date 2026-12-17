@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use content::CharacterCount;
 
-use crate::pages::{Page, Word};
+use crate::pages::{Line, Page, Word};
 use crate::{Measurer, Pixels};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -20,25 +20,31 @@ pub fn highlights_of(
 ) -> Vec<Highlight> {
     page.lines
         .iter()
-        .filter_map(|line| {
-            let mut edges: Option<(Pixels, Pixels)> = None;
-            for word in &line.words {
-                let Some((left, right)) = edges_in_word(word, characters, measurer) else {
-                    continue;
-                };
-                edges = Some(match edges {
-                    None => (left, right),
-                    Some((leftmost, rightmost)) => (leftmost.min(left), rightmost.max(right)),
-                });
-            }
-            edges.map(|(left, right)| Highlight {
-                left,
-                top: line.top + (line.height - line.highlight_height) / 2.0,
-                width: right - left,
-                height: line.highlight_height,
-            })
-        })
+        .filter_map(|line| highlight_in(line, characters, measurer))
         .collect()
+}
+
+pub(crate) fn highlight_in(
+    line: &Line,
+    characters: &Range<CharacterCount>,
+    measurer: &dyn Measurer,
+) -> Option<Highlight> {
+    let mut edges: Option<(Pixels, Pixels)> = None;
+    for word in &line.words {
+        let Some((left, right)) = edges_in_word(word, characters, measurer) else {
+            continue;
+        };
+        edges = Some(match edges {
+            None => (left, right),
+            Some((leftmost, rightmost)) => (leftmost.min(left), rightmost.max(right)),
+        });
+    }
+    edges.map(|(left, right)| Highlight {
+        left,
+        top: line.top + (line.height - line.highlight_height) / 2.0,
+        width: right - left,
+        height: line.highlight_height,
+    })
 }
 
 fn edges_in_word(

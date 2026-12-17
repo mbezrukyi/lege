@@ -7,14 +7,14 @@ const MISSING_CHAPTER_LINK_LABEL: &str = "c";
 const GAZETTEER_LINK_LABEL: &str = "e";
 const GAZETTEER_LINK_COUNT: usize = 27;
 const BOOK_WITH_NO_LINK: &str = "three-chapters";
-const LEAST_PIXELS_IN_SIX_LINK_UNDERLINES: usize = 1000;
+const LEAST_PIXELS_IN_SEVEN_LINK_UNDERLINES: usize = 1000;
 
 #[test]
 fn f_shows_one_letter_link_label_after_each_link() {
     let mut window = TestWindow::open(BOOK);
     assert!(window.link_labels().is_empty());
     window.press("f");
-    assert_eq!(window.link_labels(), ["a", "b", "c", "d", "e", "f"]);
+    assert_eq!(window.link_labels(), ["a", "b", "c", "d", "e", "f", "g"]);
     window.press("escape");
     assert!(window.link_labels().is_empty());
 }
@@ -78,7 +78,7 @@ fn link_is_underlined_in_grey_while_reading() {
     let grey_pixels_with_links = window.grey_text_pixel_count();
     let grey_pixels_with_no_link = window_with_no_link.grey_text_pixel_count();
     assert!(
-        grey_pixels_with_links > grey_pixels_with_no_link + LEAST_PIXELS_IN_SIX_LINK_UNDERLINES,
+        grey_pixels_with_links > grey_pixels_with_no_link + LEAST_PIXELS_IN_SEVEN_LINK_UNDERLINES,
         "{grey_pixels_with_links} and {grey_pixels_with_no_link}"
     );
 }

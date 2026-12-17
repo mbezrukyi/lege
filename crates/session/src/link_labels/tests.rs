@@ -105,6 +105,7 @@ fn f_shows_one_letter_link_label_for_each_link_on_page() {
             "d torn note",
             "e the gazetteer",
             "f the last entry",
+            "g [1]",
         ]
     );
 }
@@ -252,7 +253,7 @@ fn click_on_link_while_link_labels_show_follows_it_and_leaves_link_mode() {
 fn links_runs_by_its_name() {
     let mut session = TestSession::open_book(BOOK_WITH_LINKS);
     session.run("links");
-    assert_eq!(session.link_labels().unwrap().len(), 6);
+    assert_eq!(session.link_labels().unwrap().len(), 7);
 }
 
 #[test]

@@ -3,7 +3,7 @@ use content::{
     TableCell, TableRow,
 };
 
-use super::link_at;
+use super::{link_at, underlines_of};
 use crate::pages::{self, Column, Page};
 use crate::{FixedWidthMeasurer, LineHeights, Pixels};
 
@@ -56,6 +56,28 @@ fn links_of(page: &Page) -> Vec<(usize, usize, &LinkTarget)> {
         .iter()
         .map(|link| (link.characters.start.0, link.characters.end.0, &link.target))
         .collect()
+}
+
+fn underlines_of_first_link(page: &Page) -> Vec<String> {
+    underlines_of(page, &page.links[0], &FixedWidthMeasurer)
+        .iter()
+        .map(|underline| {
+            format!(
+                "from {} to {}",
+                underline.left.0,
+                (underline.left + underline.width).0
+            )
+        })
+        .collect()
+}
+
+fn underlines_of_link_in_sentence(link_text: &str) -> Vec<String> {
+    let pages = pages_of(vec![paragraph(vec![
+        span("See ", None),
+        span(link_text, Some(TO_COAST)),
+        span(" today.", None),
+    ])]);
+    underlines_of_first_link(&pages[0])
 }
 
 fn word_middle(page: &Page, word_text: &str) -> (Pixels, Pixels) {
@@ -174,5 +196,87 @@ fn point_on_link_word_or_between_two_link_words_finds_link() {
     assert_eq!(
         page.links[0].characters,
         CharacterCount(4)..CharacterCount(13)
+    );
+}
+
+#[test]
+fn link_with_no_bracket_at_its_ends_is_underlined_whole() {
+    assert_eq!(
+        underlines_of_link_in_sentence("the coast"),
+        ["from 157 to 202"]
+    );
+    assert_eq!(
+        underlines_of_link_in_sentence("see (5) there"),
+        ["from 157 to 222"]
+    );
+}
+
+#[test]
+fn bracket_at_end_of_link_is_left_out_of_underline() {
+    for (link_text, underline) in [
+        ("[5]", "from 162 to 167"),
+        ("(see)", "from 162 to 177"),
+        ("{5}", "from 162 to 167"),
+        ("[(5)]", "from 167 to 172"),
+        ("(see", "from 162 to 177"),
+        ("see)", "from 157 to 172"),
+        ("see (5)", "from 157 to 187"),
+    ] {
+        assert_eq!(
+            underlines_of_link_in_sentence(link_text),
+            [underline],
+            "{link_text}"
+        );
+    }
+}
+
+#[test]
+fn link_of_brackets_alone_is_underlined_whole() {
+    assert_eq!(underlines_of_link_in_sentence("[]"), ["from 157 to 167"]);
+    assert_eq!(underlines_of_link_in_sentence("( )"), ["from 157 to 172"]);
+}
+
+#[test]
+fn link_over_several_lines_leaves_out_bracket_only_where_it_shows() {
+    let pages = pages_of(vec![paragraph(vec![span(
+        "(the gulls walked along the harbour wall as if they owned it)",
+        Some(TO_ISLAND),
+    )])]);
+    let page = &pages[0];
+    let last_line = page.lines.len() - 1;
+    let expected: Vec<String> = page
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let last_word = line.words.last().unwrap();
+            let left = line.words[0].left.0 + if index == 0 { 5.0 } else { 0.0 };
+            let right =
+                (last_word.left + last_word.width).0 - if index == last_line { 5.0 } else { 0.0 };
+            format!("from {left} to {right}")
+        })
+        .collect();
+    assert!(page.lines.len() > 2);
+    assert_eq!(underlines_of_first_link(page), expected);
+}
+
+#[test]
+fn bracket_of_link_from_right_to_left_is_left_out_at_its_own_side() {
+    let hebrew_word = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
+    let pages = pages_of(vec![paragraph(vec![
+        span(&format!("{hebrew_word} "), None),
+        span(&format!("({hebrew_word}"), Some(TO_COAST)),
+        span(&format!(" {hebrew_word}"), None),
+    ])]);
+    let page = &pages[0];
+    let link_word = page.lines[0]
+        .words
+        .iter()
+        .find(|word| word.text.starts_with('('))
+        .unwrap();
+    let right = (link_word.left + link_word.width).0;
+    assert_eq!(
+        underlines_of_first_link(page),
+        [format!("from {} to {}", link_word.left.0, right - 5.0)]
     );
 }
