@@ -3,7 +3,7 @@ use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::reference_books::{SizeOfBook, reference_books};
+use crate::reference_books::{self, BookSize};
 use crate::running_lege::ProgramToStart;
 use crate::scenario::{Number, Run, Scenario};
 use crate::x_server::XServer;
@@ -25,20 +25,20 @@ impl Version {
     }
 }
 
-type NumbersOfEveryRound = BTreeMap<(SizeOfBook, Scenario, &'static str, Version), Vec<Number>>;
+type RoundNumbers = BTreeMap<(BookSize, Scenario, &'static str, Version), Vec<Number>>;
 
 #[derive(Clone, Copy)]
-struct NumbersOfTheRounds {
+struct Spread {
     best: Number,
     median: Number,
     worst: Number,
 }
 
-impl NumbersOfTheRounds {
-    fn of(numbers: &[Number]) -> Option<NumbersOfTheRounds> {
+impl Spread {
+    fn of(numbers: &[Number]) -> Option<Spread> {
         let mut sorted = numbers.to_vec();
         sorted.sort_by(|one, other| one.partial_cmp(other).unwrap_or(std::cmp::Ordering::Equal));
-        Some(NumbersOfTheRounds {
+        Some(Spread {
             best: *sorted.first()?,
             median: *sorted.get(sorted.len() / 2)?,
             worst: *sorted.last()?,
@@ -46,7 +46,7 @@ impl NumbersOfTheRounds {
     }
 }
 
-impl std::fmt::Display for NumbersOfTheRounds {
+impl std::fmt::Display for Spread {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             formatter,
@@ -56,30 +56,24 @@ impl std::fmt::Display for NumbersOfTheRounds {
     }
 }
 
-fn words_for_the_difference(
-    of_the_commit: NumbersOfTheRounds,
-    of_the_current_code: NumbersOfTheRounds,
-) -> &'static str {
-    if of_the_current_code.best > of_the_commit.worst {
+fn words_for_difference(commit: Spread, current_code: Spread) -> &'static str {
+    if current_code.best > commit.worst {
         "worse"
-    } else if of_the_current_code.worst < of_the_commit.best {
+    } else if current_code.worst < commit.best {
         "better"
     } else {
         "no difference"
     }
 }
 
-pub fn compare(
-    lege_of_the_commit: &Path,
-    lege_of_the_current_code: &Path,
-) -> Result<ExitCode, Box<dyn Error>> {
+pub fn versions(commit_lege: &Path, current_code_lege: &Path) -> Result<ExitCode, Box<dyn Error>> {
     let x_server = XServer::connect()?;
-    let books = reference_books()?;
+    let books = reference_books::all()?;
     let versions = [
-        (Version::Commit, lege_of_the_commit),
-        (Version::CurrentCode, lege_of_the_current_code),
+        (Version::Commit, commit_lege),
+        (Version::CurrentCode, current_code_lege),
     ];
-    let mut numbers = NumbersOfEveryRound::new();
+    let mut numbers = RoundNumbers::new();
     for round in 1..=ROUNDS {
         for (version, lege) in versions {
             let program = ProgramToStart {
@@ -113,29 +107,29 @@ pub fn compare(
         "{:<8} {:<11} {:<49} {:<34} {:<34} difference",
         "book", "scenario", "what", "the commit, median (best to worst)", "the current code"
     );
-    let mut is_the_current_code_worse = false;
-    for ((book, scenario, what, version), of_the_commit) in &numbers {
+    let mut is_current_code_worse = false;
+    for ((book, scenario, what, version), commit) in &numbers {
         if *version != Version::Commit {
             continue;
         }
-        let of_the_current_code = numbers.get(&(*book, *scenario, *what, Version::CurrentCode));
-        let (Some(of_the_commit), Some(of_the_current_code)) = (
-            NumbersOfTheRounds::of(of_the_commit),
-            of_the_current_code.and_then(|numbers| NumbersOfTheRounds::of(numbers)),
+        let current_code = numbers.get(&(*book, *scenario, *what, Version::CurrentCode));
+        let (Some(commit), Some(current_code)) = (
+            Spread::of(commit),
+            current_code.and_then(|numbers| Spread::of(numbers)),
         ) else {
             continue;
         };
-        let difference = words_for_the_difference(of_the_commit, of_the_current_code);
-        is_the_current_code_worse |= difference == "worse";
+        let difference = words_for_difference(commit, current_code);
+        is_current_code_worse |= difference == "worse";
         println!(
             "{:<8} {:<11} {what:<49} {:<34} {:<34} {difference}",
             book.name(),
             scenario.name(),
-            of_the_commit.to_string(),
-            of_the_current_code.to_string(),
+            commit.to_string(),
+            current_code.to_string(),
         );
     }
-    Ok(if is_the_current_code_worse {
+    Ok(if is_current_code_worse {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

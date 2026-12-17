@@ -1,27 +1,29 @@
-use crate::properties::is_on_the_short_list;
+use content::Pixels;
 
-const PIXELS_IN_A_POINT: f32 = 96.0 / 72.0;
-const PIXELS_IN_AN_INCH: f32 = 96.0;
-const PIXELS_IN_A_CENTIMETRE: f32 = 96.0 / 2.54;
-const PIXELS_IN_A_MILLIMETRE: f32 = 96.0 / 25.4;
-const LARGEST_DIFFERENCE_OF_EQUAL_WIDTHS: f32 = 0.5;
+use crate::properties::is_on_short_list;
+
+const POINT: Pixels = Pixels(96.0 / 72.0);
+const INCH: Pixels = Pixels(96.0);
+const CENTIMETRE: Pixels = Pixels(96.0 / 2.54);
+const MILLIMETRE: Pixels = Pixels(96.0 / 25.4);
+const EQUAL_WIDTH_TOLERANCE: Pixels = Pixels(0.5);
 const MEDIA_THAT_LEGE_IS: [&str; 2] = ["all", "screen"];
+const SCREEN: Screen = Screen {
+    width: Pixels(594.0),
+    text_size: Pixels(18.0),
+};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Screen {
-    pub width_in_pixels: f32,
-    pub text_size_in_pixels: f32,
+struct Screen {
+    width: Pixels,
+    text_size: Pixels,
 }
 
-pub(crate) fn media_hold(media: &str, screen: Screen) -> bool {
+pub(crate) fn media_hold(media: &str) -> bool {
     let media = media.trim().to_ascii_lowercase();
-    media.is_empty()
-        || media
-            .split(',')
-            .any(|query| media_query_holds(query, screen))
+    media.is_empty() || media.split(',').any(media_query_holds)
 }
 
-fn media_query_holds(query: &str, screen: Screen) -> bool {
+fn media_query_holds(query: &str) -> bool {
     let query = query.trim();
     let (is_negated, query) = match query.strip_prefix("not ") {
         Some(rest) => (true, rest.trim()),
@@ -31,43 +33,43 @@ fn media_query_holds(query: &str, screen: Screen) -> bool {
     for (position, part) in query.split(" and ").enumerate() {
         let part = part.trim();
         holds &= match part.strip_prefix('(') {
-            Some(feature) => media_feature_holds(feature.trim_end_matches(')'), screen),
+            Some(feature) => media_feature_holds(feature.trim_end_matches(')')),
             None => position == 0 && MEDIA_THAT_LEGE_IS.contains(&part),
         };
     }
     holds != is_negated
 }
 
-fn media_feature_holds(feature: &str, screen: Screen) -> bool {
+fn media_feature_holds(feature: &str) -> bool {
     let Some((name, value)) = feature.split_once(':') else {
         return false;
     };
-    let Some(width) = length_in_pixels(value, screen) else {
+    let Some(width) = length(value) else {
         return false;
     };
     match name.trim() {
-        "min-width" | "min-device-width" => screen.width_in_pixels >= width,
-        "max-width" | "max-device-width" => screen.width_in_pixels <= width,
+        "min-width" | "min-device-width" => SCREEN.width >= width,
+        "max-width" | "max-device-width" => SCREEN.width <= width,
         "width" | "device-width" => {
-            (screen.width_in_pixels - width).abs() <= LARGEST_DIFFERENCE_OF_EQUAL_WIDTHS
+            SCREEN.width.max(width) - SCREEN.width.min(width) <= EQUAL_WIDTH_TOLERANCE
         }
         _ => false,
     }
 }
 
-fn length_in_pixels(text: &str, screen: Screen) -> Option<f32> {
+fn length(text: &str) -> Option<Pixels> {
     let text = text.trim();
     let unit_start = text
         .find(|character: char| character.is_ascii_alphabetic())
         .unwrap_or(text.len());
     let number: f32 = text[..unit_start].trim().parse().ok()?;
     match &text[unit_start..] {
-        "px" | "" => Some(number),
-        "em" | "rem" => Some(number * screen.text_size_in_pixels),
-        "pt" => Some(number * PIXELS_IN_A_POINT),
-        "in" => Some(number * PIXELS_IN_AN_INCH),
-        "cm" => Some(number * PIXELS_IN_A_CENTIMETRE),
-        "mm" => Some(number * PIXELS_IN_A_MILLIMETRE),
+        "px" | "" => Some(Pixels(number)),
+        "em" | "rem" => Some(SCREEN.text_size * number),
+        "pt" => Some(POINT * number),
+        "in" => Some(INCH * number),
+        "cm" => Some(CENTIMETRE * number),
+        "mm" => Some(MILLIMETRE * number),
         _ => None,
     }
 }
@@ -137,5 +139,5 @@ fn in_parentheses_holds(inside: &str) -> bool {
     }
     inside
         .split_once(':')
-        .is_some_and(|(property_name, _)| is_on_the_short_list(property_name))
+        .is_some_and(|(property_name, _)| is_on_short_list(property_name))
 }

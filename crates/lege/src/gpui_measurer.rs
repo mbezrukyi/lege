@@ -1,41 +1,74 @@
+mod word_widths;
+
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{Font, Hsla, ShapedLine, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
-use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_the_widths_of_the_text_before};
+use gpui_wgpu::CosmicTextSystem;
+use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_preceding_text_width};
 
-use crate::fonts::FontsOfThePage;
+use crate::fonts::{FontFamilies, add_shipped_fonts};
 
-const TEXTS_SHAPED_UNTIL_GPUI_FORGETS_THEM: usize = 4096;
+pub(crate) use word_widths::WordWidths;
+
+const MOST_REMEMBERED_TEXTS: usize = 4096;
+const WINDOW_FALLBACK_FONT_FAMILY: &str = "IBM Plex Sans";
+const WORD_THAT_WARMS: &str = "harbour";
+const TEXT_SIZE_THAT_WARMS: Pixels = Pixels(18.0);
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct WordLook {
+    font_family: SharedString,
+    size_bits: u32,
+    is_italic: bool,
+    is_bold: bool,
+}
+
+impl WordLook {
+    pub(crate) fn of(style: TextStyle, font_families: &FontFamilies) -> WordLook {
+        WordLook {
+            font_family: font_family_of(style, font_families).clone(),
+            size_bits: style.size.0.to_bits(),
+            is_italic: style.is_italic,
+            is_bold: style.is_bold,
+        }
+    }
+}
 
 pub(crate) struct GpuiMeasurer {
     text_system: Arc<TextSystem>,
-    text_system_that_remembers: RefCell<WindowTextSystem>,
-    texts_shaped_since_it_forgot: Cell<usize>,
-    fonts: FontsOfThePage,
+    window_text_system: RefCell<WindowTextSystem>,
+    remembered_text_count: Cell<usize>,
+    font_families: FontFamilies,
+    widths: Arc<WordWidths>,
 }
 
 impl GpuiMeasurer {
-    pub(crate) fn new(text_system: Arc<TextSystem>, fonts: FontsOfThePage) -> GpuiMeasurer {
+    pub(crate) fn new(
+        text_system: Arc<TextSystem>,
+        font_families: FontFamilies,
+        widths: Arc<WordWidths>,
+    ) -> GpuiMeasurer {
         GpuiMeasurer {
-            fonts,
-            text_system_that_remembers: RefCell::new(WindowTextSystem::new(text_system.clone())),
-            texts_shaped_since_it_forgot: Cell::new(0),
+            font_families,
+            window_text_system: RefCell::new(WindowTextSystem::new(text_system.clone())),
+            remembered_text_count: Cell::new(0),
             text_system,
+            widths,
         }
     }
 
     fn shaped(&self, text: &str, style: TextStyle) -> ShapedLine {
-        if self.texts_shaped_since_it_forgot.get() >= TEXTS_SHAPED_UNTIL_GPUI_FORGETS_THEM {
-            self.text_system_that_remembers
+        if self.remembered_text_count.get() >= MOST_REMEMBERED_TEXTS {
+            self.window_text_system
                 .replace(WindowTextSystem::new(self.text_system.clone()));
-            self.texts_shaped_since_it_forgot.set(0);
+            self.remembered_text_count.set(0);
         }
-        self.texts_shaped_since_it_forgot
-            .set(self.texts_shaped_since_it_forgot.get() + 1);
-        let run = text_run(text, style, Hsla::default(), &self.fonts);
-        self.text_system_that_remembers.borrow().shape_line(
+        self.remembered_text_count
+            .set(self.remembered_text_count.get() + 1);
+        let run = text_run(text, style, Hsla::default(), &self.font_families);
+        self.window_text_system.borrow().shape_line(
             SharedString::new(text),
             px(style.size.0),
             &[run],
@@ -46,55 +79,53 @@ impl GpuiMeasurer {
 
 impl Measurer for GpuiMeasurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
-        Pixels(f32::from(self.shaped(text, style).width()))
+        let look = WordLook::of(style, &self.font_families);
+        self.widths.width_of(text, &look, || {
+            Pixels(f32::from(self.shaped(text, style).width()))
+        })
     }
 
-    fn edges_of_characters(
+    fn character_edges(
         &self,
         text: &str,
         style: TextStyle,
-        characters_of_the_text: Range<usize>,
+        characters: Range<usize>,
     ) -> Range<Pixels> {
         let shaped = self.shaped(text, style);
-        let glyphs: Vec<GlyphOfTheText> = shaped
+        let glyphs: Vec<Glyph> = shaped
             .runs
             .iter()
             .flat_map(|run| run.glyphs.iter())
-            .map(|glyph| GlyphOfTheText {
+            .map(|glyph| Glyph {
                 first_byte: glyph.index,
                 left: f32::from(glyph.position.x),
             })
             .collect();
-        let do_the_glyphs_run_from_left_to_right = glyphs
+        let are_glyphs_left_to_right = glyphs
             .is_sorted_by(|one, next| one.first_byte <= next.first_byte && one.left <= next.left);
-        if !do_the_glyphs_run_from_left_to_right {
-            return edges_by_the_widths_of_the_text_before(
-                self,
-                text,
-                style,
-                characters_of_the_text,
-            );
+        if !are_glyphs_left_to_right {
+            return edges_by_preceding_text_width(self, text, style, characters);
         }
         let byte_of = |character: usize| {
             text.char_indices()
                 .nth(character)
                 .map_or(text.len(), |(byte, _)| byte)
         };
-        let first_byte = byte_of(characters_of_the_text.start);
-        let byte_after_the_last = byte_of(characters_of_the_text.end);
+        let first_byte = byte_of(characters.start);
+        let end_byte = byte_of(characters.end);
         let left = glyphs
             .iter()
             .rfind(|glyph| glyph.first_byte <= first_byte)
             .map_or(0.0, |glyph| glyph.left);
         let right = glyphs
             .iter()
-            .find(|glyph| glyph.first_byte >= byte_after_the_last)
+            .find(|glyph| glyph.first_byte >= end_byte)
             .map_or(f32::from(shaped.width()), |glyph| glyph.left);
         Pixels(left)..Pixels(right.max(left))
     }
 }
 
-struct GlyphOfTheText {
+struct Glyph {
     first_byte: usize,
     left: f32,
 }
@@ -103,11 +134,11 @@ pub(crate) fn text_run(
     text: &str,
     style: TextStyle,
     color: Hsla,
-    fonts: &FontsOfThePage,
+    font_families: &FontFamilies,
 ) -> TextRun {
     TextRun {
         len: text.len(),
-        font: font_of(style, fonts),
+        font: font_of(style, font_families),
         color,
         background_color: None,
         underline: None,
@@ -115,15 +146,15 @@ pub(crate) fn text_run(
     }
 }
 
-pub(crate) fn font_family_of(style: TextStyle, fonts: &FontsOfThePage) -> &SharedString {
+fn font_family_of(style: TextStyle, font_families: &FontFamilies) -> &SharedString {
     match style.typeface {
-        Typeface::Reading => &fonts.reading,
-        Typeface::Code => &fonts.code,
+        Typeface::Reading => &font_families.reading,
+        Typeface::Code => &font_families.code,
     }
 }
 
-fn font_of(style: TextStyle, fonts: &FontsOfThePage) -> Font {
-    let mut font = font(font_family_of(style, fonts).clone());
+fn font_of(style: TextStyle, font_families: &FontFamilies) -> Font {
+    let mut font = font(font_family_of(style, font_families).clone());
     if style.is_bold {
         font = font.bold();
     }
@@ -132,3 +163,34 @@ fn font_of(style: TextStyle, fonts: &FontsOfThePage) -> Font {
     }
     font
 }
+
+pub(crate) fn worker_text_system() -> Arc<TextSystem> {
+    let text_system = TextSystem::new(Arc::new(CosmicTextSystem::new(WINDOW_FALLBACK_FONT_FAMILY)));
+    add_shipped_fonts(&text_system);
+    Arc::new(text_system)
+}
+
+pub(crate) fn warm(text_system: Arc<TextSystem>, font_families: FontFamilies) {
+    let measurer = GpuiMeasurer::new(text_system, font_families, Arc::default());
+    for style in page_styles(TEXT_SIZE_THAT_WARMS) {
+        measurer.width_of(WORD_THAT_WARMS, style);
+    }
+}
+
+fn page_styles(size: Pixels) -> impl Iterator<Item = TextStyle> {
+    [Typeface::Reading, Typeface::Code]
+        .into_iter()
+        .flat_map(move |typeface| {
+            [(false, false), (true, false), (false, true), (true, true)].map(
+                |(is_italic, is_bold)| TextStyle {
+                    is_italic,
+                    is_bold,
+                    typeface,
+                    ..TextStyle::reading(size)
+                },
+            )
+        })
+}
+
+#[cfg(test)]
+mod tests;

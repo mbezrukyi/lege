@@ -1,13 +1,13 @@
-use crate::TextAlign;
+use crate::cascade::TextAlign;
 use crate::scanner::{COMMENT_END, COMMENT_START, Scanner};
 
 pub(crate) const NORMAL_WEIGHT: u16 = 400;
 pub(crate) const BOLD_WEIGHT: u16 = 700;
 const LIGHTEST_WEIGHT: f32 = 1.0;
 const HEAVIEST_WEIGHT: f32 = 1000.0;
-const MARK_OF_IMPORTANT: char = '!';
-const WORD_OF_IMPORTANT: &str = "important";
-const UNIT_OF_A_PERCENT: &str = "%";
+const IMPORTANT_SIGN: char = '!';
+const IMPORTANT_WORD: &str = "important";
+const PERCENT_UNIT: &str = "%";
 
 pub(crate) const PROPERTY_COUNT: usize = 8;
 
@@ -34,7 +34,7 @@ const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
     Property::Height,
 ];
 
-const NAMES_ON_THE_SHORT_LIST: [&str; 12] = [
+const NAMES_ON_SHORT_LIST: [&str; 12] = [
     "font-style",
     "font-weight",
     "font",
@@ -129,8 +129,8 @@ impl Property {
     }
 }
 
-pub(crate) fn is_on_the_short_list(property_name: &str) -> bool {
-    NAMES_ON_THE_SHORT_LIST.contains(&property_name.trim().to_ascii_lowercase().as_str())
+pub(crate) fn is_on_short_list(property_name: &str) -> bool {
+    NAMES_ON_SHORT_LIST.contains(&property_name.trim().to_ascii_lowercase().as_str())
 }
 
 pub(crate) fn declarations_of(block: &str) -> Vec<Declaration> {
@@ -150,8 +150,8 @@ pub(crate) fn declarations_of(block: &str) -> Vec<Declaration> {
             continue;
         };
         let value = without_comments(value).trim().to_ascii_lowercase();
-        let (value, is_important) = match value.rsplit_once(MARK_OF_IMPORTANT) {
-            Some((before, after)) if after.trim() == WORD_OF_IMPORTANT => (before.trim(), true),
+        let (value, is_important) = match value.rsplit_once(IMPORTANT_SIGN) {
+            Some((before, after)) if after.trim() == IMPORTANT_WORD => (before.trim(), true),
             _ => (value.as_str(), false),
         };
         let name = name.to_ascii_lowercase();
@@ -308,19 +308,19 @@ fn height(value: &str) -> Option<Specified> {
     if value == "auto" {
         return Some(Specified::HasHeight(false));
     }
-    let length_of_number = value
+    let number_length = value
         .find(|character: char| !(character.is_ascii_digit() || character == '.'))
         .unwrap_or(value.len());
-    let (number, unit) = value.split_at(length_of_number);
+    let (number, unit) = value.split_at(number_length);
     let number: f32 = number.parse().ok()?;
-    let is_unit_of_length = !unit.is_empty()
+    let is_length_unit = !unit.is_empty()
         && unit
             .chars()
             .all(|character| character.is_ascii_alphabetic());
     let is_zero = number == 0.0 && unit.is_empty();
-    if is_unit_of_length {
+    if is_length_unit {
         Some(Specified::HasHeight(number > 0.0))
-    } else if is_zero || unit == UNIT_OF_A_PERCENT {
+    } else if is_zero || unit == PERCENT_UNIT {
         Some(Specified::HasHeight(false))
     } else {
         None

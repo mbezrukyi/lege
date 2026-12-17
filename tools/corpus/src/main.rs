@@ -7,20 +7,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use book::Book;
 use content::ChapterIndex;
-use layout::{FixedWidthMeasurer, PageSettings, Pixels, column_of_window, lay_out};
+use layout::{CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, pages};
 
 use letters::Letters;
 
 const CORPUS_FOLDER_IN_HOME: &str = ".local/share/lege-corpus";
 const FOLDER_WITH_NO_BOOK: &str = "spike";
-const EXTENSION_OF_A_BOOK: &str = "epub";
+const BOOK_EXTENSION: &str = "epub";
 const TEXT_SIZE: Pixels = Pixels(18.0);
-const CHARACTERS_OF_THE_COLUMN: usize = 66;
-const SETTINGS: PageSettings = PageSettings {
+const COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
+const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(1600.0),
     window_height: Pixels(900.0),
     line_spacing: 1.45,
-    vertical_margin_in_lines: 2.0,
+    vertical_margin: LineHeights(2.0),
 };
 
 #[derive(Default)]
@@ -58,11 +58,11 @@ fn main() -> ExitCode {
         for _ in 0..worker_count {
             scope.spawn(|| {
                 while let Some(path) = books.get(next_book.fetch_add(1, Ordering::Relaxed)) {
-                    let of_book = report_of(path, &corpus_folder);
+                    let book_report = report_of(path, &corpus_folder);
                     if let Ok(mut report) = report.lock() {
-                        report.chapter_count += of_book.chapter_count;
-                        report.empty_chapters.extend(of_book.empty_chapters);
-                        report.failures.extend(of_book.failures);
+                        report.chapter_count += book_report.chapter_count;
+                        report.empty_chapters.extend(book_report.empty_chapters);
+                        report.failures.extend(book_report.failures);
                     }
                 }
             });
@@ -103,7 +103,7 @@ fn books_in(corpus_folder: &Path) -> Vec<PathBuf> {
         .flat_map(|folder| entries_of(&folder))
         .filter(|path| {
             path.extension()
-                .is_some_and(|extension| extension == EXTENSION_OF_A_BOOK)
+                .is_some_and(|extension| extension == BOOK_EXTENSION)
         })
         .collect();
     books.sort();
@@ -126,17 +126,17 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
             return report;
         }
     };
-    let column = column_of_window(
-        SETTINGS.window_width,
+    let column = pages::window_column(
+        DIMENSIONS.window_width,
         TEXT_SIZE,
-        CHARACTERS_OF_THE_COLUMN,
+        COLUMN_WIDTH,
         &FixedWidthMeasurer,
     );
     let mut chapters_that_show_something = 0;
     for index in 0..book.chapter_count() {
         report.chapter_count += 1;
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let chapter = match book.chapter(ChapterIndex(index), column) {
+            let chapter = match book.chapter(ChapterIndex(index)) {
                 Ok(chapter) => chapter,
                 Err(error) => {
                     return Outcome::CannotBeRead {
@@ -144,12 +144,12 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
                     };
                 }
             };
-            let pages = lay_out(&chapter, column, &SETTINGS, &FixedWidthMeasurer);
-            let letters_of_the_content = Letters::of_content(&chapter);
-            let letters_of_the_pages = Letters::of_pages(&pages);
-            if letters_of_the_pages != letters_of_the_content {
+            let pages = pages::lay_out(&chapter, column, &DIMENSIONS, &FixedWidthMeasurer);
+            let content_letters = Letters::in_content(&chapter);
+            let page_letters = Letters::in_pages(&pages);
+            if page_letters != content_letters {
                 return Outcome::PagesHoldOtherLetters {
-                    difference: letters_of_the_pages.difference_from(&letters_of_the_content),
+                    difference: page_letters.difference_from(&content_letters),
                 };
             }
             if pages.is_empty() {

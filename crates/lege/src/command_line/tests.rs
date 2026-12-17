@@ -14,24 +14,24 @@ fn start_with(book: &str) -> Result<Request, Mistake> {
 }
 
 #[test]
-fn no_argument_starts_with_the_last_book() {
+fn no_argument_starts_with_last_book() {
     assert_eq!(parsed(&[]), Ok(Request::Start(Start::LastBook)));
 }
 
 #[test]
-fn one_argument_is_the_book() {
+fn one_argument_is_book() {
     assert_eq!(parsed(&["book.epub"]), start_with("book.epub"));
 }
 
 #[test]
-fn several_books_are_a_mistake_that_names_their_count() {
+fn several_books_are_mistake_that_names_their_count() {
     let mistake = parsed(&["one.epub", "two.epub", "three.epub"]).unwrap_err();
     assert_eq!(mistake, Mistake::SeveralBooks(3));
     assert_eq!(mistake.to_string(), "lege: expected one book, got 3");
 }
 
 #[test]
-fn help_and_version_each_have_a_long_and_a_short_form() {
+fn help_and_version_each_have_long_and_short_form() {
     assert_eq!(parsed(&["--help"]), Ok(Request::PrintHelp));
     assert_eq!(parsed(&["-h"]), Ok(Request::PrintHelp));
     assert_eq!(parsed(&["--version"]), Ok(Request::PrintVersion));
@@ -39,7 +39,7 @@ fn help_and_version_each_have_a_long_and_a_short_form() {
 }
 
 #[test]
-fn an_unknown_option_is_a_mistake_of_two_lines() {
+fn unknown_option_is_mistake_with_two_lines() {
     let mistake = parsed(&["--foo"]).unwrap_err();
     assert_eq!(mistake, Mistake::UnknownOption(OsString::from("--foo")));
     assert_eq!(
@@ -49,7 +49,7 @@ fn an_unknown_option_is_a_mistake_of_two_lines() {
 }
 
 #[test]
-fn a_small_v_is_no_option() {
+fn small_v_is_no_option() {
     assert_eq!(
         parsed(&["-v"]),
         Err(Mistake::UnknownOption(OsString::from("-v")))
@@ -57,7 +57,7 @@ fn a_small_v_is_no_option() {
 }
 
 #[test]
-fn an_option_goes_before_a_book_and_before_too_many_books() {
+fn option_goes_before_book_and_before_too_many_books() {
     assert_eq!(
         parsed(&["--version", "book.epub"]),
         Ok(Request::PrintVersion)
@@ -70,7 +70,7 @@ fn an_option_goes_before_a_book_and_before_too_many_books() {
 }
 
 #[test]
-fn an_unknown_option_goes_before_help() {
+fn unknown_option_goes_before_help() {
     assert_eq!(
         parsed(&["--help", "--foo"]),
         Err(Mistake::UnknownOption(OsString::from("--foo")))
@@ -78,7 +78,7 @@ fn an_unknown_option_goes_before_help() {
 }
 
 #[test]
-fn two_dashes_end_the_options() {
+fn two_dashes_end_options() {
     assert_eq!(
         parsed(&["--", "-odd-name.epub"]),
         start_with("-odd-name.epub")
@@ -88,12 +88,12 @@ fn two_dashes_end_the_options() {
 }
 
 #[test]
-fn one_dash_alone_is_a_book() {
+fn one_dash_alone_is_book() {
     assert_eq!(parsed(&["-"]), start_with("-"));
 }
 
 #[test]
-fn the_command_line_is_judged_with_no_look_at_the_disk() {
+fn command_line_is_judged_with_no_look_at_disk() {
     assert_eq!(
         parsed(&["/no/such/folder/book.epub"]),
         start_with("/no/such/folder/book.epub")
@@ -101,7 +101,7 @@ fn the_command_line_is_judged_with_no_look_at_the_disk() {
 }
 
 #[test]
-fn the_default_config_has_only_a_long_form_and_goes_after_help_and_version() {
+fn default_config_has_only_long_form_and_goes_after_help_and_version() {
     assert_eq!(
         parsed(&["--default-config"]),
         Ok(Request::PrintDefaultConfig)

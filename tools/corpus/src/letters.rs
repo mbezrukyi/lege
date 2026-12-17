@@ -1,21 +1,21 @@
 use std::collections::BTreeMap;
 
 use content::{Block, Chapter, Span};
-use layout::Page;
+use layout::pages::Page;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Letters {
-    count_of_each: BTreeMap<char, usize>,
+    counts: BTreeMap<char, usize>,
 }
 
 impl Letters {
-    pub fn of_content(chapter: &Chapter) -> Letters {
+    pub fn in_content(chapter: &Chapter) -> Letters {
         let mut letters = Letters::default();
         letters.add_blocks(&chapter.blocks);
         letters
     }
 
-    pub fn of_pages(pages: &[Page]) -> Letters {
+    pub fn in_pages(pages: &[Page]) -> Letters {
         let mut letters = Letters::default();
         for word in pages
             .iter()
@@ -29,9 +29,9 @@ impl Letters {
 
     pub fn difference_from(&self, other: &Letters) -> String {
         let letters_with_another_count: Vec<String> = self
-            .count_of_each
+            .counts
             .keys()
-            .chain(other.count_of_each.keys())
+            .chain(other.counts.keys())
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .filter_map(|letter| {
@@ -44,12 +44,12 @@ impl Letters {
     }
 
     fn count_of(&self, letter: char) -> usize {
-        self.count_of_each.get(&letter).copied().unwrap_or(0)
+        self.counts.get(&letter).copied().unwrap_or(0)
     }
 
     fn add_text(&mut self, text: &str) {
         for letter in text.chars().filter(|character| character.is_alphabetic()) {
-            *self.count_of_each.entry(letter).or_default() += 1;
+            *self.counts.entry(letter).or_default() += 1;
         }
     }
 

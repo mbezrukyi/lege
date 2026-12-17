@@ -21,9 +21,9 @@ Press ? inside lege for the keys.
 ";
 pub const VERSION: &str = concat!("lege ", env!("CARGO_PKG_VERSION"));
 
-const START_OF_AN_OPTION: &[u8] = b"-";
-const END_OF_THE_OPTIONS: &str = "--";
-const MOST_BOOKS_OF_ONE_START: usize = 1;
+const OPTION_START: &[u8] = b"-";
+const OPTIONS_END: &str = "--";
+const MOST_BOOKS: usize = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
@@ -47,14 +47,13 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Request, M
     let mut are_options_over = false;
     for argument in arguments {
         let bytes = argument.as_encoded_bytes();
-        let is_option =
-            !are_options_over && bytes.starts_with(START_OF_AN_OPTION) && bytes.len() > 1;
+        let is_option = !are_options_over && bytes.starts_with(OPTION_START) && bytes.len() > 1;
         if !is_option {
             books.push(PathBuf::from(argument));
             continue;
         }
         match argument.to_str() {
-            Some(END_OF_THE_OPTIONS) => are_options_over = true,
+            Some(OPTIONS_END) => are_options_over = true,
             Some("-h" | "--help") => is_help_asked = true,
             Some("-V" | "--version") => is_version_asked = true,
             Some("--default-config") => is_default_config_asked = true,
@@ -70,7 +69,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Request, M
     if is_default_config_asked {
         return Ok(Request::PrintDefaultConfig);
     }
-    if books.len() > MOST_BOOKS_OF_ONE_START {
+    if books.len() > MOST_BOOKS {
         return Err(Mistake::SeveralBooks(books.len()));
     }
     Ok(Request::Start(

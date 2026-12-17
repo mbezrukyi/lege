@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 book.workspace = true
-content.workspace = true
+content = { workspace = true, features = ["serde"] }
 layout.workspace = true
 laid_out_book.workspace = true
 serde.workspace = true

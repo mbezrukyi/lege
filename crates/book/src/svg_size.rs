@@ -1,28 +1,28 @@
-use content::PictureSize;
+use content::{PictureSize, Pixels};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-const NAME_OF_THE_ROOT: &str = "svg";
+const ROOT_NAME: &str = "svg";
 const BYTE_ORDER_MARK: char = '\u{feff}';
-const UNIT_OF_PIXELS: &str = "px";
-const UNIT_OF_POINTS: &str = "pt";
-const SIGN_OF_A_PERCENT: char = '%';
-const PIXELS_OF_A_POINT: f32 = 4.0 / 3.0;
-const NUMBERS_OF_A_VIEW_BOX: usize = 4;
-const WIDTH_IN_A_VIEW_BOX: usize = 2;
-const HEIGHT_IN_A_VIEW_BOX: usize = 3;
+const PIXEL_UNIT: &str = "px";
+const POINT_UNIT: &str = "pt";
+const PERCENT_SIGN: char = '%';
+const POINT: Pixels = Pixels(4.0 / 3.0);
+const VIEW_BOX_NUMBER_COUNT: usize = 4;
+const VIEW_BOX_WIDTH_INDEX: usize = 2;
+const VIEW_BOX_HEIGHT_INDEX: usize = 3;
 
 enum Length {
-    Pixels(f32),
-    ShareOfTheViewBox,
+    Fixed(Pixels),
+    ViewBoxShare,
 }
 
 struct ViewBoxSize {
-    width: f32,
-    height: f32,
+    width: Pixels,
+    height: Pixels,
 }
 
-pub(crate) fn size_of_svg(bytes: &[u8]) -> Option<PictureSize> {
+pub(crate) fn size_of(bytes: &[u8]) -> Option<PictureSize> {
     let markup = std::str::from_utf8(bytes).ok()?;
     let mut reader = Reader::from_str(markup.trim_start_matches(BYTE_ORDER_MARK));
     let root = loop {
@@ -32,15 +32,15 @@ pub(crate) fn size_of_svg(bytes: &[u8]) -> Option<PictureSize> {
             _ => {}
         }
     };
-    if root.local_name().as_ref() != NAME_OF_THE_ROOT {
+    if root.local_name().as_ref() != ROOT_NAME {
         return None;
     }
     let view_box = attribute_of(&root, "viewBox").and_then(|numbers| view_box_size(&numbers));
-    let width = pixels_of(
+    let width = side_of(
         attribute_of(&root, "width"),
         view_box.as_ref().map(|size| size.width),
     )?;
-    let height = pixels_of(
+    let height = side_of(
         attribute_of(&root, "height"),
         view_box.as_ref().map(|size| size.height),
     )?;
@@ -55,31 +55,34 @@ fn attribute_of(root: &BytesStart<'_>, name: &str) -> Option<String> {
         .map(|attribute| attribute.value.to_string())
 }
 
-fn pixels_of(written: Option<String>, pixels_in_the_view_box: Option<f32>) -> Option<u32> {
+fn side_of(written: Option<String>, view_box_side: Option<Pixels>) -> Option<u32> {
     let length = match written {
         Some(written) => length_of(&written)?,
-        None => Length::ShareOfTheViewBox,
+        None => Length::ViewBoxShare,
     };
-    let pixels = match length {
-        Length::Pixels(pixels) => pixels,
-        Length::ShareOfTheViewBox => pixels_in_the_view_box?,
-    }
-    .round();
-    (pixels >= 1.0 && pixels <= u32::MAX as f32).then_some(pixels as u32)
+    let Pixels(side) = match length {
+        Length::Fixed(side) => side,
+        Length::ViewBoxShare => view_box_side?,
+    };
+    let side = side.round();
+    (side >= 1.0 && side <= u32::MAX as f32).then_some(side as u32)
 }
 
 fn length_of(written: &str) -> Option<Length> {
     let written = written.trim();
-    if written.ends_with(SIGN_OF_A_PERCENT) {
-        return Some(Length::ShareOfTheViewBox);
+    if written.ends_with(PERCENT_SIGN) {
+        return Some(Length::ViewBoxShare);
     }
-    let (number, pixels_of_one) = if let Some(number) = written.strip_suffix(UNIT_OF_POINTS) {
-        (number, PIXELS_OF_A_POINT)
+    let (number, unit) = if let Some(number) = written.strip_suffix(POINT_UNIT) {
+        (number, POINT)
     } else {
-        (written.strip_suffix(UNIT_OF_PIXELS).unwrap_or(written), 1.0)
+        (
+            written.strip_suffix(PIXEL_UNIT).unwrap_or(written),
+            Pixels(1.0),
+        )
     };
     let number: f32 = number.trim_end().parse().ok()?;
-    Some(Length::Pixels(number * pixels_of_one))
+    Some(Length::Fixed(unit * number))
 }
 
 fn view_box_size(numbers: &str) -> Option<ViewBoxSize> {
@@ -88,9 +91,9 @@ fn view_box_size(numbers: &str) -> Option<ViewBoxSize> {
         .filter(|number| !number.is_empty())
         .map(|number| number.parse().ok())
         .collect::<Option<_>>()?;
-    (numbers.len() == NUMBERS_OF_A_VIEW_BOX).then(|| ViewBoxSize {
-        width: numbers[WIDTH_IN_A_VIEW_BOX],
-        height: numbers[HEIGHT_IN_A_VIEW_BOX],
+    (numbers.len() == VIEW_BOX_NUMBER_COUNT).then(|| ViewBoxSize {
+        width: Pixels(numbers[VIEW_BOX_WIDTH_INDEX]),
+        height: Pixels(numbers[VIEW_BOX_HEIGHT_INDEX]),
     })
 }
 

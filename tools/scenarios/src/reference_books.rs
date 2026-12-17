@@ -2,37 +2,37 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const VARIABLE_OF_THE_DATA_HOME: &str = "XDG_DATA_HOME";
-const VARIABLE_OF_THE_HOME_FOLDER: &str = "HOME";
-const DATA_HOME_INSIDE_THE_HOME_FOLDER: &str = ".local/share";
-const NAME_OF_THE_FOLDER_OF_REFERENCE_BOOKS: &str = "lege-reference-books";
-const SITE_OF_STANDARD_EBOOKS: &str = "https://standardebooks.org";
-const START_OF_THE_ADDRESS_WITH_THE_DOWNLOAD_TOKEN: &str = "url=";
-const END_OF_THE_ADDRESS_WITH_THE_DOWNLOAD_TOKEN: char = '"';
-const FIRST_BYTES_OF_AN_EPUB: &[u8] = b"PK";
-const FILE_OF_THE_TYPICAL_BOOK: &str = "r-m-ballantyne_the-coral-island.epub";
-const ADDRESS_OF_THE_TYPICAL_BOOK: &str =
+const DATA_HOME_VARIABLE: &str = "XDG_DATA_HOME";
+const HOME_FOLDER_VARIABLE: &str = "HOME";
+const DATA_HOME_IN_HOME_FOLDER: &str = ".local/share";
+const FOLDER_NAME: &str = "lege-reference-books";
+const STANDARD_EBOOKS_SITE: &str = "https://standardebooks.org";
+const TOKEN_ADDRESS_START: &str = "url=";
+const TOKEN_ADDRESS_END: char = '"';
+const EPUB_FIRST_BYTES: &[u8] = b"PK";
+const TYPICAL_BOOK_FILE_NAME: &str = "r-m-ballantyne_the-coral-island.epub";
+const TYPICAL_BOOK_ADDRESS: &str =
     "/ebooks/r-m-ballantyne/the-coral-island/downloads/r-m-ballantyne_the-coral-island.epub";
-const FILE_OF_THE_LARGE_BOOK: &str =
+const LARGE_BOOK_FILE_NAME: &str =
     "edward-gibbon_the-history-of-the-decline-and-fall-of-the-roman-empire.epub";
-const ADDRESS_OF_THE_LARGE_BOOK: &str = "/ebooks/edward-gibbon/the-history-of-the-decline-and-fall-of-the-roman-empire/downloads/edward-gibbon_the-history-of-the-decline-and-fall-of-the-roman-empire.epub";
+const LARGE_BOOK_ADDRESS: &str = "/ebooks/edward-gibbon/the-history-of-the-decline-and-fall-of-the-roman-empire/downloads/edward-gibbon_the-history-of-the-decline-and-fall-of-the-roman-empire.epub";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum SizeOfBook {
+pub enum BookSize {
     Typical,
     Large,
 }
 
-impl SizeOfBook {
+impl BookSize {
     pub fn name(self) -> &'static str {
         match self {
-            SizeOfBook::Typical => "typical",
-            SizeOfBook::Large => "large",
+            BookSize::Typical => "typical",
+            BookSize::Large => "large",
         }
     }
 
-    pub fn named(name: &str) -> Option<SizeOfBook> {
-        [SizeOfBook::Typical, SizeOfBook::Large]
+    pub fn named(name: &str) -> Option<BookSize> {
+        [BookSize::Typical, BookSize::Large]
             .into_iter()
             .find(|size| size.name() == name)
     }
@@ -40,20 +40,20 @@ impl SizeOfBook {
 
 #[derive(Debug, Clone)]
 pub struct ReferenceBook {
-    pub size: SizeOfBook,
+    pub size: BookSize,
     pub path: PathBuf,
 }
 
-fn folder_of_reference_books() -> Result<PathBuf, Box<dyn Error>> {
-    let data_home = std::env::var_os(VARIABLE_OF_THE_DATA_HOME)
+fn folder() -> Result<PathBuf, Box<dyn Error>> {
+    let data_home = std::env::var_os(DATA_HOME_VARIABLE)
         .map(PathBuf::from)
         .filter(|data_home| data_home.is_absolute())
         .or_else(|| {
-            let home_folder = PathBuf::from(std::env::var_os(VARIABLE_OF_THE_HOME_FOLDER)?);
-            Some(home_folder.join(DATA_HOME_INSIDE_THE_HOME_FOLDER))
+            let home_folder = PathBuf::from(std::env::var_os(HOME_FOLDER_VARIABLE)?);
+            Some(home_folder.join(DATA_HOME_IN_HOME_FOLDER))
         })
         .ok_or("there is no folder for the reference books, since HOME is not set")?;
-    Ok(data_home.join(NAME_OF_THE_FOLDER_OF_REFERENCE_BOOKS))
+    Ok(data_home.join(FOLDER_NAME))
 }
 
 fn fetched(address: &str) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -70,48 +70,39 @@ fn fetched(address: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(output.stdout)
 }
 
-fn download(address_on_the_site: &str, file: &Path) -> Result<(), Box<dyn Error>> {
+fn download(address_on_site: &str, file: &Path) -> Result<(), Box<dyn Error>> {
     eprintln!("downloading {}", file.display());
-    let page = fetched(&format!("{SITE_OF_STANDARD_EBOOKS}{address_on_the_site}"))?;
+    let page = fetched(&format!("{STANDARD_EBOOKS_SITE}{address_on_site}"))?;
     let page = String::from_utf8_lossy(&page);
-    let address_with_the_download_token = page
-        .split_once(START_OF_THE_ADDRESS_WITH_THE_DOWNLOAD_TOKEN)
-        .and_then(|(_, rest)| {
-            rest.split(END_OF_THE_ADDRESS_WITH_THE_DOWNLOAD_TOKEN)
-                .next()
-        })
+    let token_address = page
+        .split_once(TOKEN_ADDRESS_START)
+        .and_then(|(_, rest)| rest.split(TOKEN_ADDRESS_END).next())
         .ok_or("the page of Standard Ebooks holds no address with a download token")?;
-    let book = fetched(&format!(
-        "{SITE_OF_STANDARD_EBOOKS}{address_with_the_download_token}"
-    ))?;
-    if !book.starts_with(FIRST_BYTES_OF_AN_EPUB) {
-        return Err(format!("{address_on_the_site} gave no EPUB file").into());
+    let book = fetched(&format!("{STANDARD_EBOOKS_SITE}{token_address}"))?;
+    if !book.starts_with(EPUB_FIRST_BYTES) {
+        return Err(format!("{address_on_site} gave no EPUB file").into());
     }
     std::fs::write(file, book)?;
     Ok(())
 }
 
-pub fn reference_books() -> Result<Vec<ReferenceBook>, Box<dyn Error>> {
-    let folder = folder_of_reference_books()?;
+pub fn all() -> Result<Vec<ReferenceBook>, Box<dyn Error>> {
+    let folder = folder()?;
     std::fs::create_dir_all(&folder)?;
     let books = [
         (
-            SizeOfBook::Typical,
-            FILE_OF_THE_TYPICAL_BOOK,
-            ADDRESS_OF_THE_TYPICAL_BOOK,
+            BookSize::Typical,
+            TYPICAL_BOOK_FILE_NAME,
+            TYPICAL_BOOK_ADDRESS,
         ),
-        (
-            SizeOfBook::Large,
-            FILE_OF_THE_LARGE_BOOK,
-            ADDRESS_OF_THE_LARGE_BOOK,
-        ),
+        (BookSize::Large, LARGE_BOOK_FILE_NAME, LARGE_BOOK_ADDRESS),
     ];
     books
         .into_iter()
-        .map(|(size, file, address_on_the_site)| {
+        .map(|(size, file, address_on_site)| {
             let path = folder.join(file);
             if !path.exists() {
-                download(address_on_the_site, &path)?;
+                download(address_on_site, &path)?;
             }
             Ok(ReferenceBook { size, path })
         })

@@ -5,30 +5,44 @@ use gpui::{
     Styled, Window, canvas, point, px,
 };
 
-const SIDE_OF_THE_GRID: f32 = 24.0;
-const SIDE_OF_AN_ICON: f32 = 16.0;
-const SIDE_OF_A_STATE_MARK: f32 = 14.0;
-const STROKE_OF_A_DRAWING: f32 = 1.8;
-const STROKE_OF_THE_CHECK: f32 = 2.4;
-const STROKE_OF_A_RING: f32 = 3.0;
-const RADIUS_OF_A_RING: f32 = 9.0;
-const RADIUS_OF_THE_FINISHED_DISC: f32 = 10.0;
-const RADIUS_OF_THE_SEARCH_GLASS: f32 = 6.0;
-const CENTRE_OF_THE_SEARCH_GLASS: (f32, f32) = (11.0, 11.0);
-const CENTRE_OF_THE_GRID: (f32, f32) = (12.0, 12.0);
-const DASH_AND_GAP_OF_THE_MOVED_RING: [f32; 2] = [3.0, 4.0];
-const WHOLE_RING: f32 = 1.0;
-const HALF_A_RING: f32 = 0.5;
-const LINES_OF_THE_BOOK: [[(f32, f32); 2]; 4] = [
-    [(4.0, 6.0), (20.0, 6.0)],
-    [(4.0, 10.0), (15.0, 10.0)],
-    [(4.0, 14.0), (20.0, 14.0)],
-    [(4.0, 18.0), (12.0, 18.0)],
+const SIDE: Pixels = px(16.0);
+const STATE_MARK_SIDE: Pixels = px(14.0);
+const GRID_SIDE: Steps = Steps(24.0);
+const GRID_CENTRE: Point<Steps> = grid_point(12.0, 12.0);
+const DRAWING_STROKE: Steps = Steps(1.8);
+const CHECK_STROKE: Steps = Steps(2.4);
+const RING_STROKE: Steps = Steps(3.0);
+const RING_RADIUS: Steps = Steps(9.0);
+const MOVED_RING_DASH_AND_GAP: [Steps; 2] = [Steps(3.0), Steps(4.0)];
+const FINISHED_DISC_RADIUS: Steps = Steps(10.0);
+const SEARCH_GLASS_RADIUS: Steps = Steps(6.0);
+const SEARCH_GLASS_CENTRE: Point<Steps> = grid_point(11.0, 11.0);
+const SEARCH_GLASS_HANDLE: [Point<Steps>; 2] = [grid_point(16.0, 16.0), grid_point(20.0, 20.0)];
+const WHOLE_CIRCLE: f32 = 1.0;
+const HALF_CIRCLE: f32 = 0.5;
+const BOOK_LINES: [[Point<Steps>; 2]; 4] = [
+    [grid_point(4.0, 6.0), grid_point(20.0, 6.0)],
+    [grid_point(4.0, 10.0), grid_point(15.0, 10.0)],
+    [grid_point(4.0, 14.0), grid_point(20.0, 14.0)],
+    [grid_point(4.0, 18.0), grid_point(12.0, 18.0)],
 ];
-const BODY_OF_THE_FOLDER: [(f32, f32); 4] = [(3.0, 8.0), (21.0, 8.0), (21.0, 19.0), (3.0, 19.0)];
-const TAB_OF_THE_FOLDER: [(f32, f32); 4] = [(3.0, 8.0), (3.0, 5.0), (10.0, 5.0), (12.0, 8.0)];
-const HANDLE_OF_THE_SEARCH_GLASS: [(f32, f32); 2] = [(16.0, 16.0), (20.0, 20.0)];
-const CHECK: [(f32, f32); 3] = [(7.5, 12.5), (10.5, 15.5), (16.5, 9.0)];
+const FOLDER_BODY: [Point<Steps>; 4] = [
+    grid_point(3.0, 8.0),
+    grid_point(21.0, 8.0),
+    grid_point(21.0, 19.0),
+    grid_point(3.0, 19.0),
+];
+const FOLDER_TAB: [Point<Steps>; 4] = [
+    grid_point(3.0, 8.0),
+    grid_point(3.0, 5.0),
+    grid_point(10.0, 5.0),
+    grid_point(12.0, 8.0),
+];
+const CHECK: [Point<Steps>; 3] = [
+    grid_point(7.5, 12.5),
+    grid_point(10.5, 15.5),
+    grid_point(16.5, 9.0),
+];
 
 #[derive(Clone, Copy)]
 pub(crate) enum Icon {
@@ -42,45 +56,55 @@ pub(crate) enum Icon {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ColoursOfAnIcon {
+pub(crate) struct Colours {
     pub(crate) drawing: Hsla,
     pub(crate) unfilled_ring: Hsla,
     pub(crate) behind: Hsla,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Steps(f32);
+
 #[derive(Clone, Copy)]
 struct Grid {
     origin: Point<Pixels>,
-    pixels_for_a_step: f32,
+    step: Pixels,
 }
 
 #[derive(Clone, Copy)]
-enum EndOfTheLine {
+enum LineEnd {
     Open,
     Closed,
 }
 
 impl Grid {
-    fn at(self, (left, top): (f32, f32)) -> Point<Pixels> {
+    fn length(self, Steps(count): Steps) -> Pixels {
+        self.step * count
+    }
+
+    fn at(self, position: Point<Steps>) -> Point<Pixels> {
         point(
-            self.origin.x + px(left * self.pixels_for_a_step),
-            self.origin.y + px(top * self.pixels_for_a_step),
+            self.origin.x + self.length(position.x),
+            self.origin.y + self.length(position.y),
         )
     }
 
-    fn stroke(self, width_in_steps: f32) -> PathBuilder {
+    fn stroke(self, width: Steps) -> PathBuilder {
         PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
-            line_width: width_in_steps * self.pixels_for_a_step,
+            line_width: f32::from(self.length(width)),
             line_cap: LineCap::Round,
             line_join: LineJoin::Round,
             ..StrokeOptions::default()
         }))
     }
 
-    fn radii(self, radius_in_steps: f32) -> Point<Pixels> {
-        let radius = px(radius_in_steps * self.pixels_for_a_step);
-        point(radius, radius)
+    fn radii(self, radius: Steps) -> Point<Pixels> {
+        point(self.length(radius), self.length(radius))
     }
+}
+
+const fn grid_point(left: f32, top: f32) -> Point<Steps> {
+    point(Steps(left), Steps(top))
 }
 
 fn paint(builder: PathBuilder, colour: Hsla, window: &mut Window) {
@@ -92,180 +116,153 @@ fn paint(builder: PathBuilder, colour: Hsla, window: &mut Window) {
 
 fn paint_line(
     grid: Grid,
-    points: &[(f32, f32)],
-    end: EndOfTheLine,
-    width_in_steps: f32,
+    points: &[Point<Steps>],
+    end: LineEnd,
+    width: Steps,
     colour: Hsla,
     window: &mut Window,
 ) {
-    let mut builder = grid.stroke(width_in_steps);
-    let mut points_on_the_grid = points.iter().map(|point_in_steps| grid.at(*point_in_steps));
-    if let Some(first) = points_on_the_grid.next() {
+    let mut builder = grid.stroke(width);
+    let mut window_points = points.iter().map(|position| grid.at(*position));
+    if let Some(first) = window_points.next() {
         builder.move_to(first);
     }
-    for point_on_the_grid in points_on_the_grid {
-        builder.line_to(point_on_the_grid);
+    for window_point in window_points {
+        builder.line_to(window_point);
     }
-    if matches!(end, EndOfTheLine::Closed) {
+    if matches!(end, LineEnd::Closed) {
         builder.close();
     }
     paint(builder, colour, window);
 }
 
-fn add_arc_clockwise_from_the_top(
+fn add_arc_clockwise_from_top(
     builder: &mut PathBuilder,
     grid: Grid,
-    (centre_left, centre_top): (f32, f32),
-    radius: f32,
-    share_of_the_circle: f32,
+    centre: Point<Steps>,
+    radius: Steps,
+    circle_share: f32,
 ) {
-    let top = (centre_left, centre_top - radius);
-    let bottom = (centre_left, centre_top + radius);
+    let top = grid_point(centre.x.0, centre.y.0 - radius.0);
+    let bottom = grid_point(centre.x.0, centre.y.0 + radius.0);
     builder.move_to(grid.at(top));
-    if share_of_the_circle >= WHOLE_RING {
+    if circle_share >= WHOLE_CIRCLE {
         builder.arc_to(grid.radii(radius), px(0.0), false, true, grid.at(bottom));
         builder.arc_to(grid.radii(radius), px(0.0), false, true, grid.at(top));
         builder.close();
         return;
     }
-    let angle = share_of_the_circle * TAU;
-    let end = (
-        centre_left + radius * angle.sin(),
-        centre_top - radius * angle.cos(),
+    let angle = circle_share * TAU;
+    let end = grid_point(
+        centre.x.0 + radius.0 * angle.sin(),
+        centre.y.0 - radius.0 * angle.cos(),
     );
     builder.arc_to(
         grid.radii(radius),
         px(0.0),
-        share_of_the_circle > HALF_A_RING,
+        circle_share > HALF_CIRCLE,
         true,
         grid.at(end),
     );
 }
 
-fn paint_ring(grid: Grid, share_of_the_circle: f32, colour: Hsla, window: &mut Window) {
-    if share_of_the_circle <= 0.0 {
+fn paint_ring(grid: Grid, circle_share: f32, colour: Hsla, window: &mut Window) {
+    if circle_share <= 0.0 {
         return;
     }
     let mut builder = PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
-        line_width: STROKE_OF_A_RING * grid.pixels_for_a_step,
+        line_width: f32::from(grid.length(RING_STROKE)),
         ..StrokeOptions::default()
     }));
-    add_arc_clockwise_from_the_top(
-        &mut builder,
-        grid,
-        CENTRE_OF_THE_GRID,
-        RADIUS_OF_A_RING,
-        share_of_the_circle,
-    );
+    add_arc_clockwise_from_top(&mut builder, grid, GRID_CENTRE, RING_RADIUS, circle_share);
     paint(builder, colour, window);
 }
 
-fn paint_icon(icon: Icon, colours: ColoursOfAnIcon, bounds: Bounds<Pixels>, window: &mut Window) {
+fn paint_icon(icon: Icon, colours: Colours, bounds: Bounds<Pixels>, window: &mut Window) {
     let grid = Grid {
         origin: bounds.origin,
-        pixels_for_a_step: f32::from(bounds.size.width) / SIDE_OF_THE_GRID,
+        step: bounds.size.width / GRID_SIDE.0,
     };
-    let open = EndOfTheLine::Open;
+    let open = LineEnd::Open;
     match icon {
         Icon::Book => {
-            for line in &LINES_OF_THE_BOOK {
-                paint_line(
-                    grid,
-                    line,
-                    open,
-                    STROKE_OF_A_DRAWING,
-                    colours.drawing,
-                    window,
-                );
+            for line in &BOOK_LINES {
+                paint_line(grid, line, open, DRAWING_STROKE, colours.drawing, window);
             }
         }
         Icon::Folder => {
             paint_line(
                 grid,
-                &BODY_OF_THE_FOLDER,
-                EndOfTheLine::Closed,
-                STROKE_OF_A_DRAWING,
+                &FOLDER_BODY,
+                LineEnd::Closed,
+                DRAWING_STROKE,
                 colours.drawing,
                 window,
             );
             paint_line(
                 grid,
-                &TAB_OF_THE_FOLDER,
+                &FOLDER_TAB,
                 open,
-                STROKE_OF_A_DRAWING,
+                DRAWING_STROKE,
                 colours.drawing,
                 window,
             );
         }
         Icon::Search => {
-            let mut glass = grid.stroke(STROKE_OF_A_DRAWING);
-            add_arc_clockwise_from_the_top(
+            let mut glass = grid.stroke(DRAWING_STROKE);
+            add_arc_clockwise_from_top(
                 &mut glass,
                 grid,
-                CENTRE_OF_THE_SEARCH_GLASS,
-                RADIUS_OF_THE_SEARCH_GLASS,
-                WHOLE_RING,
+                SEARCH_GLASS_CENTRE,
+                SEARCH_GLASS_RADIUS,
+                WHOLE_CIRCLE,
             );
             paint(glass, colours.drawing, window);
             paint_line(
                 grid,
-                &HANDLE_OF_THE_SEARCH_GLASS,
+                &SEARCH_GLASS_HANDLE,
                 open,
-                STROKE_OF_A_DRAWING,
+                DRAWING_STROKE,
                 colours.drawing,
                 window,
             );
         }
-        Icon::EmptyRing => paint_ring(grid, WHOLE_RING, colours.unfilled_ring, window),
+        Icon::EmptyRing => paint_ring(grid, WHOLE_CIRCLE, colours.unfilled_ring, window),
         Icon::RingFilledTo { share } => {
-            paint_ring(grid, WHOLE_RING, colours.unfilled_ring, window);
+            paint_ring(grid, WHOLE_CIRCLE, colours.unfilled_ring, window);
             paint_ring(grid, share, colours.drawing, window);
         }
         Icon::Check => {
             let mut disc = PathBuilder::fill();
-            add_arc_clockwise_from_the_top(
+            add_arc_clockwise_from_top(
                 &mut disc,
                 grid,
-                CENTRE_OF_THE_GRID,
-                RADIUS_OF_THE_FINISHED_DISC,
-                WHOLE_RING,
+                GRID_CENTRE,
+                FINISHED_DISC_RADIUS,
+                WHOLE_CIRCLE,
             );
             paint(disc, colours.drawing, window);
-            paint_line(
-                grid,
-                &CHECK,
-                open,
-                STROKE_OF_THE_CHECK,
-                colours.behind,
-                window,
-            );
+            paint_line(grid, &CHECK, open, CHECK_STROKE, colours.behind, window);
         }
         Icon::DashedRing => {
-            let dash_and_gap =
-                DASH_AND_GAP_OF_THE_MOVED_RING.map(|length| px(length * grid.pixels_for_a_step));
+            let dash_and_gap = MOVED_RING_DASH_AND_GAP.map(|length| grid.length(length));
             let mut ring = PathBuilder::fill()
                 .with_style(PathStyle::Stroke(StrokeOptions {
-                    line_width: STROKE_OF_A_RING * grid.pixels_for_a_step,
+                    line_width: f32::from(grid.length(RING_STROKE)),
                     ..StrokeOptions::default()
                 }))
                 .dash_array(&dash_and_gap);
-            add_arc_clockwise_from_the_top(
-                &mut ring,
-                grid,
-                CENTRE_OF_THE_GRID,
-                RADIUS_OF_A_RING,
-                WHOLE_RING,
-            );
+            add_arc_clockwise_from_top(&mut ring, grid, GRID_CENTRE, RING_RADIUS, WHOLE_CIRCLE);
             paint(ring, colours.drawing, window);
         }
     }
 }
 
-pub(crate) fn drawn(icon: Icon, colours: ColoursOfAnIcon) -> Canvas<()> {
+pub(crate) fn drawn(icon: Icon, colours: Colours) -> Canvas<()> {
     let side = match icon {
-        Icon::Book | Icon::Folder | Icon::Search => SIDE_OF_AN_ICON,
+        Icon::Book | Icon::Folder | Icon::Search => SIDE,
         Icon::EmptyRing | Icon::RingFilledTo { .. } | Icon::Check | Icon::DashedRing => {
-            SIDE_OF_A_STATE_MARK
+            STATE_MARK_SIDE
         }
     };
     canvas(
@@ -273,5 +270,5 @@ pub(crate) fn drawn(icon: Icon, colours: ColoursOfAnIcon) -> Canvas<()> {
         move |bounds, _, window, _| paint_icon(icon, colours, bounds, window),
     )
     .flex_none()
-    .size(px(side))
+    .size(side)
 }

@@ -1,0 +1,30 @@
+---
+source: crates/lege/tests/window/page.rs
+expression: "format!(\"{first_page}\\n{}\", window.page_lines())"
+---
+top   63 from  123 to  348  The Lighthouse
+top  141 from  145 to  777  The lighthouse keeper had lived on the island for nineteen extraordinarily
+top  167 from  123 to  777  quiet years, and in all that time nobody had remembered to ask him whether
+top  193 from  123 to  777  he liked it. He kept a notebook of the weather, an unsentimental record of
+top  220 from  123 to  232  every squall.
+top  246 from  145 to  777  Each evening he climbed the hundred and forty steps, trimmed the wick,
+top  272 from  123 to  777  and wrote down the names of the ships that passed. The Arrow came on
+top  298 from  123 to  680  Thursdays, and its captain always signalled the same three words.
+top  324 from  392 to  508  ALL IS WELL
+top  376 from  172 to  750  A light that is never seen from the sea is only a lamp, however care-
+top  402 from  150 to  431  fully somebody polishes its glass.
+top  428 from  172 to  750  So the keeper used to say, and the fishermen, understandably, dis-
+top  454 from  150 to  297  agreed with him.
+top  507 from  123 to  500  What he kept in the storeroom
+top  585 from  146 to  777  • Forty gallons of lamp oil, replenished by the supply boat every second
+top  611 from  159 to  224  month.
+
+top   63 from  146 to  268  • Spare wicks.
+top  115 from  145 to  484  The order of his evening never changed:
+top  167 from  139 to  297  1. Climb the steps.
+top  193 from  137 to  777  2. Light the lamp, and wait until the flame has steadied before closing the
+top  220 from  159 to  272  lantern door.
+top  246 from  137 to  277  3. Write the log.
+top  298 from  688 to  777  The Keeper
+top  324 from  145 to  777  Nobody on the mainland understood why he stayed. The harbourmaster, a
+top  350 from  123 to  720  practical woman, supposed that he had simply forgotten how to leave.

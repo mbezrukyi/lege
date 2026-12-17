@@ -1,20 +1,13 @@
+use super::{Style, Styles, TextAlign};
+use crate::stylesheet::{Imports, NoImports};
 use crate::test_tree::{TestElement, TestTree};
-use crate::{Element, Imports, NoImports, Screen, Style, Styles, Stylesheet, TextAlign};
-
-const WIDE_SCREEN: Screen = Screen {
-    width_in_pixels: 600.0,
-    text_size_in_pixels: 18.0,
-};
-const NARROW_SCREEN: Screen = Screen {
-    width_in_pixels: 300.0,
-    text_size_in_pixels: 18.0,
-};
+use crate::{Element, Stylesheet};
 
 struct OneImport;
 
 impl Imports for OneImport {
-    fn stylesheet(&self, href_of_importer: &str, url: &str) -> Option<Stylesheet> {
-        (href_of_importer == "css/main.css" && url == "titles.css").then(|| Stylesheet {
+    fn stylesheet(&self, importer_href: &str, url: &str) -> Option<Stylesheet> {
+        (importer_href == "css/main.css" && url == "titles.css").then(|| Stylesheet {
             href: "css/titles.css".to_string(),
             css_text: ".title { font-style: italic }".to_string(),
             media: String::new(),
@@ -31,21 +24,17 @@ fn sheet(css_text: &str) -> Stylesheet {
 }
 
 fn style_through(styles: &Styles, element: &TestElement<'_>) -> Style {
-    let style_of_parent = element
+    let parent_style = element
         .parent()
         .map(|parent| style_through(styles, &parent))
         .unwrap_or_default();
-    styles.style_of(element, &style_of_parent)
-}
-
-fn style_in(screen: Screen, css_text: &str, markup: &str) -> Style {
-    let mut styles = Styles::for_screen(screen);
-    styles.add_stylesheet(&sheet(css_text), &NoImports);
-    style_through(&styles, &TestTree::parse(markup).asked_element())
+    styles.style_of(element, &parent_style)
 }
 
 fn style_of(css_text: &str, markup: &str) -> Style {
-    style_in(WIDE_SCREEN, css_text, markup)
+    let mut styles = Styles::default();
+    styles.add_stylesheet(&sheet(css_text), &NoImports);
+    style_through(&styles, &TestTree::parse(markup).asked_element())
 }
 
 fn is_italic(css_text: &str, markup: &str) -> bool {
@@ -57,7 +46,7 @@ fn is_bold(css_text: &str, markup: &str) -> bool {
 }
 
 #[test]
-fn tags_of_html_are_italic_bold_and_centred_with_no_stylesheet() {
+fn html_tags_are_italic_bold_and_centred_with_no_stylesheet() {
     assert!(is_italic("", "<p><em ask></em></p>"));
     assert!(is_bold("", "<p><strong ask></strong></p>"));
     assert!(is_bold("", "<h2 ask></h2>"));
@@ -69,7 +58,7 @@ fn tags_of_html_are_italic_bold_and_centred_with_no_stylesheet() {
 }
 
 #[test]
-fn a_class_makes_an_element_italic() {
+fn class_makes_element_italic() {
     let css_text = "/* titles */ .book-title { font-style: italic; color: red }";
     assert!(is_italic(
         css_text,
@@ -82,7 +71,7 @@ fn a_class_makes_an_element_italic() {
 }
 
 #[test]
-fn a_style_is_inherited_by_descendants() {
+fn style_is_inherited_by_descendants() {
     assert!(is_bold(
         "p.loud { font-weight: 700 }",
         "<p class=\"loud\"><span ask></span></p>"
@@ -90,7 +79,7 @@ fn a_style_is_inherited_by_descendants() {
 }
 
 #[test]
-fn the_stylesheet_of_the_book_overrides_the_tag() {
+fn book_stylesheet_overrides_tag() {
     assert!(!is_italic(
         "em { font-style: normal }",
         "<p><em ask></em></p>"
@@ -98,7 +87,7 @@ fn the_stylesheet_of_the_book_overrides_the_tag() {
 }
 
 #[test]
-fn the_more_specific_selector_wins_whatever_the_order() {
+fn more_specific_selector_wins_in_any_order() {
     let css_text = "div span.note { font-style: italic } .note { font-style: normal }";
     assert!(is_italic(
         css_text,
@@ -111,13 +100,13 @@ fn the_more_specific_selector_wins_whatever_the_order() {
 }
 
 #[test]
-fn the_later_of_two_equal_selectors_wins() {
+fn later_equal_selector_wins() {
     let css_text = ".note { font-style: italic } .note { font-style: normal }";
     assert!(!is_italic(css_text, "<span class=\"note\" ask></span>"));
 }
 
 #[test]
-fn an_id_is_stronger_than_any_number_of_classes() {
+fn id_is_stronger_than_many_classes() {
     let css_text = "#first { font-style: italic } p.a.b.c { font-style: normal }";
     assert!(is_italic(
         css_text,
@@ -126,7 +115,7 @@ fn an_id_is_stronger_than_any_number_of_classes() {
 }
 
 #[test]
-fn important_wins_over_a_stronger_selector_and_over_the_style_attribute() {
+fn important_wins_over_stronger_selector_and_style_attribute() {
     let css_text = "p { font-style: italic !important } #first { font-style: normal }";
     assert!(is_italic(css_text, "<p id=\"first\" ask></p>"));
     assert!(is_italic(
@@ -136,7 +125,7 @@ fn important_wins_over_a_stronger_selector_and_over_the_style_attribute() {
 }
 
 #[test]
-fn the_style_attribute_wins_over_every_selector() {
+fn style_attribute_wins_over_every_selector() {
     let css_text = "#first { text-align: left }";
     assert_eq!(
         style_of(
@@ -149,14 +138,14 @@ fn the_style_attribute_wins_over_every_selector() {
 }
 
 #[test]
-fn a_child_selector_asks_for_the_parent_itself() {
+fn child_selector_asks_for_parent_itself() {
     let css_text = "div > span { font-style: italic }";
     assert!(is_italic(css_text, "<div><span ask></span></div>"));
     assert!(!is_italic(css_text, "<div><p><span ask></span></p></div>"));
 }
 
 #[test]
-fn sibling_selectors_look_at_the_elements_before() {
+fn sibling_selectors_look_at_elements_before() {
     let next = "h2 + p { font-style: italic }";
     assert!(is_italic(next, "<div><h2></h2><p ask></p></div>"));
     assert!(!is_italic(next, "<div><h2></h2><p></p><p ask></p></div>"));
@@ -166,7 +155,7 @@ fn sibling_selectors_look_at_the_elements_before() {
 }
 
 #[test]
-fn a_selector_backs_up_to_an_ancestor_further_out() {
+fn selector_backs_up_to_ancestor_further_out() {
     let css_text = "section > div p { font-style: italic }";
     assert!(is_italic(
         css_text,
@@ -175,7 +164,7 @@ fn a_selector_backs_up_to_an_ancestor_further_out() {
 }
 
 #[test]
-fn attribute_selectors_compare_the_value() {
+fn attribute_selectors_compare_value() {
     let markup = "<span title=\"en-GB\" type=\"noteref footnote\" ask></span>";
     for selector in [
         "[title]",
@@ -197,7 +186,7 @@ fn attribute_selectors_compare_the_value() {
 }
 
 #[test]
-fn pseudo_classes_of_the_tree_hold_by_the_place_of_the_element() {
+fn tree_pseudo_classes_hold_by_element_position() {
     let first = "<div><p ask></p><h2></h2><p></p></div>";
     let last = "<div><p></p><h2></h2><p ask>text</p></div>";
     let holds = |selector: &str, markup: &str| {
@@ -224,7 +213,7 @@ fn pseudo_classes_of_the_tree_hold_by_the_place_of_the_element() {
 }
 
 #[test]
-fn a_pseudo_class_of_the_mouse_and_a_pseudo_element_never_hold() {
+fn mouse_pseudo_class_and_pseudo_element_never_hold() {
     let markup = "<p><a href=\"#note\" ask></a></p>";
     for selector in ["a:hover", "a::before", "a:first-letter", "a:lang(en)"] {
         assert!(!is_italic(
@@ -235,7 +224,7 @@ fn a_pseudo_class_of_the_mouse_and_a_pseudo_element_never_hold() {
 }
 
 #[test]
-fn a_selector_that_cannot_be_read_drops_its_whole_rule() {
+fn unreadable_selector_drops_its_whole_rule() {
     let css_text = "p, a:unheard-of { font-style: italic } p { font-weight: bold }";
     let style = style_of(css_text, "<p ask></p>");
     assert!(!style.is_italic);
@@ -243,7 +232,7 @@ fn a_selector_that_cannot_be_read_drops_its_whole_rule() {
 }
 
 #[test]
-fn italic_comes_from_oblique_and_from_the_font_shorthand() {
+fn italic_comes_from_oblique_and_font_shorthand() {
     assert!(is_italic("p { font-style: oblique 10deg }", "<p ask></p>"));
     assert!(is_italic("p { font: italic 1em serif }", "<p ask></p>"));
     assert!(is_bold(
@@ -255,7 +244,7 @@ fn italic_comes_from_oblique_and_from_the_font_shorthand() {
 }
 
 #[test]
-fn bold_starts_at_the_weight_600_and_follows_bolder_and_lighter() {
+fn bold_starts_at_weight_600_and_follows_bolder_and_lighter() {
     assert!(!is_bold("p { font-weight: 500 }", "<p ask></p>"));
     assert!(is_bold("p { font-weight: 600 }", "<p ask></p>"));
     assert!(is_bold(
@@ -270,7 +259,7 @@ fn bold_starts_at_the_weight_600_and_follows_bolder_and_lighter() {
 }
 
 #[test]
-fn text_is_aligned_by_the_property_and_by_the_align_attribute() {
+fn text_is_aligned_by_property_and_align_attribute() {
     let text_align = |css_text, markup| style_of(css_text, markup).text_align;
     assert_eq!(
         text_align("p { text-align: right }", "<p ask></p>"),
@@ -310,7 +299,7 @@ fn text_is_aligned_by_the_property_and_by_the_align_attribute() {
 }
 
 #[test]
-fn an_element_with_display_none_hides_everything_inside_it() {
+fn element_with_display_none_hides_everything_inside_it() {
     let css_text = ".gone { display: none } span { display: inline }";
     assert!(!style_of(css_text, "<div class=\"gone\"><span ask></span></div>").is_displayed);
     assert!(style_of(css_text, "<div><span ask></span></div>").is_displayed);
@@ -320,7 +309,7 @@ fn an_element_with_display_none_hides_everything_inside_it() {
 }
 
 #[test]
-fn a_hidden_element_can_hold_a_visible_one() {
+fn hidden_element_can_hold_visible_one() {
     let css_text = ".veiled { visibility: hidden } .shown { visibility: visible }";
     assert!(!style_of(css_text, "<div class=\"veiled\"><span ask></span></div>").is_visible);
     assert!(
@@ -334,7 +323,7 @@ fn a_hidden_element_can_hold_a_visible_one() {
 }
 
 #[test]
-fn a_new_page_comes_from_the_old_and_the_new_property_and_is_not_inherited() {
+fn new_page_comes_from_old_and_new_property_and_is_not_inherited() {
     let starts = |css_text, markup| style_of(css_text, markup).starts_new_page;
     let ends = |css_text, markup| style_of(css_text, markup).ends_its_page;
     assert!(starts("h1 { page-break-before: always }", "<h1 ask></h1>"));
@@ -353,7 +342,7 @@ fn a_new_page_comes_from_the_old_and_the_new_property_and_is_not_inherited() {
 }
 
 #[test]
-fn a_height_counts_only_above_zero_and_is_not_inherited() {
+fn height_counts_only_above_zero_and_is_not_inherited() {
     let has_height = |css_text, markup| style_of(css_text, markup).has_height;
     let empty_line = "<div class=\"empty-line\" ask></div>";
     assert!(has_height(
@@ -380,7 +369,7 @@ fn a_height_counts_only_above_zero_and_is_not_inherited() {
 }
 
 #[test]
-fn all_inherit_takes_every_property_from_the_parent() {
+fn all_inherit_takes_every_property_from_parent() {
     let css_text = "section { page-break-before: always; font-style: italic } h2 { all: inherit }";
     let style = style_of(css_text, "<section><h2 ask></h2></section>");
     assert!(style.starts_new_page);
@@ -392,7 +381,7 @@ fn all_inherit_takes_every_property_from_the_parent() {
 }
 
 #[test]
-fn a_media_rule_holds_for_the_screen_and_not_for_print() {
+fn media_rule_holds_for_screen_and_not_for_print() {
     let holds = |media: &str| {
         is_italic(
             &format!("@media {media} {{ p {{ font-style: italic }} }}"),
@@ -413,7 +402,7 @@ fn a_media_rule_holds_for_the_screen_and_not_for_print() {
 }
 
 #[test]
-fn the_rules_after_a_media_rule_that_does_not_hold_are_read() {
+fn rules_after_media_rule_that_does_not_hold_are_read() {
     let css_text =
         "@media print { p { font-weight: bold } } @page { margin: 0 } p { font-style: italic }";
     let style = style_of(css_text, "<p ask></p>");
@@ -422,52 +411,41 @@ fn the_rules_after_a_media_rule_that_does_not_hold_are_read() {
 }
 
 #[test]
-fn a_width_of_a_media_rule_is_compared_with_the_screen() {
-    let hides_in = |screen, media: &str| {
-        !style_in(
-            screen,
+fn media_rule_width_is_compared_with_594_pixel_screen() {
+    let hides = |media: &str| {
+        !style_of(
             &format!("@media {media} {{ p {{ display: none }} }}"),
             "<p ask></p>",
         )
         .is_displayed
     };
-    assert!(hides_in(NARROW_SCREEN, "(max-width: 400px)"));
-    assert!(!hides_in(WIDE_SCREEN, "(max-width: 400px)"));
-    assert!(hides_in(WIDE_SCREEN, "screen and (min-width: 480px)"));
-    assert!(!hides_in(NARROW_SCREEN, "screen and (min-width: 480px)"));
-    assert!(hides_in(WIDE_SCREEN, "(min-width: 30em)"));
-    assert!(!hides_in(NARROW_SCREEN, "(min-width: 30em)"));
-    assert!(hides_in(
-        WIDE_SCREEN,
-        "(min-width: 400px) and (max-width: 768px)"
-    ));
-    assert!(!hides_in(WIDE_SCREEN, "(min-height: 10px)"));
+    assert!(hides("(max-width: 600px)"));
+    assert!(!hides("(max-width: 500px)"));
+    assert!(hides("screen and (min-width: 480px)"));
+    assert!(!hides("screen and (min-width: 600px)"));
+    assert!(hides("(width: 594px)"));
+    assert!(!hides("(width: 600px)"));
+    assert!(hides("(min-width: 400px) and (max-width: 768px)"));
+    assert!(!hides("(min-height: 10px)"));
 }
 
 #[test]
-fn a_width_in_em_of_a_media_rule_holds_the_same_at_two_text_sizes() {
-    let screen_of_33_characters = |text_size_in_pixels: f32| Screen {
-        width_in_pixels: text_size_in_pixels * 33.0,
-        text_size_in_pixels,
-    };
-    let hides_at = |text_size_in_pixels: f32, media: &str| {
-        !style_in(
-            screen_of_33_characters(text_size_in_pixels),
+fn em_in_media_rule_width_counts_18_pixels() {
+    let hides = |media: &str| {
+        !style_of(
             &format!("@media {media} {{ p {{ display: none }} }}"),
             "<p ask></p>",
         )
         .is_displayed
     };
-    for text_size_in_pixels in [10.0, 20.0, 40.0] {
-        assert!(hides_at(text_size_in_pixels, "(max-width: 40em)"));
-        assert!(hides_at(text_size_in_pixels, "(min-width: 30rem)"));
-        assert!(!hides_at(text_size_in_pixels, "(min-width: 40em)"));
-        assert!(!hides_at(text_size_in_pixels, "(max-width: 30em)"));
-    }
+    assert!(hides("(min-width: 33em)"));
+    assert!(hides("(max-width: 33rem)"));
+    assert!(!hides("(min-width: 34em)"));
+    assert!(!hides("(max-width: 32rem)"));
 }
 
 #[test]
-fn a_supports_rule_holds_only_for_a_property_of_the_short_list() {
+fn supports_rule_holds_only_for_property_on_short_list() {
     let holds = |condition: &str| {
         is_italic(
             &format!("@supports {condition} {{ p {{ font-style: italic }} }}"),
@@ -487,9 +465,9 @@ fn a_supports_rule_holds_only_for_a_property_of_the_short_list() {
 }
 
 #[test]
-fn an_import_brings_the_rules_of_another_stylesheet() {
+fn import_brings_rules_from_another_stylesheet() {
     let style_with = |css_text: &str| {
-        let mut styles = Styles::for_screen(WIDE_SCREEN);
+        let mut styles = Styles::default();
         styles.add_stylesheet(&sheet(css_text), &OneImport);
         style_through(
             &styles,
@@ -505,8 +483,8 @@ fn an_import_brings_the_rules_of_another_stylesheet() {
 }
 
 #[test]
-fn a_stylesheet_for_another_medium_gives_no_rule() {
-    let mut styles = Styles::for_screen(WIDE_SCREEN);
+fn stylesheet_for_another_medium_gives_no_rule() {
+    let mut styles = Styles::default();
     styles.add_stylesheet(
         &Stylesheet {
             media: "print".to_string(),

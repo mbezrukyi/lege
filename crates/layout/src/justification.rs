@@ -1,5 +1,5 @@
 use crate::Pixels;
-use crate::direction::{Direction, direction_of_word, order_from_the_left};
+use crate::direction::{Direction, order_from_left, word_direction};
 use crate::line_breaking::{BrokenLine, UnbrokenWord};
 use crate::pages::Word;
 
@@ -17,12 +17,12 @@ pub(crate) struct LineFrame {
     pub(crate) width: Pixels,
 }
 
-pub(crate) fn place_words(
+pub(crate) fn position_words(
     line: BrokenLine,
     frame: LineFrame,
     alignment: LineAlignment,
     space_width: Pixels,
-    direction_of_block: Direction,
+    block_direction: Direction,
 ) -> Vec<Word> {
     let gap_count = line.words.len().saturating_sub(1);
     let natural_width = line
@@ -33,17 +33,17 @@ pub(crate) fn place_words(
         });
     let spare_width = (frame.width - natural_width).max(Pixels::ZERO);
     let is_stretched =
-        alignment == LineAlignment::Justified && !line.is_last_of_block && gap_count > 0;
+        alignment == LineAlignment::Justified && !line.is_last_in_block && gap_count > 0;
     let gap_width = if is_stretched {
         space_width + spare_width / gap_count as f32
     } else {
         space_width
     };
-    let starts_at_the_right = direction_of_block == Direction::RightToLeft;
+    let starts_at_right = block_direction == Direction::RightToLeft;
     let mut pen = match alignment {
         LineAlignment::Centred => frame.left + spare_width / 2.0,
         LineAlignment::End => frame.left + spare_width,
-        LineAlignment::Justified | LineAlignment::Start if starts_at_the_right && !is_stretched => {
+        LineAlignment::Justified | LineAlignment::Start if starts_at_right && !is_stretched => {
             frame.left + spare_width
         }
         LineAlignment::Justified | LineAlignment::Start => frame.left,
@@ -51,11 +51,11 @@ pub(crate) fn place_words(
     let directions: Vec<Option<Direction>> = line
         .words
         .iter()
-        .map(|word| direction_of_word(&word.text()))
+        .map(|word| word_direction(&word.text()))
         .collect();
     let mut words: Vec<Option<UnbrokenWord>> = line.words.into_iter().map(Some).collect();
-    let mut placed = Vec::new();
-    for index in order_from_the_left(&directions, direction_of_block) {
+    let mut positioned = Vec::new();
+    for index in order_from_left(&directions, block_direction) {
         let Some(mut word) = words[index].take() else {
             continue;
         };
@@ -63,18 +63,18 @@ pub(crate) fn place_words(
             word.pieces.reverse();
         }
         for piece in word.pieces {
-            placed.push(Word {
+            positioned.push(Word {
                 left: pen,
                 width: piece.width,
                 text: piece.text,
                 style: piece.style,
-                characters_of_the_chapter: Some(piece.characters_of_the_chapter),
+                characters_in_chapter: Some(piece.characters_in_chapter),
             });
             pen += piece.width;
         }
         pen += gap_width;
     }
-    placed
+    positioned
 }
 
 #[cfg(test)]

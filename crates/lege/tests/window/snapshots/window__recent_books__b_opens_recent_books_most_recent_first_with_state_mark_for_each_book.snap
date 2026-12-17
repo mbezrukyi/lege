@@ -1,0 +1,9 @@
+---
+source: crates/lege/tests/window/recent_books.rs
+expression: window.words()
+---
+a page
+recent books
+> No Contents, not started
+  A Year at the Harbour, read to 25%
+  Three Chapters, finished

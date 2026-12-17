@@ -1,32 +1,32 @@
 use content::{
-    Alignment, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Column, Heading,
-    HeadingLevel, LanguageTag, List, ListItem, ListKind, Paragraph, Picture, PictureFile,
-    PictureHref, PictureSize, Span, Table, TableCell, TableRow,
+    Alignment, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading, HeadingLevel,
+    LanguageTag, List, ListItem, ListKind, Paragraph, Picture, PictureFile, PictureHref,
+    PictureSize, Span, Table, TableCell, TableRow,
 };
 
 use super::{
-    FirstParagraph, Flow, Geometry, Page, PageSettings, column_of_window, lay_out, lay_out_notice,
-    length_of, page_holding,
+    Column, Dimensions, FirstParagraph, Flow, Geometry, Line, Page, Word, lay_out, lay_out_notice,
+    page_holding, window_column,
 };
-use crate::{FixedWidthMeasurer, Pixels, Tone, Typeface};
+use crate::{CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, TextStyle, Tone, Typeface};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
     text_size: Pixels(10.0),
 };
-const SETTINGS: PageSettings = PageSettings {
+const DIMENSIONS: Dimensions = Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(200.0),
     line_spacing: 2.0,
-    vertical_margin_in_lines: 1.0,
+    vertical_margin: LineHeights(1.0),
 };
-const CHARACTERS_OF_THE_COLUMN: usize = 30;
-const TALL_WINDOW: PageSettings = PageSettings {
+const COLUMN_WIDTH: CharacterWidths = CharacterWidths(30);
+const TALL_WINDOW: Dimensions = Dimensions {
     window_height: Pixels(1000.0),
-    ..SETTINGS
+    ..DIMENSIONS
 };
 const SENTENCE: &str = "The gulls walked along the harbour wall as if they owned it.";
-const SENTENCE_OF_LONG_WORDS: &str =
+const SENTENCE_WITH_LONG_WORDS: &str =
     "Nobody remembered when the extraordinarily patient harbourmaster had disappeared.";
 
 fn plain(text: &str) -> Vec<Span> {
@@ -122,7 +122,7 @@ fn drawn(pages: &[Page]) -> String {
     text
 }
 
-fn drawn_with_the_place_of_each_word(blocks: Vec<Block>) -> String {
+fn drawn_with_word_positions(blocks: Vec<Block>) -> String {
     let pages = lay_out(&english(blocks), COLUMN, &TALL_WINDOW, &FixedWidthMeasurer);
     let mut text = String::new();
     for line in pages.iter().flat_map(|page| &page.lines) {
@@ -136,7 +136,7 @@ fn drawn_with_the_place_of_each_word(blocks: Vec<Block>) -> String {
     text
 }
 
-fn drawn_in_a_tall_window(blocks: Vec<Block>) -> String {
+fn drawn_in_tall_window(blocks: Vec<Block>) -> String {
     drawn(&lay_out(
         &english(blocks),
         COLUMN,
@@ -146,24 +146,24 @@ fn drawn_in_a_tall_window(blocks: Vec<Block>) -> String {
 }
 
 #[test]
-fn a_chapter_becomes_pages_of_whole_lines_in_a_centred_column() {
+fn chapter_becomes_pages_with_whole_lines_in_centred_column() {
     insta::assert_snapshot!(drawn(&lay_out(
         &chapter(),
         COLUMN,
-        &SETTINGS,
+        &DIMENSIONS,
         &FixedWidthMeasurer
     )));
 }
 
 #[test]
-fn no_line_is_cut_by_the_vertical_margin() {
-    let margin = COLUMN.text_size.0 * SETTINGS.line_spacing * SETTINGS.vertical_margin_in_lines;
-    for page in lay_out(&chapter(), COLUMN, &SETTINGS, &FixedWidthMeasurer) {
+fn no_line_is_cut_by_vertical_margin() {
+    let margin = (COLUMN.text_size * DIMENSIONS.line_spacing * DIMENSIONS.vertical_margin).0;
+    for page in lay_out(&chapter(), COLUMN, &DIMENSIONS, &FixedWidthMeasurer) {
         for line in &page.lines {
             assert!(line.top.0 >= margin, "a line starts at {}", line.top.0);
             let bottom = (line.top + line.height).0;
             assert!(
-                bottom <= SETTINGS.window_height.0 - margin,
+                bottom <= DIMENSIONS.window_height.0 - margin,
                 "a line ends at {bottom}"
             );
         }
@@ -171,26 +171,26 @@ fn no_line_is_cut_by_the_vertical_margin() {
 }
 
 #[test]
-fn every_paragraph_is_justified_with_an_indent_and_no_gap_before_it() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn every_paragraph_is_justified_with_indent_and_no_gap_before_it() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph(SENTENCE),
         paragraph(SENTENCE),
     ]));
 }
 
 #[test]
-fn a_paragraph_is_hyphenated_in_the_language_of_the_chapter() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![paragraph(
-        SENTENCE_OF_LONG_WORDS
+fn paragraph_is_hyphenated_in_chapter_language() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![paragraph(
+        SENTENCE_WITH_LONG_WORDS
     )]));
 }
 
 #[test]
-fn a_chapter_with_no_language_is_justified_without_hyphens() {
+fn chapter_with_no_language_is_justified_without_hyphens() {
     let chapter = Chapter {
         anchors: Vec::new(),
         language: None,
-        blocks: vec![paragraph(SENTENCE_OF_LONG_WORDS)],
+        blocks: vec![paragraph(SENTENCE_WITH_LONG_WORDS)],
     };
     insta::assert_snapshot!(drawn(&lay_out(
         &chapter,
@@ -201,8 +201,8 @@ fn a_chapter_with_no_language_is_justified_without_hyphens() {
 }
 
 #[test]
-fn a_heading_has_a_gap_around_it_and_is_not_justified() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn heading_has_gap_around_it_and_is_not_justified() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph(SENTENCE),
         heading("The Harbour and the Old Wall"),
         paragraph(SENTENCE),
@@ -210,8 +210,8 @@ fn a_heading_has_a_gap_around_it_and_is_not_justified() {
 }
 
 #[test]
-fn a_block_quote_is_narrower_on_both_sides_with_a_gap_around_it() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn block_quote_is_narrower_on_both_sides_with_gap_around_it() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph(SENTENCE),
         Block::BlockQuote(BlockQuote {
             blocks: vec![paragraph(SENTENCE), paragraph(SENTENCE)],
@@ -221,8 +221,8 @@ fn a_block_quote_is_narrower_on_both_sides_with_a_gap_around_it() {
 }
 
 #[test]
-fn a_list_has_a_marker_for_each_item_and_a_gap_around_it() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn list_has_marker_for_each_item_and_gap_around_it() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph(SENTENCE),
         list(
             ListKind::Bulleted,
@@ -246,8 +246,8 @@ fn a_list_has_a_marker_for_each_item_and_a_gap_around_it() {
 }
 
 #[test]
-fn centred_and_end_aligned_lines_keep_their_place_in_the_column() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn centred_and_end_aligned_lines_keep_position_in_column() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph(SENTENCE),
         aligned("* * *", Alignment::Centred),
         aligned(
@@ -260,7 +260,7 @@ fn centred_and_end_aligned_lines_keep_their_place_in_the_column() {
 }
 
 #[test]
-fn the_page_of_a_place_counts_the_characters_inside_quotes_and_lists() {
+fn line_starts_count_characters_inside_quotes_and_lists() {
     let pages = lay_out(
         &english(vec![
             Block::BlockQuote(BlockQuote {
@@ -278,18 +278,18 @@ fn the_page_of_a_place_counts_the_characters_inside_quotes_and_lists() {
 }
 
 #[test]
-fn a_narrow_window_shrinks_the_column() {
-    let settings = PageSettings {
+fn narrow_window_shrinks_column() {
+    let dimensions = Dimensions {
         window_width: Pixels(120.0),
-        ..SETTINGS
+        ..DIMENSIONS
     };
-    let column = column_of_window(
-        settings.window_width,
+    let column = window_column(
+        dimensions.window_width,
         COLUMN.text_size,
-        CHARACTERS_OF_THE_COLUMN,
+        COLUMN_WIDTH,
         &FixedWidthMeasurer,
     );
-    let pages = lay_out(&chapter(), column, &settings, &FixedWidthMeasurer);
+    let pages = lay_out(&chapter(), column, &dimensions, &FixedWidthMeasurer);
     let rightmost = pages
         .iter()
         .flat_map(|page| &page.lines)
@@ -300,18 +300,18 @@ fn a_narrow_window_shrinks_the_column() {
 }
 
 #[test]
-fn a_chapter_with_nothing_to_show_has_no_pages() {
-    let chapters_with_nothing_to_show = [
+fn empty_chapter_has_no_pages() {
+    let empty_chapters = [
         Vec::new(),
         vec![Block::HorizontalRule],
         vec![Block::BlankLine, Block::PageBreak, Block::BlankLine],
         vec![missing_picture(None)],
     ];
-    for blocks in chapters_with_nothing_to_show {
+    for blocks in empty_chapters {
         let pages = lay_out(
             &english(blocks.clone()),
             COLUMN,
-            &SETTINGS,
+            &DIMENSIONS,
             &FixedWidthMeasurer,
         );
         assert_eq!(pages, Vec::<Page>::new(), "{blocks:?}");
@@ -319,8 +319,8 @@ fn a_chapter_with_nothing_to_show_has_no_pages() {
 }
 
 #[test]
-fn the_page_of_a_place_is_the_last_one_that_starts_before_it() {
-    let pages = lay_out(&chapter(), COLUMN, &SETTINGS, &FixedWidthMeasurer);
+fn page_holding_place_is_last_one_that_starts_before_it() {
+    let pages = lay_out(&chapter(), COLUMN, &DIMENSIONS, &FixedWidthMeasurer);
     assert!(pages.len() >= 3);
     assert_eq!(page_holding(&pages, CharacterCount(0)), 0);
     assert_eq!(page_holding(&pages, pages[1].start), 1);
@@ -368,7 +368,7 @@ fn picture(width: u32, height: u32) -> Block {
 }
 
 #[test]
-fn a_picture_carries_its_description_for_the_window_that_cannot_show_it() {
+fn picture_carries_description_for_window_that_cannot_show_it() {
     let pages = lay_out(
         &english(vec![picture(60, 50)]),
         COLUMN,
@@ -400,8 +400,8 @@ fn missing_picture(description: Option<&str>) -> Block {
 const HEBREW_SENTENCE: &str = "\u{5d4}\u{5e9}\u{5d7}\u{5e4}\u{5d9}\u{5dd} \u{5d4}\u{5dc}\u{5db}\u{5d5} \u{5dc}\u{5d0}\u{5d5}\u{5e8}\u{5da} \u{5d7}\u{5d5}\u{5de}\u{5ea} \u{5d4}\u{5e0}\u{5de}\u{5dc} Harbour Wall \u{5db}\u{5d0}\u{5d9}\u{5dc}\u{5d5} \u{5d4}\u{5d9}\u{5d0} \u{5e9}\u{5dc}\u{5d4}\u{5dd}.";
 
 #[test]
-fn a_code_block_keeps_its_line_breaks_and_wraps_a_long_line() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn code_block_keeps_line_breaks_and_wraps_long_line() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph(SENTENCE),
         code("fn main() {\n    let keeper = Keeper::of(lighthouse);\n\n    keeper.light();\n}"),
         paragraph(SENTENCE),
@@ -409,7 +409,7 @@ fn a_code_block_keeps_its_line_breaks_and_wraps_a_long_line() {
 }
 
 #[test]
-fn code_is_set_in_the_code_font_a_little_smaller_than_the_text() {
+fn code_is_in_code_font_slightly_smaller_than_text() {
     let pages = lay_out(
         &english(vec![code("let lamp = 1;")]),
         COLUMN,
@@ -423,8 +423,8 @@ fn code_is_set_in_the_code_font_a_little_smaller_than_the_text() {
 }
 
 #[test]
-fn a_table_that_fits_keeps_its_columns_side_by_side() {
-    insta::assert_snapshot!(drawn_with_the_place_of_each_word(vec![
+fn table_that_fits_keeps_columns_side_by_side() {
+    insta::assert_snapshot!(drawn_with_word_positions(vec![
         paragraph("Before."),
         table(&[
             &["Ship", "Day"],
@@ -436,8 +436,8 @@ fn a_table_that_fits_keeps_its_columns_side_by_side() {
 }
 
 #[test]
-fn a_wide_table_fits_the_column_and_wraps_the_text_of_its_cells() {
-    insta::assert_snapshot!(drawn_with_the_place_of_each_word(vec![table(&[
+fn wide_table_fits_column_and_wraps_cell_text() {
+    insta::assert_snapshot!(drawn_with_word_positions(vec![table(&[
         &["Ship", "What the keeper wrote about it"],
         &["Arrow", SENTENCE],
         &["Gull"],
@@ -445,8 +445,8 @@ fn a_wide_table_fits_the_column_and_wraps_the_text_of_its_cells() {
 }
 
 #[test]
-fn a_picture_shows_at_its_own_size_in_the_middle_of_the_column() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn picture_shows_at_its_own_size_in_column_middle() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph(SENTENCE),
         picture(60, 50),
         paragraph(SENTENCE),
@@ -454,22 +454,22 @@ fn a_picture_shows_at_its_own_size_in_the_middle_of_the_column() {
 }
 
 #[test]
-fn a_picture_wider_than_the_column_is_shrunk_to_it() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![picture(600, 300)]));
+fn picture_wider_than_column_is_shrunk_to_it() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![picture(600, 300)]));
 }
 
 #[test]
-fn a_picture_taller_than_the_page_is_shrunk_to_it() {
+fn picture_taller_than_page_is_shrunk_to_it() {
     insta::assert_snapshot!(drawn(&lay_out(
         &english(vec![picture(100, 640)]),
         COLUMN,
-        &SETTINGS,
+        &DIMENSIONS,
         &FixedWidthMeasurer
     )));
 }
 
 #[test]
-fn a_picture_that_does_not_fit_in_the_rest_of_the_page_moves_to_the_next_one() {
+fn picture_that_does_not_fit_below_text_moves_to_next_page() {
     insta::assert_snapshot!(drawn(&lay_out(
         &english(vec![
             paragraph(SENTENCE),
@@ -477,17 +477,17 @@ fn a_picture_that_does_not_fit_in_the_rest_of_the_page_moves_to_the_next_one() {
             paragraph(SENTENCE)
         ]),
         COLUMN,
-        &SETTINGS,
+        &DIMENSIONS,
         &FixedWidthMeasurer
     )));
 }
 
 #[test]
-fn a_page_of_only_a_picture_has_a_place_of_its_own() {
+fn page_with_only_picture_has_its_own_place() {
     let pages = lay_out(
         &english(vec![paragraph("abc"), picture(60, 150), paragraph("def")]),
         COLUMN,
-        &SETTINGS,
+        &DIMENSIONS,
         &FixedWidthMeasurer,
     );
     let starts: Vec<usize> = pages.iter().map(|page| page.start.0).collect();
@@ -495,7 +495,7 @@ fn a_page_of_only_a_picture_has_a_place_of_its_own() {
 }
 
 #[test]
-fn a_missing_picture_shows_its_description_as_a_grey_centred_line() {
+fn missing_picture_shows_description_as_grey_centred_line() {
     let pages = lay_out(
         &english(vec![
             paragraph(SENTENCE),
@@ -511,19 +511,19 @@ fn a_missing_picture_shows_its_description_as_a_grey_centred_line() {
 }
 
 #[test]
-fn a_missing_picture_with_no_description_leaves_no_trace() {
+fn missing_picture_with_no_description_leaves_no_trace() {
     assert_eq!(
-        drawn_in_a_tall_window(vec![
+        drawn_in_tall_window(vec![
             paragraph(SENTENCE),
             missing_picture(None),
             paragraph(SENTENCE)
         ]),
-        drawn_in_a_tall_window(vec![paragraph(SENTENCE), paragraph(SENTENCE)])
+        drawn_in_tall_window(vec![paragraph(SENTENCE), paragraph(SENTENCE)])
     );
 }
 
 #[test]
-fn a_notice_is_one_page_with_one_grey_line_in_its_middle() {
+fn notice_is_one_page_with_one_grey_line_in_middle() {
     let pages = lay_out_notice(
         "this chapter cannot be read",
         COLUMN,
@@ -542,15 +542,13 @@ fn a_notice_is_one_page_with_one_grey_line_in_its_middle() {
 }
 
 #[test]
-fn a_paragraph_from_right_to_left_starts_at_the_right_with_its_indent_there() {
-    insta::assert_snapshot!(drawn_with_the_place_of_each_word(vec![paragraph(
-        HEBREW_SENTENCE
-    )]));
+fn paragraph_from_right_to_left_starts_at_right_with_indent_there() {
+    insta::assert_snapshot!(drawn_with_word_positions(vec![paragraph(HEBREW_SENTENCE)]));
 }
 
 #[test]
-fn a_page_break_starts_a_new_page() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn page_break_starts_new_page() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph(SENTENCE),
         Block::PageBreak,
         heading("Part Two"),
@@ -559,8 +557,8 @@ fn a_page_break_starts_a_new_page() {
 }
 
 #[test]
-fn several_blank_lines_in_a_row_are_one_row() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn consecutive_blank_lines_are_one_row() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph("All men are mortal."),
         Block::BlankLine,
         Block::BlankLine,
@@ -571,7 +569,7 @@ fn several_blank_lines_in_a_row_are_one_row() {
 }
 
 #[test]
-fn a_blank_line_beside_a_heading_a_block_quote_or_a_list_adds_nothing() {
+fn blank_line_beside_heading_block_quote_or_list_adds_nothing() {
     let blocks_with = |blank_lines: usize| {
         let blank = || vec![Block::BlankLine; blank_lines];
         let mut blocks = vec![paragraph("Before the heading.")];
@@ -587,14 +585,14 @@ fn a_blank_line_beside_a_heading_a_block_quote_or_a_list_adds_nothing() {
         blocks.push(paragraph("After the list."));
         blocks
     };
-    let with_blank_lines = drawn_in_a_tall_window(blocks_with(1));
-    assert_eq!(with_blank_lines, drawn_in_a_tall_window(blocks_with(0)));
+    let with_blank_lines = drawn_in_tall_window(blocks_with(1));
+    assert_eq!(with_blank_lines, drawn_in_tall_window(blocks_with(0)));
     insta::assert_snapshot!(with_blank_lines);
 }
 
 #[test]
-fn no_blank_line_shows_at_the_start_of_a_chapter() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn no_blank_line_shows_at_chapter_start() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         Block::BlankLine,
         Block::BlockQuote(BlockQuote {
             blocks: vec![Block::BlankLine, paragraph("Quoted first.")],
@@ -604,9 +602,9 @@ fn no_blank_line_shows_at_the_start_of_a_chapter() {
 }
 
 #[test]
-fn no_blank_line_shows_at_the_top_of_a_page() {
-    let rows_on_a_page = Geometry::new(COLUMN, &SETTINGS).rows_on_a_page;
-    let mut blocks: Vec<Block> = (0..rows_on_a_page)
+fn no_blank_line_shows_at_page_top() {
+    let rows_on_page = Geometry::new(COLUMN, &DIMENSIONS).rows_on_page;
+    let mut blocks: Vec<Block> = (0..rows_on_page)
         .map(|_| paragraph("A full row."))
         .collect();
     blocks.push(Block::BlankLine);
@@ -616,16 +614,16 @@ fn no_blank_line_shows_at_the_top_of_a_page() {
     insta::assert_snapshot!(drawn(&lay_out(
         &english(blocks),
         COLUMN,
-        &SETTINGS,
+        &DIMENSIONS,
         &FixedWidthMeasurer
     )));
 }
 
 #[test]
-fn a_blank_line_first_in_a_list_item_leaves_the_paragraph_beside_the_marker() {
-    let left_of_first_word = |blocks_of_item: Vec<Block>| {
+fn blank_line_first_in_list_item_leaves_paragraph_beside_marker() {
+    let first_word_left = |item_blocks: Vec<Block>| {
         lay_out(
-            &english(vec![list(ListKind::Bulleted, vec![blocks_of_item])]),
+            &english(vec![list(ListKind::Bulleted, vec![item_blocks])]),
             COLUMN,
             &TALL_WINDOW,
             &FixedWidthMeasurer,
@@ -635,14 +633,14 @@ fn a_blank_line_first_in_a_list_item_leaves_the_paragraph_beside_the_marker() {
             .left
     };
     assert_eq!(
-        left_of_first_word(vec![Block::BlankLine, paragraph("Rope")]),
-        left_of_first_word(vec![paragraph("Rope")])
+        first_word_left(vec![Block::BlankLine, paragraph("Rope")]),
+        first_word_left(vec![paragraph("Rope")])
     );
 }
 
 #[test]
-fn a_horizontal_rule_between_two_paragraphs_is_one_row_with_a_centred_line() {
-    insta::assert_snapshot!(drawn_in_a_tall_window(vec![
+fn horizontal_rule_between_two_paragraphs_is_one_row_with_centred_line() {
+    insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph("The first scene ends."),
         Block::HorizontalRule,
         paragraph("The second scene begins."),
@@ -657,7 +655,7 @@ fn a_horizontal_rule_between_two_paragraphs_is_one_row_with_a_centred_line() {
 }
 
 #[test]
-fn a_horizontal_rule_beside_a_heading_shows_nothing() {
+fn horizontal_rule_beside_heading_shows_nothing() {
     let blocks_with = |horizontal_rules: usize| {
         let rule = || vec![Block::HorizontalRule; horizontal_rules];
         let mut blocks = vec![paragraph("Before the heading.")];
@@ -667,17 +665,14 @@ fn a_horizontal_rule_beside_a_heading_shows_nothing() {
         blocks.push(paragraph("After the heading."));
         blocks
     };
-    let with_horizontal_rules = drawn_in_a_tall_window(blocks_with(1));
-    assert_eq!(
-        with_horizontal_rules,
-        drawn_in_a_tall_window(blocks_with(0))
-    );
+    let with_horizontal_rules = drawn_in_tall_window(blocks_with(1));
+    assert_eq!(with_horizontal_rules, drawn_in_tall_window(blocks_with(0)));
     assert!(!with_horizontal_rules.contains("horizontal rule"));
 }
 
 #[test]
-fn a_horizontal_rule_with_a_blank_line_between_it_and_a_heading_shows_nothing() {
-    let drawn = drawn_in_a_tall_window(vec![
+fn horizontal_rule_with_blank_line_between_it_and_heading_shows_nothing() {
+    let drawn = drawn_in_tall_window(vec![
         paragraph("Before the heading."),
         Block::HorizontalRule,
         Block::BlankLine,
@@ -688,7 +683,7 @@ fn a_horizontal_rule_with_a_blank_line_between_it_and_a_heading_shows_nothing() 
     ]);
     assert_eq!(
         drawn,
-        drawn_in_a_tall_window(vec![
+        drawn_in_tall_window(vec![
             paragraph("Before the heading."),
             heading("Gulls"),
             paragraph("After the heading."),
@@ -697,7 +692,7 @@ fn a_horizontal_rule_with_a_blank_line_between_it_and_a_heading_shows_nothing() 
 }
 
 #[test]
-fn a_horizontal_rule_at_the_start_or_the_end_of_a_chapter_or_beside_a_page_break_shows_nothing() {
+fn horizontal_rule_at_chapter_start_or_end_or_beside_page_break_shows_nothing() {
     let pages = lay_out(
         &english(vec![
             Block::HorizontalRule,
@@ -729,37 +724,37 @@ fn a_horizontal_rule_at_the_start_or_the_end_of_a_chapter_or_beside_a_page_break
 }
 
 #[test]
-fn a_horizontal_rule_shows_as_the_last_row_of_a_page_and_as_the_first() {
-    let rows_on_a_page = Geometry::new(COLUMN, &SETTINGS).rows_on_a_page;
+fn horizontal_rule_shows_as_last_row_on_page_and_as_first() {
+    let rows_on_page = Geometry::new(COLUMN, &DIMENSIONS).rows_on_page;
     let full_rows = |count: usize| (0..count).map(|_| paragraph("A full row."));
-    let mut blocks: Vec<Block> = full_rows(rows_on_a_page - 1).collect();
+    let mut blocks: Vec<Block> = full_rows(rows_on_page - 1).collect();
     blocks.push(Block::HorizontalRule);
-    blocks.extend(full_rows(rows_on_a_page));
+    blocks.extend(full_rows(rows_on_page));
     blocks.push(Block::HorizontalRule);
     blocks.push(paragraph("Under the horizontal rule."));
     insta::assert_snapshot!(drawn(&lay_out(
         &english(blocks),
         COLUMN,
-        &SETTINGS,
+        &DIMENSIONS,
         &FixedWidthMeasurer
     )));
 }
 
 #[test]
-fn a_horizontal_rule_takes_in_the_blank_lines_and_the_horizontal_rules_beside_it() {
-    let alone = drawn_in_a_tall_window(vec![
+fn horizontal_rule_takes_in_blank_lines_and_horizontal_rules_beside_it() {
+    let alone = drawn_in_tall_window(vec![
         paragraph("The first scene ends."),
         Block::HorizontalRule,
         paragraph("The second scene begins."),
     ]);
-    let beside_blank_lines = drawn_in_a_tall_window(vec![
+    let beside_blank_lines = drawn_in_tall_window(vec![
         paragraph("The first scene ends."),
         Block::BlankLine,
         Block::HorizontalRule,
         Block::BlankLine,
         paragraph("The second scene begins."),
     ]);
-    let two_in_a_row = drawn_in_a_tall_window(vec![
+    let two_horizontal_rules = drawn_in_tall_window(vec![
         paragraph("The first scene ends."),
         Block::HorizontalRule,
         Block::BlankLine,
@@ -767,18 +762,18 @@ fn a_horizontal_rule_takes_in_the_blank_lines_and_the_horizontal_rules_beside_it
         paragraph("The second scene begins."),
     ]);
     assert_eq!(beside_blank_lines, alone);
-    assert_eq!(two_in_a_row, alone);
+    assert_eq!(two_horizontal_rules, alone);
     assert_eq!(alone.matches("horizontal rule").count(), 1);
 }
 
 #[test]
-fn a_horizontal_rule_holds_no_characters() {
+fn horizontal_rule_holds_no_characters() {
     let chapter = english(vec![
         paragraph("One."),
         Block::HorizontalRule,
         paragraph("Two."),
     ]);
-    assert_eq!(length_of(&chapter), CharacterCount(8));
+    assert_eq!(chapter.length(), CharacterCount(8));
     let pages = lay_out(&chapter, COLUMN, &TALL_WINDOW, &FixedWidthMeasurer);
     assert_eq!(pages[0].lines[1].start, CharacterCount(4));
 }
@@ -823,12 +818,12 @@ fn page_breaks_leave_no_empty_page() {
 }
 
 #[test]
-fn the_length_of_a_chapter_is_the_count_that_the_pages_are_laid_out_by() {
+fn chapter_length_is_count_that_pages_are_laid_out_by() {
     let chapter = english(vec![
         heading("The Harbour"),
         paragraph(SENTENCE),
         Block::BlockQuote(BlockQuote {
-            blocks: vec![paragraph(SENTENCE_OF_LONG_WORDS)],
+            blocks: vec![paragraph(SENTENCE_WITH_LONG_WORDS)],
         }),
         list(
             ListKind::Numbered,
@@ -846,25 +841,15 @@ fn the_length_of_a_chapter_is_the_count_that_the_pages_are_laid_out_by() {
         Block::PageBreak,
         paragraph(SENTENCE),
     ]);
-    let geometry = Geometry::new(COLUMN, &SETTINGS);
-    let mut flow = Flow::new(&SETTINGS, &geometry, &FixedWidthMeasurer, None);
+    let geometry = Geometry::new(COLUMN, &DIMENSIONS);
+    let mut flow = Flow::new(&DIMENSIONS, &geometry, &FixedWidthMeasurer, None);
     flow.add_blocks(&chapter.blocks, geometry.column(), FirstParagraph::Indented);
-    assert_eq!(length_of(&chapter), flow.characters);
-    assert!(length_of(&chapter) > CharacterCount(SENTENCE.len() * 2));
+    assert_eq!(chapter.length(), flow.characters);
+    assert!(chapter.length() > CharacterCount(SENTENCE.len() * 2));
 }
 
 #[test]
-fn a_chapter_with_nothing_to_read_has_no_length() {
-    let chapter = english(vec![
-        missing_picture(None),
-        Block::BlankLine,
-        Block::PageBreak,
-    ]);
-    assert_eq!(length_of(&chapter), CharacterCount(0));
-}
-
-#[test]
-fn only_the_first_line_of_a_block_starts_it() {
+fn only_first_line_in_block_starts_it() {
     let pages = lay_out(
         &english(vec![
             heading("Gulls"),
@@ -875,15 +860,88 @@ fn only_the_first_line_of_a_block_starts_it() {
         &TALL_WINDOW,
         &FixedWidthMeasurer,
     );
-    let first_words_of_the_blocks: Vec<&str> = pages[0]
+    let first_words: Vec<&str> = pages[0]
         .lines
         .iter()
-        .filter(|line| line.starts_a_block)
+        .filter(|line| line.starts_block)
         .map(|line| line.words[0].text.as_str())
         .collect();
+    assert_eq!(first_words, ["Gulls", "The", "let tide = high;"]);
+    assert!(pages[0].lines.len() > first_words.len());
+}
+
+fn word(left: f32, text: &str, first_character: usize) -> Word {
+    Word {
+        left: Pixels(left),
+        width: Pixels(text.chars().count() as f32 * 5.0),
+        text: text.to_string(),
+        style: TextStyle::reading(Pixels(10.0)),
+        characters_in_chapter: Some(
+            CharacterCount(first_character)..CharacterCount(first_character + text.chars().count()),
+        ),
+    }
+}
+
+fn page_with_two_lines() -> Page {
+    Page {
+        lines: vec![
+            Line {
+                top: Pixels(20.0),
+                height: Pixels(20.0),
+                start: CharacterCount(0),
+                starts_block: true,
+                highlight_height: Pixels(20.0),
+                words: vec![word(100.0, "The", 0), word(120.0, "gulls", 4)],
+            },
+            Line {
+                top: Pixels(40.0),
+                height: Pixels(20.0),
+                start: CharacterCount(10),
+                starts_block: false,
+                highlight_height: Pixels(20.0),
+                words: vec![word(100.0, "walked", 10)],
+            },
+        ],
+        ..Page::default()
+    }
+}
+
+#[test]
+fn word_at_point_holds_that_point() {
+    let page = page_with_two_lines();
+    let found = page.word_at(Pixels(130.0), Pixels(30.0)).unwrap();
+    assert_eq!(found.text, "gulls");
+    assert_eq!(page.word_at(Pixels(117.0), Pixels(30.0)), None);
+    assert_eq!(page.word_at(Pixels(130.0), Pixels(90.0)), None);
+}
+
+#[test]
+fn nearest_word_is_found_for_point_off_text() {
+    let page = page_with_two_lines();
+    let below_text = page.word_nearest_to(Pixels(400.0), Pixels(300.0)).unwrap();
+    assert_eq!(below_text.text, "walked");
+    let above_text = page.word_nearest_to(Pixels(0.0), Pixels(0.0)).unwrap();
+    assert_eq!(above_text.text, "The");
     assert_eq!(
-        first_words_of_the_blocks,
-        ["Gulls", "The", "let tide = high;"]
+        Page::default().word_nearest_to(Pixels(0.0), Pixels(0.0)),
+        None
     );
-    assert!(pages[0].lines.len() > first_words_of_the_blocks.len());
+}
+
+#[test]
+fn character_at_point_is_measured_inside_word() {
+    let gulls = word(120.0, "gulls", 4);
+    let at = |left: f32| gulls.character_at(Pixels(left), &FixedWidthMeasurer);
+    assert_eq!(at(121.0), Some(CharacterCount(4)));
+    assert_eq!(at(131.0), Some(CharacterCount(6)));
+    assert_eq!(at(0.0), Some(CharacterCount(4)));
+    assert_eq!(at(900.0), Some(CharacterCount(8)));
+}
+
+#[test]
+fn added_hyphen_is_no_chapter_character() {
+    let mut first_half = word(100.0, "be-", 20);
+    first_half.characters_in_chapter = Some(CharacterCount(20)..CharacterCount(22));
+    let at_hyphen = first_half.character_at(Pixels(112.0), &FixedWidthMeasurer);
+    assert_eq!(at_hyphen, Some(CharacterCount(21)));
 }

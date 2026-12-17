@@ -647,6 +647,7 @@ dependencies = [
  "css",
  "imagesize",
  "insta",
+ "percent-encoding",
  "quick-xml 0.42.0",
  "rbook",
  "zip",
@@ -978,6 +979,9 @@ dependencies = [
 [[package]]
 name = "content"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "convert_case"
@@ -1208,6 +1212,9 @@ dependencies = [
 [[package]]
 name = "css"
 version = "0.1.0"
+dependencies = [
+ "content",
+]
 
 [[package]]
 name = "ctor"
@@ -3016,13 +3023,14 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 name = "lege"
 version = "0.1.0"
 dependencies = [
- "async-channel",
+ "book",
  "content",
  "gpui",
  "gpui_platform",
  "gpui_renderer_wgpu",
  "image",
  "insta",
+ "laid_out_book",
  "layout",
  "session",
  "zip",

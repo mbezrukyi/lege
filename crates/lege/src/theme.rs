@@ -1,6 +1,7 @@
 use gpui::{Hsla, Rgba};
 use layout::Tone;
-use session::{Colour, Settings, Theme};
+use session::Theme;
+use session::config::{Colour, Settings};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Colours {
@@ -14,20 +15,20 @@ pub(crate) struct Colours {
     pub(crate) other_matches: Rgba,
     pub(crate) error: Rgba,
     pub(crate) book_icon: Rgba,
-    pub(crate) share_of_ground_over_a_picture: f32,
+    pub(crate) picture_ground_share: f32,
 }
 
-const DARK_SHARE_OF_GROUND_OVER_A_PICTURE: f32 = 0.3;
-const LIGHT_SHARE_OF_GROUND_OVER_A_PICTURE: f32 = 0.0;
-const SHARE_OF_GROUND_OVER_THE_PAGE_UNDER_A_BOX: f32 = 0.6;
-const MOST_OF_A_PART_OF_A_COLOUR: f32 = 255.0;
+const DARK_PICTURE_GROUND_SHARE: f32 = 0.3;
+const LIGHT_PICTURE_GROUND_SHARE: f32 = 0.0;
+const COVERED_PAGE_GROUND_SHARE: f32 = 0.6;
+const LARGEST_CHANNEL: f32 = 255.0;
 const OPAQUE: f32 = 1.0;
 
 fn rgba_of(colour: Colour) -> Rgba {
     Rgba {
-        r: f32::from(colour.red) / MOST_OF_A_PART_OF_A_COLOUR,
-        g: f32::from(colour.green) / MOST_OF_A_PART_OF_A_COLOUR,
-        b: f32::from(colour.blue) / MOST_OF_A_PART_OF_A_COLOUR,
+        r: f32::from(colour.red) / LARGEST_CHANNEL,
+        g: f32::from(colour.green) / LARGEST_CHANNEL,
+        b: f32::from(colour.blue) / LARGEST_CHANNEL,
         a: OPAQUE,
     }
 }
@@ -46,25 +47,25 @@ impl Colours {
             other_matches: rgba_of(colours.other_matches),
             error: rgba_of(colours.error),
             book_icon: rgba_of(colours.book_icon),
-            share_of_ground_over_a_picture: match theme {
-                Theme::Dark => DARK_SHARE_OF_GROUND_OVER_A_PICTURE,
-                Theme::Light => LIGHT_SHARE_OF_GROUND_OVER_A_PICTURE,
+            picture_ground_share: match theme {
+                Theme::Dark => DARK_PICTURE_GROUND_SHARE,
+                Theme::Light => LIGHT_PICTURE_GROUND_SHARE,
             },
         }
     }
 
-    pub(crate) fn color_of(&self, tone: Tone) -> Hsla {
+    pub(crate) fn colour_of(&self, tone: Tone) -> Hsla {
         Hsla::from(match tone {
             Tone::Text => self.text,
             Tone::Grey => self.grey_text,
         })
     }
 
-    pub(crate) fn dimming_of_the_page_under_a_box(&self) -> Hsla {
-        Hsla::from(self.ground).opacity(SHARE_OF_GROUND_OVER_THE_PAGE_UNDER_A_BOX)
+    pub(crate) fn page_dimming(&self) -> Hsla {
+        Hsla::from(self.ground).opacity(COVERED_PAGE_GROUND_SHARE)
     }
 
-    pub(crate) fn dimming_of_a_picture(&self) -> Hsla {
-        Hsla::from(self.ground).opacity(self.share_of_ground_over_a_picture)
+    pub(crate) fn picture_dimming(&self) -> Hsla {
+        Hsla::from(self.ground).opacity(self.picture_ground_share)
     }
 }

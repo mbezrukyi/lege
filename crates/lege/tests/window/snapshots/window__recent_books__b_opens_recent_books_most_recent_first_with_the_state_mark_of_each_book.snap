@@ -1,9 +1,0 @@
----
-source: crates/lege/tests/window/recent_books.rs
-expression: reader.words_of_the_window()
----
-a page
-recent books
-> No Contents, not started
-  A Year at the Harbour, read to 25%
-  Three Chapters, finished

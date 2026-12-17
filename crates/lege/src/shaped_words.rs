@@ -2,38 +2,20 @@ use std::collections::HashMap;
 use std::mem::size_of;
 use std::sync::Arc;
 
-use gpui::{LineLayout, ShapedGlyph, ShapedRun, SharedString};
+use gpui::{LineLayout, ShapedGlyph, ShapedRun};
 use layout::TextStyle;
 
+use crate::bytes::Bytes;
 use crate::fonts::Fonts;
-use crate::gpui_measurer::font_family_of;
+use crate::gpui_measurer::WordLook;
 
-const LARGEST_SIZE_IN_BYTES: usize = 10 * 1024 * 1024;
-const BYTES_OF_AN_ENTRY_BESIDE_ITS_WORD: usize = 64;
+const LARGEST_SIZE: Bytes = Bytes(10 * 1024 * 1024);
+const ENTRY_SIZE_BESIDE_WORD: Bytes = Bytes(64);
 
 #[derive(Default)]
 pub(crate) struct ShapedWords {
-    words_of_each_look: HashMap<LookOfAWord, HashMap<Box<str>, Arc<LineLayout>>>,
-    size_in_bytes: usize,
-}
-
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct LookOfAWord {
-    font_family: SharedString,
-    bits_of_the_size: u32,
-    is_italic: bool,
-    is_bold: bool,
-}
-
-impl LookOfAWord {
-    fn of(style: TextStyle, fonts: &Fonts) -> LookOfAWord {
-        LookOfAWord {
-            font_family: font_family_of(style, &fonts.of_the_page).clone(),
-            bits_of_the_size: style.size.0.to_bits(),
-            is_italic: style.is_italic,
-            is_bold: style.is_bold,
-        }
-    }
+    looks: HashMap<WordLook, HashMap<Box<str>, Arc<LineLayout>>>,
+    size: Bytes,
 }
 
 impl ShapedWords {
@@ -44,21 +26,17 @@ impl ShapedWords {
         fonts: &Fonts,
         shape: impl FnOnce() -> Arc<LineLayout>,
     ) -> Arc<LineLayout> {
-        let look = LookOfAWord::of(style, fonts);
-        if let Some(shaped) = self
-            .words_of_each_look
-            .get(&look)
-            .and_then(|words| words.get(word))
-        {
+        let look = WordLook::of(style, &fonts.page);
+        if let Some(shaped) = self.looks.get(&look).and_then(|words| words.get(word)) {
             return shaped.clone();
         }
         let shaped = shape();
-        let size_of_the_entry = size_in_bytes_of(word, &shaped);
-        if self.size_in_bytes + size_of_the_entry > LARGEST_SIZE_IN_BYTES {
+        let entry_size = entry_size_of(word, &shaped);
+        if self.size + entry_size > LARGEST_SIZE {
             self.forget_every_word();
         }
-        self.size_in_bytes += size_of_the_entry;
-        self.words_of_each_look
+        self.size += entry_size;
+        self.looks
             .entry(look)
             .or_default()
             .insert(Box::from(word), shaped.clone());
@@ -66,18 +44,18 @@ impl ShapedWords {
     }
 
     fn forget_every_word(&mut self) {
-        self.words_of_each_look.clear();
-        self.size_in_bytes = 0;
+        self.looks.clear();
+        self.size = Bytes::default();
     }
 }
 
-fn size_in_bytes_of(word: &str, shaped: &LineLayout) -> usize {
+fn entry_size_of(word: &str, shaped: &LineLayout) -> Bytes {
     let glyph_count: usize = shaped.runs.iter().map(|run| run.glyphs.len()).sum();
-    BYTES_OF_AN_ENTRY_BESIDE_ITS_WORD
-        + word.len()
-        + size_of::<LineLayout>()
-        + shaped.runs.len() * size_of::<ShapedRun>()
-        + glyph_count * size_of::<ShapedGlyph>()
+    ENTRY_SIZE_BESIDE_WORD
+        + Bytes(word.len())
+        + Bytes(size_of::<LineLayout>())
+        + Bytes(shaped.runs.len() * size_of::<ShapedRun>())
+        + Bytes(glyph_count * size_of::<ShapedGlyph>())
 }
 
 #[cfg(test)]

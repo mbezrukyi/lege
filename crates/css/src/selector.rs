@@ -1,8 +1,8 @@
 use crate::Element;
 use crate::scanner::Scanner;
 
-const ELEMENT_OF_A_LINK: &str = "a";
-const ATTRIBUTE_OF_A_LINK: &str = "href";
+const LINK_ELEMENT: &str = "a";
+const LINK_TARGET_ATTRIBUTE: &str = "href";
 const NAMESPACE_SEPARATOR: char = '|';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +25,7 @@ const COMPARISON_OPERATORS: [(&str, Comparison); 6] = [
     ("*=", Comparison::Contains),
 ];
 
-const PSEUDO_CLASSES_THAT_NEVER_HOLD_IN_A_BOOK: [&str; 10] = [
+const PSEUDO_CLASSES_THAT_NEVER_HOLD: [&str; 10] = [
     "visited", "hover", "active", "focus", "target", "checked", "enabled", "disabled", "before",
     "after",
 ];
@@ -259,7 +259,7 @@ fn parse_pseudo_class(scanner: &mut Scanner<'_>) -> Option<Part> {
         }
         ("lang", Some(_)) => Part::Never,
         (name, None)
-            if PSEUDO_CLASSES_THAT_NEVER_HOLD_IN_A_BOOK.contains(&name)
+            if PSEUDO_CLASSES_THAT_NEVER_HOLD.contains(&name)
                 || PSEUDO_ELEMENTS_WITH_ONE_COLON.contains(&name) =>
         {
             Part::Never
@@ -312,8 +312,8 @@ fn part_matches<E: Element>(element: &E, part: &Part) -> bool {
             .is_some_and(|own| attribute_matches(own, *comparison, value)),
         Part::FirstChild => element.previous_sibling().is_none(),
         Part::LastChild => element.next_sibling().is_none(),
-        Part::FirstOfType => !has_sibling_of_its_name(element, E::previous_sibling),
-        Part::LastOfType => !has_sibling_of_its_name(element, E::next_sibling),
+        Part::FirstOfType => !has_sibling_with_same_name(element, E::previous_sibling),
+        Part::LastOfType => !has_sibling_with_same_name(element, E::next_sibling),
         Part::NthChild { step, offset } => {
             let mut position = 1;
             let mut sibling = element.previous_sibling();
@@ -331,7 +331,7 @@ fn part_matches<E: Element>(element: &E, part: &Part) -> bool {
         Part::Root => element.parent().is_none(),
         Part::Empty => element.is_empty(),
         Part::Link => {
-            element.name() == ELEMENT_OF_A_LINK && element.attribute(ATTRIBUTE_OF_A_LINK).is_some()
+            element.name() == LINK_ELEMENT && element.attribute(LINK_TARGET_ATTRIBUTE).is_some()
         }
         Part::Not(inner) => !compound_matches(element, inner),
         Part::Never => false,
@@ -355,7 +355,7 @@ fn attribute_matches(own: &str, comparison: Comparison, wanted: &str) -> bool {
     }
 }
 
-fn has_sibling_of_its_name<E: Element>(element: &E, step: fn(&E) -> Option<E>) -> bool {
+fn has_sibling_with_same_name<E: Element>(element: &E, step: fn(&E) -> Option<E>) -> bool {
     let mut sibling = step(element);
     while let Some(other) = sibling {
         if other.name() == element.name() {

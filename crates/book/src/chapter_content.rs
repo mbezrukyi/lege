@@ -1,11 +1,12 @@
 use content::{
-    Alignment, Anchor, AnchorName, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Column,
-    Heading, HeadingLevel, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
-    PictureFile, Span, Table, TableCell, TableRow,
+    Alignment, Anchor, AnchorName, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading,
+    HeadingLevel, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
+    PictureFile, Span, Table, TableCell, TableRow, length_of,
 };
 use std::collections::HashMap;
 
-use css::{Element, Imports, Screen, Style, Styles, Stylesheet, TextAlign};
+use css::cascade::{Style, Styles, TextAlign};
+use css::{Element, Stylesheet, stylesheet};
 
 use crate::tree::{NodeId, NodeKind, Tree};
 
@@ -48,34 +49,33 @@ const BLOCK_ELEMENTS: &[&str] = &[
 
 const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template", "title"];
 const TABLE_CELL_ELEMENTS: &[&str] = &["td", "th"];
-const SPACES_OF_A_TAB: &str = "    ";
+const TAB_SPACES: &str = "    ";
 const LINE_BREAK: char = '\n';
-const ELEMENT_OF_A_LINK: &str = "a";
-const ATTRIBUTE_WITH_THE_TARGET_OF_A_LINK: &str = "href";
-const ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR: &str = "id";
-const OLD_ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR: &str = "name";
-const CHARACTERS_OF_A_PICTURE: usize = 1;
+const LINK_ELEMENT: &str = "a";
+const LINK_TARGET_ATTRIBUTE: &str = "href";
+const ANCHOR_NAME_ATTRIBUTE: &str = "id";
+const OLD_ANCHOR_NAME_ATTRIBUTE: &str = "name";
 const NON_BREAKING_SPACE: char = '\u{a0}';
-const ELEMENT_OF_A_LINE_BREAK: &str = "br";
-const ELEMENT_OF_A_HORIZONTAL_RULE: &str = "hr";
+const LINE_BREAK_ELEMENT: &str = "br";
+const HORIZONTAL_RULE_ELEMENT: &str = "hr";
 
-const RELATION_OF_A_STYLESHEET: &str = "stylesheet";
-const RELATION_OF_A_STYLESHEET_NOT_IN_USE: &str = "alternate";
+const STYLESHEET_RELATION: &str = "stylesheet";
+const ALTERNATE_RELATION: &str = "alternate";
 
-pub(crate) trait FilesOfBook {
-    fn href_of_chapter(&self) -> &str;
-    fn stylesheet(&self, href_of_referrer: &str, url: &str) -> Option<Stylesheet>;
+pub(crate) trait BookFiles {
+    fn chapter_href(&self) -> &str;
+    fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet>;
     fn picture(&self, href: &str) -> Option<PictureFile>;
     fn link_target(&self, href: &str) -> LinkTarget;
 }
 
 struct ImportsFrom<'a> {
-    files: &'a dyn FilesOfBook,
+    files: &'a dyn BookFiles,
 }
 
-impl Imports for ImportsFrom<'_> {
-    fn stylesheet(&self, href_of_importer: &str, url: &str) -> Option<Stylesheet> {
-        self.files.stylesheet(href_of_importer, url)
+impl stylesheet::Imports for ImportsFrom<'_> {
+    fn stylesheet(&self, importer_href: &str, url: &str) -> Option<Stylesheet> {
+        self.files.stylesheet(importer_href, url)
     }
 }
 
@@ -123,60 +123,56 @@ impl<'a> TreeElement<'a> {
 
 struct ContentBuilder<'a> {
     tree: &'a Tree,
-    files: &'a dyn FilesOfBook,
+    files: &'a dyn BookFiles,
     styles: Styles,
-    styles_of_elements: HashMap<NodeId, Style>,
+    element_styles: HashMap<NodeId, Style>,
     blocks: Vec<Block>,
-    items_of_open_list: Option<Vec<ListItem>>,
+    open_list_items: Option<Vec<ListItem>>,
     open_spans: Vec<Span>,
     open_alignment: Alignment,
     open_heading: Option<HeadingLevel>,
     open_link: Option<LinkTarget>,
     is_picture_on_open_line: bool,
-    characters_of_closed_blocks: usize,
+    closed_blocks_length: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
 }
 
 pub(crate) fn read_chapter(
     markup: &str,
-    language_of_book: Option<LanguageTag>,
-    column: Column,
-    files: &dyn FilesOfBook,
+    book_language: Option<LanguageTag>,
+    files: &dyn BookFiles,
 ) -> Chapter {
     let tree = Tree::parse(markup);
-    let mut styles = Styles::for_screen(Screen {
-        width_in_pixels: column.width.0,
-        text_size_in_pixels: column.text_size.0,
-    });
+    let mut styles = Styles::default();
     add_stylesheets(&tree, tree.root(), &mut styles, files);
     let mut builder = ContentBuilder {
         tree: &tree,
         files,
         styles,
-        styles_of_elements: HashMap::new(),
+        element_styles: HashMap::new(),
         blocks: Vec::new(),
-        items_of_open_list: None,
+        open_list_items: None,
         open_spans: Vec::new(),
         open_alignment: Alignment::default(),
         open_heading: None,
         open_link: None,
         is_picture_on_open_line: false,
-        characters_of_closed_blocks: 0,
+        closed_blocks_length: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
     };
     builder.visit(tree.root());
     builder.close_block();
-    builder.place_the_waiting_anchors_at(builder.characters_of_closed_blocks);
+    builder.add_waiting_anchors_at(builder.closed_blocks_length);
     Chapter {
-        language: language_of_chapter(&tree).or(language_of_book),
+        language: chapter_language(&tree).or(book_language),
         blocks: builder.blocks,
         anchors: builder.anchors,
     }
 }
 
-fn language_of_chapter(tree: &Tree) -> Option<LanguageTag> {
+fn chapter_language(tree: &Tree) -> Option<LanguageTag> {
     tree.node(tree.root())
         .children
         .iter()
@@ -186,7 +182,7 @@ fn language_of_chapter(tree: &Tree) -> Option<LanguageTag> {
         .map(|language| LanguageTag(language.to_string()))
 }
 
-fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn FilesOfBook) {
+fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn BookFiles) {
     let media = tree.attribute(id, "media").unwrap_or("").to_string();
     let imports = ImportsFrom { files };
     match tree.name(id) {
@@ -198,12 +194,12 @@ fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn Fil
                         .any(|relation| relation.eq_ignore_ascii_case(wanted))
                 })
             };
-            let is_stylesheet_in_use = has_relation(RELATION_OF_A_STYLESHEET)
-                && !has_relation(RELATION_OF_A_STYLESHEET_NOT_IN_USE);
+            let is_stylesheet_in_use =
+                has_relation(STYLESHEET_RELATION) && !has_relation(ALTERNATE_RELATION);
             if is_stylesheet_in_use
                 && let Some(stylesheet) = tree
                     .attribute(id, "href")
-                    .and_then(|url| files.stylesheet(files.href_of_chapter(), url))
+                    .and_then(|url| files.stylesheet(files.chapter_href(), url))
             {
                 styles.add_stylesheet(
                     &Stylesheet {
@@ -216,7 +212,7 @@ fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn Fil
         }
         Some("style") => styles.add_stylesheet(
             &Stylesheet {
-                href: files.href_of_chapter().to_string(),
+                href: files.chapter_href().to_string(),
                 css_text: tree.text_inside(id),
                 media,
             },
@@ -237,31 +233,31 @@ impl ContentBuilder<'_> {
                 if ELEMENTS_WITH_NO_CONTENT.contains(&name.as_str()) {
                     return;
                 }
-                self.note_the_anchors_of(id, name);
+                self.note_anchors_of(id, name);
                 let style = self.style_of(id);
                 if !style.is_displayed {
                     return;
                 }
-                let can_break_the_page = BLOCK_ELEMENTS.contains(&name.as_str());
-                if can_break_the_page && style.starts_new_page {
+                let can_break_page = BLOCK_ELEMENTS.contains(&name.as_str());
+                if can_break_page && style.starts_new_page {
                     self.break_page();
                 }
                 match name.as_str() {
                     "blockquote" => self.visit_block_quote(id),
                     "ul" => self.visit_list(id, ListKind::Bulleted),
                     "ol" => self.visit_list(id, ListKind::Numbered),
-                    "li" if self.items_of_open_list.is_some() => self.visit_list_item(id),
+                    "li" if self.open_list_items.is_some() => self.visit_list_item(id),
                     "pre" => self.visit_code_block(id),
                     "table" => self.visit_table(id),
                     "img" => self.visit_picture(id, "src"),
                     "image" => self.visit_picture(id, "href"),
-                    ELEMENT_OF_A_LINK => self.visit_link(id),
-                    ELEMENT_OF_A_LINE_BREAK => self.visit_line_break(),
-                    ELEMENT_OF_A_HORIZONTAL_RULE => self.visit_horizontal_rule(id),
+                    LINK_ELEMENT => self.visit_link(id),
+                    LINE_BREAK_ELEMENT => self.visit_line_break(),
+                    HORIZONTAL_RULE_ELEMENT => self.visit_horizontal_rule(id),
                     name if BLOCK_ELEMENTS.contains(&name) => self.visit_plain_block(id, name),
                     _ => self.visit_children(id),
                 }
-                if can_break_the_page && style.ends_its_page {
+                if can_break_page && style.ends_its_page {
                     self.break_page();
                 }
             }
@@ -269,31 +265,28 @@ impl ContentBuilder<'_> {
     }
 
     fn style_of(&mut self, id: NodeId) -> Style {
-        if let Some(style) = self.styles_of_elements.get(&id) {
+        if let Some(style) = self.element_styles.get(&id) {
             return *style;
         }
         let element = TreeElement {
             tree: self.tree,
             id,
         };
-        let style_of_parent = element
+        let parent_style = element
             .parent()
             .map(|parent| self.style_of(parent.id))
             .unwrap_or_default();
-        let style = self.styles.style_of(&element, &style_of_parent);
-        self.styles_of_elements.insert(id, style);
+        let style = self.styles.style_of(&element, &parent_style);
+        self.element_styles.insert(id, style);
         style
     }
 
-    fn note_the_anchors_of(&mut self, id: NodeId, name_of_element: &str) {
+    fn note_anchors_of(&mut self, id: NodeId, element_name: &str) {
         let tree = self.tree;
-        let old_name = (name_of_element == ELEMENT_OF_A_LINK)
-            .then(|| tree.attribute(id, OLD_ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR))
+        let old_name = (element_name == LINK_ELEMENT)
+            .then(|| tree.attribute(id, OLD_ANCHOR_NAME_ATTRIBUTE))
             .flatten();
-        let names = [
-            tree.attribute(id, ATTRIBUTE_WITH_THE_NAME_OF_AN_ANCHOR),
-            old_name,
-        ];
+        let names = [tree.attribute(id, ANCHOR_NAME_ATTRIBUTE), old_name];
         for name in names.into_iter().flatten() {
             if !name.is_empty() {
                 self.anchors_waiting_for_content
@@ -302,20 +295,25 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn place_the_waiting_anchors_at(&mut self, characters_from_chapter_start: usize) {
+    fn add_waiting_anchors_at(&mut self, distance_from_chapter_start: CharacterCount) {
         for name in self.anchors_waiting_for_content.drain(..) {
             self.anchors.push(Anchor {
                 name,
-                characters_from_chapter_start: CharacterCount(characters_from_chapter_start),
+                distance_from_chapter_start,
             });
         }
+    }
+
+    fn add_closed(&mut self, block: Block) {
+        self.closed_blocks_length += block.length();
+        self.blocks.push(block);
     }
 
     fn visit_link(&mut self, id: NodeId) {
         let files = self.files;
         let target = self
             .tree
-            .attribute(id, ATTRIBUTE_WITH_THE_TARGET_OF_A_LINK)
+            .attribute(id, LINK_TARGET_ATTRIBUTE)
             .map(|href| files.link_target(href));
         if target.is_none() {
             self.visit_children(id);
@@ -379,19 +377,19 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_block_quote(&mut self, id: NodeId) {
-        let items_outside = self.items_of_open_list.take();
+        let items_outside = self.open_list_items.take();
         let blocks = self.blocks_inside(id);
-        self.items_of_open_list = items_outside;
+        self.open_list_items = items_outside;
         if !blocks.is_empty() {
             self.blocks.push(Block::BlockQuote(BlockQuote { blocks }));
         }
     }
 
     fn visit_list(&mut self, id: NodeId, kind: ListKind) {
-        let items_outside = self.items_of_open_list.replace(Vec::new());
+        let items_outside = self.open_list_items.replace(Vec::new());
         let blocks_outside_any_item = self.blocks_inside(id);
         let mut items =
-            std::mem::replace(&mut self.items_of_open_list, items_outside).unwrap_or_default();
+            std::mem::replace(&mut self.open_list_items, items_outside).unwrap_or_default();
         if !blocks_outside_any_item.is_empty() {
             items.push(ListItem {
                 blocks: blocks_outside_any_item,
@@ -404,10 +402,10 @@ impl ContentBuilder<'_> {
 
     fn visit_list_item(&mut self, id: NodeId) {
         self.close_block();
-        let blocks_before_the_item = std::mem::take(&mut self.blocks);
-        let blocks_of_the_item = self.blocks_inside(id);
-        if let Some(items) = &mut self.items_of_open_list {
-            for blocks in [blocks_before_the_item, blocks_of_the_item] {
+        let blocks_before_item = std::mem::take(&mut self.blocks);
+        let item_blocks = self.blocks_inside(id);
+        if let Some(items) = &mut self.open_list_items {
+            for blocks in [blocks_before_item, item_blocks] {
                 if !blocks.is_empty() {
                     items.push(ListItem { blocks });
                 }
@@ -423,12 +421,11 @@ impl ContentBuilder<'_> {
             .strip_prefix(LINE_BREAK)
             .unwrap_or(&text)
             .trim_end()
-            .replace('\t', SPACES_OF_A_TAB)
+            .replace('\t', TAB_SPACES)
             .replace('\r', "");
         if !text.trim().is_empty() {
-            self.place_the_waiting_anchors_at(self.characters_of_closed_blocks);
-            self.characters_of_closed_blocks += text.chars().count();
-            self.blocks.push(Block::CodeBlock(CodeBlock { text }));
+            self.add_waiting_anchors_at(self.closed_blocks_length);
+            self.add_closed(Block::CodeBlock(CodeBlock { text }));
         }
     }
 
@@ -452,11 +449,11 @@ impl ContentBuilder<'_> {
 
     fn visit_table(&mut self, id: NodeId) {
         self.close_block();
-        let items_outside = self.items_of_open_list.take();
+        let items_outside = self.open_list_items.take();
         let heading_outside = self.open_heading.take();
         let mut rows = Vec::new();
         self.collect_rows(id, &mut rows);
-        self.items_of_open_list = items_outside;
+        self.open_list_items = items_outside;
         self.open_heading = heading_outside;
         if !rows.is_empty() {
             self.blocks.push(Block::Table(Table { rows }));
@@ -499,15 +496,14 @@ impl ContentBuilder<'_> {
     }
 
     fn flattened_cell(&mut self, cell: NodeId) -> TableCell {
-        let characters_before_the_cell = self.characters_of_closed_blocks;
-        let anchors_before_the_cell = self.anchors.len();
+        let length_before_cell = self.closed_blocks_length;
+        let anchor_count_before_cell = self.anchors.len();
         let mut flattened = TableCell::default();
         flatten_into_cell(self.blocks_inside(cell), &mut flattened);
-        for anchor in &mut self.anchors[anchors_before_the_cell..] {
-            anchor.characters_from_chapter_start = CharacterCount(characters_before_the_cell);
+        for anchor in &mut self.anchors[anchor_count_before_cell..] {
+            anchor.distance_from_chapter_start = length_before_cell;
         }
-        self.characters_of_closed_blocks =
-            characters_before_the_cell + character_count_of(&flattened.spans);
+        self.closed_blocks_length = length_before_cell + length_of(&flattened.spans);
         flattened
     }
 
@@ -539,10 +535,8 @@ impl ContentBuilder<'_> {
             })
             .filter(|description| !description.is_empty());
         if file.is_some() || description.is_some() {
-            self.place_the_waiting_anchors_at(self.characters_of_closed_blocks);
-            self.characters_of_closed_blocks += CHARACTERS_OF_A_PICTURE;
-            self.blocks
-                .push(Block::Picture(Picture { file, description }));
+            self.add_waiting_anchors_at(self.closed_blocks_length);
+            self.add_closed(Block::Picture(Picture { file, description }));
             self.is_picture_on_open_line = true;
         }
     }
@@ -579,11 +573,9 @@ impl ContentBuilder<'_> {
             return;
         }
         if collapsed != " " {
-            let spaces_before_the_text = usize::from(collapsed.starts_with(' '));
-            self.place_the_waiting_anchors_at(
-                self.characters_of_closed_blocks
-                    + character_count_of(&self.open_spans)
-                    + spaces_before_the_text,
+            let spaces_before_text = CharacterCount(usize::from(collapsed.starts_with(' ')));
+            self.add_waiting_anchors_at(
+                self.closed_blocks_length + length_of(&self.open_spans) + spaces_before_text,
             );
         }
         if self.open_spans.is_empty() {
@@ -632,9 +624,8 @@ impl ContentBuilder<'_> {
             self.blocks.push(Block::BlankLine);
             return;
         }
-        self.characters_of_closed_blocks += character_count_of(&spans);
         let alignment = self.open_alignment;
-        self.blocks.push(match self.open_heading {
+        self.add_closed(match self.open_heading {
             Some(level) => Block::Heading(Heading {
                 level,
                 alignment,
@@ -694,10 +685,6 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
             Block::Picture(_) | Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
         }
     }
-}
-
-fn character_count_of(spans: &[Span]) -> usize {
-    spans.iter().map(|span| span.text.chars().count()).sum()
 }
 
 fn heading_level(name: &str) -> Option<HeadingLevel> {

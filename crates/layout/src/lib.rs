@@ -1,26 +1,24 @@
 use std::ops::Range;
 
+mod character_widths;
 mod code;
 mod direction;
 mod fixed_width_measurer;
+pub mod highlights;
 mod hyphenation;
 mod justification;
 mod line_breaking;
-mod links;
-mod marks;
-mod pages;
-mod pointing;
+mod line_heights;
+pub mod links;
+pub mod pages;
 mod table;
+mod text_sizes;
 
+pub use character_widths::CharacterWidths;
 pub use content::Pixels;
 pub use fixed_width_measurer::FixedWidthMeasurer;
-pub use links::{LinkOfThePage, link_at};
-pub use marks::{Mark, marks_of};
-pub use pages::{
-    HorizontalRule, Line, Page, PageSettings, PlacedPicture, TextOfTheChapter, Word,
-    column_of_window, lay_out, lay_out_notice, length_of, page_holding, rows_on_a_page, texts_of,
-};
-pub use pointing::{character_at, word_at, word_nearest_to};
+pub use line_heights::LineHeights;
+pub use text_sizes::TextSizes;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {
@@ -60,25 +58,25 @@ impl TextStyle {
 pub trait Measurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels;
 
-    fn edges_of_characters(
+    fn character_edges(
         &self,
         text: &str,
         style: TextStyle,
-        characters_of_the_text: Range<usize>,
+        characters: Range<usize>,
     ) -> Range<Pixels> {
-        edges_by_the_widths_of_the_text_before(self, text, style, characters_of_the_text)
+        edges_by_preceding_text_width(self, text, style, characters)
     }
 }
 
-pub fn edges_by_the_widths_of_the_text_before<M: Measurer + ?Sized>(
+pub fn edges_by_preceding_text_width<M: Measurer + ?Sized>(
     measurer: &M,
     text: &str,
     style: TextStyle,
-    characters_of_the_text: Range<usize>,
+    characters: Range<usize>,
 ) -> Range<Pixels> {
-    let width_of_first = |character_count: usize| {
+    let width_before = |character_count: usize| {
         let first_characters: String = text.chars().take(character_count).collect();
         measurer.width_of(&first_characters, style)
     };
-    width_of_first(characters_of_the_text.start)..width_of_first(characters_of_the_text.end)
+    width_before(characters.start)..width_before(characters.end)
 }

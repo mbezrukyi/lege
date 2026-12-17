@@ -23,9 +23,9 @@ pub fn assert_matches_reference(name: &str, picture: &RgbaImage) {
     }
     picture.save(&rejected_path).unwrap();
     let difference = match reference {
-        None => "there is no reference image".to_string(),
+        None => "there is no reference picture".to_string(),
         Some(reference) if reference.dimensions() != picture.dimensions() => format!(
-            "the reference image is {:?} and the window is {:?}",
+            "the reference picture is {:?} and the window is {:?}",
             reference.dimensions(),
             picture.dimensions()
         ),

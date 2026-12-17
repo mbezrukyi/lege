@@ -1,66 +1,48 @@
-mod held_chapters;
-mod search;
+mod chapters;
+pub mod search;
 mod text_between;
-mod widths_of_words;
-mod work;
+mod workers;
 
 use std::ops::{Deref, Range};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use book::Book;
-use content::{AnchorName, ChapterIndex, CharacterCount, Column, Place};
-use layout::{Measurer, Page, PageSettings, Pixels, Word};
+use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
+use layout::pages::{self, Page, Word};
+use layout::{CharacterWidths, Measurer, Pixels};
 
-use held_chapters::{
-    ContentForAColumn, HeldChapters, HeldContent, NotLaidOutYet, NumberOfTheSettings,
-};
-pub use search::{Match, Matches, MatchesSoFar, SearchedText};
-use text_between::text_between;
-pub use work::{ByHand, PieceOfWork, Threads, Wait, Work, Workers};
+use chapters::{AskedChapter, ChapterToLayOut, Chapters, LaidOutChapter, NotLaidOutYet};
+use search::{BookSearch, Matches, SearchedText};
+use text_between::{ChapterContent, text_between};
 
-const WORDS_FOR_A_CHAPTER_THAT_CANNOT_BE_READ: &str = "this chapter cannot be read";
+const UNREADABLE_CHAPTER_NOTICE: &str = "this chapter cannot be read";
+const PAGES_ASKED_FOR_BEFORE_ANY_SETUP: &str =
+    "a laid-out book is asked for pages before it is laid out for any page setup";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FontFamiliesOfThePage {
+pub struct FontFamilies {
     pub reading: String,
     pub code: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct SettingsOfTheLayout {
-    pub page: PageSettings,
+pub struct PageSetup {
+    pub dimensions: pages::Dimensions,
     pub text_size: Pixels,
-    pub column_width_in_characters: usize,
-    pub fonts: FontFamiliesOfThePage,
+    pub column_width: CharacterWidths,
+    pub font_families: FontFamilies,
 }
 
-pub type MakerOfMeasurers =
-    Arc<dyn Fn(&FontFamiliesOfThePage) -> Box<dyn Measurer + Send> + Send + Sync>;
-
-#[derive(Clone)]
-pub struct Signal(Arc<dyn Fn() + Send + Sync>);
-
-impl Signal {
-    pub fn raising(raise: impl Fn() + Send + Sync + 'static) -> Signal {
-        Signal(Arc::new(raise))
-    }
-
-    fn raise(&self) {
-        (self.0)();
-    }
-}
-
-#[derive(Clone)]
-pub struct WorkOfLaidOutBooks {
-    pub measurers: MakerOfMeasurers,
-    pub signal: Signal,
-    pub workers: Arc<dyn Workers>,
-}
+pub type MeasurerMaker = Arc<dyn Fn(&FontFamilies) -> Box<dyn Measurer + Send> + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer<T> {
-    Ready(T),
-    NotYet,
+pub struct ThreadCount(pub usize);
+
+#[derive(Clone)]
+pub struct Resources {
+    pub measurer_maker: MeasurerMaker,
+    pub threads: ThreadCount,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,14 +65,14 @@ pub struct NoSuchChapter;
 
 #[derive(Clone)]
 pub struct SharedPage {
-    pages_of_the_chapter: Arc<[Page]>,
-    index_in_the_chapter: usize,
+    chapter_pages: Arc<[Page]>,
+    index_in_chapter: usize,
 }
 
-impl SharedPage {
-    pub fn is_the_same_page_as(&self, other: &SharedPage) -> bool {
-        Arc::ptr_eq(&self.pages_of_the_chapter, &other.pages_of_the_chapter)
-            && self.index_in_the_chapter == other.index_in_the_chapter
+impl PartialEq for SharedPage {
+    fn eq(&self, other: &SharedPage) -> bool {
+        Arc::ptr_eq(&self.chapter_pages, &other.chapter_pages)
+            && self.index_in_chapter == other.index_in_chapter
     }
 }
 
@@ -98,113 +80,234 @@ impl Deref for SharedPage {
     type Target = Page;
 
     fn deref(&self) -> &Page {
-        &self.pages_of_the_chapter[self.index_in_the_chapter]
+        &self.chapter_pages[self.index_in_chapter]
     }
 }
 
 #[derive(Clone)]
-pub struct PageOfTheBook {
+pub struct BookPage {
     pub chapter: ChapterIndex,
     pub characters: Range<CharacterCount>,
     pub page: SharedPage,
 }
 
-impl PageOfTheBook {
+impl BookPage {
     pub fn start(&self) -> Place {
         Place {
             chapter: self.chapter,
-            characters_from_chapter_start: self.characters.start,
+            distance_from_chapter_start: self.characters.start,
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct PointOfAWord {
+pub struct WordPoint {
     pub word: Word,
     pub left: Pixels,
 }
 
+pub(crate) struct ThreadMeasurer {
+    font_families: FontFamilies,
+    measurer: Box<dyn Measurer + Send>,
+}
+
+fn measurer_of<'a>(
+    font_families: &FontFamilies,
+    thread_measurer: &'a mut Option<ThreadMeasurer>,
+    measurer_maker: &MeasurerMaker,
+) -> &'a (dyn Measurer + Send) {
+    let has_same_font_families = thread_measurer
+        .as_ref()
+        .is_some_and(|measurer| measurer.font_families == *font_families);
+    if !has_same_font_families {
+        *thread_measurer = None;
+    }
+    &*thread_measurer
+        .get_or_insert_with(|| ThreadMeasurer {
+            font_families: font_families.clone(),
+            measurer: measurer_maker(font_families),
+        })
+        .measurer
+}
+
 pub struct LaidOutBook {
     shared: Arc<Shared>,
+    calling_thread_measurer: Mutex<Option<ThreadMeasurer>>,
+    chapter_lengths: OnceLock<Vec<CharacterCount>>,
 }
 
 pub(crate) struct Shared {
-    pub(crate) book: Arc<Book>,
-    pub(crate) measurers: MakerOfMeasurers,
-    pub(crate) signal: Signal,
-    held_chapters: Mutex<HeldChapters>,
-    pub(crate) has_work_or_is_closed: Condvar,
+    book: Arc<Book>,
+    measurer_maker: MeasurerMaker,
+    chapters: Mutex<Chapters>,
+    has_work_or_is_closed: Condvar,
+    has_new_pages: Condvar,
 }
 
 impl Shared {
-    pub(crate) fn held_chapters(&self) -> MutexGuard<'_, HeldChapters> {
-        self.held_chapters
-            .lock()
+    pub(crate) fn chapters(&self) -> MutexGuard<'_, Chapters> {
+        self.chapters.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn wait_for_work<'a>(
+        &'a self,
+        chapters: MutexGuard<'a, Chapters>,
+    ) -> MutexGuard<'a, Chapters> {
+        self.has_work_or_is_closed
+            .wait(chapters)
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn content_for(
+    pub(crate) fn read(&self, chapter: ChapterIndex) -> Option<Arc<Chapter>> {
+        let content = self.chapters().content_of(chapter)?;
+        content
+            .get_or_init(|| {
+                catch_unwind(AssertUnwindSafe(|| {
+                    self.book.chapter(chapter).ok().map(Arc::new)
+                }))
+                .ok()
+                .flatten()
+            })
+            .clone()
+    }
+
+    pub(crate) fn search_chapter(&self, search: &BookSearch, chapter: ChapterIndex) {
+        let matches = catch_unwind(AssertUnwindSafe(|| {
+            self.read(chapter).map_or_else(Vec::new, |content| {
+                search.text().matches_in(chapter, &content.block_texts())
+            })
+        }))
+        .unwrap_or_default();
+        search.hold(chapter, matches.into());
+    }
+
+    pub(crate) fn lay_out(
         &self,
-        chapter: ChapterIndex,
-        number_of_the_settings: NumberOfTheSettings,
-        column: Column,
-    ) -> Option<Arc<ContentForAColumn>> {
-        let held_content =
-            self.held_chapters()
-                .content_for(chapter, number_of_the_settings, column);
-        let HeldContent {
-            content,
-            content_of_another_column,
-        } = held_content?;
-        drop(content_of_another_column);
-        Some(content)
+        to_lay_out: ChapterToLayOut,
+        thread_measurer: &mut Option<ThreadMeasurer>,
+    ) {
+        let laid_out = catch_unwind(AssertUnwindSafe(|| {
+            self.pages_of(&to_lay_out, thread_measurer)
+        }));
+        let pages = laid_out.unwrap_or_else(|_| {
+            *thread_measurer = None;
+            Vec::new()
+        });
+        let out_of_date = self
+            .chapters()
+            .hold(LaidOutChapter {
+                chapter: to_lay_out.chapter,
+                setup_number: to_lay_out.setup_number,
+                pages,
+            })
+            .err();
+        self.has_work_or_is_closed.notify_all();
+        self.has_new_pages.notify_all();
+        drop(out_of_date);
+    }
+
+    fn pages_of(
+        &self,
+        to_lay_out: &ChapterToLayOut,
+        thread_measurer: &mut Option<ThreadMeasurer>,
+    ) -> Vec<Page> {
+        let setup = &to_lay_out.setup;
+        let measurer = measurer_of(&setup.font_families, thread_measurer, &self.measurer_maker);
+        let column = pages::window_column(
+            setup.dimensions.window_width,
+            setup.text_size,
+            setup.column_width,
+            measurer,
+        );
+        let notice_pages = || {
+            pages::lay_out_notice(
+                UNREADABLE_CHAPTER_NOTICE,
+                column,
+                &setup.dimensions,
+                measurer,
+            )
+        };
+        let laid_out = catch_unwind(AssertUnwindSafe(|| match self.read(to_lay_out.chapter) {
+            Some(chapter) => pages::lay_out(&chapter, column, &setup.dimensions, measurer),
+            None => notice_pages(),
+        }));
+        let did_layout_panic = laid_out.is_err();
+        let pages = laid_out.unwrap_or_else(|_| notice_pages());
+        if did_layout_panic {
+            *thread_measurer = None;
+        }
+        pages
     }
 }
 
 impl LaidOutBook {
-    pub fn of(book: Arc<Book>, work: &WorkOfLaidOutBooks) -> LaidOutBook {
+    pub fn of(book: Arc<Book>, resources: &Resources) -> LaidOutBook {
         let shared = Arc::new(Shared {
-            held_chapters: Mutex::new(HeldChapters::of_chapters(book.chapter_count())),
+            chapters: Mutex::new(Chapters::new(book.chapter_count())),
             book,
-            measurers: work.measurers.clone(),
-            signal: work.signal.clone(),
+            measurer_maker: resources.measurer_maker.clone(),
             has_work_or_is_closed: Condvar::new(),
+            has_new_pages: Condvar::new(),
         });
-        work.workers.start_on(Work::of(shared.clone()));
-        LaidOutBook { shared }
-    }
-
-    pub fn lay_out_for(&self, settings: SettingsOfTheLayout) {
-        self.shared.held_chapters().lay_out_for(settings);
-        self.shared.has_work_or_is_closed.notify_all();
-    }
-
-    fn answer<T>(&self, ask: impl FnOnce(&HeldChapters) -> Result<T, NotLaidOutYet>) -> Answer<T> {
-        let mut held_chapters = self.shared.held_chapters();
-        let answer = ask(&held_chapters);
-        let answer = held_chapters.answer(answer);
-        drop(held_chapters);
-        if matches!(answer, Answer::NotYet) {
-            self.shared.has_work_or_is_closed.notify_all();
+        workers::start(&shared, resources.threads);
+        LaidOutBook {
+            shared,
+            calling_thread_measurer: Mutex::new(None),
+            chapter_lengths: OnceLock::new(),
         }
-        answer
     }
 
-    pub fn page_holding(&self, place: Place) -> Answer<Result<PageOfTheBook, EveryChapterIsEmpty>> {
-        self.answer(|held_chapters| {
-            let Some(page) = held_chapters.page_holding(place)? else {
+    pub fn lay_out_for(&self, setup: PageSetup) {
+        self.shared.chapters().lay_out_for(setup);
+        self.shared.has_work_or_is_closed.notify_all();
+        self.shared.has_new_pages.notify_all();
+    }
+
+    fn answer<T>(&self, ask: impl Fn(&Chapters) -> Result<T, NotLaidOutYet>) -> T {
+        let mut chapters = self.shared.chapters();
+        loop {
+            let not_laid_out_yet = match ask(&chapters) {
+                Ok(answer) => return answer,
+                Err(not_laid_out_yet) => not_laid_out_yet,
+            };
+            match chapters.take_chapter_asked_for(not_laid_out_yet) {
+                AskedChapter::ToLayOut(to_lay_out) => {
+                    drop(chapters);
+                    let mut thread_measurer = self
+                        .calling_thread_measurer
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    self.shared.lay_out(to_lay_out, &mut thread_measurer);
+                    drop(thread_measurer);
+                    chapters = self.shared.chapters();
+                }
+                AskedChapter::InWork => {
+                    chapters = self
+                        .shared
+                        .has_new_pages
+                        .wait(chapters)
+                        .unwrap_or_else(PoisonError::into_inner);
+                }
+                AskedChapter::WithNoSetup => panic!("{PAGES_ASKED_FOR_BEFORE_ANY_SETUP}"),
+            }
+        }
+    }
+
+    pub fn page_holding(&self, place: Place) -> Result<BookPage, EveryChapterIsEmpty> {
+        self.answer(|chapters| {
+            let Some(page) = chapters.page_holding(place)? else {
                 return Ok(Err(EveryChapterIsEmpty));
             };
-            let start_of_the_next_page = page
-                .pages_of_the_chapter
-                .get(page.index_in_the_chapter + 1)
+            let next_page_start = page
+                .pages
+                .get(page.index + 1)
                 .map_or(CharacterCount(usize::MAX), |next_page| next_page.start);
-            Ok(Ok(PageOfTheBook {
+            Ok(Ok(BookPage {
                 chapter: page.chapter,
-                characters: page.start()..start_of_the_next_page,
+                characters: page.start()..next_page_start,
                 page: SharedPage {
-                    pages_of_the_chapter: page.pages_of_the_chapter,
-                    index_in_the_chapter: page.index_in_the_chapter,
+                    chapter_pages: page.pages,
+                    index_in_chapter: page.index,
                 },
             }))
         })
@@ -213,72 +316,117 @@ impl LaidOutBook {
     pub fn place_pages_away(
         &self,
         place: Place,
-        pages: PageCount,
+        page_count: PageCount,
         direction: Direction,
-    ) -> Answer<Place> {
-        self.answer(|held_chapters| held_chapters.place_pages_away(place, pages, direction))
+    ) -> Place {
+        self.answer(|chapters| chapters.place_pages_away(place, page_count, direction))
     }
 
     pub fn place_chapters_away(
         &self,
         place: Place,
-        chapters: ChapterCount,
+        chapter_count: ChapterCount,
         direction: Direction,
-    ) -> Answer<Place> {
-        self.answer(|held_chapters| held_chapters.place_chapters_away(place, chapters, direction))
+    ) -> Place {
+        self.answer(|chapters| chapters.place_chapters_away(place, chapter_count, direction))
     }
 
-    pub fn place_of_anchor(
-        &self,
-        chapter: ChapterIndex,
-        anchor: &AnchorName,
-    ) -> Answer<Option<Place>> {
-        self.answer(|held_chapters| held_chapters.place_of_anchor(chapter, anchor))
-    }
-
-    pub fn chapter_lengths(&self) -> Answer<Vec<CharacterCount>> {
-        match self.shared.held_chapters().chapter_lengths() {
-            Some(chapter_lengths) => Answer::Ready(chapter_lengths),
-            None => Answer::NotYet,
-        }
-    }
-
-    pub fn matches_of(&self, text: &SearchedText, from: Place) -> MatchesSoFar {
-        let matches_so_far = self.shared.held_chapters().matches_of(text, from);
-        if !matches_so_far.is_the_whole_book_searched {
-            self.shared.has_work_or_is_closed.notify_all();
-        }
-        matches_so_far
-    }
-
-    pub fn text_between(&self, places: &Range<Place>) -> Answer<String> {
-        match self.answer(|held_chapters| held_chapters.contents_between(places)) {
-            Answer::Ready(contents) => Answer::Ready(text_between(places, &contents)),
-            Answer::NotYet => Answer::NotYet,
-        }
-    }
-
-    pub fn character_under(&self, point: &PointOfAWord) -> Answer<Option<CharacterCount>> {
-        let answer = self.shared.held_chapters().character_under(point);
-        if matches!(answer, Answer::NotYet) {
-            self.shared.has_work_or_is_closed.notify_all();
-        }
-        answer
-    }
-
-    pub fn pages_of(&self, chapter: ChapterIndex) -> Answer<Result<Arc<[Page]>, NoSuchChapter>> {
-        self.answer(|held_chapters| {
-            if !held_chapters.has_chapter(chapter) {
+    pub fn pages_of(&self, chapter: ChapterIndex) -> Result<Arc<[Page]>, NoSuchChapter> {
+        self.answer(|chapters| {
+            if !chapters.has_chapter(chapter) {
                 return Ok(Err(NoSuchChapter));
             }
-            held_chapters.pages_of(chapter).map(Ok)
+            chapters.pages_of(chapter).map(Ok)
         })
+    }
+
+    pub fn anchor_place(&self, chapter: ChapterIndex, name: &AnchorName) -> Option<Place> {
+        let chapter_start = Place {
+            chapter,
+            distance_from_chapter_start: CharacterCount(0),
+        };
+        let Some(content) = self.shared.read(chapter) else {
+            return Some(chapter_start);
+        };
+        content
+            .anchors
+            .iter()
+            .find(|anchor| anchor.name == *name)
+            .map(|anchor| Place {
+                chapter,
+                distance_from_chapter_start: anchor.distance_from_chapter_start,
+            })
+    }
+
+    fn read_every_chapter(&self) {
+        loop {
+            let chapter = self.shared.chapters().take_chapter_to_read();
+            let Some(chapter) = chapter else {
+                return;
+            };
+            self.shared.read(chapter);
+        }
+    }
+
+    pub fn chapter_lengths(&self) -> Vec<CharacterCount> {
+        self.chapter_lengths
+            .get_or_init(|| {
+                self.read_every_chapter();
+                (0..self.shared.book.chapter_count())
+                    .map(|chapter| {
+                        self.shared
+                            .read(ChapterIndex(chapter))
+                            .map_or(CharacterCount(0), |content| content.length())
+                    })
+                    .collect()
+            })
+            .clone()
+    }
+
+    pub fn matches_of(&self, text: &SearchedText) -> Matches {
+        let search = self.shared.chapters().start_search(text.clone());
+        self.shared.has_work_or_is_closed.notify_all();
+        while let Some(chapter) = search.take_chapter_to_search() {
+            self.shared.search_chapter(&search, chapter);
+        }
+        let matches = search.wait_for_every_chapter();
+        self.shared.chapters().end_search(&search);
+        matches
+    }
+
+    pub fn text_between(&self, places: &Range<Place>) -> String {
+        let contents: Vec<ChapterContent> = (0..self.shared.book.chapter_count())
+            .take(places.end.chapter.0.saturating_add(1))
+            .skip(places.start.chapter.0)
+            .filter_map(|index| {
+                let chapter = ChapterIndex(index);
+                Some(ChapterContent {
+                    chapter,
+                    content: self.shared.read(chapter)?,
+                })
+            })
+            .collect();
+        text_between(places, &contents)
+    }
+
+    pub fn character_under(&self, point: &WordPoint) -> Option<CharacterCount> {
+        let font_families = self.shared.chapters().font_families()?;
+        let mut thread_measurer = self
+            .calling_thread_measurer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let measurer = measurer_of(
+            &font_families,
+            &mut thread_measurer,
+            &self.shared.measurer_maker,
+        );
+        point.word.character_at(point.left, measurer)
     }
 }
 
 impl Drop for LaidOutBook {
     fn drop(&mut self) {
-        self.shared.held_chapters().close();
+        self.shared.chapters().close();
         self.shared.has_work_or_is_closed.notify_all();
     }
 }

@@ -1,4 +1,4 @@
-const MOST_DIGITS_OF_AN_ESCAPE: usize = 6;
+const MOST_ESCAPE_DIGITS: usize = 6;
 const HEXADECIMAL: u32 = 16;
 pub(crate) const COMMENT_START: &str = "/*";
 pub(crate) const COMMENT_END: &str = "*/";
@@ -123,7 +123,7 @@ impl<'a> Scanner<'a> {
         let digits: String = self
             .rest()
             .chars()
-            .take(MOST_DIGITS_OF_AN_ESCAPE)
+            .take(MOST_ESCAPE_DIGITS)
             .take_while(char::is_ascii_hexdigit)
             .collect();
         if digits.is_empty() {

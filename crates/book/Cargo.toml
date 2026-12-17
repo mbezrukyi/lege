@@ -9,6 +9,7 @@ publish.workspace = true
 content.workspace = true
 css.workspace = true
 imagesize.workspace = true
+percent-encoding.workspace = true
 quick-xml.workspace = true
 rbook.workspace = true
 zip.workspace = true

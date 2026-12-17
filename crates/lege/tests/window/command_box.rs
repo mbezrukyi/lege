@@ -1,7 +1,7 @@
 use session::{Start, Theme};
 
 use crate::reference_picture::assert_matches_reference;
-use crate::test_reader::TestReader;
+use crate::test_window::TestWindow;
 
 fn page_with_command_box(command_box: &str) -> String {
     format!("a page\ncommand box: {command_box}\n")
@@ -12,222 +12,198 @@ fn page_with_pending_key(pending_key_and_count: &str) -> String {
 }
 
 #[test]
-fn a_colon_opens_the_command_box() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.press(":");
-    assert_eq!(reader.words_of_the_window(), page_with_command_box(":[]"));
+fn colon_opens_command_box() {
+    let mut window = TestWindow::open("three-chapters");
+    window.press(":");
+    assert_eq!(window.words(), page_with_command_box(":[]"));
 }
 
 #[test]
-fn the_rest_of_the_name_of_a_command_appears_as_it_is_typed() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.type_keys(":s");
-    assert_eq!(
-        reader.words_of_the_window(),
-        page_with_command_box(":s[earch]")
-    );
+fn completion_appears_as_command_is_typed() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys(":s");
+    assert_eq!(window.words(), page_with_command_box(":s[earch]"));
 }
 
 #[test]
-fn tab_walks_the_matches() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.type_keys(":s");
-    reader.press("tab");
-    assert_eq!(
-        reader.words_of_the_window(),
-        page_with_command_box(":s[maller]")
-    );
-    reader.press("tab");
-    assert_eq!(
-        reader.words_of_the_window(),
-        page_with_command_box(":s[tart]")
-    );
+fn tab_walks_completions() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys(":s");
+    window.press("tab");
+    assert_eq!(window.words(), page_with_command_box(":s[maller]"));
+    window.press("tab");
+    assert_eq!(window.words(), page_with_command_box(":s[tart]"));
 }
 
 #[test]
-fn enter_runs_what_the_command_box_shows() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.type_keys(":q");
-    assert!(reader.is_open());
-    reader.press("enter");
-    assert!(!reader.is_open());
+fn enter_runs_what_command_box_shows() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys(":q");
+    assert!(window.is_open());
+    window.press("enter");
+    assert!(!window.is_open());
 }
 
 #[test]
 fn every_command_runs_by_its_name() {
-    let mut reader = TestReader::open("three-chapters");
-    let first_page = reader.lines_of_the_page();
-    reader.type_keys(":next-page");
-    reader.press("enter");
-    let second_page = reader.lines_of_the_page();
+    let mut window = TestWindow::open("three-chapters");
+    let first_page = window.page_lines();
+    window.type_keys(":next-page");
+    window.press("enter");
+    let second_page = window.page_lines();
     assert_ne!(second_page, first_page);
-    assert_eq!(reader.words_of_the_window(), "a page\n");
-    reader.type_keys(":previous-page");
-    reader.press("enter");
-    assert_eq!(reader.lines_of_the_page(), first_page);
-    reader.type_keys(":end");
-    reader.press("enter");
-    let last_page = reader.lines_of_the_page();
+    assert_eq!(window.words(), "a page\n");
+    window.type_keys(":previous-page");
+    window.press("enter");
+    assert_eq!(window.page_lines(), first_page);
+    window.type_keys(":end");
+    window.press("enter");
+    let last_page = window.page_lines();
     assert_ne!(last_page, first_page);
-    reader.press("j");
-    assert_eq!(reader.lines_of_the_page(), last_page);
-    reader.type_keys(":start");
-    reader.press("enter");
-    assert_eq!(reader.lines_of_the_page(), first_page);
-    reader.type_keys(":larger");
-    reader.press("enter");
-    assert_ne!(reader.lines_of_the_page(), first_page);
-    reader.type_keys(":smaller");
-    reader.press("enter");
-    assert_eq!(reader.lines_of_the_page(), first_page);
-    reader.type_keys(":theme");
-    reader.press("enter");
-    assert_eq!(reader.theme(), Theme::Light);
-    reader.type_keys(":quit");
-    reader.press("enter");
-    assert!(!reader.is_open());
+    window.press("j");
+    assert_eq!(window.page_lines(), last_page);
+    window.type_keys(":start");
+    window.press("enter");
+    assert_eq!(window.page_lines(), first_page);
+    window.type_keys(":larger");
+    window.press("enter");
+    assert_ne!(window.page_lines(), first_page);
+    window.type_keys(":smaller");
+    window.press("enter");
+    assert_eq!(window.page_lines(), first_page);
+    window.type_keys(":theme");
+    window.press("enter");
+    assert_eq!(window.theme(), Theme::Light);
+    window.type_keys(":quit");
+    window.press("enter");
+    assert!(!window.is_open());
 }
 
 #[test]
-fn an_error_keeps_the_typed_text_and_gives_the_reason() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.type_keys(":qiut");
+fn error_keeps_typed_text_and_gives_reason() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys(":qiut");
+    assert_eq!(window.words(), page_with_command_box(":qiut[]"));
+    window.press("enter");
+    assert!(window.is_open());
     assert_eq!(
-        reader.words_of_the_window(),
-        page_with_command_box(":qiut[]")
-    );
-    reader.press("enter");
-    assert!(reader.is_open());
-    assert_eq!(
-        reader.words_of_the_window(),
+        window.words(),
         page_with_command_box(":qiut, error: no such command")
     );
 }
 
 #[test]
-fn an_error_of_a_command_goes_away_on_the_next_key() {
-    let mut reader = TestReader::open("three-chapters");
-    let first_page = reader.lines_of_the_page();
-    reader.type_keys(":qiut");
-    reader.press("enter");
-    reader.press("j");
-    assert_eq!(reader.words_of_the_window(), "a page\n");
-    assert_ne!(reader.lines_of_the_page(), first_page);
+fn command_error_goes_away_on_next_key() {
+    let mut window = TestWindow::open("three-chapters");
+    let first_page = window.page_lines();
+    window.type_keys(":qiut");
+    window.press("enter");
+    window.press("j");
+    assert_eq!(window.words(), "a page\n");
+    assert_ne!(window.page_lines(), first_page);
 }
 
 #[test]
-fn escape_closes_the_command_box() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.type_keys(":quit");
-    reader.press("escape");
-    assert!(reader.is_open());
-    assert_eq!(reader.words_of_the_window(), "a page\n");
+fn escape_closes_command_box() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys(":quit");
+    window.press("escape");
+    assert!(window.is_open());
+    assert_eq!(window.words(), "a page\n");
 }
 
 #[test]
-fn backspace_deletes_a_character_and_then_closes_the_command_box() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.type_keys(":th");
-    reader.press("backspace");
-    assert_eq!(
-        reader.words_of_the_window(),
-        page_with_command_box(":t[heme]")
-    );
-    reader.press("backspace");
-    reader.press("backspace");
-    assert_eq!(reader.words_of_the_window(), "a page\n");
+fn backspace_deletes_character_and_then_closes_command_box() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys(":th");
+    window.press("backspace");
+    assert_eq!(window.words(), page_with_command_box(":t[heme]"));
+    window.press("backspace");
+    window.press("backspace");
+    assert_eq!(window.words(), "a page\n");
 }
 
 #[test]
-fn a_command_runs_in_the_empty_window() {
-    let mut reader = TestReader::start(Start::LastBook);
-    reader.type_keys(":theme");
-    reader.press("enter");
-    assert_eq!(reader.theme(), Theme::Light);
+fn command_runs_in_empty_window() {
+    let mut window = TestWindow::start(Start::LastBook);
+    window.type_keys(":theme");
+    window.press("enter");
+    assert_eq!(window.theme(), Theme::Light);
 }
 
 #[test]
-fn a_count_shows_in_the_corner_and_repeats_a_page_turn() {
-    let mut turned_one_by_one = TestReader::open("three-chapters");
+fn count_shows_in_corner_and_repeats_page_turn() {
+    let mut turned_one_by_one = TestWindow::open("three-chapters");
     turned_one_by_one.type_keys("jjj");
-    let mut reader = TestReader::open("three-chapters");
-    reader.press("3");
-    assert_eq!(reader.words_of_the_window(), page_with_pending_key("3"));
-    reader.press("j");
-    assert_eq!(reader.words_of_the_window(), "a page\n");
-    assert_eq!(
-        reader.lines_of_the_page(),
-        turned_one_by_one.lines_of_the_page()
-    );
+    let mut window = TestWindow::open("three-chapters");
+    window.press("3");
+    assert_eq!(window.words(), page_with_pending_key("3"));
+    window.press("j");
+    assert_eq!(window.words(), "a page\n");
+    assert_eq!(window.page_lines(), turned_one_by_one.page_lines());
 }
 
 #[test]
-fn a_pending_key_shows_in_the_corner_until_its_second_key() {
-    let mut reader = TestReader::open("three-chapters");
-    let first_page = reader.lines_of_the_page();
-    reader.type_keys("jjg");
-    assert_eq!(reader.words_of_the_window(), page_with_pending_key("g"));
-    reader.press("g");
-    assert_eq!(reader.words_of_the_window(), "a page\n");
-    assert_eq!(reader.lines_of_the_page(), first_page);
+fn pending_key_shows_in_corner_until_its_second_key() {
+    let mut window = TestWindow::open("three-chapters");
+    let first_page = window.page_lines();
+    window.type_keys("jjg");
+    assert_eq!(window.words(), page_with_pending_key("g"));
+    window.press("g");
+    assert_eq!(window.words(), "a page\n");
+    assert_eq!(window.page_lines(), first_page);
 }
 
 #[test]
-fn capital_g_goes_to_the_end_of_the_book() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.press("G");
-    let last_page = reader.lines_of_the_page();
-    reader.press("j");
-    assert_eq!(reader.lines_of_the_page(), last_page);
-    reader.press("k");
-    assert_ne!(reader.lines_of_the_page(), last_page);
+fn capital_g_goes_to_book_end() {
+    let mut window = TestWindow::open("three-chapters");
+    window.press("G");
+    let last_page = window.page_lines();
+    window.press("j");
+    assert_eq!(window.page_lines(), last_page);
+    window.press("k");
+    assert_ne!(window.page_lines(), last_page);
 }
 
 #[test]
-fn escape_clears_a_pending_key_and_a_count() {
-    let mut reader = TestReader::open("three-chapters");
-    let first_page = reader.lines_of_the_page();
-    reader.type_keys("12g");
-    assert_eq!(reader.words_of_the_window(), page_with_pending_key("12g"));
-    reader.press("escape");
-    assert_eq!(reader.words_of_the_window(), "a page\n");
-    reader.type_keys("jk");
-    assert_eq!(reader.lines_of_the_page(), first_page);
+fn escape_clears_pending_key_and_count() {
+    let mut window = TestWindow::open("three-chapters");
+    let first_page = window.page_lines();
+    window.type_keys("12g");
+    assert_eq!(window.words(), page_with_pending_key("12g"));
+    window.press("escape");
+    assert_eq!(window.words(), "a page\n");
+    window.type_keys("jk");
+    assert_eq!(window.page_lines(), first_page);
 }
 
 #[test]
-fn a_second_key_that_fits_nothing_drops_both_keys_with_no_message() {
-    let mut reader = TestReader::open("three-chapters");
-    let first_page = reader.lines_of_the_page();
-    reader.type_keys("gj");
-    assert_eq!(reader.words_of_the_window(), "a page\n");
-    assert_eq!(reader.lines_of_the_page(), first_page);
+fn second_key_that_fits_nothing_drops_both_keys_with_no_message() {
+    let mut window = TestWindow::open("three-chapters");
+    let first_page = window.page_lines();
+    window.type_keys("gj");
+    assert_eq!(window.words(), "a page\n");
+    assert_eq!(window.page_lines(), first_page);
 }
 
 #[test]
-fn a_typed_command_is_drawn_as_its_reference_image() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.type_keys(":s");
-    assert_matches_reference(
-        "a-command-in-the-command-box",
-        &reader.picture_of_the_window(),
-    );
+fn typed_command_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys(":s");
+    assert_matches_reference("command-in-command-box", &window.picture());
 }
 
 #[test]
-fn an_error_of_a_command_is_drawn_as_its_reference_image() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.type_keys(":qiut");
-    reader.press("enter");
-    assert_matches_reference(
-        "an-error-of-a-command-in-the-command-box",
-        &reader.picture_of_the_window(),
-    );
+fn command_error_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys(":qiut");
+    window.press("enter");
+    assert_matches_reference("command-error-in-command-box", &window.picture());
 }
 
 #[test]
-fn a_count_and_a_pending_key_are_drawn_as_their_reference_image() {
-    let mut reader = TestReader::open("three-chapters");
-    reader.type_keys("12g");
-    assert_matches_reference("a-count-and-a-pending-key", &reader.picture_of_the_window());
+fn count_and_pending_key_are_drawn_as_their_reference_picture() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys("12g");
+    assert_matches_reference("count-and-pending-key", &window.picture());
 }

@@ -15,10 +15,10 @@ const RIGHT_TO_LEFT_SCRIPTS: [RangeInclusive<char>; 5] = [
     '\u{1e800}'..='\u{1efff}',
 ];
 
-const LEVEL_OF_LEFT_TO_RIGHT_BASE: usize = 0;
-const LEVEL_OF_RIGHT_TO_LEFT_BASE: usize = 1;
+const LEFT_TO_RIGHT_BASE_LEVEL: usize = 0;
+const RIGHT_TO_LEFT_BASE_LEVEL: usize = 1;
 
-fn direction_of_character(character: char) -> Option<Direction> {
+fn character_direction(character: char) -> Option<Direction> {
     if character.is_alphabetic() {
         let is_right_to_left = RIGHT_TO_LEFT_SCRIPTS
             .iter()
@@ -32,17 +32,17 @@ fn direction_of_character(character: char) -> Option<Direction> {
     character.is_numeric().then_some(Direction::LeftToRight)
 }
 
-pub(crate) fn direction_of_block<'a>(texts: impl IntoIterator<Item = &'a str>) -> Direction {
+pub(crate) fn block_direction<'a>(texts: impl IntoIterator<Item = &'a str>) -> Direction {
     texts
         .into_iter()
         .flat_map(str::chars)
         .filter(|character| character.is_alphabetic())
-        .find_map(direction_of_character)
+        .find_map(character_direction)
         .unwrap_or_default()
 }
 
-pub(crate) fn direction_of_word(text: &str) -> Option<Direction> {
-    let mut directions = text.chars().filter_map(direction_of_character);
+pub(crate) fn word_direction(text: &str) -> Option<Direction> {
+    let mut directions = text.chars().filter_map(character_direction);
     let first = directions.next()?;
     if first == Direction::RightToLeft || directions.any(|next| next == Direction::RightToLeft) {
         Some(Direction::RightToLeft)
@@ -51,10 +51,10 @@ pub(crate) fn direction_of_word(text: &str) -> Option<Direction> {
     }
 }
 
-pub(crate) fn order_from_the_left(words: &[Option<Direction>], base: Direction) -> Vec<usize> {
+pub(crate) fn order_from_left(words: &[Option<Direction>], base: Direction) -> Vec<usize> {
     let base_level = match base {
-        Direction::LeftToRight => LEVEL_OF_LEFT_TO_RIGHT_BASE,
-        Direction::RightToLeft => LEVEL_OF_RIGHT_TO_LEFT_BASE,
+        Direction::LeftToRight => LEFT_TO_RIGHT_BASE_LEVEL,
+        Direction::RightToLeft => RIGHT_TO_LEFT_BASE_LEVEL,
     };
     let levels: Vec<usize> = (0..words.len())
         .map(|index| {

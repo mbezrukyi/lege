@@ -20,7 +20,7 @@ mod reference_picture;
 mod saved_state;
 mod search;
 mod starts;
-mod test_reader;
+mod test_window;
 mod visual_mode;
 mod wheel;
 mod window_title;

@@ -1,26 +1,27 @@
 use content::{
-    Alignment, Block, Chapter, ChapterIndex, CharacterCount, Column, LinkTarget, Paragraph, Span,
-    Table, TableCell, TableRow,
+    Alignment, Block, Chapter, ChapterIndex, CharacterCount, LinkTarget, Paragraph, Span, Table,
+    TableCell, TableRow,
 };
 
 use super::link_at;
-use crate::{FixedWidthMeasurer, Page, PageSettings, Pixels, lay_out};
+use crate::pages::{self, Column, Page};
+use crate::{FixedWidthMeasurer, LineHeights, Pixels};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
     text_size: Pixels(10.0),
 };
-const SETTINGS: PageSettings = PageSettings {
+const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(200.0),
     line_spacing: 2.0,
-    vertical_margin_in_lines: 1.0,
+    vertical_margin: LineHeights(1.0),
 };
-const TO_THE_COAST: LinkTarget = LinkTarget::InBook {
+const TO_COAST: LinkTarget = LinkTarget::InBook {
     chapter: ChapterIndex(1),
     anchor: None,
 };
-const TO_THE_ISLAND: LinkTarget = LinkTarget::InBook {
+const TO_ISLAND: LinkTarget = LinkTarget::InBook {
     chapter: ChapterIndex(2),
     anchor: None,
 };
@@ -47,7 +48,7 @@ fn pages_of(blocks: Vec<Block>) -> Vec<Page> {
         blocks,
         anchors: Vec::new(),
     };
-    lay_out(&chapter, COLUMN, &SETTINGS, &FixedWidthMeasurer)
+    pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer)
 }
 
 fn links_of(page: &Page) -> Vec<(usize, usize, &LinkTarget)> {
@@ -57,15 +58,12 @@ fn links_of(page: &Page) -> Vec<(usize, usize, &LinkTarget)> {
         .collect()
 }
 
-fn words_of_the_link(page: &Page, text_of_first_word: &str) -> (Pixels, Pixels) {
+fn word_middle(page: &Page, word_text: &str) -> (Pixels, Pixels) {
     let (line, word) = page
         .lines
         .iter()
         .find_map(|line| {
-            let word = line
-                .words
-                .iter()
-                .find(|word| word.text == text_of_first_word)?;
+            let word = line.words.iter().find(|word| word.text == word_text)?;
             Some((line, word))
         })
         .unwrap();
@@ -73,71 +71,69 @@ fn words_of_the_link(page: &Page, text_of_first_word: &str) -> (Pixels, Pixels) 
 }
 
 #[test]
-fn a_page_holds_its_links_with_the_characters_of_each() {
+fn page_holds_links_with_their_characters() {
     let pages = pages_of(vec![paragraph(vec![
         span("See ", None),
-        span("the ", Some(TO_THE_COAST)),
+        span("the ", Some(TO_COAST)),
         Span {
             is_italic: true,
-            ..span("coast", Some(TO_THE_COAST))
+            ..span("coast", Some(TO_COAST))
         },
         span(" and ", None),
-        span("the island", Some(TO_THE_ISLAND)),
+        span("the island", Some(TO_ISLAND)),
         span(".", None),
     ])]);
     assert_eq!(
         links_of(&pages[0]),
-        [(4, 13, &TO_THE_COAST), (18, 28, &TO_THE_ISLAND)]
+        [(4, 13, &TO_COAST), (18, 28, &TO_ISLAND)]
     );
 }
 
 #[test]
 fn two_links_to_one_target_with_text_between_them_stay_two_links() {
     let pages = pages_of(vec![paragraph(vec![
-        span("north", Some(TO_THE_COAST)),
+        span("north", Some(TO_COAST)),
         span(" or ", None),
-        span("south", Some(TO_THE_COAST)),
+        span("south", Some(TO_COAST)),
     ])]);
-    assert_eq!(
-        links_of(&pages[0]),
-        [(0, 5, &TO_THE_COAST), (9, 14, &TO_THE_COAST)]
-    );
+    assert_eq!(links_of(&pages[0]), [(0, 5, &TO_COAST), (9, 14, &TO_COAST)]);
 }
 
 #[test]
-fn a_link_is_only_on_the_pages_that_show_a_part_of_it() {
+fn link_is_only_on_pages_that_show_it() {
     let filler = "The gulls walked along the harbour wall as if they owned it. ".repeat(4);
     let pages = pages_of(vec![
         paragraph(vec![
             span(&filler, None),
-            span("the island far away", Some(TO_THE_ISLAND)),
+            span("the island far away", Some(TO_ISLAND)),
         ]),
         paragraph(vec![span(&filler, None)]),
     ]);
-    let pages_with_the_link: Vec<usize> = pages
+    let pages_with_link: Vec<usize> = pages
         .iter()
         .enumerate()
         .filter(|(_, page)| !page.links.is_empty())
         .map(|(index, _)| index)
         .collect();
-    assert!(pages.len() > pages_with_the_link.len());
-    assert!(!pages_with_the_link.is_empty());
-    for index in pages_with_the_link {
+    assert!(pages.len() > pages_with_link.len());
+    assert!(!pages_with_link.is_empty());
+    for index in pages_with_link {
         let link = &pages[index].links[0];
-        let shows_a_part_of_the_link = pages[index]
+        let shows_link = pages[index]
             .lines
             .iter()
             .flat_map(|line| &line.words)
-            .filter_map(|word| word.characters_of_the_chapter.as_ref())
-            .any(|of_word| {
-                of_word.start < link.characters.end && link.characters.start < of_word.end
+            .filter_map(|word| word.characters_in_chapter.as_ref())
+            .any(|word_characters| {
+                word_characters.start < link.characters.end
+                    && link.characters.start < word_characters.end
             });
-        assert!(shows_a_part_of_the_link);
+        assert!(shows_link);
     }
 }
 
 #[test]
-fn a_link_in_a_cell_of_a_table_is_on_the_page() {
+fn link_in_table_cell_is_on_page() {
     let pages = pages_of(vec![Block::Table(Table {
         rows: vec![TableRow {
             cells: vec![
@@ -147,34 +143,34 @@ fn a_link_in_a_cell_of_a_table_is_on_the_page() {
                 },
                 TableCell {
                     alignment: Alignment::Start,
-                    spans: vec![span("Cray", Some(TO_THE_COAST))],
+                    spans: vec![span("Cray", Some(TO_COAST))],
                 },
             ],
         }],
     })]);
-    assert_eq!(links_of(&pages[0]), [(4, 8, &TO_THE_COAST)]);
+    assert_eq!(links_of(&pages[0]), [(4, 8, &TO_COAST)]);
 }
 
 #[test]
-fn a_point_on_a_word_of_a_link_or_between_two_of_its_words_finds_the_link() {
+fn point_on_link_word_or_between_two_link_words_finds_link() {
     let pages = pages_of(vec![paragraph(vec![
         span("See ", None),
-        span("the coast", Some(TO_THE_COAST)),
+        span("the coast", Some(TO_COAST)),
         span(" today.", None),
     ])]);
     let page = &pages[0];
-    let (left_of_the, top) = words_of_the_link(page, "the");
-    let (left_of_coast, _) = words_of_the_link(page, "coast");
-    let (left_of_see, _) = words_of_the_link(page, "See");
-    let (left_of_today, _) = words_of_the_link(page, "today.");
-    let between_the_two_words = (left_of_the + left_of_coast) / 2.0;
+    let (first_link_word_left, top) = word_middle(page, "the");
+    let (last_link_word_left, _) = word_middle(page, "coast");
+    let (word_before_link_left, _) = word_middle(page, "See");
+    let (word_after_link_left, _) = word_middle(page, "today.");
+    let between_link_words = (first_link_word_left + last_link_word_left) / 2.0;
     let target_at = |left: Pixels, top: Pixels| link_at(page, left, top).map(|link| &link.target);
-    assert_eq!(target_at(left_of_the, top), Some(&TO_THE_COAST));
-    assert_eq!(target_at(left_of_coast, top), Some(&TO_THE_COAST));
-    assert_eq!(target_at(between_the_two_words, top), Some(&TO_THE_COAST));
-    assert_eq!(target_at(left_of_see, top), None);
-    assert_eq!(target_at(left_of_today, top), None);
-    assert_eq!(target_at(left_of_the, top + Pixels(100.0)), None);
+    assert_eq!(target_at(first_link_word_left, top), Some(&TO_COAST));
+    assert_eq!(target_at(last_link_word_left, top), Some(&TO_COAST));
+    assert_eq!(target_at(between_link_words, top), Some(&TO_COAST));
+    assert_eq!(target_at(word_before_link_left, top), None);
+    assert_eq!(target_at(word_after_link_left, top), None);
+    assert_eq!(target_at(first_link_word_left, top + Pixels(100.0)), None);
     assert_eq!(
         page.links[0].characters,
         CharacterCount(4)..CharacterCount(13)

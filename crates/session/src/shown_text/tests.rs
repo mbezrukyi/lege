@@ -1,26 +1,27 @@
 use content::CharacterCount;
-use layout::{Line, Page, Pixels, TextStyle, Word};
+use layout::pages::{Line, Page, Word};
+use layout::{Pixels, TextStyle};
 
-use super::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
+use super::{CursorToLandOn, Motion, Moved, PageCursor, ShownText};
 
-const SIGN_OF_A_BLOCK_START: char = '>';
-const HYPHEN_THAT_THE_LAYOUT_ADDED: char = '-';
-const CHARACTER_WIDTH: f32 = 5.0;
-const COLUMN_LEFT: f32 = 100.0;
-const LINE_HEIGHT: f32 = 20.0;
+const BLOCK_START_SIGN: char = '>';
+const HYPHEN_THAT_LAYOUT_ADDED: char = '-';
+const CHARACTER_WIDTH: Pixels = Pixels(5.0);
+const COLUMN_LEFT: Pixels = Pixels(100.0);
+const LINE_HEIGHT: Pixels = Pixels(20.0);
 
-fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
+fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
     let mut characters = 0;
-    let mut does_a_hyphen_end_the_line_before = false;
+    let mut does_hyphen_end_previous_line = false;
     let mut is_first_line = true;
     let mut pages = Vec::new();
-    for lines_of_page in lines_of_pages {
+    for drawn_lines in drawn_pages {
         let mut lines = Vec::new();
-        for (row, drawn_line) in lines_of_page.iter().enumerate() {
-            let starts_a_block = drawn_line.starts_with(SIGN_OF_A_BLOCK_START);
-            let is_joined_to_the_line_before =
-                is_first_line || starts_a_block || does_a_hyphen_end_the_line_before;
-            if !is_joined_to_the_line_before {
+        for (row, drawn_line) in drawn_lines.iter().enumerate() {
+            let starts_block = drawn_line.starts_with(BLOCK_START_SIGN);
+            let is_joined_to_previous_line =
+                is_first_line || starts_block || does_hyphen_end_previous_line;
+            if !is_joined_to_previous_line {
                 characters += 1;
             }
             is_first_line = false;
@@ -28,7 +29,7 @@ fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
             let mut words = Vec::new();
             let start = CharacterCount(characters);
             for (index, text) in drawn_line
-                .trim_start_matches(SIGN_OF_A_BLOCK_START)
+                .trim_start_matches(BLOCK_START_SIGN)
                 .split(' ')
                 .enumerate()
             {
@@ -37,29 +38,29 @@ fn pages_of(lines_of_pages: &[&[&str]]) -> Vec<Page> {
                     left += CHARACTER_WIDTH;
                 }
                 let character_count = text
-                    .trim_end_matches(HYPHEN_THAT_THE_LAYOUT_ADDED)
+                    .trim_end_matches(HYPHEN_THAT_LAYOUT_ADDED)
                     .chars()
                     .count();
-                let width = text.chars().count() as f32 * CHARACTER_WIDTH;
+                let width = CHARACTER_WIDTH * text.chars().count() as f32;
                 words.push(Word {
-                    left: Pixels(left),
-                    width: Pixels(width),
+                    left,
+                    width,
                     text: text.to_string(),
                     style: TextStyle::reading(Pixels(10.0)),
-                    characters_of_the_chapter: Some(
+                    characters_in_chapter: Some(
                         CharacterCount(characters)..CharacterCount(characters + character_count),
                     ),
                 });
                 characters += character_count;
                 left += width;
             }
-            does_a_hyphen_end_the_line_before = drawn_line.ends_with(HYPHEN_THAT_THE_LAYOUT_ADDED);
+            does_hyphen_end_previous_line = drawn_line.ends_with(HYPHEN_THAT_LAYOUT_ADDED);
             lines.push(Line {
-                top: Pixels(row as f32 * LINE_HEIGHT),
-                height: Pixels(LINE_HEIGHT),
+                top: LINE_HEIGHT * row as f32,
+                height: LINE_HEIGHT,
                 start,
-                starts_a_block,
-                height_of_a_mark: Pixels(LINE_HEIGHT),
+                starts_block,
+                highlight_height: LINE_HEIGHT,
                 words,
             });
         }
@@ -91,7 +92,12 @@ fn chapter() -> ShownText {
 }
 
 fn character_of(word: &str) -> CharacterCount {
-    let text = "The HarbourThe gulls walked along the harbour wall.Nobody minded them at all.";
+    let text = [
+        "The Harbour",
+        "The gulls walked along the harbour wall.",
+        "Nobody minded them at all.",
+    ]
+    .concat();
     CharacterCount(text.find(word).unwrap())
 }
 
@@ -99,7 +105,7 @@ fn moved(from: &str, motion: Motion, repeats: usize) -> Moved {
     chapter().moved(character_of(from), motion, repeats)
 }
 
-fn start_of_page(page: usize) -> CharacterCount {
+fn page_start(page: usize) -> CharacterCount {
     pages_of(CHAPTER)[page].start
 }
 
@@ -108,7 +114,7 @@ fn to(word: &str, page: usize) -> Moved {
 }
 
 #[test]
-fn l_and_h_step_over_the_characters_that_show_and_skip_the_spaces() {
+fn l_and_h_step_over_shown_characters_and_skip_spaces() {
     assert_eq!(moved("gulls", Motion::NextCharacter, 1), to("ulls", 0));
     assert_eq!(moved("s walked", Motion::NextCharacter, 1), to("walked", 0));
     assert_eq!(
@@ -119,10 +125,10 @@ fn l_and_h_step_over_the_characters_that_show_and_skip_the_spaces() {
 }
 
 #[test]
-fn w_b_and_e_take_a_word_split_by_a_hyphen_as_one_word() {
+fn w_b_and_e_take_word_split_by_hyphen_as_one_word() {
     assert_eq!(moved("the har", Motion::NextWord, 1), to("harbour wall", 0));
     assert_eq!(moved("harbour wall", Motion::NextWord, 1), to("wall.", 0));
-    assert_eq!(moved("harbour wall", Motion::EndOfWord, 1), to("r wall", 0));
+    assert_eq!(moved("harbour wall", Motion::WordEnd, 1), to("r wall", 0));
     assert_eq!(
         moved("bour wall", Motion::PreviousWord, 1),
         to("harbour wall", 0)
@@ -131,18 +137,18 @@ fn w_b_and_e_take_a_word_split_by_a_hyphen_as_one_word() {
         moved("wall.", Motion::PreviousWord, 1),
         to("harbour wall", 0)
     );
-    assert_eq!(moved("r wall", Motion::EndOfWord, 1), to(".Nobody", 0));
+    assert_eq!(moved("r wall", Motion::WordEnd, 1), to(".Nobody", 0));
 }
 
 #[test]
-fn the_last_word_of_a_block_is_not_joined_to_the_first_word_of_the_next() {
+fn last_word_in_block_is_not_joined_to_first_word_in_next() {
     assert_eq!(moved("wall.", Motion::NextWord, 1), to("Nobody", 1));
     assert_eq!(moved("Nobody", Motion::PreviousWord, 1), to("wall.", 0));
-    assert_eq!(moved("Harbour", Motion::EndOfWord, 1), to("rThe gulls", 0));
+    assert_eq!(moved("Harbour", Motion::WordEnd, 1), to("rThe gulls", 0));
 }
 
 #[test]
-fn j_and_k_keep_the_cursor_near_its_place_in_the_line() {
+fn j_and_k_move_cursor_to_nearest_character_in_line() {
     assert_eq!(moved("walked", Motion::NextLine, 1), to("harbour wall", 0));
     assert_eq!(
         moved("harbour wall", Motion::PreviousLine, 1),
@@ -152,36 +158,36 @@ fn j_and_k_keep_the_cursor_near_its_place_in_the_line() {
 }
 
 #[test]
-fn a_motion_past_the_last_line_of_a_page_lands_on_the_next_page() {
+fn motion_past_last_line_on_page_lands_on_next_page() {
     assert_eq!(moved("bour wall", Motion::NextLine, 1), to("Nobody", 1));
     assert_eq!(moved("Nobody", Motion::PreviousLine, 1), to("bour wall", 0));
     assert_eq!(moved(".Nobody", Motion::NextCharacter, 1), to("Nobody", 1));
 }
 
 #[test]
-fn zero_and_dollar_go_to_the_ends_of_the_line_whatever_the_count() {
-    assert_eq!(moved("the har", Motion::StartOfLine, 4), to("along", 0));
-    assert_eq!(moved("the har", Motion::EndOfLine, 4), to("rbour wall", 0));
+fn zero_and_dollar_go_to_line_ends_whatever_count() {
+    assert_eq!(moved("the har", Motion::LineStart, 4), to("along", 0));
+    assert_eq!(moved("the har", Motion::LineEnd, 4), to("rbour wall", 0));
 }
 
 fn to_character(character: usize, page: usize) -> Moved {
-    Moved::To(CursorOnAPage {
+    Moved::To(PageCursor {
         character: CharacterCount(character),
-        start_of_its_page: start_of_page(page),
+        page_start: page_start(page),
     })
 }
 
 #[test]
-fn the_braces_go_to_the_starts_of_the_paragraphs() {
-    let start_of_the_second_block = character_of("The gulls");
+fn braces_go_to_paragraph_starts() {
+    let second_block_start = character_of("The gulls");
     assert_eq!(
         moved("Harbour", Motion::NextParagraph, 1),
-        to_character(start_of_the_second_block.0, 0)
+        to_character(second_block_start.0, 0)
     );
     assert_eq!(moved("Harbour", Motion::NextParagraph, 2), to("Nobody", 1));
     assert_eq!(
         moved("wall.", Motion::PreviousParagraph, 1),
-        to_character(start_of_the_second_block.0, 0)
+        to_character(second_block_start.0, 0)
     );
     assert_eq!(
         moved("The gulls", Motion::PreviousParagraph, 1),
@@ -190,35 +196,32 @@ fn the_braces_go_to_the_starts_of_the_paragraphs() {
 }
 
 #[test]
-fn a_motion_past_an_end_of_the_chapter_says_so() {
-    assert_eq!(
-        moved("at all.", Motion::NextLine, 1),
-        Moved::PastTheEndOfTheChapter
-    );
+fn motion_past_either_chapter_end_says_so() {
+    assert_eq!(moved("at all.", Motion::NextLine, 1), Moved::PastChapterEnd);
     assert_eq!(
         moved("Nobody", Motion::NextParagraph, 1),
-        Moved::PastTheEndOfTheChapter
+        Moved::PastChapterEnd
     );
     assert_eq!(
         moved("The Harbour", Motion::PreviousCharacter, 1),
-        Moved::BeforeTheStartOfTheChapter
+        Moved::BeforeChapterStart
     );
     assert_eq!(
         moved("walked", Motion::PreviousLine, 9),
-        Moved::BeforeTheStartOfTheChapter
+        Moved::BeforeChapterStart
     );
     let no_text = ShownText::of(&[Page::default()]);
     assert_eq!(
         no_text.moved(CharacterCount(0), Motion::NextWord, 1),
-        Moved::PastTheEndOfTheChapter
+        Moved::PastChapterEnd
     );
 }
 
 #[test]
-fn the_cursor_lands_where_the_motion_that_left_the_next_chapter_asks() {
+fn cursor_lands_where_motion_that_left_next_chapter_asks() {
     let landed = |on: CursorToLandOn| {
         chapter()
-            .landing(on, start_of_page(0))
+            .landing(on, page_start(0))
             .map(|cursor| cursor.character)
     };
     assert_eq!(
@@ -227,15 +230,15 @@ fn the_cursor_lands_where_the_motion_that_left_the_next_chapter_asks() {
     );
     assert_eq!(landed(CursorToLandOn::LastCharacter), Some(LAST_CHARACTER));
     assert_eq!(
-        landed(CursorToLandOn::StartOfTheLastWord),
+        landed(CursorToLandOn::LastWordStart),
         Some(CharacterCount(LAST_CHARACTER.0 - 3))
     );
     assert_eq!(
-        landed(CursorToLandOn::StartOfTheLastLine),
+        landed(CursorToLandOn::LastLineStart),
         Some(character_of("them"))
     );
     assert_eq!(
-        landed(CursorToLandOn::StartOfTheLastParagraph),
+        landed(CursorToLandOn::LastParagraphStart),
         Some(character_of("Nobody"))
     );
     assert_eq!(
@@ -245,46 +248,40 @@ fn the_cursor_lands_where_the_motion_that_left_the_next_chapter_asks() {
 }
 
 #[test]
-fn the_cursor_lands_on_the_first_character_of_the_page_that_the_wheel_turned_to() {
-    let landed_on_the_page = |page: usize| {
+fn cursor_lands_on_first_character_on_page_that_wheel_turned_to() {
+    let landed_on_page = |page: usize| {
         chapter()
-            .landing(
-                CursorToLandOn::FirstCharacterOfTheShownPage,
-                start_of_page(page),
-            )
-            .map(|cursor| (cursor.character, cursor.start_of_its_page))
+            .landing(CursorToLandOn::FirstShownCharacter, page_start(page))
+            .map(|cursor| (cursor.character, cursor.page_start))
     };
+    assert_eq!(landed_on_page(0), Some((CharacterCount(0), page_start(0))));
     assert_eq!(
-        landed_on_the_page(0),
-        Some((CharacterCount(0), start_of_page(0)))
-    );
-    assert_eq!(
-        landed_on_the_page(1),
-        Some((character_of("Nobody"), start_of_page(1)))
+        landed_on_page(1),
+        Some((character_of("Nobody"), page_start(1)))
     );
 }
 
 #[test]
-fn a_place_between_two_words_rests_on_the_word_after_it() {
+fn place_between_two_words_rests_on_word_after_it() {
     let space_after_gulls = CharacterCount(character_of("gulls").0 + 5);
     assert_eq!(
         chapter().at_or_after(space_after_gulls),
-        Some(CursorOnAPage {
+        Some(PageCursor {
             character: character_of("walked"),
-            start_of_its_page: start_of_page(0)
+            page_start: page_start(0)
         })
     );
     assert_eq!(
         chapter().at_or_after(CharacterCount(5000)),
-        Some(CursorOnAPage {
+        Some(PageCursor {
             character: LAST_CHARACTER,
-            start_of_its_page: start_of_page(1)
+            page_start: page_start(1)
         })
     );
 }
 
 #[test]
-fn a_line_and_a_word_give_their_characters() {
+fn line_and_word_give_their_characters() {
     let text = chapter();
     assert_eq!(
         text.line_holding(character_of("the har")),
@@ -295,7 +292,7 @@ fn a_line_and_a_word_give_their_characters() {
         Some(character_of("harbour")..character_of(" wall"))
     );
     assert_eq!(
-        text.first_on_the_page_starting_at(start_of_page(1))
+        text.first_on_page(page_start(1))
             .map(|cursor| cursor.character),
         Some(character_of("Nobody"))
     );

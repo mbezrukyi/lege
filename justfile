@@ -1,5 +1,5 @@
 build_folder := `cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/'`
-build_folder_of_the_commit := build_folder + "/compare"
+commit_build_folder := build_folder + "/compare"
 scenarios := "cargo run --quiet --release --package scenarios --"
 
 check:
@@ -21,14 +21,14 @@ compare commit=`git merge-base HEAD master`:
         echo "the commit {{commit}} holds no lege to build; name a later one: just compare <commit>" >&2
         exit 1
     fi
-    aside=$(mktemp -d)
-    trap 'git worktree remove --force "$aside/code" 2>/dev/null; rm -rf "$aside"' EXIT
-    git worktree add --quiet --detach "$aside/code" {{commit}}
-    (cd "$aside/code" && CARGO_TARGET_DIR={{build_folder_of_the_commit}} cargo build --release --package lege)
-    cp {{build_folder_of_the_commit}}/release/lege "$aside/lege-of-the-commit"
+    temporary_folder=$(mktemp -d)
+    trap 'git worktree remove --force "$temporary_folder/code" 2>/dev/null; rm -rf "$temporary_folder"' EXIT
+    git worktree add --quiet --detach "$temporary_folder/code" {{commit}}
+    (cd "$temporary_folder/code" && CARGO_TARGET_DIR={{commit_build_folder}} cargo build --release --package lege)
+    cp {{commit_build_folder}}/release/lege "$temporary_folder/commit-lege"
     cargo build --release --package lege
-    cp {{build_folder}}/release/lege "$aside/lege-of-the-current-code"
-    {{scenarios}} compare "$aside/lege-of-the-commit" "$aside/lege-of-the-current-code"
+    cp {{build_folder}}/release/lege "$temporary_folder/current-code-lege"
+    {{scenarios}} compare "$temporary_folder/commit-lege" "$temporary_folder/current-code-lege"
 
 profile kind scenario book="typical":
     cargo build --profile profiling --package lege

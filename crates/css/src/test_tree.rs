@@ -1,6 +1,6 @@
 use crate::Element;
 
-pub(crate) const ATTRIBUTE_OF_THE_ASKED_ELEMENT: &str = "ask";
+pub(crate) const ASKED_ELEMENT_ATTRIBUTE: &str = "ask";
 
 struct TestNode {
     name: String,
@@ -66,7 +66,7 @@ impl TestTree {
             .position(|node| {
                 node.attributes
                     .iter()
-                    .any(|(name, _)| name == ATTRIBUTE_OF_THE_ASKED_ELEMENT)
+                    .any(|(name, _)| name == ASKED_ELEMENT_ATTRIBUTE)
             })
             .unwrap();
         TestElement { tree: self, index }

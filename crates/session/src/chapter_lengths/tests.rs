@@ -1,15 +1,22 @@
 use content::{ChapterIndex, CharacterCount, Place};
 
-use super::{ChapterLengths, Percent};
+use super::ChapterLengths;
+use crate::percent::Percent;
 
-fn lengths(of_chapters: &[usize]) -> ChapterLengths {
-    ChapterLengths(of_chapters.iter().copied().map(CharacterCount).collect())
+fn lengths(character_counts: &[usize]) -> ChapterLengths {
+    ChapterLengths(
+        character_counts
+            .iter()
+            .copied()
+            .map(CharacterCount)
+            .collect(),
+    )
 }
 
-fn place(chapter: usize, characters: usize) -> Place {
+fn place(chapter: usize, distance_from_chapter_start: usize) -> Place {
     Place {
         chapter: ChapterIndex(chapter),
-        characters_from_chapter_start: CharacterCount(characters),
+        distance_from_chapter_start: CharacterCount(distance_from_chapter_start),
     }
 }
 
@@ -18,14 +25,7 @@ fn place_at(lengths: &ChapterLengths, percent: usize) -> Place {
 }
 
 #[test]
-fn a_percent_is_a_number_up_to_100() {
-    assert!(Percent::of(0).is_some());
-    assert!(Percent::of(100).is_some());
-    assert!(Percent::of(101).is_none());
-}
-
-#[test]
-fn a_percent_is_counted_in_the_characters_of_the_whole_book() {
+fn percent_counts_characters_in_whole_book() {
     let lengths = lengths(&[100, 300, 600]);
     assert_eq!(place_at(&lengths, 0), place(0, 0));
     assert_eq!(place_at(&lengths, 5), place(0, 50));
@@ -36,7 +36,7 @@ fn a_percent_is_counted_in_the_characters_of_the_whole_book() {
 }
 
 #[test]
-fn a_chapter_with_no_length_is_never_the_place_of_a_percent() {
+fn no_percent_falls_in_chapter_with_no_length() {
     let lengths = lengths(&[0, 100, 0, 100, 0]);
     assert_eq!(place_at(&lengths, 0), place(1, 0));
     assert_eq!(place_at(&lengths, 50), place(3, 0));
@@ -44,7 +44,7 @@ fn a_chapter_with_no_length_is_never_the_place_of_a_percent() {
 }
 
 #[test]
-fn a_book_with_no_length_has_every_percent_at_its_start() {
+fn book_with_no_length_has_every_percent_at_its_start() {
     assert_eq!(place_at(&lengths(&[0, 0]), 50), place(0, 0));
     assert_eq!(place_at(&lengths(&[]), 50), place(0, 0));
 }

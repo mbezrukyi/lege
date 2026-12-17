@@ -1,27 +1,28 @@
+use std::path::PathBuf;
+
 use content::Place;
 
-use crate::narrowed_rows::{IndexInTheWholeList, NarrowedRows, Narrowing};
+use crate::narrowed_rows::{NarrowedRows, Narrowing, WholeListIndex};
+use crate::percent::Percent;
 use crate::saved_state::SavedBook;
-
-const PERCENT_OF_A_FINISHED_BOOK: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StateMark {
     NotStarted,
-    ReadTo { percent: usize },
+    ReadTo { percent: Percent },
     Finished,
     Moved,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecentBooksBox<'a> {
-    pub narrowing: Option<Narrowing<'a>>,
-    pub shown_rows: Vec<RecentBookRow<'a>>,
+pub struct View {
+    pub narrowing: Option<Narrowing>,
+    pub shown_rows: Vec<Row>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RecentBookRow<'a> {
-    pub name: &'a str,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub name: String,
     pub state_mark: StateMark,
     pub is_selected: bool,
 }
@@ -33,6 +34,7 @@ struct RecentBook {
 
 pub(crate) struct RecentBooks {
     books: Vec<RecentBook>,
+    open_book_path: Option<PathBuf>,
     pub(crate) rows: NarrowedRows,
 }
 
@@ -41,11 +43,11 @@ fn state_mark_of(saved_book: &SavedBook) -> StateMark {
         StateMark::Moved
     } else if saved_book.place == Place::default() {
         StateMark::NotStarted
-    } else if saved_book.progress_in_percent >= PERCENT_OF_A_FINISHED_BOOK {
+    } else if saved_book.progress == Percent::WHOLE {
         StateMark::Finished
     } else {
         StateMark::ReadTo {
-            percent: saved_book.progress_in_percent,
+            percent: saved_book.progress,
         }
     }
 }
@@ -54,7 +56,8 @@ impl RecentBooks {
     pub(crate) fn of(
         books_most_recent_first: Vec<SavedBook>,
         selected: usize,
-        rows_that_fit_in_the_box: usize,
+        open_book_path: Option<PathBuf>,
+        rows_that_fit: usize,
     ) -> RecentBooks {
         let books: Vec<RecentBook> = books_most_recent_first
             .into_iter()
@@ -70,10 +73,11 @@ impl RecentBooks {
         let last_book = books.len().saturating_sub(1);
         RecentBooks {
             books,
+            open_book_path,
             rows: NarrowedRows::of(
                 names,
-                IndexInTheWholeList(selected.min(last_book)),
-                rows_that_fit_in_the_box,
+                WholeListIndex(selected.min(last_book)),
+                rows_that_fit,
             ),
         }
     }
@@ -83,28 +87,32 @@ impl RecentBooks {
     }
 
     pub(crate) fn selected(&self) -> Option<&SavedBook> {
-        let IndexInTheWholeList(selected) = self.rows.selected()?;
+        let WholeListIndex(selected) = self.rows.selected()?;
         self.books.get(selected).map(|book| &book.saved_book)
     }
 
-    pub(crate) fn remove_the_selected(&mut self, rows_that_fit_in_the_box: usize) {
-        let Some(IndexInTheWholeList(selected)) = self.rows.selected() else {
-            return;
-        };
-        self.books.remove(selected);
-        self.rows.remove_the_selected(rows_that_fit_in_the_box);
+    pub(crate) fn is_open_book_selected(&self) -> bool {
+        self.selected()
+            .is_some_and(|selected| self.open_book_path.as_ref() == Some(&selected.path))
     }
 
-    pub(crate) fn shown(&self, rows_that_fit_in_the_box: usize) -> RecentBooksBox<'_> {
-        RecentBooksBox {
+    pub(crate) fn remove_selected(&mut self, rows_that_fit: usize) -> Option<SavedBook> {
+        let WholeListIndex(selected) = self.rows.selected()?;
+        let removed = self.books.remove(selected);
+        self.rows.remove_selected(rows_that_fit);
+        Some(removed.saved_book)
+    }
+
+    pub(crate) fn view(&self, rows_that_fit: usize) -> View {
+        View {
             narrowing: self.rows.narrowing(),
             shown_rows: self
                 .rows
-                .shown(rows_that_fit_in_the_box)
+                .shown(rows_that_fit)
                 .filter_map(|row| {
                     let book = self.books.get(row.index.0)?;
-                    Some(RecentBookRow {
-                        name: &book.saved_book.title,
+                    Some(Row {
+                        name: book.saved_book.title.clone(),
                         state_mark: book.state_mark,
                         is_selected: row.is_selected,
                     })

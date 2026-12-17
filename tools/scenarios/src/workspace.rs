@@ -1,16 +1,16 @@
 use std::process::{Command, Stdio};
 
-const NAME_OF_THE_WORKSPACE_FOR_MEASURING: &str = "9";
-const BETWEEN_TWO_WORKSPACES_IN_THE_LIST: &str = "},{";
-const SIGN_OF_THE_FOCUSED_WORKSPACE: &str = "\"focused\":true";
-const START_OF_THE_NAME_OF_A_WORKSPACE: &str = "\"name\":\"";
-const END_OF_THE_NAME_OF_A_WORKSPACE: char = '"';
+const MEASURING_WORKSPACE_NAME: &str = "9";
+const WORKSPACE_SEPARATOR: &str = "},{";
+const FOCUSED_SIGN: &str = "\"focused\":true";
+const NAME_START: &str = "\"name\":\"";
+const NAME_END: char = '"';
 
-pub struct WorkspaceForMeasuring {
-    name_of_the_workspace_before: Option<String>,
+pub struct MeasuringWorkspace {
+    previous_workspace_name: Option<String>,
 }
 
-fn ask_the_window_manager(arguments: &[&str]) -> Option<String> {
+fn ask_window_manager(arguments: &[&str]) -> Option<String> {
     let output = Command::new("i3-msg")
         .args(arguments)
         .stderr(Stdio::null())
@@ -22,40 +22,36 @@ fn ask_the_window_manager(arguments: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn name_of_the_focused_workspace() -> Option<String> {
-    let workspaces = ask_the_window_manager(&["-t", "get_workspaces"])?;
+fn focused_workspace_name() -> Option<String> {
+    let workspaces = ask_window_manager(&["-t", "get_workspaces"])?;
     let focused = workspaces
-        .split(BETWEEN_TWO_WORKSPACES_IN_THE_LIST)
-        .find(|workspace| workspace.contains(SIGN_OF_THE_FOCUSED_WORKSPACE))?;
-    let name = focused
-        .split_once(START_OF_THE_NAME_OF_A_WORKSPACE)?
-        .1
-        .split(END_OF_THE_NAME_OF_A_WORKSPACE)
-        .next()?;
+        .split(WORKSPACE_SEPARATOR)
+        .find(|workspace| workspace.contains(FOCUSED_SIGN))?;
+    let name = focused.split_once(NAME_START)?.1.split(NAME_END).next()?;
     Some(name.to_string())
 }
 
-fn show_the_workspace(name: &str) {
-    ask_the_window_manager(&["workspace", name]);
+fn show_workspace(name: &str) {
+    ask_window_manager(&["workspace", name]);
 }
 
-impl WorkspaceForMeasuring {
-    pub fn show() -> WorkspaceForMeasuring {
-        let name_of_the_workspace_before = name_of_the_focused_workspace()
-            .filter(|name| name != NAME_OF_THE_WORKSPACE_FOR_MEASURING);
-        if name_of_the_workspace_before.is_some() {
-            show_the_workspace(NAME_OF_THE_WORKSPACE_FOR_MEASURING);
+impl MeasuringWorkspace {
+    pub fn show() -> MeasuringWorkspace {
+        let previous_workspace_name =
+            focused_workspace_name().filter(|name| name != MEASURING_WORKSPACE_NAME);
+        if previous_workspace_name.is_some() {
+            show_workspace(MEASURING_WORKSPACE_NAME);
         }
-        WorkspaceForMeasuring {
-            name_of_the_workspace_before,
+        MeasuringWorkspace {
+            previous_workspace_name,
         }
     }
 }
 
-impl Drop for WorkspaceForMeasuring {
+impl Drop for MeasuringWorkspace {
     fn drop(&mut self) {
-        if let Some(name) = &self.name_of_the_workspace_before {
-            show_the_workspace(name);
+        if let Some(name) = &self.previous_workspace_name {
+            show_workspace(name);
         }
     }
 }

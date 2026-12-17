@@ -2,20 +2,16 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use crate::test_folder;
-use crate::{
-    Display, KilledOnDrop, a_book_opens_a_page_turns_and_the_quit_command_quits,
-    a_missing_book_opens_the_empty_window_and_lege_quits,
-    a_web_link_opens_in_the_program_of_the_system, capital_f_toggles_fullscreen,
-    fullscreen_containers_in, output_of, the_window_title_is_the_name_of_the_book, wait_for,
-};
+use crate::{Display, KilledOnDrop, fullscreen_containers_in, output_of, wait_for};
 
 const SWAY_CONFIG: &str = "xwayland disable\noutput HEADLESS-1 resolution 1280x800\n";
-const WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS: &str = "500";
-const PIXEL_BYTES_OF_THE_OUTPUT: usize = 1280 * 800 * 3;
-const START_OF_THE_NAME_OF_THE_CONTROL_SOCKET: &str = "sway-ipc.";
-const NAME_OF_THE_ENTER_KEY: &str = "Return";
+const WAIT_BEFORE_FIRST_KEY: Duration = Duration::from_millis(500);
+const OUTPUT_PIXELS_LENGTH: usize = 1280 * 800 * 3;
+const CONTROL_SOCKET_NAME_PREFIX: &str = "sway-ipc.";
+const ENTER_KEY_NAME: &str = "Return";
 
 struct HeadlessWayland {
     runtime_folder: PathBuf,
@@ -57,6 +53,10 @@ impl HeadlessWayland {
     }
 }
 
+fn wait_for_wtype() -> String {
+    WAIT_BEFORE_FIRST_KEY.as_millis().to_string()
+}
+
 impl Drop for HeadlessWayland {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.runtime_folder).ok();
@@ -77,7 +77,7 @@ impl Display for HeadlessWayland {
     fn press(&self, key: &str) {
         let pressed = self
             .command("wtype")
-            .args(["-s", WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS, key])
+            .args(["-s", &wait_for_wtype(), key])
             .status()
             .unwrap();
         assert!(pressed.success());
@@ -86,12 +86,7 @@ impl Display for HeadlessWayland {
     fn press_enter(&self) {
         let pressed = self
             .command("wtype")
-            .args([
-                "-s",
-                WAIT_BEFORE_THE_FIRST_KEY_IN_MILLISECONDS,
-                "-k",
-                NAME_OF_THE_ENTER_KEY,
-            ])
+            .args(["-s", &wait_for_wtype(), "-k", ENTER_KEY_NAME])
             .status()
             .unwrap();
         assert!(pressed.success());
@@ -99,24 +94,24 @@ impl Display for HeadlessWayland {
 
     fn pixels(&self) -> Option<Vec<u8>> {
         let picture = output_of(self.command("grim").args(["-t", "ppm", "-"]))?;
-        let header_length = picture.len().checked_sub(PIXEL_BYTES_OF_THE_OUTPUT)?;
+        let header_length = picture.len().checked_sub(OUTPUT_PIXELS_LENGTH)?;
         Some(picture[header_length..].to_vec())
     }
 
-    fn has_a_window_titled(&self, title: &str) -> bool {
-        let name_in_the_tree = format!("\"name\": \"{title}\"");
-        self.tree_of_the_windows()
-            .is_some_and(|tree| String::from_utf8_lossy(&tree).contains(&name_in_the_tree))
+    fn has_window_titled(&self, title: &str) -> bool {
+        let name_in_tree = format!("\"name\": \"{title}\"");
+        self.window_tree()
+            .is_some_and(|tree| String::from_utf8_lossy(&tree).contains(&name_in_tree))
     }
 
     fn fullscreen_containers(&self) -> Option<usize> {
-        self.tree_of_the_windows()
+        self.window_tree()
             .map(|tree| fullscreen_containers_in(&tree))
     }
 }
 
 impl HeadlessWayland {
-    fn tree_of_the_windows(&self) -> Option<Vec<u8>> {
+    fn window_tree(&self) -> Option<Vec<u8>> {
         let control_socket = fs::read_dir(&self.runtime_folder)
             .unwrap()
             .filter_map(|entry| entry.ok())
@@ -124,7 +119,7 @@ impl HeadlessWayland {
                 entry
                     .file_name()
                     .to_string_lossy()
-                    .starts_with(START_OF_THE_NAME_OF_THE_CONTROL_SOCKET)
+                    .starts_with(CONTROL_SOCKET_NAME_PREFIX)
             })?;
         output_of(
             self.command("swaymsg")
@@ -136,26 +131,26 @@ impl HeadlessWayland {
 }
 
 #[test]
-fn on_wayland_capital_f_toggles_fullscreen() {
-    capital_f_toggles_fullscreen(&HeadlessWayland::start());
+fn capital_f_toggles_fullscreen() {
+    crate::capital_f_toggles_fullscreen(&HeadlessWayland::start());
 }
 
 #[test]
-fn on_wayland_the_window_title_is_the_name_of_the_book() {
-    the_window_title_is_the_name_of_the_book(&HeadlessWayland::start());
+fn window_title_is_book_name() {
+    crate::window_title_is_book_name(&HeadlessWayland::start());
 }
 
 #[test]
-fn on_wayland_a_book_opens_a_page_turns_and_the_quit_command_quits() {
-    a_book_opens_a_page_turns_and_the_quit_command_quits(&HeadlessWayland::start());
+fn book_opens_page_turns_and_quit_command_quits() {
+    crate::book_opens_page_turns_and_quit_command_quits(&HeadlessWayland::start());
 }
 
 #[test]
-fn on_wayland_a_missing_book_opens_the_empty_window_and_lege_quits() {
-    a_missing_book_opens_the_empty_window_and_lege_quits(&HeadlessWayland::start());
+fn missing_book_opens_empty_window_and_lege_quits() {
+    crate::missing_book_opens_empty_window_and_lege_quits(&HeadlessWayland::start());
 }
 
 #[test]
-fn on_wayland_a_web_link_opens_in_the_program_of_the_system() {
-    a_web_link_opens_in_the_program_of_the_system(&HeadlessWayland::start());
+fn web_link_opens_in_system_program() {
+    crate::web_link_opens_in_system_program(&HeadlessWayland::start());
 }
