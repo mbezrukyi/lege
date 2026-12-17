@@ -216,10 +216,9 @@ impl Render for Window {
         let command_box = view
             .command_box
             .map(|command_box| command_box::drawn(command_box, &colours));
-        let window_width = window.viewport_size().width;
         let shown_box = view
             .shown_box
-            .map(|shown_box| boxes::drawn(&shown_box, &colours, window_width));
+            .map(|shown_box| boxes::drawn(&shown_box, &colours, window));
         let pending_key = view
             .pending_key_and_count
             .map(|pending_key_and_count| pending_key::drawn(&pending_key_and_count, &colours));

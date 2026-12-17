@@ -26,6 +26,7 @@ const LINES_PER_WHEEL_NOTCH: f32 = 3.0;
 const FALLBACK_FONT_FAMILY: &str = "Literata";
 const CONFIG_FILE_NAME: &str = "config.toml";
 const NO_WORKER: ThreadCount = ThreadCount(0);
+const LONGER_THAN_BOX_OPENS: Duration = Duration::from_millis(150);
 
 fn first_start_folders() -> Folders {
     Folders {
@@ -45,6 +46,12 @@ pub struct TestWindow {
 impl TestWindow {
     pub fn open(test_book_name: &str) -> TestWindow {
         TestWindow::start(Start::Path(test_book::zipped(test_book_name)))
+    }
+
+    pub fn animated(mut self) -> TestWindow {
+        self.cx.update(|cx| cx.set_reduce_motion(false));
+        self.settle();
+        self
     }
 
     pub fn start(start: Start) -> TestWindow {
@@ -82,6 +89,7 @@ impl TestWindow {
             gpui_platform::current_headless_renderer()
         });
         cx.update(|cx| lege::fonts::load(cx));
+        cx.update(|cx| cx.set_reduce_motion(true));
         let now = Time {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
@@ -275,6 +283,18 @@ impl TestWindow {
     pub fn wait(&mut self, duration: Duration) {
         self.cx.advance_clock(duration);
         self.settle();
+    }
+
+    pub fn wait_until_box_is_open(&mut self) {
+        self.wait(LONGER_THAN_BOX_OPENS);
+    }
+
+    pub fn asks_for_next_frame(&mut self) -> bool {
+        self.cx
+            .update_window(self.handle.into(), |_, window, cx| {
+                window.simulate_next_frame(cx) > 0
+            })
+            .unwrap()
     }
 
     pub fn theme(&mut self) -> Theme {

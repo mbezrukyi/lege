@@ -277,6 +277,19 @@ fn escape_in_file_picker_for_moved_book_goes_back_to_recent_books() {
 }
 
 #[test]
+fn file_picker_for_moved_book_replaces_recent_books_with_no_animation() {
+    let (window, shelf) = window_with_three_books();
+    fs::remove_file(&shelf.harbour).unwrap();
+    let mut window = window.animated();
+    window.type_keys("bj");
+    window.wait_until_box_is_open();
+    window.press("enter");
+    let first_frame = window.picture();
+    window.wait_until_box_is_open();
+    assert!(window.picture() == first_frame);
+}
+
+#[test]
 fn when_last_book_has_moved_lege_starts_on_recent_books_with_next_book_selected() {
     let (mut window, shelf) = window_with_three_books();
     window.press("q");
