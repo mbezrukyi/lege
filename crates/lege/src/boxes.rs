@@ -34,7 +34,7 @@ const TEXT_SIZE_OF_A_KEY_IN_INTERFACE_TEXT_SIZES: f32 = 12.0 / 14.0;
 const WORD_FOR_THE_LETTER_OF_A_MARK: &str = "letter";
 
 pub(crate) fn box_over_the_dimmed_page(
-    shown_box: ShownBox<'_>,
+    shown_box: ShownBox,
     colours: &Colours,
     window_width: gpui::Pixels,
 ) -> Div {
@@ -76,7 +76,7 @@ pub(crate) fn box_over_the_dimmed_page(
 }
 
 fn parts_of_the_table_of_contents(
-    table_of_contents: TableOfContents<'_>,
+    table_of_contents: TableOfContents,
     colours: &Colours,
     width_inside: f32,
 ) -> Vec<Div> {
@@ -94,7 +94,7 @@ fn parts_of_the_table_of_contents(
     parts
 }
 
-fn row_of_the_table_of_contents(row: &ContentsRow<'_>, colours: &Colours) -> Div {
+fn row_of_the_table_of_contents(row: &ContentsRow, colours: &Colours) -> Div {
     let indent = INDENT_OF_A_LEVEL * row.level.0 as f32;
     let row_of_the_box = div()
         .flex()
@@ -107,7 +107,7 @@ fn row_of_the_table_of_contents(row: &ContentsRow<'_>, colours: &Colours) -> Div
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .child(SharedString::new(row.name)),
+                .child(SharedString::new(&row.name)),
         );
     if row.is_selected {
         row_of_the_box.bg(colours.selected_row)
@@ -146,7 +146,7 @@ fn name_of_a_row(name: &str) -> Div {
         .child(SharedString::new(name))
 }
 
-fn line_of_the_narrowing(narrowing: Narrowing<'_>, colours: &Colours) -> Div {
+fn line_of_the_narrowing(narrowing: &Narrowing, colours: &Colours) -> Div {
     let text_cursor_while_typing = narrowing.is_being_typed.then(|| text_cursor(colours));
     div()
         .flex()
@@ -162,12 +162,12 @@ fn line_of_the_narrowing(narrowing: Narrowing<'_>, colours: &Colours) -> Div {
             div()
                 .flex()
                 .items_center()
-                .child(SharedString::new(narrowing.typed))
+                .child(SharedString::new(&narrowing.typed))
                 .children(text_cursor_while_typing),
         )
 }
 
-fn row_of_recent_books(row: &RecentBookRow<'_>, colours: &Colours) -> Div {
+fn row_of_recent_books(row: &RecentBookRow, colours: &Colours) -> Div {
     let (icon, colour) = match row.state_mark {
         StateMark::NotStarted => (Icon::EmptyRing, colours.accent),
         StateMark::ReadTo { percent } => (
@@ -180,13 +180,14 @@ fn row_of_recent_books(row: &RecentBookRow<'_>, colours: &Colours) -> Div {
         StateMark::Moved => (Icon::DashedRing, colours.grey_text),
     };
     row_of_a_list(row.is_selected, colours)
-        .child(name_of_a_row(row.name))
+        .child(name_of_a_row(&row.name))
         .child(drawn(icon, colours_of_an_icon(colour, colours)))
 }
 
-fn parts_of_recent_books(recent_books: &RecentBooksBox<'_>, colours: &Colours) -> Vec<Div> {
+fn parts_of_recent_books(recent_books: &RecentBooksBox, colours: &Colours) -> Vec<Div> {
     let mut parts: Vec<Div> = recent_books
         .narrowing
+        .as_ref()
         .map(|narrowing| line_of_the_narrowing(narrowing, colours))
         .into_iter()
         .collect();
@@ -199,28 +200,29 @@ fn parts_of_recent_books(recent_books: &RecentBooksBox<'_>, colours: &Colours) -
     parts
 }
 
-fn row_of_the_file_picker(row: &FileRow<'_>, colours: &Colours) -> Div {
+fn row_of_the_file_picker(row: &FileRow, colours: &Colours) -> Div {
     let (icon, colour) = match row.kind {
         KindOfFile::Folder => (Icon::Folder, colours.grey_text),
         KindOfFile::Book => (Icon::Book, colours.book_icon),
     };
     row_of_a_list(row.is_selected, colours)
         .child(drawn(icon, colours_of_an_icon(colour, colours)))
-        .child(name_of_a_row(row.name))
+        .child(name_of_a_row(&row.name))
 }
 
-fn parts_of_the_file_picker(file_picker: &FilePickerBox<'_>, colours: &Colours) -> Vec<Div> {
+fn parts_of_the_file_picker(file_picker: &FilePickerBox, colours: &Colours) -> Vec<Div> {
     let folder = div()
         .flex()
         .items_center()
         .h(height_of_a_row())
         .px(px(PADDING_AT_THE_SIDES_OF_A_BOX))
         .text_color(colours.grey_text)
-        .child(name_of_a_row(file_picker.folder));
+        .child(name_of_a_row(&file_picker.folder));
     let mut parts = vec![folder];
     parts.extend(
         file_picker
             .narrowing
+            .as_ref()
             .map(|narrowing| line_of_the_narrowing(narrowing, colours)),
     );
     parts.extend(
@@ -247,7 +249,7 @@ fn square_of_a_key(keys: &KeysOfABinding, colours: &Colours) -> Div {
         .child(SharedString::new(keys.in_the_square.as_str()))
 }
 
-fn row_of_the_keys_box(row: &KeysBoxRow<'_>, colours: &Colours) -> Div {
+fn row_of_the_keys_box(row: &KeysBoxRow, colours: &Colours) -> Div {
     let row_of_the_box = div()
         .flex()
         .items_center()
@@ -288,9 +290,10 @@ fn row_of_the_keys_box(row: &KeysBoxRow<'_>, colours: &Colours) -> Div {
     }
 }
 
-fn parts_of_the_keys_box(keys_box: &KeysBox<'_>, colours: &Colours) -> Vec<Div> {
+fn parts_of_the_keys_box(keys_box: &KeysBox, colours: &Colours) -> Vec<Div> {
     let mut parts: Vec<Div> = keys_box
         .narrowing
+        .as_ref()
         .map(|narrowing| line_of_the_narrowing(narrowing, colours))
         .into_iter()
         .collect();
@@ -304,7 +307,7 @@ fn parts_of_the_keys_box(keys_box: &KeysBox<'_>, colours: &Colours) -> Vec<Div> 
 }
 
 fn parts_of_the_position_box(
-    position_box: PositionBox<'_>,
+    position_box: PositionBox,
     colours: &Colours,
     width_inside: f32,
 ) -> Vec<Div> {

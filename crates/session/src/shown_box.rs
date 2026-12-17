@@ -9,30 +9,30 @@ use crate::list_box::{ListBox, RowCounts};
 use crate::recent_books::RecentBooksBox;
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum ShownBox<'a> {
-    TableOfContents(TableOfContents<'a>),
-    Position(PositionBox<'a>),
-    RecentBooks(RecentBooksBox<'a>),
-    FilePicker(FilePickerBox<'a>),
-    Keys(KeysBox<'a>),
+pub enum ShownBox {
+    TableOfContents(TableOfContents),
+    Position(PositionBox),
+    RecentBooks(RecentBooksBox),
+    FilePicker(FilePickerBox),
+    Keys(KeysBox),
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct TableOfContents<'a> {
+pub struct TableOfContents {
     pub book_strip: BookStrip,
-    pub shown_rows: Vec<ContentsRow<'a>>,
+    pub shown_rows: Vec<ContentsRow>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ContentsRow<'a> {
-    pub name: &'a str,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentsRow {
+    pub name: String,
     pub level: ContentsLevel,
     pub is_selected: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct PositionBox<'a> {
-    pub chapter_name: &'a str,
+pub struct PositionBox {
+    pub chapter_name: String,
     pub book_strip: BookStrip,
     pub percent: usize,
 }
@@ -59,7 +59,7 @@ impl OpenBook {
         &self,
         list_box: &ListBox,
         rows_that_fit_in_the_box: usize,
-    ) -> TableOfContents<'_> {
+    ) -> TableOfContents {
         let rows = RowCounts {
             in_the_list: self.contents.len(),
             that_fit_in_the_box: rows_that_fit_in_the_box,
@@ -76,7 +76,7 @@ impl OpenBook {
             .filter_map(|index| {
                 let entry = self.contents.get(index)?;
                 Some(ContentsRow {
-                    name: &entry.name,
+                    name: entry.name.clone(),
                     level: entry.level,
                     is_selected: index == list_box.selected(),
                 })
@@ -108,7 +108,7 @@ impl OpenBook {
         }
     }
 
-    pub(crate) fn position_box(&self, marks: MarksOnTheStrip) -> PositionBox<'_> {
+    pub(crate) fn position_box(&self, marks: MarksOnTheStrip) -> PositionBox {
         let marks_to_show = match marks {
             MarksOnTheStrip::Shown => Some(&self.saved_book.marks),
             MarksOnTheStrip::Hidden => None,
@@ -117,7 +117,8 @@ impl OpenBook {
         PositionBox {
             chapter_name: entry_holding(&self.contents, self.place.chapter)
                 .and_then(|index| self.contents.get(index))
-                .map_or(self.title.as_str(), |entry| entry.name.as_str()),
+                .map_or(&self.title, |entry| &entry.name)
+                .clone(),
             book_strip: self.pieces.strip(
                 &chapter_lengths,
                 self.place,

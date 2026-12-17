@@ -53,7 +53,7 @@ fn enter_keeps_the_rows_left_and_gives_the_keys_back_to_the_list() {
     assert_eq!(rows.selected(), Some(IndexInTheWholeList(2)));
     assert_eq!(
         rows.narrowing().map(|narrowing| narrowing.typed),
-        Some("the")
+        Some("the".to_string())
     );
 }
 

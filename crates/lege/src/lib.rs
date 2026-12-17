@@ -51,7 +51,7 @@ pub fn run(start: Start, folders: Folders) {
         let work = work_of_laid_out_books(LAID_OUT_BOOK_WORKERS);
         let session = Session::start(start, &folders, font_families_of_the_system(cx), work, now);
         let shaper_of_the_window = cx.text_system().clone();
-        let fonts_of_the_page = Fonts::of(session.view().settings).of_the_page;
+        let fonts_of_the_page = Fonts::of(&session.view().settings).of_the_page;
         cx.background_spawn(async move { warm(shaper_of_the_window, fonts_of_the_page) })
             .detach();
         cx.on_window_closed(|cx, _| {

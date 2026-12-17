@@ -193,7 +193,7 @@ impl Reader {
         command_box_of(&self.session)
     }
 
-    fn pending_key_and_count(&self) -> Option<&str> {
+    fn pending_key_and_count(&self) -> Option<String> {
         self.session.view().pending_key_and_count
     }
 
@@ -441,15 +441,21 @@ fn a_chapter_that_cannot_be_read_is_one_page_that_says_so() {
 }
 
 #[test]
-fn the_bytes_of_a_picture_of_the_page_come_from_the_session() {
-    let reader = Reader::open_book("code-tables-pictures");
-    let page = reader.session.view().page.unwrap();
-    let bytes = reader
-        .session
-        .pictures()
-        .unwrap()
-        .bytes_of(&page.pictures[0].href);
+fn view_holds_bytes_of_pictures_on_its_page() {
+    let mut reader = Reader::open();
+    let book_path = test_book::zipped("code-tables-pictures");
+    reader.run(&format!("open {}", book_path.display()));
+    let view = reader.session.view();
+    let href = &view.page.unwrap().pictures[0].href;
+    let bytes = view.pictures.unwrap().bytes_of(href);
     assert!(bytes.is_some_and(|bytes| bytes.starts_with(b"\x89PNG")));
+}
+
+#[test]
+fn view_with_no_page_holds_no_pictures() {
+    let session = session_with_no_window("code-tables-pictures");
+    assert!(session.view().page.is_none());
+    assert!(session.view().pictures.is_none());
 }
 
 const NARROW_WINDOW: WindowSize = WindowSize {
@@ -739,7 +745,7 @@ fn each_held_plus_shows_its_text_size_at_once() {
     }
 }
 
-fn error_in_the_command_box(session: &Session) -> Option<&str> {
+fn error_in_the_command_box(session: &Session) -> Option<String> {
     match session.view().command_box {
         Some(CommandBox::Error {
             typed: None,
@@ -790,7 +796,10 @@ fn a_path_that_does_not_exist_gives_the_empty_window_with_no_such_file() {
     let missing = data_folder.join("missing.epub");
     let session = session_started_with(Start::Path(missing), &data_folder);
     assert!(session.view().hints_of_the_empty_window.is_some());
-    assert_eq!(error_in_the_command_box(&session), Some("no such file"));
+    assert_eq!(
+        error_in_the_command_box(&session).as_deref(),
+        Some("no such file")
+    );
 }
 
 #[test]
@@ -827,7 +836,11 @@ fn a_book_that_does_not_open_gives_its_words_and_never_enters_the_saved_state() 
     for (path, words) in cases {
         let data_folder = test_folder::empty();
         let mut session = session_started_with(Start::Path(path.clone()), &data_folder);
-        assert_eq!(error_in_the_command_box(&session), Some(words), "{path:?}");
+        assert_eq!(
+            error_in_the_command_box(&session).as_deref(),
+            Some(words),
+            "{path:?}"
+        );
         assert!(session.view().hints_of_the_empty_window.is_some());
         session.handle(Event::Key(Key::Character('q')), time_of_the_test());
         assert_eq!(last_book(&data_folder), None, "{path:?}");
@@ -1127,7 +1140,7 @@ fn a_count_shows_as_a_pending_key_and_repeats_a_page_turn() {
     let fourth_page = reader.first_line();
     reader.press("kkk");
     reader.press("3");
-    assert_eq!(reader.pending_key_and_count(), Some("3"));
+    assert_eq!(reader.pending_key_and_count().as_deref(), Some("3"));
     reader.press("j");
     assert_eq!(reader.pending_key_and_count(), None);
     assert_eq!(reader.first_line(), fourth_page);
@@ -1141,7 +1154,7 @@ fn a_count_of_several_digits_holds_a_zero() {
     reader.press("0");
     assert_eq!(reader.pending_key_and_count(), None);
     reader.press("10");
-    assert_eq!(reader.pending_key_and_count(), Some("10"));
+    assert_eq!(reader.pending_key_and_count().as_deref(), Some("10"));
 }
 
 #[test]
@@ -1178,7 +1191,7 @@ fn a_pending_key_shows_until_its_second_key() {
     let mut reader = Reader::open();
     reader.press("jj");
     reader.press("g");
-    assert_eq!(reader.pending_key_and_count(), Some("g"));
+    assert_eq!(reader.pending_key_and_count().as_deref(), Some("g"));
     assert_ne!(reader.first_line(), "The Harbour");
     reader.press("g");
     assert_eq!(reader.pending_key_and_count(), None);
@@ -1189,7 +1202,7 @@ fn a_pending_key_shows_until_its_second_key() {
 fn a_count_shows_before_a_pending_key() {
     let mut reader = Reader::open();
     reader.press("12g");
-    assert_eq!(reader.pending_key_and_count(), Some("12g"));
+    assert_eq!(reader.pending_key_and_count().as_deref(), Some("12g"));
 }
 
 #[test]
@@ -1416,11 +1429,11 @@ fn m_sets_a_mark_and_a_quote_jumps_to_it() {
     reader.press("jj");
     let third_page = reader.first_line();
     reader.press("m");
-    assert_eq!(reader.pending_key_and_count(), Some("m"));
+    assert_eq!(reader.pending_key_and_count().as_deref(), Some("m"));
     reader.press("a");
     assert_eq!(reader.pending_key_and_count(), None);
     reader.press("G'");
-    assert_eq!(reader.pending_key_and_count(), Some("'"));
+    assert_eq!(reader.pending_key_and_count().as_deref(), Some("'"));
     reader.press("a");
     assert_eq!(reader.first_line(), third_page);
     assert_eq!(reader.command_box(), "closed");
@@ -1660,7 +1673,7 @@ impl Reader {
                     })
                     .map(|word| word.text.as_str())
                     .collect();
-                let is_current = view.current_match == Some(found);
+                let is_current = view.current_match.as_ref() == Some(found);
                 format!(
                     "{}{}",
                     words.join(" "),
@@ -2979,7 +2992,10 @@ fn the_error_of_the_book_shows_before_a_mistake_in_the_config_file() {
     write_config_file(&data_folder, "colum_width = 30\n");
     let missing = data_folder.join("missing.epub");
     let session = session_started_with(Start::Path(missing), &data_folder);
-    assert_eq!(error_in_the_command_box(&session), Some("no such file"));
+    assert_eq!(
+        error_in_the_command_box(&session).as_deref(),
+        Some("no such file")
+    );
 }
 
 #[test]
@@ -2994,7 +3010,7 @@ fn a_font_of_the_system_is_taken_and_a_font_it_lacks_falls_back_to_the_shipped_f
     assert_eq!(settings.reading_font.0, "A Font Of The System");
     assert_eq!(settings.code_font.0, "JetBrains Mono");
     assert_eq!(
-        error_in_the_command_box(&session),
+        error_in_the_command_box(&session).as_deref(),
         Some("config.toml line 2: the system has no font No Such Font")
     );
 }

@@ -14,18 +14,17 @@ mod saved_state;
 mod shown_box;
 mod shown_text;
 mod typed_command;
-mod view_change;
+mod view;
 mod visual_mode;
 
 use std::borrow::Cow;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
 pub use content::WebAddress;
-use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, PictureHref, Place};
+use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, Place};
 use laid_out_book::{
     ChapterCount, Direction, EveryChapterIsEmpty, LaidOutBook, Matches, PageCount, PageOfTheBook,
     SearchedText, SettingsOfTheLayout,
@@ -38,10 +37,7 @@ use layout::{Page, PageSettings, Pixels, link_at};
 use book_strip::PiecesOfTheBook;
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use chapter_lengths::{ChapterLengths, Percent};
-use command::{
-    Bound, Command, KEY_BEFORE_THE_MARK_TO_JUMP_TO, bound_in_normal_mode,
-    listed_bindings_of_normal_mode,
-};
+use command::{Bound, Command, bound_in_normal_mode, listed_bindings_of_normal_mode};
 use config::Mistake;
 pub use config::{
     Colour, ColoursOfATheme, FontFamiliesOfTheSystem, FontFamily, Settings, default_config_file,
@@ -60,11 +56,10 @@ use recent_books::RecentBooks;
 pub use recent_books::{RecentBookRow, RecentBooksBox, StateMark};
 use saved_state::{ForAllBooks, SavedBook, SavedState};
 use serde::{Deserialize, Serialize};
+use shown_box::entry_holding;
 pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
-use shown_box::{MarksOnTheStrip, entry_holding};
 use typed_command::{Meaning, Sign, TypedCommand};
-pub use view_change::ViewChange;
-use view_change::ViewToCompare;
+pub use view::{Pictures, View, ViewChange};
 pub use visual_mode::PressCount;
 use visual_mode::{Drag, PressOfTheMouse, VisualMode, listed_bindings_of_visual_mode};
 
@@ -133,21 +128,21 @@ pub struct KeyHint {
     pub what_the_key_does: &'static str,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommandBox<'a> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandBox {
     Command {
-        typed: &'a str,
-        rest_of_the_name: &'a str,
+        typed: String,
+        rest_of_the_name: &'static str,
     },
     Error {
-        typed: Option<&'a str>,
-        reason: &'a str,
+        typed: Option<String>,
+        reason: String,
     },
     Message {
-        words: &'a str,
+        words: &'static str,
     },
     Search {
-        typed: &'a str,
+        typed: String,
         number_of_the_current_match: usize,
         match_count: usize,
     },
@@ -238,37 +233,6 @@ pub(crate) struct RequestsToTheWindow {
     pub(crate) wake_at: Option<Instant>,
     pub(crate) web_address_to_open: Option<WebAddress>,
     pub(crate) text_to_copy: Option<String>,
-}
-
-pub struct View<'a> {
-    pub title: &'a str,
-    pub page: Option<&'a SharedPage>,
-    pub matches_on_the_page: &'a [Match],
-    pub current_match: Option<&'a Match>,
-    pub link_labels: Option<&'a [LinkLabel]>,
-    pub cursor: Option<Range<CharacterCount>>,
-    pub selection: Option<Range<CharacterCount>>,
-    pub theme: Theme,
-    pub settings: &'a Settings,
-    pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
-    pub command_box: Option<CommandBox<'a>>,
-    pub shown_box: Option<ShownBox<'a>>,
-    pub pending_key_and_count: Option<&'a str>,
-}
-
-#[derive(Clone)]
-pub struct Pictures {
-    book: Arc<Book>,
-}
-
-impl Pictures {
-    pub fn bytes_of(&self, href: &PictureHref) -> Option<Vec<u8>> {
-        self.book.picture(href)
-    }
-
-    pub fn are_of_the_same_book_as(&self, other: &Pictures) -> bool {
-        Arc::ptr_eq(&self.book, &other.book)
-    }
 }
 
 #[derive(Default)]
@@ -663,7 +627,7 @@ impl Session {
     }
 
     pub fn handle(&mut self, event: Event, now: Time) -> Response {
-        let view_before = ViewToCompare::of(&self.view());
+        let view_before = self.view();
         let requests = self.respond_to(event, now);
         Response {
             should_quit: requests.should_quit,
@@ -671,7 +635,11 @@ impl Session {
             wake_at: requests.wake_at,
             web_address_to_open: requests.web_address_to_open,
             text_to_copy: requests.text_to_copy,
-            view_change: view_before.change_to(&ViewToCompare::of(&self.view())),
+            view_change: if self.view() == view_before {
+                ViewChange::Unchanged
+            } else {
+                ViewChange::Changed
+            },
         }
     }
 
@@ -724,113 +692,6 @@ impl Session {
         }
         response.wake_at = self.write_due;
         response
-    }
-
-    pub fn view(&self) -> View<'_> {
-        let shown = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref());
-        let (matches_on_the_page, current_match) = self
-            .open_book
-            .as_ref()
-            .map_or((&[][..], None), OpenBook::marked_matches);
-        View {
-            matches_on_the_page,
-            current_match,
-            link_labels: self.link_labels.as_ref().map(LinkLabels::that_still_fit),
-            cursor: self
-                .visual_mode
-                .as_ref()
-                .zip(shown)
-                .and_then(|(visual_mode, shown)| visual_mode.shown_cursor(shown.chapter)),
-            selection: self
-                .visual_mode
-                .as_ref()
-                .zip(shown)
-                .and_then(|(visual_mode, shown)| visual_mode.selected_in(shown.chapter)),
-            title: self
-                .open_book
-                .as_ref()
-                .map_or(TITLE_OF_THE_EMPTY_WINDOW, |open_book| &open_book.title),
-            page: shown
-                .or(self
-                    .behind_the_open_book_until_it_has_a_page
-                    .as_ref()
-                    .and_then(|behind| behind.book.as_ref())
-                    .and_then(|book_behind| book_behind.shown.as_ref()))
-                .map(|shown| &shown.page),
-            theme: self.theme,
-            settings: &self.settings,
-            hints_of_the_empty_window: self
-                .open_book
-                .is_none()
-                .then_some(&HINTS_OF_THE_EMPTY_WINDOW),
-            command_box: self.command_box(),
-            shown_box: self.shown_box(),
-            pending_key_and_count: Some(self.pending_key_and_count.as_str())
-                .filter(|shown| !shown.is_empty()),
-        }
-    }
-
-    fn command_box(&self) -> Option<CommandBox<'_>> {
-        if let Some(typed_command) = &self.typed_command {
-            return Some(CommandBox::Command {
-                typed: typed_command.text(),
-                rest_of_the_name: typed_command.rest_of_the_name(),
-            });
-        }
-        if let Some(error) = &self.error {
-            return Some(CommandBox::Error {
-                typed: error.typed.as_deref(),
-                reason: &error.reason,
-            });
-        }
-        if let Some(words) = self.message {
-            return Some(CommandBox::Message { words });
-        }
-        let search = self.open_book.as_ref()?.search.as_ref()?;
-        let current = search
-            .current
-            .as_ref()
-            .filter(|_| self.is_match_count_shown)?;
-        Some(CommandBox::Search {
-            typed: &search.typed,
-            number_of_the_current_match: search.matches.index_of(current)? + 1,
-            match_count: search.matches.count(),
-        })
-    }
-
-    fn shown_box(&self) -> Option<ShownBox<'_>> {
-        if let Some(keys_box) = &self.keys_box {
-            return Some(ShownBox::Keys(
-                keys_box.shown(self.rows_that_fit_in_a_box()),
-            ));
-        }
-        if let Some(file_picker) = &self.file_picker {
-            return Some(ShownBox::FilePicker(
-                file_picker.shown(self.rows_that_fit_in_a_box()),
-            ));
-        }
-        if let Some(recent_books) = &self.recent_books {
-            return Some(ShownBox::RecentBooks(
-                recent_books.shown(self.rows_that_fit_in_a_box()),
-            ));
-        }
-        let open_book = self.open_book.as_ref()?;
-        if let Some(list_box) = &self.contents_box {
-            return Some(ShownBox::TableOfContents(
-                open_book.table_of_contents(list_box, self.rows_that_fit_in_a_box()),
-            ));
-        }
-        let is_a_mark_to_jump_to_awaited = self.pending_keys == [KEY_BEFORE_THE_MARK_TO_JUMP_TO];
-        if is_a_mark_to_jump_to_awaited {
-            return Some(ShownBox::Position(
-                open_book.position_box(MarksOnTheStrip::Shown),
-            ));
-        }
-        self.is_position_box_shown
-            .then(|| ShownBox::Position(open_book.position_box(MarksOnTheStrip::Hidden)))
     }
 
     fn rows_that_fit_in_a_box(&self) -> usize {
@@ -1764,17 +1625,6 @@ impl Session {
             open_book.is_place_or_a_mark_unsaved = true;
         }
         self.show_the_page_holding(place)
-    }
-
-    pub fn pictures(&self) -> Option<Pictures> {
-        let book_behind = self
-            .behind_the_open_book_until_it_has_a_page
-            .as_ref()
-            .and_then(|behind| behind.book.as_ref());
-        let book_of_the_shown_page = book_behind.or(self.open_book.as_ref())?;
-        Some(Pictures {
-            book: book_of_the_shown_page.book.clone(),
-        })
     }
 
     fn turn_the_wheel(

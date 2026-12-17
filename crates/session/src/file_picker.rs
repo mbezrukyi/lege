@@ -17,15 +17,15 @@ pub enum KindOfFile {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FilePickerBox<'a> {
-    pub folder: &'a str,
-    pub narrowing: Option<Narrowing<'a>>,
-    pub shown_rows: Vec<FileRow<'a>>,
+pub struct FilePickerBox {
+    pub folder: String,
+    pub narrowing: Option<Narrowing>,
+    pub shown_rows: Vec<FileRow>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FileRow<'a> {
-    pub name: &'a str,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRow {
+    pub name: String,
     pub kind: KindOfFile,
     pub is_selected: bool,
 }
@@ -179,9 +179,9 @@ impl FilePicker {
         })
     }
 
-    pub(crate) fn shown(&self, rows_that_fit_in_the_box: usize) -> FilePickerBox<'_> {
+    pub(crate) fn shown(&self, rows_that_fit_in_the_box: usize) -> FilePickerBox {
         FilePickerBox {
-            folder: &self.folder_as_shown,
+            folder: self.folder_as_shown.clone(),
             narrowing: self.rows.narrowing(),
             shown_rows: self
                 .rows
@@ -189,7 +189,7 @@ impl FilePicker {
                 .filter_map(|row| {
                     let file = self.files.get(row.index.0)?;
                     Some(FileRow {
-                        name: &file.name,
+                        name: file.name.clone(),
                         kind: file.kind,
                         is_selected: row.is_selected,
                     })

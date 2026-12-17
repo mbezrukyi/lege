@@ -3,9 +3,9 @@ use std::ops::Range;
 use crate::Key;
 use crate::list_box::{ListBox, Motion, RowCounts};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Narrowing<'a> {
-    pub typed: &'a str,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Narrowing {
+    pub typed: String,
     pub is_being_typed: bool,
 }
 
@@ -92,8 +92,8 @@ impl NarrowedRows {
         self.is_narrowing_being_typed
     }
 
-    pub(crate) fn narrowing(&self) -> Option<Narrowing<'_>> {
-        self.typed.as_deref().map(|typed| Narrowing {
+    pub(crate) fn narrowing(&self) -> Option<Narrowing> {
+        self.typed.clone().map(|typed| Narrowing {
             typed,
             is_being_typed: self.is_narrowing_being_typed,
         })

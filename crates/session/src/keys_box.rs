@@ -52,16 +52,16 @@ pub(crate) struct ListedBinding {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeysBox<'a> {
-    pub narrowing: Option<Narrowing<'a>>,
-    pub shown_rows: Vec<KeysBoxRow<'a>>,
+pub struct KeysBox {
+    pub narrowing: Option<Narrowing>,
+    pub shown_rows: Vec<KeysBoxRow>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeysBoxRow<'a> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeysBoxRow {
     GroupName(&'static str),
     Keys {
-        keys: &'a [KeysOfABinding],
+        keys: Vec<KeysOfABinding>,
         what_the_keys_do: &'static str,
     },
 }
@@ -128,7 +128,7 @@ impl ListedKeys {
         }
     }
 
-    fn rows_left(&self) -> Vec<KeysBoxRow<'_>> {
+    fn rows_left(&self) -> Vec<KeysBoxRow> {
         let mut rows_left = Vec::new();
         let mut group_of_the_row_before = None;
         for IndexInTheWholeList(index) in self.narrowed.rows_left() {
@@ -140,7 +140,7 @@ impl ListedKeys {
                 group_of_the_row_before = Some(row.listed_as.group);
             }
             rows_left.push(KeysBoxRow::Keys {
-                keys: &row.keys,
+                keys: row.keys.clone(),
                 what_the_keys_do: row.listed_as.what_the_keys_do,
             });
         }
@@ -180,7 +180,7 @@ impl ListedKeys {
         .min(last_first_shown_row);
     }
 
-    pub(crate) fn shown(&self, rows_that_fit_in_the_box: usize) -> KeysBox<'_> {
+    pub(crate) fn shown(&self, rows_that_fit_in_the_box: usize) -> KeysBox {
         let rows_left = self.rows_left();
         let rows_that_fit = rows_that_fit_in_the_box.max(1);
         let first_shown_row = self

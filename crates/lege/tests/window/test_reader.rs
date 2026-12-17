@@ -241,8 +241,8 @@ impl TestReader {
             .read_window(&self.window, |reader, cx| {
                 let view = reader.read(cx).view();
                 let selection = view.selection?;
-                let words: Vec<&str> = view
-                    .page?
+                let page = view.page?;
+                let words: Vec<&str> = page
                     .lines
                     .iter()
                     .flat_map(|line| &line.words)
@@ -288,9 +288,7 @@ impl TestReader {
 
     pub fn title(&mut self) -> String {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                reader.read(cx).view().title.to_string()
-            })
+            .read_window(&self.window, |reader, cx| reader.read(cx).view().title)
             .unwrap()
     }
 
@@ -527,8 +525,8 @@ impl TestReader {
     pub fn width_of_the_only_horizontal_rule(&mut self) -> usize {
         self.cx
             .read_window(&self.window, |reader, cx| {
-                let view = reader.read(cx).view();
-                let horizontal_rules = &view.page.unwrap().horizontal_rules;
+                let page = reader.read(cx).view().page.unwrap();
+                let horizontal_rules = &page.horizontal_rules;
                 assert_eq!(horizontal_rules.len(), 1);
                 horizontal_rules[0].width.0.round() as usize
             })
@@ -559,7 +557,7 @@ impl TestReader {
                             })
                             .map(|word| word.text.as_str())
                             .collect();
-                        let is_current = view.current_match == Some(found);
+                        let is_current = view.current_match.as_ref() == Some(found);
                         format!(
                             "{}{}",
                             words.join(" "),
@@ -635,7 +633,7 @@ fn sign_of_a_row(is_selected: bool) -> &'static str {
     if is_selected { ">" } else { " " }
 }
 
-fn words_of_the_narrowing(narrowing: Option<Narrowing<'_>>) -> String {
+fn words_of_the_narrowing(narrowing: Option<Narrowing>) -> String {
     match narrowing {
         Some(narrowing) => format!(
             "narrowed by: {}{}\n",

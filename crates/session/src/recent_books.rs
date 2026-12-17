@@ -14,14 +14,14 @@ pub enum StateMark {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecentBooksBox<'a> {
-    pub narrowing: Option<Narrowing<'a>>,
-    pub shown_rows: Vec<RecentBookRow<'a>>,
+pub struct RecentBooksBox {
+    pub narrowing: Option<Narrowing>,
+    pub shown_rows: Vec<RecentBookRow>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RecentBookRow<'a> {
-    pub name: &'a str,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecentBookRow {
+    pub name: String,
     pub state_mark: StateMark,
     pub is_selected: bool,
 }
@@ -95,7 +95,7 @@ impl RecentBooks {
         self.rows.remove_the_selected(rows_that_fit_in_the_box);
     }
 
-    pub(crate) fn shown(&self, rows_that_fit_in_the_box: usize) -> RecentBooksBox<'_> {
+    pub(crate) fn shown(&self, rows_that_fit_in_the_box: usize) -> RecentBooksBox {
         RecentBooksBox {
             narrowing: self.rows.narrowing(),
             shown_rows: self
@@ -104,7 +104,7 @@ impl RecentBooks {
                 .filter_map(|row| {
                     let book = self.books.get(row.index.0)?;
                     Some(RecentBookRow {
-                        name: &book.saved_book.title,
+                        name: book.saved_book.title.clone(),
                         state_mark: book.state_mark,
                         is_selected: row.is_selected,
                     })

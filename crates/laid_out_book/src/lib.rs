@@ -73,8 +73,8 @@ pub struct SharedPage {
     index_in_the_chapter: usize,
 }
 
-impl SharedPage {
-    pub fn is_the_same_page_as(&self, other: &SharedPage) -> bool {
+impl PartialEq for SharedPage {
+    fn eq(&self, other: &SharedPage) -> bool {
         Arc::ptr_eq(&self.pages_of_the_chapter, &other.pages_of_the_chapter)
             && self.index_in_the_chapter == other.index_in_the_chapter
     }

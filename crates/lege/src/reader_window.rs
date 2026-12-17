@@ -58,7 +58,7 @@ impl ReaderWindow {
     pub fn new(session: Session, window: &mut Window, cx: &mut Context<Self>) -> ReaderWindow {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
-        let shown_title = session.view().title.to_string();
+        let shown_title = session.view().title;
         window.set_window_title(&shown_title);
         let reader = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
@@ -86,7 +86,7 @@ impl ReaderWindow {
         }
     }
 
-    pub fn view(&self) -> View<'_> {
+    pub fn view(&self) -> View {
         self.session.view()
     }
 
@@ -110,19 +110,19 @@ impl ReaderWindow {
         if let Some(text) = response.text_to_copy {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
-        let title = self.session.view().title;
-        if title != self.shown_title {
-            self.shown_title = title.to_string();
-            window.set_window_title(&self.shown_title);
+        if response.view_change == ViewChange::Changed {
+            let title = self.session.view().title;
+            if title != self.shown_title {
+                self.shown_title = title;
+                window.set_window_title(&self.shown_title);
+            }
+            cx.notify();
         }
         if response.should_toggle_fullscreen {
             window.toggle_fullscreen();
         }
         if response.should_quit {
             window.remove_window();
-        }
-        if response.view_change == ViewChange::Changed {
-            cx.notify();
         }
     }
 
@@ -252,27 +252,20 @@ fn only_character_of(typed: &str) -> Option<char> {
 }
 
 impl ReaderWindow {
-    fn keep_the_pictures_of_the_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let book_of_the_page = self.session.pictures();
-        let is_the_book_of_the_pictures = match (&self.book_of_the_pictures, &book_of_the_page) {
-            (Some(of_the_pictures), Some(of_the_page)) => {
-                of_the_pictures.are_of_the_same_book_as(of_the_page)
-            }
-            (None, None) => true,
-            (Some(_), None) | (None, Some(_)) => false,
-        };
-        self.book_of_the_pictures = book_of_the_page;
-        let hrefs_on_the_page: Vec<PictureHref> = self
-            .session
-            .view()
+    fn keep_the_pictures_of_the_page(
+        &mut self,
+        view: &View,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_the_book_of_the_pictures = self.book_of_the_pictures == view.pictures;
+        self.book_of_the_pictures = view.pictures.clone();
+        let hrefs_on_the_page: Vec<PictureHref> = view
             .page
-            .map(|page| {
-                page.pictures
-                    .iter()
-                    .map(|picture| picture.href.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
+            .iter()
+            .flat_map(|page| &page.pictures)
+            .map(|picture| picture.href.clone())
+            .collect();
         let hrefs_off_the_page: Vec<PictureHref> = self
             .pictures
             .keys()
@@ -290,7 +283,7 @@ impl ReaderWindow {
             if self.pictures.contains_key(&href) {
                 continue;
             }
-            let Some(pictures_of_book) = self.session.pictures() else {
+            let Some(pictures_of_book) = view.pictures.clone() else {
                 continue;
             };
             self.pictures.insert(href.clone(), LoadedPicture::Loading);
@@ -320,17 +313,11 @@ impl ReaderWindow {
 impl Render for ReaderWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_window_size(window, cx);
-        self.keep_the_pictures_of_the_page(window, cx);
         let view = self.session.view();
-        let colours = Colours::of(view.theme, view.settings);
-        let fonts = Fonts::of(view.settings);
+        self.keep_the_pictures_of_the_page(&view, window, cx);
+        let colours = Colours::of(view.theme, &view.settings);
+        let fonts = Fonts::of(&view.settings);
         window.set_rem_size(px(view.settings.interface_text_size.0));
-        let page = view.page.cloned();
-        let matches_on_the_page = view.matches_on_the_page.to_vec();
-        let current_match = view.current_match.cloned();
-        let link_labels = view.link_labels.map(<[LinkLabel]>::to_vec);
-        let cursor = view.cursor.clone();
-        let selection = view.selection.clone();
         let empty_window = view
             .hints_of_the_empty_window
             .map(|hints| empty_window(hints, &colours));
@@ -343,7 +330,7 @@ impl Render for ReaderWindow {
             .map(|shown_box| box_over_the_dimmed_page(shown_box, &colours, window_width));
         let pending_key_and_count = view
             .pending_key_and_count
-            .map(|shown| pending_key_in_the_bottom_right_corner(shown, &colours));
+            .map(|shown| pending_key_in_the_bottom_right_corner(&shown, &colours));
         let pictures = self.pictures.clone();
         let shaped_words = self.shaped_words.clone();
         div()
@@ -362,13 +349,13 @@ impl Render for ReaderWindow {
                 canvas(
                     |_, _, _| {},
                     move |bounds_of_the_window, _, window, cx| {
-                        if let Some(page) = &page {
+                        if let Some(page) = &view.page {
                             let marks = MarksOnThePage::of(
                                 page,
-                                &matches_on_the_page,
-                                current_match.as_ref(),
-                                selection.as_ref(),
-                                cursor.as_ref(),
+                                &view.matches_on_the_page,
+                                view.current_match.as_ref(),
+                                view.selection.as_ref(),
+                                view.cursor.as_ref(),
                                 &fonts,
                                 cx,
                             );
@@ -378,7 +365,7 @@ impl Render for ReaderWindow {
                             };
                             let shaped_words = &mut *shaped_words.borrow_mut();
                             paint_page(page, &marks, &pictures, look, shaped_words, window, cx);
-                            if let Some(link_labels) = &link_labels {
+                            if let Some(link_labels) = &view.link_labels {
                                 window.paint_quad(fill(
                                     bounds_of_the_window,
                                     colours.dimming_of_the_page_under_a_box(),
@@ -446,7 +433,7 @@ fn empty_window(hints: &[KeyHint], colours: &Colours) -> Div {
         .child(div().flex().flex_col().children(rows))
 }
 
-fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colours) -> Div {
+fn command_box_at_the_bottom_centre(command_box: CommandBox, colours: &Colours) -> Div {
     let words = match command_box {
         CommandBox::Command {
             typed,
@@ -454,7 +441,7 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colou
         } => div()
             .flex()
             .items_center()
-            .child(typed_text(typed, colours))
+            .child(typed_text(&typed, colours))
             .child(text_cursor(colours))
             .child(
                 div()
@@ -474,7 +461,7 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colou
             .items_center()
             .justify_between()
             .gap(px(GAP_BETWEEN_THE_TYPED_TEXT_AND_THE_REASON))
-            .child(typed_text(typed, colours))
+            .child(typed_text(&typed, colours))
             .child(
                 div()
                     .whitespace_nowrap()
@@ -489,7 +476,7 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox<'_>, colours: &Colou
             .items_center()
             .justify_between()
             .gap(px(GAP_BETWEEN_THE_TYPED_TEXT_AND_THE_REASON))
-            .children(typed.map(|typed| typed_text(typed, colours)))
+            .children(typed.map(|typed| typed_text(&typed, colours)))
             .child(
                 div()
                     .text_color(colours.error)
