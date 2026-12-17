@@ -8,9 +8,10 @@ use laid_out_book::{Match, SharedPage};
 use crate::config::Settings;
 use crate::link_labels::LinkLabel;
 use crate::open_book::OpenBook;
+use crate::search::MarkedMatches;
 use crate::shown_box::{MarksOnTheStrip, ShownBox};
 use crate::{
-    CommandBox, HINTS_OF_THE_EMPTY_WINDOW, KeyHint, Session, TITLE_OF_THE_EMPTY_WINDOW, Theme,
+    HINTS_OF_THE_EMPTY_WINDOW, KeyHint, Session, TITLE_OF_THE_EMPTY_WINDOW, Theme, command_box,
 };
 
 #[derive(Clone, PartialEq)]
@@ -26,7 +27,7 @@ pub struct View {
     pub theme: Theme,
     pub settings: Settings,
     pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
-    pub command_box: Option<CommandBox>,
+    pub command_box: Option<command_box::View>,
     pub shown_box: Option<ShownBox>,
     pub pending_key_and_count: Option<String>,
 }
@@ -60,10 +61,10 @@ impl Session {
             .open_book
             .as_ref()
             .and_then(|open_book| open_book.shown.as_ref());
-        let (matches_on_the_page, current_match) = self
+        let marked_matches = self
             .open_book
             .as_ref()
-            .map_or((&[][..], None), OpenBook::marked_matches);
+            .map_or(MarkedMatches::default(), OpenBook::marked_matches);
         View {
             title: self
                 .open_book
@@ -78,8 +79,8 @@ impl Session {
                 .map(|open_book| Pictures {
                     book: open_book.book.clone(),
                 }),
-            matches_on_the_page: matches_on_the_page.to_vec(),
-            current_match: current_match.cloned(),
+            matches_on_the_page: marked_matches.on_page.to_vec(),
+            current_match: marked_matches.current.cloned(),
             link_labels: self
                 .link_labels
                 .as_ref()
@@ -100,38 +101,10 @@ impl Session {
                 .open_book
                 .is_none()
                 .then_some(&HINTS_OF_THE_EMPTY_WINDOW),
-            command_box: self.command_box(),
+            command_box: self.command_box.view(),
             shown_box: self.shown_box(),
             pending_key_and_count: Some(self.pending_keys.text()).filter(|text| !text.is_empty()),
         }
-    }
-
-    fn command_box(&self) -> Option<CommandBox> {
-        if let Some(typed_command) = &self.typed_command {
-            return Some(CommandBox::Command {
-                typed: typed_command.text().to_string(),
-                rest_of_the_name: typed_command.rest_of_the_name(),
-            });
-        }
-        if let Some(error) = &self.error {
-            return Some(CommandBox::Error {
-                typed: error.typed.clone(),
-                reason: error.reason.to_string(),
-            });
-        }
-        if let Some(words) = self.message {
-            return Some(CommandBox::Message { words });
-        }
-        let search = self.open_book.as_ref()?.search.as_ref()?;
-        let current = search
-            .current
-            .as_ref()
-            .filter(|_| self.is_match_count_shown)?;
-        Some(CommandBox::Search {
-            typed: search.typed.clone(),
-            number_of_the_current_match: search.matches.index_of(current)? + 1,
-            match_count: search.matches.count(),
-        })
     }
 
     fn shown_box(&self) -> Option<ShownBox> {

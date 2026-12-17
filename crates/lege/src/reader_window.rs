@@ -14,8 +14,9 @@ use gpui::{
 };
 use layout::{Line, Mark, Page, Pixels, Tone, Word, marks_of};
 use session::{
-    CommandBox, Event, Key, KeyHeldWithTheWheel, KeyHint, LinkLabel, Match, NotchCount, Pictures,
+    Event, Key, KeyHeldWithTheWheel, KeyHint, LinkLabel, Match, NotchCount, Pictures,
     PointInTheWindow, PressCount, Session, Time, View, ViewChange, WheelDirection, WindowSize,
+    command_box,
 };
 
 use crate::boxes::box_over_the_dimmed_page;
@@ -433,12 +434,9 @@ fn empty_window(hints: &[KeyHint], colours: &Colours) -> Div {
         .child(div().flex().flex_col().children(rows))
 }
 
-fn command_box_at_the_bottom_centre(command_box: CommandBox, colours: &Colours) -> Div {
+fn command_box_at_the_bottom_centre(command_box: command_box::View, colours: &Colours) -> Div {
     let words = match command_box {
-        CommandBox::Command {
-            typed,
-            rest_of_the_name,
-        } => div()
+        command_box::View::Command { typed, completion } => div()
             .flex()
             .items_center()
             .child(typed_text(&typed, colours))
@@ -446,15 +444,15 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox, colours: &Colours) 
             .child(
                 div()
                     .text_color(colours.grey_text)
-                    .child(SharedString::new(rest_of_the_name)),
+                    .child(SharedString::new(completion)),
             ),
-        CommandBox::Message { words } => div()
+        command_box::View::Message { words } => div()
             .text_color(colours.text)
             .child(SharedString::new(words)),
-        CommandBox::Search {
+        command_box::View::Match {
             typed,
-            number_of_the_current_match,
-            match_count,
+            number,
+            count,
         } => div()
             .flex()
             .flex_1()
@@ -466,11 +464,9 @@ fn command_box_at_the_bottom_centre(command_box: CommandBox, colours: &Colours) 
                 div()
                     .whitespace_nowrap()
                     .text_color(colours.grey_text)
-                    .child(SharedString::from(format!(
-                        "{number_of_the_current_match} of {match_count}"
-                    ))),
+                    .child(SharedString::from(format!("{number} of {count}"))),
             ),
-        CommandBox::Error { typed, reason } => div()
+        command_box::View::Error { typed, reason } => div()
             .flex()
             .flex_1()
             .items_center()

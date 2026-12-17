@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use book::{Book, ContentsEntry, ContentsLevel, OpenFailure};
 use content::{ChapterIndex, CharacterCount, Place};
-use laid_out_book::{EveryChapterIsEmpty, LaidOutBook, Match, PageOfTheBook, WorkOfLaidOutBooks};
+use laid_out_book::{EveryChapterIsEmpty, LaidOutBook, PageOfTheBook, WorkOfLaidOutBooks};
 use layout::Page;
 
 use crate::book_strip::PiecesOfTheBook;
@@ -13,8 +13,9 @@ use crate::file_picker::FilePicker;
 use crate::jump_list::JumpList;
 use crate::recent_books::RecentBooks;
 use crate::saved_state::{SavedBook, SavedState};
+use crate::search::{MarkedMatches, Search};
 use crate::visual_mode::VisualMode;
-use crate::{AskedPage, RequestsToTheWindow, Search, Session};
+use crate::{AskedPage, RequestsToTheWindow, Session};
 
 const WORDS_FOR_NO_SUCH_FILE: &str = "no such file";
 const WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB: &str = "lege opens only EPUB books";
@@ -170,28 +171,11 @@ impl OpenBook {
         }
     }
 
-    pub(crate) fn marked_matches(&self) -> (&[Match], Option<&Match>) {
-        let Some(search) = self
-            .search
-            .as_ref()
-            .filter(|search| search.are_matches_marked)
-        else {
-            return (&[], None);
-        };
-        let Some(page) = &self.shown else {
-            return (&[], None);
-        };
-        let of_the_chapter = search.matches.of_chapter(page.chapter);
-        let first =
-            of_the_chapter.partition_point(|found| found.characters.end <= page.characters.start);
-        let after_the_last =
-            of_the_chapter.partition_point(|found| found.characters.start < page.characters.end);
-        let on_the_page = &of_the_chapter[first..after_the_last.max(first)];
-        let current = search
-            .current
-            .as_ref()
-            .filter(|current| on_the_page.contains(current));
-        (on_the_page, current)
+    pub(crate) fn marked_matches(&self) -> MarkedMatches<'_> {
+        match (&self.search, &self.shown) {
+            (Some(search), Some(page)) => search.marked_on(page),
+            _ => MarkedMatches::default(),
+        }
     }
 
     pub(crate) fn rest_on_the_shown_page(&mut self) {
@@ -208,7 +192,7 @@ impl Session {
         match OpenBook::open(path, &self.saved_state, None, &self.work_of_laid_out_books) {
             Opening::Book(open_book) => self.open_book = Some(*open_book),
             Opening::Folder(folder) => self.open_file_picker_in(&folder),
-            Opening::Failure(reason) => self.show_error(reason),
+            Opening::Failure(reason) => self.command_box.show_error(reason, None),
         }
     }
 
@@ -228,8 +212,10 @@ impl Session {
                     self.is_last_book_awaiting_page = true;
                     return;
                 }
-                Opening::Folder(_) => self.show_error(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB),
-                Opening::Failure(reason) => self.show_error(reason),
+                Opening::Folder(_) => self
+                    .command_box
+                    .show_error(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB, None),
+                Opening::Failure(reason) => self.command_box.show_error(reason, None),
             }
         }
         self.start_on_recent_books();
@@ -246,7 +232,7 @@ impl Session {
 
     pub(crate) fn leave_empty_book(&mut self, reason: &'static str) {
         self.open_book = None;
-        self.show_error(reason);
+        self.command_box.show_error(reason, None);
         if std::mem::take(&mut self.is_last_book_awaiting_page) {
             self.start_on_recent_books();
         }

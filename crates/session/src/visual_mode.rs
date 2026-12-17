@@ -10,14 +10,12 @@ use crate::command::{
     Command, FULLSCREEN, LARGER_AND_SMALLER_TEXT, NEXT_AND_PREVIOUS_CHAPTER, PERCENT_OF_THE_BOOK,
     POSITION, SIGN_OF_A_COUNT, START_AND_END_OF_THE_BOOK, SWITCH_THE_THEME,
 };
+use crate::command_box::Sign;
 use crate::keys_box::{Group, KeysOfABinding, ListedAs, ListedBinding, name_of};
 use crate::pending_keys::{self, Pressed};
+use crate::search;
 use crate::shown_text::{CursorOnAPage, CursorToLandOn, Motion, Moved, ShownText};
-use crate::typed_command::{Sign, TypedCommand};
-use crate::{
-    Direction, Key, PointInTheWindow, RequestsToTheWindow, Session, StepCount,
-    StepThroughTheMatches,
-};
+use crate::{Direction, Key, PointInTheWindow, RequestsToTheWindow, Session, StepCount};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SelectionKind {
@@ -478,7 +476,7 @@ impl Session {
         let Some(open_book) = &mut self.open_book else {
             return;
         };
-        let current_match = open_book.marked_matches().1.map(Match::place);
+        let current_match = open_book.marked_matches().current.map(Match::place);
         let (Some(shown), Some(pages)) = (&open_book.shown, open_book.pages_of_the_shown_chapter())
         else {
             return;
@@ -535,16 +533,16 @@ impl Session {
             ActionOfVisualMode::GoToTheOtherEnd => self.go_to_the_other_end_of_the_selection(),
             ActionOfVisualMode::CopyAndLeave => self.copy_the_selection_and_leave(),
             ActionOfVisualMode::OpenSearchBox => {
-                self.typed_command = Some(TypedCommand::new(Sign::Search));
+                self.command_box.open(Sign::Search);
                 RequestsToTheWindow::default()
             }
-            ActionOfVisualMode::NextMatch => self.move_to_a_match(StepThroughTheMatches {
+            ActionOfVisualMode::NextMatch => self.step_through_matches(search::Step {
                 direction: Direction::Forward,
-                steps: StepCount(repeats),
+                count: StepCount(repeats),
             }),
-            ActionOfVisualMode::PreviousMatch => self.move_to_a_match(StepThroughTheMatches {
+            ActionOfVisualMode::PreviousMatch => self.step_through_matches(search::Step {
                 direction: Direction::Back,
-                steps: StepCount(repeats),
+                count: StepCount(repeats),
             }),
             ActionOfVisualMode::Leave => {
                 self.visual_mode = None;
@@ -661,8 +659,8 @@ impl Session {
         }
     }
 
-    fn is_the_page_under_a_box(&self) -> bool {
-        self.typed_command.is_some() || self.kind_of_the_open_box().is_some()
+    pub(crate) fn is_the_page_under_a_box(&self) -> bool {
+        self.command_box.is_taking_text() || self.kind_of_the_open_box().is_some()
     }
 
     pub(crate) fn press_the_mouse(
@@ -737,9 +735,8 @@ impl Session {
         }
     }
 
-    fn leave_what_the_mouse_interrupts(&mut self) {
-        self.error = None;
-        self.message = None;
+    pub(crate) fn leave_what_the_mouse_interrupts(&mut self) {
+        self.command_box.clear();
         self.link_labels = None;
         self.pending_keys.drop();
     }

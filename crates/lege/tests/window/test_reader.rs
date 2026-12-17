@@ -13,8 +13,8 @@ use gpui::{
 use image::RgbaImage;
 use lege::ReaderWindow;
 use session::{
-    BookStrip, CommandBox, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, ShownBox, Start,
-    StateMark, Theme, ThreadCount, Time,
+    BookStrip, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, ShownBox, Start, StateMark,
+    Theme, ThreadCount, Time, command_box,
 };
 
 use crate::{test_book, test_folder};
@@ -335,34 +335,31 @@ impl TestReader {
                     words.push_str("a page\n");
                 }
                 match view.command_box {
-                    Some(CommandBox::Command {
-                        typed,
-                        rest_of_the_name,
-                    }) => {
-                        words.push_str(&format!("command box: {typed}[{rest_of_the_name}]\n"));
+                    Some(command_box::View::Command { typed, completion }) => {
+                        words.push_str(&format!("command box: {typed}[{completion}]\n"));
                     }
-                    Some(CommandBox::Error {
+                    Some(command_box::View::Error {
                         typed: Some(typed),
                         reason,
                     }) => {
                         words.push_str(&format!("command box: {typed}, error: {reason}\n"));
                     }
-                    Some(CommandBox::Error {
+                    Some(command_box::View::Error {
                         typed: None,
                         reason,
                     }) => {
                         words.push_str(&format!("command box, error: {reason}\n"));
                     }
-                    Some(CommandBox::Search {
+                    Some(command_box::View::Match {
                         typed,
-                        number_of_the_current_match,
-                        match_count,
+                        number,
+                        count,
                     }) => {
                         words.push_str(&format!(
-                            "command box: {typed}, match {number_of_the_current_match} of {match_count}\n"
+                            "command box: {typed}, match {number} of {count}\n"
                         ));
                     }
-                    Some(CommandBox::Message { words: message }) => {
+                    Some(command_box::View::Message { words: message }) => {
                         words.push_str(&format!("command box, message: {message}\n"));
                     }
                     None => {}

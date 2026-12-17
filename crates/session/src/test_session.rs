@@ -13,9 +13,9 @@ use layout::{FixedWidthMeasurer, Pixels};
 
 use crate::saved_state::{SavedBook, SavedState};
 use crate::{
-    CommandBox, Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel, NotchCount,
+    Event, Folders, FontFamiliesOfTheSystem, Key, KeyHeldWithTheWheel, NotchCount,
     PointInTheWindow, PressCount, Response, Session, Start, ThreadCount, Time, View,
-    WheelDirection, WindowSize, WorkOfLaidOutBooks,
+    WheelDirection, WindowSize, WorkOfLaidOutBooks, command_box,
 };
 
 const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
@@ -37,6 +37,13 @@ pub(crate) fn time_of_the_test() -> Time {
     Time {
         monotonic: Instant::now(),
         wall_clock: SystemTime::now(),
+    }
+}
+
+pub(crate) fn work_on_one_thread() -> WorkOfLaidOutBooks {
+    WorkOfLaidOutBooks {
+        measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
+        threads: NO_WORKER,
     }
 }
 
@@ -86,16 +93,12 @@ impl TestSession {
             data: data_folder.to_path_buf(),
             config: config_folder_of(data_folder),
         };
-        let work_on_one_thread = WorkOfLaidOutBooks {
-            measurers: Arc::new(|_| Box::new(FixedWidthMeasurer)),
-            threads: NO_WORKER,
-        };
         TestSession {
             session: Session::start(
                 start.clone(),
                 &folders,
                 FontFamiliesOfTheSystem(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
-                work_on_one_thread,
+                work_on_one_thread(),
                 now,
             ),
             start,
@@ -223,24 +226,23 @@ impl TestSession {
 
     pub(crate) fn command_box(&self) -> String {
         match self.view().command_box {
-            Some(CommandBox::Command {
-                typed,
-                rest_of_the_name,
-            }) => format!("{typed}[{rest_of_the_name}]"),
-            Some(CommandBox::Error {
+            Some(command_box::View::Command { typed, completion }) => {
+                format!("{typed}[{completion}]")
+            }
+            Some(command_box::View::Error {
                 typed: Some(typed),
                 reason,
             }) => format!("{typed}, error: {reason}"),
-            Some(CommandBox::Error {
+            Some(command_box::View::Error {
                 typed: None,
                 reason,
             }) => format!("error: {reason}"),
-            Some(CommandBox::Message { words }) => format!("message: {words}"),
-            Some(CommandBox::Search {
+            Some(command_box::View::Message { words }) => format!("message: {words}"),
+            Some(command_box::View::Match {
                 typed,
-                number_of_the_current_match,
-                match_count,
-            }) => format!("{typed}, match {number_of_the_current_match} of {match_count}"),
+                number,
+                count,
+            }) => format!("{typed}, match {number} of {count}"),
             None => "closed".to_string(),
         }
     }

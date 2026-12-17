@@ -4,7 +4,7 @@ use std::time::Duration;
 use super::WORDS_FOR_AN_EMPTY_BOOK;
 use crate::saved_state::{SavedBook, SavedState};
 use crate::test_session::{TestSession, WINDOW, test_book, test_folder, time_of_the_test};
-use crate::{CommandBox, Event, Key, ShownBox, Start, View};
+use crate::{Event, Key, ShownBox, Start, View, command_box};
 
 const LONG_ENOUGH_TO_TELL_TWO_READINGS_APART: Duration = Duration::from_secs(5);
 const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
@@ -316,7 +316,7 @@ fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
 
 fn view_with_error(view: View, typed: Option<String>) -> View {
     View {
-        command_box: Some(CommandBox::Error {
+        command_box: Some(command_box::View::Error {
             typed,
             reason: WORDS_FOR_AN_EMPTY_BOOK.to_string(),
         }),

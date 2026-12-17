@@ -1,6 +1,7 @@
 mod book_strip;
 mod chapter_lengths;
 mod command;
+pub mod command_box;
 mod config;
 mod file_picker;
 mod jump_list;
@@ -13,21 +14,19 @@ mod open_book;
 mod pending_keys;
 mod recent_books;
 mod saved_state;
+mod search;
 mod shown_box;
 mod shown_text;
-mod typed_command;
 mod view;
 mod visual_mode;
 
-use std::borrow::Cow;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 pub use content::WebAddress;
 use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget, Place};
 use laid_out_book::{
-    ChapterCount, Direction, LaidOutBook, Matches, PageCount, PageOfTheBook, SearchedText,
-    SettingsOfTheLayout,
+    ChapterCount, Direction, LaidOutBook, PageCount, PageOfTheBook, SettingsOfTheLayout,
 };
 pub use laid_out_book::{
     FontFamiliesOfThePage, Match, SharedPage, ThreadCount, WorkOfLaidOutBooks,
@@ -37,6 +36,7 @@ use layout::{PageSettings, Pixels, link_at};
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
 use chapter_lengths::Percent;
 use command::{BINDINGS_OF_NORMAL_MODE, Command, listed_bindings_of_normal_mode};
+use command_box::{CommandBox, Sign};
 use config::Mistake;
 pub use config::{
     Colour, ColoursOfATheme, FontFamiliesOfTheSystem, FontFamily, Settings, default_config_file,
@@ -59,7 +59,6 @@ use saved_state::{ForAllBooks, SavedState};
 use serde::{Deserialize, Serialize};
 use shown_box::entry_holding;
 pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
-use typed_command::{Meaning, Sign, TypedCommand};
 pub use view::{Pictures, View, ViewChange};
 pub use visual_mode::PressCount;
 use visual_mode::{Drag, PressOfTheMouse, VisualMode, listed_bindings_of_visual_mode};
@@ -75,10 +74,7 @@ const WORDS_FOR_NO_RECENT_BOOKS: &str = "there are no recent books";
 const WORDS_FOR_REMOVING_THE_OPEN_BOOK: &str = "the open book stays in recent books";
 const WORDS_FOR_A_MARK_THAT_IS_NOT_SET: &str = "mark not set";
 const WORDS_FOR_A_BOOK_WITH_NO_TABLE_OF_CONTENTS: &str = "this book has no table of contents";
-const WORDS_FOR_A_SEARCH_WITH_NO_MATCH: &str = "not found";
 const WORDS_FOR_A_LINK_WITH_NO_TARGET: &str = "the link's target is not in the book";
-const WORDS_FOR_A_SEARCH_CONTINUED_FROM_THE_START: &str = "search continued from the start";
-const WORDS_FOR_A_SEARCH_CONTINUED_FROM_THE_END: &str = "search continued from the end";
 const SHARE_OF_THE_WINDOW_HEIGHT_FOR_THE_ROWS_OF_A_BOX: f32 = 0.6;
 const HEIGHT_OF_A_ROW_OF_A_BOX: Pixels = Pixels(28.0);
 const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
@@ -116,26 +112,6 @@ pub struct Folders {
 pub struct KeyHint {
     pub key: &'static str,
     pub what_the_key_does: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CommandBox {
-    Command {
-        typed: String,
-        rest_of_the_name: &'static str,
-    },
-    Error {
-        typed: Option<String>,
-        reason: String,
-    },
-    Message {
-        words: &'static str,
-    },
-    Search {
-        typed: String,
-        number_of_the_current_match: usize,
-        match_count: usize,
-    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,27 +202,9 @@ pub(crate) struct RequestsToTheWindow {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct StepThroughTheMatches {
-    direction: Direction,
-    steps: StepCount,
-}
-
-struct Search {
-    typed: String,
-    matches: Matches,
-    current: Option<Match>,
-    are_matches_marked: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AskedPage {
     OfThePlace,
     ToRestOn,
-}
-
-struct ShownError {
-    typed: Option<String>,
-    reason: Cow<'static, str>,
 }
 
 pub struct Session {
@@ -256,9 +214,7 @@ pub struct Session {
     recent_books: Option<RecentBooks>,
     file_picker: Option<FilePicker>,
     is_started_on_recent_books: bool,
-    error: Option<ShownError>,
-    message: Option<&'static str>,
-    typed_command: Option<TypedCommand>,
+    command_box: CommandBox,
     contents_box: Option<ListBox>,
     keys_box: Option<ListedKeys>,
     link_labels: Option<LinkLabels>,
@@ -266,7 +222,6 @@ pub struct Session {
     press_of_the_mouse: Option<PressOfTheMouse>,
     drag: Option<Drag>,
     is_position_box_shown: bool,
-    is_match_count_shown: bool,
     pending_keys: PendingKeys,
     window_size: Option<WindowSize>,
     work_of_laid_out_books: WorkOfLaidOutBooks,
@@ -298,9 +253,7 @@ impl Session {
             recent_books: None,
             file_picker: None,
             is_started_on_recent_books: false,
-            error: None,
-            message: None,
-            typed_command: None,
+            command_box: CommandBox::default(),
             contents_box: None,
             keys_box: None,
             link_labels: None,
@@ -308,7 +261,6 @@ impl Session {
             press_of_the_mouse: None,
             drag: None,
             is_position_box_shown: false,
-            is_match_count_shown: false,
             pending_keys: PendingKeys::default(),
             window_size: None,
             work_of_laid_out_books,
@@ -325,28 +277,19 @@ impl Session {
             is_text_size_or_theme_unsaved: false,
             write_due: None,
         };
+        if let Some(mistake) = read_config.first_mistake {
+            session.show_mistake_of_the_config_file(&mistake);
+        }
         match start {
             Start::Path(path) => session.start_with(&path),
             Start::LastBook => session.start_with_the_last_book(),
         }
-        if let Some(mistake) = read_config.first_mistake {
-            session.show_mistake_of_the_config_file(&mistake);
-        }
         session
-    }
-
-    fn show_error(&mut self, reason: impl Into<Cow<'static, str>>) {
-        self.error = Some(ShownError {
-            typed: None,
-            reason: reason.into(),
-        });
     }
 
     fn show_mistake_of_the_config_file(&mut self, mistake: &Mistake) {
         eprintln!("lege: {mistake}");
-        if self.error.is_none() {
-            self.show_error(mistake.to_string());
-        }
+        self.command_box.show_error(mistake.to_string(), None);
     }
 
     fn reload_the_config_file(&mut self) -> RequestsToTheWindow {
@@ -383,13 +326,11 @@ impl Session {
         self.now = now;
         let is_key = matches!(event, Event::Key(_));
         if is_key {
-            self.error = None;
-            self.message = None;
+            self.command_box.clear();
             self.is_position_box_shown = false;
-            self.is_match_count_shown = false;
         }
         let mut response = match event {
-            Event::Key(key) if self.typed_command.is_some() => self.press_in_command_mode(key),
+            Event::Key(key) if self.command_box.is_taking_text() => self.press_in_command_mode(key),
             Event::Key(key) if self.kind_of_the_open_box().is_some() => self.press_in_box_mode(key),
             Event::Key(key) if self.link_labels.is_some() => self.press_in_link_mode(key),
             Event::Key(key) if self.visual_mode.is_some() => self.press_in_visual_mode(key),
@@ -452,7 +393,8 @@ impl Session {
             return;
         };
         if open_book.contents.is_empty() {
-            self.message = Some(WORDS_FOR_A_BOOK_WITH_NO_TABLE_OF_CONTENTS);
+            self.command_box
+                .show_message(WORDS_FOR_A_BOOK_WITH_NO_TABLE_OF_CONTENTS);
             return;
         }
         let entry_of_the_place =
@@ -557,7 +499,7 @@ impl Session {
         self.write_saved_state(self.now);
         let books = self.saved_state.books_most_recent_first();
         if books.is_empty() {
-            self.message = Some(WORDS_FOR_NO_RECENT_BOOKS);
+            self.command_box.show_message(WORDS_FOR_NO_RECENT_BOOKS);
             return;
         }
         self.recent_books = Some(RecentBooks::of(books, 0, self.rows_that_fit_in_a_box()));
@@ -743,9 +685,7 @@ impl Session {
     }
 
     fn click(&mut self, point: PointInTheWindow) -> RequestsToTheWindow {
-        let is_the_page_under_a_box =
-            self.typed_command.is_some() || self.kind_of_the_open_box().is_some();
-        if is_the_page_under_a_box {
+        if self.is_the_page_under_a_box() {
             return RequestsToTheWindow::default();
         }
         if self.visual_mode.is_some() {
@@ -761,10 +701,7 @@ impl Session {
         let Some(target) = target else {
             return RequestsToTheWindow::default();
         };
-        self.error = None;
-        self.message = None;
-        self.link_labels = None;
-        self.pending_keys.drop();
+        self.leave_what_the_mouse_interrupts();
         self.follow(target)
     }
 
@@ -790,10 +727,8 @@ impl Session {
     }
 
     fn show_that_the_link_has_no_target(&mut self) {
-        self.error = Some(ShownError {
-            typed: None,
-            reason: WORDS_FOR_A_LINK_WITH_NO_TARGET.into(),
-        });
+        self.command_box
+            .show_error(WORDS_FOR_A_LINK_WITH_NO_TARGET, None);
     }
 
     fn look_for_the_anchor(
@@ -840,44 +775,17 @@ impl Session {
         typed: String,
     ) -> RequestsToTheWindow {
         done.unwrap_or_else(|reason| {
-            self.error = Some(ShownError {
-                typed: Some(typed).filter(|typed| !typed.is_empty()),
-                reason: reason.into(),
-            });
+            self.command_box
+                .show_error(reason, Some(typed).filter(|typed| !typed.is_empty()));
             RequestsToTheWindow::default()
         })
     }
 
     fn press_in_command_mode(&mut self, key: Key) -> RequestsToTheWindow {
-        let Some(mut typed_command) = self.typed_command.take() else {
-            return RequestsToTheWindow::default();
-        };
-        match key {
-            Key::Escape => {}
-            Key::Backspace if typed_command.has_only_its_sign() => {}
-            Key::Enter => match typed_command.meaning() {
-                Meaning::Nothing => {}
-                Meaning::Command(command) => {
-                    return self.run_or_show_the_mistake(command, None, typed_command.into_text());
-                }
-                Meaning::Mistake(reason) => {
-                    self.error = Some(ShownError {
-                        typed: Some(typed_command.into_text()),
-                        reason: reason.into(),
-                    });
-                }
-            },
-            Key::Character(_) | Key::Tab | Key::Backspace | Key::Control(_) => {
-                match key {
-                    Key::Character(character) => typed_command.type_character(character),
-                    Key::Tab => typed_command.walk_to_the_next_match(),
-                    Key::Backspace => typed_command.delete_last_character(),
-                    Key::Control(_) | Key::Enter | Key::Escape => {}
-                }
-                self.typed_command = Some(typed_command);
-            }
+        match self.command_box.press(key) {
+            Some((command, typed)) => self.run_or_show_the_mistake(command, None, typed),
+            None => RequestsToTheWindow::default(),
         }
-        RequestsToTheWindow::default()
     }
 
     fn run(
@@ -959,8 +867,10 @@ impl Session {
                 RequestsToTheWindow::default()
             }
             Command::Clear => {
-                if let Some(search) = self.search_mut() {
-                    search.are_matches_marked = false;
+                if let Some(open_book) = &mut self.open_book
+                    && let Some(search) = &mut open_book.search
+                {
+                    search.unmark();
                 }
                 RequestsToTheWindow::default()
             }
@@ -986,124 +896,27 @@ impl Session {
                 RequestsToTheWindow::default()
             }
             Command::OpenCommandBox => {
-                self.typed_command = Some(TypedCommand::new(Sign::Command));
+                self.command_box.open(Sign::Command);
                 RequestsToTheWindow::default()
             }
             Command::OpenSearchBox => {
-                self.typed_command = Some(TypedCommand::new(Sign::Search));
+                self.command_box.open(Sign::Search);
                 RequestsToTheWindow::default()
             }
             Command::Search(text) => self.start_search(&text, typed),
-            Command::NextMatch => self.move_to_a_match(StepThroughTheMatches {
+            Command::NextMatch => self.step_through_matches(search::Step {
                 direction: Direction::Forward,
-                steps: StepCount(repeats),
+                count: StepCount(repeats),
             }),
-            Command::PreviousMatch => self.move_to_a_match(StepThroughTheMatches {
+            Command::PreviousMatch => self.step_through_matches(search::Step {
                 direction: Direction::Back,
-                steps: StepCount(repeats),
+                count: StepCount(repeats),
             }),
             Command::Quit => RequestsToTheWindow {
                 should_quit: true,
                 ..RequestsToTheWindow::default()
             },
         })
-    }
-
-    fn search_mut(&mut self) -> Option<&mut Search> {
-        self.open_book.as_mut()?.search.as_mut()
-    }
-
-    fn start_search(&mut self, text: &str, typed: &str) -> RequestsToTheWindow {
-        let Some(text) = SearchedText::of(text) else {
-            return RequestsToTheWindow::default();
-        };
-        let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
-        let Some(open_book) = &mut self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        let matches = open_book.laid_out_book.matches_of(&text);
-        let first_match = matches
-            .first_from(cursor.unwrap_or(open_book.place))
-            .cloned();
-        open_book.search = Some(Search {
-            typed: typed.to_string(),
-            matches,
-            current: None,
-            are_matches_marked: true,
-        });
-        match first_match {
-            Some(first_match) => self.show_match(first_match),
-            None => {
-                self.error = Some(ShownError {
-                    typed: Some(typed.to_string()),
-                    reason: WORDS_FOR_A_SEARCH_WITH_NO_MATCH.into(),
-                });
-                RequestsToTheWindow::default()
-            }
-        }
-    }
-
-    fn show_match(&mut self, found: Match) -> RequestsToTheWindow {
-        let place = found.place();
-        let Some(search) = self.search_mut() else {
-            return RequestsToTheWindow::default();
-        };
-        search.current = Some(found);
-        search.are_matches_marked = true;
-        self.is_match_count_shown = true;
-        self.jump_to_place(place)
-    }
-
-    fn move_to_a_match(&mut self, step: StepThroughTheMatches) -> RequestsToTheWindow {
-        let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
-        let Some(open_book) = &mut self.open_book else {
-            return RequestsToTheWindow::default();
-        };
-        let shown_page = open_book.shown.as_ref();
-        let Some(search) = &open_book.search else {
-            return RequestsToTheWindow::default();
-        };
-        let matches = &search.matches;
-        let match_count = matches.count() as i64;
-        if match_count == 0 {
-            return RequestsToTheWindow::default();
-        }
-        let current_on_the_page = search.current.as_ref().filter(|found| match shown_page {
-            Some(page) => {
-                found.chapter == page.chapter && page.characters.contains(&found.characters.start)
-            }
-            None => found.place() == open_book.place,
-        });
-        let start_of_the_page = shown_page.map_or(open_book.place, PageOfTheBook::start);
-        let stepped_from = cursor
-            .or(current_on_the_page.map(Match::place))
-            .unwrap_or(start_of_the_page);
-        let index_from_there = matches.count_before(stepped_from) as i64;
-        let is_there_a_match_to_step_off = match cursor {
-            Some(cursor) => matches
-                .at(index_from_there as usize)
-                .is_some_and(|found| found.place() == cursor),
-            None => current_on_the_page.is_some(),
-        };
-        let further_steps = step.steps.0.saturating_sub(1) as i64;
-        let index = match step.direction {
-            Direction::Forward => {
-                index_from_there + i64::from(is_there_a_match_to_step_off) + further_steps
-            }
-            Direction::Back => index_from_there - 1 - further_steps,
-        };
-        let has_passed_an_end_of_the_matches = !(0..match_count).contains(&index);
-        let Some(found) = matches.at(index.rem_euclid(match_count) as usize).cloned() else {
-            return RequestsToTheWindow::default();
-        };
-        let response = self.show_match(found);
-        if has_passed_an_end_of_the_matches {
-            self.message = Some(match step.direction {
-                Direction::Forward => WORDS_FOR_A_SEARCH_CONTINUED_FROM_THE_START,
-                Direction::Back => WORDS_FOR_A_SEARCH_CONTINUED_FROM_THE_END,
-            });
-        }
-        response
     }
 
     fn leave_the_place_by_a_jump(&mut self) {
@@ -1202,9 +1015,8 @@ impl Session {
         NotchCount(notches): NotchCount,
         held_key: KeyHeldWithTheWheel,
     ) -> RequestsToTheWindow {
-        let is_the_page_under_something = self.typed_command.is_some()
-            || self.kind_of_the_open_box().is_some()
-            || self.link_labels.is_some();
+        let is_the_page_under_something =
+            self.is_the_page_under_a_box() || self.link_labels.is_some();
         if is_the_page_under_something {
             return RequestsToTheWindow::default();
         }

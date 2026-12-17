@@ -1,3 +1,4 @@
+use super::Sign;
 use crate::command::{Command, Takes, command_named, names_starting_with};
 
 const SIGN_OF_A_COMMAND: char = ':';
@@ -5,12 +6,7 @@ const SIGN_OF_A_SEARCH: char = '/';
 const WORDS_FOR_NO_SUCH_COMMAND: &str = "no such command";
 const WORDS_FOR_A_COMMAND_THAT_TAKES_NO_ARGUMENT: &str = "the command takes no argument";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Sign {
-    Command,
-    Search,
-}
-
+#[derive(Debug)]
 pub(crate) struct TypedCommand {
     sign: Sign,
     text_after_its_sign: String,
@@ -64,7 +60,7 @@ impl TypedCommand {
         self.presses_of_tab += 1;
     }
 
-    pub(crate) fn rest_of_the_name(&self) -> &'static str {
+    pub(crate) fn completion(&self) -> &'static str {
         self.matching_name()
             .map_or("", |name| &name[self.typed().len()..])
     }
