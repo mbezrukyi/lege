@@ -6,32 +6,32 @@ use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{BookPage, EveryChapterIsEmpty, LaidOutBook};
 use layout::pages::Page;
 
-use crate::book_strip::PiecesOfTheBook;
+use crate::book_strip::Pieces;
 use crate::chapter_lengths::ChapterLengths;
 use crate::jump_list::JumpList;
 use crate::mark::Marks;
 use crate::moving::AskedPage;
 use crate::saved_state::{CurrentBook, SavedBook, SavedState};
-use crate::search::{MarkedMatches, Search};
+use crate::search::{HighlightedMatches, Search};
 use crate::visual_mode::VisualMode;
 use crate::{Session, WindowRequests};
 
 const WORDS_FOR_NO_SUCH_FILE: &str = "no such file";
-const WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB: &str = "lege opens only EPUB books";
-const WORDS_FOR_A_DAMAGED_BOOK: &str = "the book is damaged";
-const WORDS_FOR_A_BOOK_LOCKED_BY_DRM: &str = "the book is locked by DRM";
-const WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ: &str = "the file cannot be read";
-const WORDS_FOR_AN_EMPTY_BOOK: &str = "the book is empty";
-const VARIABLE_OF_THE_HOME_FOLDER: &str = "HOME";
-const START_OF_A_PATH_IN_THE_HOME_FOLDER: &str = "~/";
-const ROW_OF_THE_BOOK_AFTER_THE_LAST_BOOK: usize = 1;
+const WORDS_FOR_NOT_EPUB: &str = "lege opens only EPUB books";
+const WORDS_FOR_DAMAGED_BOOK: &str = "the book is damaged";
+const WORDS_FOR_BOOK_LOCKED_BY_DRM: &str = "the book is locked by DRM";
+const WORDS_FOR_UNREADABLE_FILE: &str = "the file cannot be read";
+const WORDS_FOR_EMPTY_BOOK: &str = "the book is empty";
+const HOME_FOLDER_VARIABLE: &str = "HOME";
+const HOME_FOLDER_PREFIX: &str = "~/";
+const ROW_AFTER_LAST_BOOK: usize = 1;
 
 pub(crate) struct OpenBook {
     pub(crate) book: Arc<Book>,
     pub(crate) laid_out_book: LaidOutBook,
     pub(crate) title: String,
     pub(crate) contents: Vec<ContentsEntry>,
-    pub(crate) pieces: PiecesOfTheBook,
+    pub(crate) pieces: Pieces,
     pub(crate) shown: Option<BookPage>,
     pub(crate) place: Place,
     pub(crate) jump_list: JumpList,
@@ -50,7 +50,7 @@ impl OpenBook {
     fn open(
         path: &Path,
         saved_state: &SavedState,
-        moved_book_whose_place_it_takes: Option<SavedBook>,
+        moved_book: Option<SavedBook>,
         laid_out_book_resources: &laid_out_book::Resources,
     ) -> Opening {
         match std::fs::metadata(path) {
@@ -60,7 +60,7 @@ impl OpenBook {
             }
             Err(error) => {
                 eprintln!("lege: {}: {error}", path.display());
-                return Opening::Failure(WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ);
+                return Opening::Failure(WORDS_FOR_UNREADABLE_FILE);
             }
             Ok(metadata) if metadata.is_dir() => return Opening::Folder(path.to_path_buf()),
             Ok(_) => {}
@@ -71,10 +71,10 @@ impl OpenBook {
             Err(error) => {
                 eprintln!("lege: {}: {error}", path.display());
                 return Opening::Failure(match error.failure {
-                    open_error::Failure::NotEpub => WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB,
-                    open_error::Failure::Damaged => WORDS_FOR_A_DAMAGED_BOOK,
-                    open_error::Failure::LockedByDrm => WORDS_FOR_A_BOOK_LOCKED_BY_DRM,
-                    open_error::Failure::FileCannotBeRead => WORDS_FOR_A_FILE_THAT_CANNOT_BE_READ,
+                    open_error::Failure::NotEpub => WORDS_FOR_NOT_EPUB,
+                    open_error::Failure::Damaged => WORDS_FOR_DAMAGED_BOOK,
+                    open_error::Failure::LockedByDrm => WORDS_FOR_BOOK_LOCKED_BY_DRM,
+                    open_error::Failure::FileCannotBeRead => WORDS_FOR_UNREADABLE_FILE,
                 });
             }
         };
@@ -85,23 +85,20 @@ impl OpenBook {
                 .to_string_lossy()
                 .into_owned()
         });
-        let saved_book = match moved_book_whose_place_it_takes {
+        let saved_book = match moved_book {
             Some(moved_book) => moved_book.found_at(&real_path, book.fingerprint(), &title),
             None => saved_state.book(&real_path, book.fingerprint(), &title),
         };
         let contents = book.table_of_contents();
-        let first_chapter_of_each_top_level_entry: Vec<ChapterIndex> = contents
+        let top_level_chapters: Vec<ChapterIndex> = contents
             .iter()
             .filter(|entry| entry.level == ContentsLevel::TOP)
             .map(|entry| entry.chapter)
             .collect();
-        let pieces = if first_chapter_of_each_top_level_entry.is_empty() {
-            PiecesOfTheBook::one_for_each_chapter(book.chapter_count())
+        let pieces = if top_level_chapters.is_empty() {
+            Pieces::one_for_each_chapter(book.chapter_count())
         } else {
-            PiecesOfTheBook::starting_at(
-                &first_chapter_of_each_top_level_entry,
-                book.chapter_count(),
-            )
+            Pieces::starting_at(&top_level_chapters, book.chapter_count())
         };
         let book = Arc::new(book);
         Opening::Book(Box::new(OpenBook {
@@ -127,7 +124,7 @@ impl OpenBook {
                     "lege: {}: every chapter is empty",
                     self.saved_book.path.display()
                 );
-                WORDS_FOR_AN_EMPTY_BOOK
+                WORDS_FOR_EMPTY_BOOK
             })
     }
 
@@ -149,11 +146,11 @@ impl OpenBook {
         else {
             return;
         };
-        let start_of_the_page = Place {
+        let page_start = Place {
             chapter: shown.chapter,
             distance_from_chapter_start: start,
         };
-        if let Ok(page) = self.laid_out_book.page_holding(start_of_the_page) {
+        if let Ok(page) = self.laid_out_book.page_holding(page_start) {
             self.shown = Some(page);
             self.rest_on_shown_page();
         }
@@ -163,15 +160,15 @@ impl OpenBook {
         let (Some(shown), Some(pages)) = (&self.shown, self.shown_chapter_pages()) else {
             return;
         };
-        if let Some(start_of_the_page) = visual_mode.rest_on(shown, &pages) {
-            self.show_page_starting_at(start_of_the_page);
+        if let Some(page_start) = visual_mode.rest_on(shown, &pages) {
+            self.show_page_starting_at(page_start);
         }
     }
 
-    pub(crate) fn marked_matches(&self) -> MarkedMatches<'_> {
+    pub(crate) fn highlighted_matches(&self) -> HighlightedMatches<'_> {
         match (&self.search, &self.shown) {
-            (Some(search), Some(page)) => search.marked_on(page),
-            _ => MarkedMatches::default(),
+            (Some(search), Some(page)) => search.highlighted_on(page),
+            _ => HighlightedMatches::default(),
         }
     }
 
@@ -233,9 +230,7 @@ impl Session {
                     self.is_last_book_awaiting_page = true;
                     return;
                 }
-                Opening::Folder(_) => self
-                    .command_box
-                    .show_error(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB, None),
+                Opening::Folder(_) => self.command_box.show_error(WORDS_FOR_NOT_EPUB, None),
                 Opening::Failure(reason) => self.command_box.show_error(reason, None),
             }
         }
@@ -245,7 +240,7 @@ impl Session {
     fn start_on_recent_books(&mut self) {
         self.boxes.open_recent_books(
             self.saved_state.books_most_recent_first(),
-            ROW_OF_THE_BOOK_AFTER_THE_LAST_BOOK,
+            ROW_AFTER_LAST_BOOK,
             None,
         );
     }
@@ -262,11 +257,11 @@ impl Session {
     pub(crate) fn open_from_box(
         &mut self,
         path: &Path,
-        moved_book_whose_place_it_takes: Option<SavedBook>,
+        moved_book: Option<SavedBook>,
     ) -> Result<WindowRequests, &'static str> {
-        match self.open(path, moved_book_whose_place_it_takes) {
-            Opening::Book(new_book) => self.show_in_place_of_open_book(*new_book)?,
-            Opening::Folder(_) => return Err(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB),
+        match self.open(path, moved_book) {
+            Opening::Book(new_book) => self.replace_open_book(*new_book)?,
+            Opening::Folder(_) => return Err(WORDS_FOR_NOT_EPUB),
             Opening::Failure(reason) => return Err(reason),
         }
         Ok(WindowRequests::default())
@@ -276,32 +271,32 @@ impl Session {
         &mut self,
         typed_path: &str,
     ) -> Result<WindowRequests, &'static str> {
-        let path = match typed_path.strip_prefix(START_OF_A_PATH_IN_THE_HOME_FOLDER) {
-            Some(inside_the_home_folder) => std::env::var_os(VARIABLE_OF_THE_HOME_FOLDER)
+        let path = match typed_path.strip_prefix(HOME_FOLDER_PREFIX) {
+            Some(inside_home_folder) => std::env::var_os(HOME_FOLDER_VARIABLE)
                 .map_or(PathBuf::from(typed_path), |home_folder| {
-                    PathBuf::from(home_folder).join(inside_the_home_folder)
+                    PathBuf::from(home_folder).join(inside_home_folder)
                 }),
             None => PathBuf::from(typed_path),
         };
         match self.open(&path, None) {
-            Opening::Book(new_book) => self.show_in_place_of_open_book(*new_book)?,
+            Opening::Book(new_book) => self.replace_open_book(*new_book)?,
             Opening::Folder(folder) => self.boxes.open_file_picker(&folder),
             Opening::Failure(reason) => return Err(reason),
         }
         Ok(WindowRequests::default())
     }
 
-    fn open(&mut self, path: &Path, moved_book_whose_place_it_takes: Option<SavedBook>) -> Opening {
+    fn open(&mut self, path: &Path, moved_book: Option<SavedBook>) -> Opening {
         self.write_saved_state();
         OpenBook::open(
             path,
             &self.saved_state,
-            moved_book_whose_place_it_takes,
+            moved_book,
             &self.laid_out_book_resources,
         )
     }
 
-    fn show_in_place_of_open_book(&mut self, new_book: OpenBook) -> Result<(), &'static str> {
+    fn replace_open_book(&mut self, new_book: OpenBook) -> Result<(), &'static str> {
         let first_page = match self.page_setup() {
             Some(page_setup) => {
                 new_book.laid_out_book.lay_out_for(page_setup);

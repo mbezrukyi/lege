@@ -118,14 +118,14 @@ fn click_removes_error_and_keeps_typed_text() {
 }
 
 #[test]
-fn a_colon_opens_the_command_box_with_no_grey_part() {
+fn colon_opens_command_box_with_no_completion() {
     let mut session = TestSession::open();
     session.press(":");
     assert_eq!(session.command_box(), ":[]");
 }
 
 #[test]
-fn the_rest_of_the_name_is_the_first_match_in_alphabetical_order() {
+fn completion_is_first_name_in_alphabetical_order() {
     let mut session = TestSession::open();
     session.press(":s");
     assert_eq!(session.command_box(), ":s[earch]");
@@ -134,7 +134,7 @@ fn the_rest_of_the_name_is_the_first_match_in_alphabetical_order() {
 }
 
 #[test]
-fn tab_walks_the_matches_and_comes_back_to_the_first() {
+fn tab_walks_completions_and_comes_back_to_first() {
     let mut session = TestSession::open();
     session.press(":s");
     session.press_key(Key::Tab);
@@ -192,7 +192,7 @@ fn tab_with_nothing_typed_walks_every_command() {
 }
 
 #[test]
-fn a_typed_character_starts_the_walk_again() {
+fn typed_character_starts_walk_again() {
     let mut session = TestSession::open();
     session.press(":s");
     session.press_key(Key::Tab);
@@ -202,7 +202,7 @@ fn a_typed_character_starts_the_walk_again() {
 }
 
 #[test]
-fn enter_runs_what_the_command_box_shows_with_its_grey_part() {
+fn enter_runs_typed_text_with_its_completion() {
     let mut session = TestSession::open();
     session.press(":q");
     assert_eq!(session.command_box(), ":q[uit]");
@@ -211,7 +211,7 @@ fn enter_runs_what_the_command_box_shows_with_its_grey_part() {
 }
 
 #[test]
-fn enter_after_tab_runs_the_match_that_tab_walked_to() {
+fn enter_after_tab_runs_completion_that_tab_walked_to() {
     let mut session = TestSession::open();
     session.press("j:s");
     session.press_key(Key::Tab);
@@ -224,7 +224,7 @@ fn enter_after_tab_runs_the_match_that_tab_walked_to() {
 }
 
 #[test]
-fn a_name_that_fits_no_command_shows_no_grey_part_and_enter_shows_an_error() {
+fn name_that_fits_no_command_has_no_completion_and_enter_shows_error() {
     let mut session = TestSession::open();
     session.press(":qiut");
     assert_eq!(session.command_box(), ":qiut[]");
@@ -234,7 +234,7 @@ fn a_name_that_fits_no_command_shows_no_grey_part_and_enter_shows_an_error() {
 }
 
 #[test]
-fn an_error_of_a_command_goes_away_on_the_next_key_which_also_acts() {
+fn command_error_goes_away_on_next_key_which_also_acts() {
     let mut session = TestSession::open();
     session.press(":qiut");
     session.press_key(Key::Enter);
@@ -244,7 +244,7 @@ fn an_error_of_a_command_goes_away_on_the_next_key_which_also_acts() {
 }
 
 #[test]
-fn an_argument_for_a_command_that_takes_none_is_an_error() {
+fn argument_for_command_that_takes_none_is_error() {
     let mut session = TestSession::open();
     session.press(":quit now");
     assert_eq!(session.command_box(), ":quit now[]");
@@ -257,7 +257,7 @@ fn an_argument_for_a_command_that_takes_none_is_an_error() {
 }
 
 #[test]
-fn enter_with_nothing_typed_closes_the_command_box() {
+fn enter_with_nothing_typed_closes_command_box() {
     let mut session = TestSession::open();
     session.press(":");
     session.press_key(Key::Enter);
@@ -265,7 +265,7 @@ fn enter_with_nothing_typed_closes_the_command_box() {
 }
 
 #[test]
-fn escape_closes_the_command_box_and_runs_nothing() {
+fn escape_closes_command_box_and_runs_nothing() {
     let mut session = TestSession::open();
     session.press(":quit");
     let response = session.press_key(Key::Escape);
@@ -274,7 +274,7 @@ fn escape_closes_the_command_box_and_runs_nothing() {
 }
 
 #[test]
-fn backspace_deletes_a_character_and_then_closes_the_command_box() {
+fn backspace_deletes_character_and_then_closes_command_box() {
     let mut session = TestSession::open();
     session.press(":th");
     session.press_key(Key::Backspace);
@@ -286,7 +286,7 @@ fn backspace_deletes_a_character_and_then_closes_the_command_box() {
 }
 
 #[test]
-fn the_keys_of_normal_mode_are_text_inside_the_command_box() {
+fn normal_mode_keys_are_text_in_command_box() {
     let mut session = TestSession::open();
     session.press(":jq5");
     assert_eq!(session.command_box(), ":jq5[]");
@@ -295,7 +295,7 @@ fn the_keys_of_normal_mode_are_text_inside_the_command_box() {
 }
 
 #[test]
-fn the_command_box_works_in_the_empty_window() {
+fn command_box_works_in_empty_window() {
     let data_folder = test_folder::empty();
     let mut session = TestSession::start(Start::LastBook, &data_folder);
     for key in [
@@ -313,7 +313,7 @@ fn the_command_box_works_in_the_empty_window() {
 }
 
 #[test]
-fn an_error_goes_away_on_the_next_key_and_the_empty_window_stays() {
+fn error_goes_away_on_next_key_and_empty_window_stays() {
     let data_folder = test_folder::empty();
     let missing = data_folder.join("missing.epub");
     let mut session = TestSession::start(Start::Path(missing), &data_folder);

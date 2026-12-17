@@ -17,8 +17,8 @@ use crate::{Session, Theme, Time};
 
 const BOOKS_FOLDER: &str = "books";
 const FILE_FOR_ALL_BOOKS: &str = "all-books.toml";
-const EXTENSION_OF_A_BOOK_FILE: &str = "toml";
-const FIRST_NUMBER_OF_A_SECOND_FILE_NAME: usize = 2;
+const BOOK_FILE_EXTENSION: &str = "toml";
+const SECOND_FILE_NUMBER: usize = 2;
 const WAIT_AFTER_LAST_KEY: Duration = Duration::from_secs(1);
 const LAST_READ_STEP: Duration = Duration::from_secs(1);
 
@@ -202,7 +202,7 @@ impl SavedState {
         } = match self.written(current.found) {
             Some(written) => written.clone(),
             None => {
-                self.remove_other_books_of_same_file(current.found);
+                self.remove_other_books_at_same_path(current.found);
                 WrittenBook {
                     book: current.found.clone(),
                     newest_time_another_book_was_read: self
@@ -250,7 +250,7 @@ impl SavedState {
         }
     }
 
-    fn remove_other_books_of_same_file(&self, book: &SavedBook) {
+    fn remove_other_books_at_same_path(&self, book: &SavedBook) {
         for other_book in self
             .books()
             .iter()
@@ -328,7 +328,7 @@ impl SavedState {
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|file| {
                 file.extension()
-                    .is_some_and(|extension| extension == EXTENSION_OF_A_BOOK_FILE)
+                    .is_some_and(|extension| extension == BOOK_FILE_EXTENSION)
             })
             .collect();
         files.sort();
@@ -337,16 +337,14 @@ impl SavedState {
 
     fn unused_book_file(&self, fingerprint: &Fingerprint) -> PathBuf {
         let books_folder = self.folder.join(BOOKS_FOLDER);
-        let first = books_folder.join(format!("{}.{EXTENSION_OF_A_BOOK_FILE}", fingerprint.0));
+        let first = books_folder.join(format!("{}.{BOOK_FILE_EXTENSION}", fingerprint.0));
         if !first.exists() {
             return first;
         }
-        let mut number = FIRST_NUMBER_OF_A_SECOND_FILE_NAME;
+        let mut number = SECOND_FILE_NUMBER;
         loop {
-            let file = books_folder.join(format!(
-                "{}-{number}.{EXTENSION_OF_A_BOOK_FILE}",
-                fingerprint.0
-            ));
+            let file =
+                books_folder.join(format!("{}-{number}.{BOOK_FILE_EXTENSION}", fingerprint.0));
             if !file.exists() {
                 return file;
             }
@@ -399,9 +397,9 @@ fn replace_in_one_step(file: &Path, text: &str) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
-    let mut name_of_new_file = file.as_os_str().to_os_string();
-    name_of_new_file.push(format!(".new-{}", std::process::id()));
-    let new_file = PathBuf::from(name_of_new_file);
+    let mut new_file_name = file.as_os_str().to_os_string();
+    new_file_name.push(format!(".new-{}", std::process::id()));
+    let new_file = PathBuf::from(new_file_name);
     fs::write(&new_file, text)?;
     fs::rename(&new_file, file)
 }

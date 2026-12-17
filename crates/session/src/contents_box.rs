@@ -6,13 +6,13 @@ use crate::list_box::{ListBox, Motion, RowCounts};
 use crate::open_book::OpenBook;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct TableOfContents {
+pub struct View {
     pub book_strip: BookStrip,
-    pub shown_rows: Vec<ContentsRow>,
+    pub shown_rows: Vec<Row>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ContentsRow {
+pub struct Row {
     pub name: String,
     pub level: ContentsLevel,
     pub is_selected: bool,
@@ -24,20 +24,20 @@ pub(crate) struct ContentsBox {
 }
 
 pub(crate) fn entry_holding(contents: &[ContentsEntry], chapter: ChapterIndex) -> Option<usize> {
-    let mut entry_holding_the_chapter: Option<(usize, ChapterIndex)> = None;
+    let mut entry_holding_chapter: Option<(usize, ChapterIndex)> = None;
     for (index, entry) in contents.iter().enumerate() {
-        let starts_later = entry_holding_the_chapter.is_none_or(|(_, start)| entry.chapter > start);
+        let starts_later = entry_holding_chapter.is_none_or(|(_, start)| entry.chapter > start);
         if entry.chapter <= chapter && starts_later {
-            entry_holding_the_chapter = Some((index, entry.chapter));
+            entry_holding_chapter = Some((index, entry.chapter));
         }
     }
-    entry_holding_the_chapter.map(|(index, _)| index)
+    entry_holding_chapter.map(|(index, _)| index)
 }
 
 fn row_counts(chapters: &[ChapterIndex], rows_that_fit: usize) -> RowCounts {
     RowCounts {
-        in_the_list: chapters.len(),
-        that_fit_in_the_box: rows_that_fit,
+        in_list: chapters.len(),
+        that_fit: rows_that_fit,
     }
 }
 
@@ -66,10 +66,10 @@ impl ContentsBox {
 
     pub(crate) fn keep_selection_shown(&mut self, rows_that_fit: usize) {
         let rows = row_counts(&self.chapters, rows_that_fit);
-        self.list_box.keep_the_selection_shown(rows);
+        self.list_box.keep_selection_shown(rows);
     }
 
-    pub(crate) fn view(&self, open_book: &OpenBook, rows_that_fit: usize) -> TableOfContents {
+    pub(crate) fn view(&self, open_book: &OpenBook, rows_that_fit: usize) -> View {
         let selected = self.list_box.selected();
         let top_level_entries_up_to_selected = open_book
             .contents
@@ -83,14 +83,14 @@ impl ContentsBox {
             .shown_rows(row_counts(&self.chapters, rows_that_fit))
             .filter_map(|index| {
                 let entry = open_book.contents.get(index)?;
-                Some(ContentsRow {
+                Some(Row {
                     name: entry.name.clone(),
                     level: entry.level,
                     is_selected: index == selected,
                 })
             })
             .collect();
-        TableOfContents {
+        View {
             book_strip: open_book.pieces.strip(
                 &open_book.chapter_lengths(),
                 open_book.place,

@@ -1,10 +1,9 @@
 use gpui::{Div, Hsla, ParentElement, SharedString, Styled, div, px, rems};
-use session::contents_box::{ContentsRow, TableOfContents};
-use session::file_picker::{FilePickerBox, FileRow, KindOfFile};
+use session::file_picker::FileKind;
 use session::keys_box::BindingKeys;
 use session::narrowed_rows::Narrowing;
-use session::recent_books::{RecentBookRow, RecentBooksBox, StateMark};
-use session::{BookStrip, KeysBox, PositionBox, boxes, keys_box};
+use session::recent_books::StateMark;
+use session::{BookStrip, boxes, contents_box, file_picker, keys_box, position_box, recent_books};
 
 use crate::icons::{ColoursOfAnIcon, Icon, drawn};
 use crate::reader_window::{height_of_a_row, text_cursor};
@@ -75,7 +74,7 @@ pub(crate) fn box_over_the_dimmed_page(
 }
 
 fn parts_of_the_table_of_contents(
-    table_of_contents: TableOfContents,
+    table_of_contents: contents_box::View,
     colours: &Colours,
     width_inside: f32,
 ) -> Vec<Div> {
@@ -93,7 +92,7 @@ fn parts_of_the_table_of_contents(
     parts
 }
 
-fn row_of_the_table_of_contents(row: &ContentsRow, colours: &Colours) -> Div {
+fn row_of_the_table_of_contents(row: &contents_box::Row, colours: &Colours) -> Div {
     let indent = INDENT_OF_A_LEVEL * row.level.0 as f32;
     let row_of_the_box = div()
         .flex()
@@ -166,7 +165,7 @@ fn line_of_the_narrowing(narrowing: &Narrowing, colours: &Colours) -> Div {
         )
 }
 
-fn row_of_recent_books(row: &RecentBookRow, colours: &Colours) -> Div {
+fn row_of_recent_books(row: &recent_books::Row, colours: &Colours) -> Div {
     let (icon, colour) = match row.state_mark {
         StateMark::NotStarted => (Icon::EmptyRing, colours.accent),
         StateMark::ReadTo { percent } => (
@@ -183,7 +182,7 @@ fn row_of_recent_books(row: &RecentBookRow, colours: &Colours) -> Div {
         .child(drawn(icon, colours_of_an_icon(colour, colours)))
 }
 
-fn parts_of_recent_books(recent_books: &RecentBooksBox, colours: &Colours) -> Vec<Div> {
+fn parts_of_recent_books(recent_books: &recent_books::View, colours: &Colours) -> Vec<Div> {
     let mut parts: Vec<Div> = recent_books
         .narrowing
         .as_ref()
@@ -199,17 +198,17 @@ fn parts_of_recent_books(recent_books: &RecentBooksBox, colours: &Colours) -> Ve
     parts
 }
 
-fn row_of_the_file_picker(row: &FileRow, colours: &Colours) -> Div {
+fn row_of_the_file_picker(row: &file_picker::Row, colours: &Colours) -> Div {
     let (icon, colour) = match row.kind {
-        KindOfFile::Folder => (Icon::Folder, colours.grey_text),
-        KindOfFile::Book => (Icon::Book, colours.book_icon),
+        FileKind::Folder => (Icon::Folder, colours.grey_text),
+        FileKind::Book => (Icon::Book, colours.book_icon),
     };
     row_of_a_list(row.is_selected, colours)
         .child(drawn(icon, colours_of_an_icon(colour, colours)))
         .child(name_of_a_row(&row.name))
 }
 
-fn parts_of_the_file_picker(file_picker: &FilePickerBox, colours: &Colours) -> Vec<Div> {
+fn parts_of_the_file_picker(file_picker: &file_picker::View, colours: &Colours) -> Vec<Div> {
     let folder = div()
         .flex()
         .items_center()
@@ -283,7 +282,7 @@ fn row_of_the_keys_box(row: &keys_box::Row, colours: &Colours) -> Div {
     }
 }
 
-fn parts_of_the_keys_box(keys_box: &KeysBox, colours: &Colours) -> Vec<Div> {
+fn parts_of_the_keys_box(keys_box: &keys_box::View, colours: &Colours) -> Vec<Div> {
     let mut parts: Vec<Div> = keys_box
         .narrowing
         .as_ref()
@@ -300,7 +299,7 @@ fn parts_of_the_keys_box(keys_box: &KeysBox, colours: &Colours) -> Vec<Div> {
 }
 
 fn parts_of_the_position_box(
-    position_box: PositionBox,
+    position_box: position_box::View,
     colours: &Colours,
     width_inside: f32,
 ) -> Vec<Div> {
@@ -345,7 +344,7 @@ fn book_strip(book_strip: &BookStrip, colours: &Colours, width: f32) -> Div {
     let width_of_each_piece: Vec<f32> = book_strip
         .pieces
         .iter()
-        .map(|piece| width_of_the_thinnest_piece + piece.share_of_the_book * width_shared_by_length)
+        .map(|piece| width_of_the_thinnest_piece + piece.book_share * width_shared_by_length)
         .collect();
     let pieces =
         book_strip
@@ -354,7 +353,7 @@ fn book_strip(book_strip: &BookStrip, colours: &Colours, width: f32) -> Div {
             .zip(&width_of_each_piece)
             .map(|(piece, width_of_the_piece)| {
                 let drawn_piece = div().flex_none().w(px(*width_of_the_piece)).h_full().bg(
-                    if piece.holds_the_place {
+                    if piece.holds_place {
                         colours.text
                     } else {
                         colours.hairline
@@ -376,7 +375,7 @@ fn book_strip(book_strip: &BookStrip, colours: &Colours, width: f32) -> Div {
             .get(mark.piece.0)
             .copied()
             .unwrap_or(0.0);
-        let left = left_of_the_piece + mark.share_of_the_piece * width_of_the_piece;
+        let left = left_of_the_piece + mark.piece_share * width_of_the_piece;
         div()
             .absolute()
             .top_0()

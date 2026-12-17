@@ -1,12 +1,12 @@
 use crate::Key;
 use crate::list_box::Motion;
-use crate::narrowed_rows::{IndexInTheWholeList, NarrowedRows, Narrowing};
+use crate::narrowed_rows::{NarrowedRows, Narrowing, WholeListIndex};
 
-const NAME_OF_THE_CONTROL_KEY: &str = "Ctrl-";
-const NAME_OF_THE_ESCAPE_KEY: &str = "Esc";
-const NAME_OF_THE_ENTER_KEY: &str = "Enter";
-const NAME_OF_THE_TAB_KEY: &str = "Tab";
-const NAME_OF_THE_BACKSPACE_KEY: &str = "Backspace";
+const CONTROL_KEY_NAME: &str = "Ctrl-";
+const ESCAPE_KEY_NAME: &str = "Esc";
+const ENTER_KEY_NAME: &str = "Enter";
+const TAB_KEY_NAME: &str = "Tab";
+const BACKSPACE_KEY_NAME: &str = "Backspace";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Group {
@@ -53,7 +53,7 @@ pub(crate) struct ListedBinding {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeysBox {
+pub struct View {
     pub narrowing: Option<Narrowing>,
     pub shown_rows: Vec<Row>,
 }
@@ -67,13 +67,13 @@ pub enum Row {
     },
 }
 
-struct RowOfKeys {
+struct ListedRow {
     keys: Vec<BindingKeys>,
     listed_as: ListedAs,
 }
 
-pub(crate) struct ListedKeys {
-    rows: Vec<RowOfKeys>,
+pub(crate) struct KeysBox {
+    rows: Vec<ListedRow>,
     pub(crate) narrowed: NarrowedRows,
     first_shown_row: usize,
 }
@@ -81,15 +81,15 @@ pub(crate) struct ListedKeys {
 pub(crate) fn name_of(key: Key) -> String {
     match key {
         Key::Character(character) => character.to_string(),
-        Key::Control(character) => format!("{NAME_OF_THE_CONTROL_KEY}{character}"),
-        Key::Escape => NAME_OF_THE_ESCAPE_KEY.to_string(),
-        Key::Enter => NAME_OF_THE_ENTER_KEY.to_string(),
-        Key::Tab => NAME_OF_THE_TAB_KEY.to_string(),
-        Key::Backspace => NAME_OF_THE_BACKSPACE_KEY.to_string(),
+        Key::Control(character) => format!("{CONTROL_KEY_NAME}{character}"),
+        Key::Escape => ESCAPE_KEY_NAME.to_string(),
+        Key::Enter => ENTER_KEY_NAME.to_string(),
+        Key::Tab => TAB_KEY_NAME.to_string(),
+        Key::Backspace => BACKSPACE_KEY_NAME.to_string(),
     }
 }
 
-fn text_that_narrowing_looks_in(row: &RowOfKeys) -> String {
+fn text_that_narrowing_looks_in(row: &ListedRow) -> String {
     let mut text = String::new();
     for keys in &row.keys {
         text.push_str(&keys.square_text);
@@ -99,19 +99,19 @@ fn text_that_narrowing_looks_in(row: &RowOfKeys) -> String {
     text
 }
 
-impl ListedKeys {
+impl KeysBox {
     pub(crate) fn of(
         bindings: impl Iterator<Item = ListedBinding>,
-        rows_that_fit_in_the_box: usize,
-    ) -> ListedKeys {
-        let mut rows: Vec<RowOfKeys> = Vec::new();
+        rows_that_fit: usize,
+    ) -> KeysBox {
+        let mut rows: Vec<ListedRow> = Vec::new();
         for binding in bindings {
             match rows
                 .iter_mut()
                 .find(|row| row.listed_as == binding.listed_as)
             {
                 Some(row) => row.keys.push(binding.keys),
-                None => rows.push(RowOfKeys {
+                None => rows.push(ListedRow {
                     keys: vec![binding.keys],
                     listed_as: binding.listed_as,
                 }),
@@ -119,10 +119,10 @@ impl ListedKeys {
         }
         let narrowed = NarrowedRows::of(
             rows.iter().map(text_that_narrowing_looks_in).collect(),
-            IndexInTheWholeList(0),
-            rows_that_fit_in_the_box,
+            WholeListIndex(0),
+            rows_that_fit,
         );
-        ListedKeys {
+        KeysBox {
             rows,
             narrowed,
             first_shown_row: 0,
@@ -131,14 +131,14 @@ impl ListedKeys {
 
     fn rows_left(&self) -> Vec<Row> {
         let mut rows_left = Vec::new();
-        let mut group_of_the_row_before = None;
-        for IndexInTheWholeList(index) in self.narrowed.rows_left() {
+        let mut previous_group = None;
+        for WholeListIndex(index) in self.narrowed.rows_left() {
             let Some(row) = self.rows.get(*index) else {
                 continue;
             };
-            if group_of_the_row_before != Some(row.listed_as.group) {
+            if previous_group != Some(row.listed_as.group) {
                 rows_left.push(Row::GroupName(row.listed_as.group.name()));
-                group_of_the_row_before = Some(row.listed_as.group);
+                previous_group = Some(row.listed_as.group);
             }
             rows_left.push(Row::Keys {
                 keys: row.keys.clone(),
@@ -148,30 +148,20 @@ impl ListedKeys {
         rows_left
     }
 
-    pub(crate) fn show_from_the_top(&mut self) {
+    pub(crate) fn show_from_top(&mut self) {
         self.first_shown_row = 0;
     }
 
-    pub(crate) fn scroll_by(
-        &mut self,
-        motion: Motion,
-        count: Option<usize>,
-        rows_that_fit_in_the_box: usize,
-    ) {
-        let last_first_shown_row = self
-            .rows_left()
-            .len()
-            .saturating_sub(rows_that_fit_in_the_box.max(1));
+    pub(crate) fn scroll_by(&mut self, motion: Motion, count: Option<usize>, rows_that_fit: usize) {
+        let last_first_shown_row = self.rows_left().len().saturating_sub(rows_that_fit.max(1));
         let repeats = count.unwrap_or(1);
-        let half_a_box = (rows_that_fit_in_the_box / 2).max(1);
+        let half_box = (rows_that_fit / 2).max(1);
         let first_shown_row = self.first_shown_row.min(last_first_shown_row);
         self.first_shown_row = match motion {
             Motion::Down => first_shown_row.saturating_add(repeats),
             Motion::Up => first_shown_row.saturating_sub(repeats),
-            Motion::HalfBoxDown => {
-                first_shown_row.saturating_add(half_a_box.saturating_mul(repeats))
-            }
-            Motion::HalfBoxUp => first_shown_row.saturating_sub(half_a_box.saturating_mul(repeats)),
+            Motion::HalfBoxDown => first_shown_row.saturating_add(half_box.saturating_mul(repeats)),
+            Motion::HalfBoxUp => first_shown_row.saturating_sub(half_box.saturating_mul(repeats)),
             Motion::ToFirstRow | Motion::ToLastRow if count.is_some() => first_shown_row,
             Motion::ToFirstRow => 0,
             Motion::ToLastRow => last_first_shown_row,
@@ -179,13 +169,13 @@ impl ListedKeys {
         .min(last_first_shown_row);
     }
 
-    pub(crate) fn shown(&self, rows_that_fit_in_the_box: usize) -> KeysBox {
+    pub(crate) fn view(&self, rows_that_fit: usize) -> View {
         let rows_left = self.rows_left();
-        let rows_that_fit = rows_that_fit_in_the_box.max(1);
+        let rows_that_fit = rows_that_fit.max(1);
         let first_shown_row = self
             .first_shown_row
             .min(rows_left.len().saturating_sub(rows_that_fit));
-        KeysBox {
+        View {
             narrowing: self.narrowed.narrowing(),
             shown_rows: rows_left
                 .into_iter()

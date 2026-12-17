@@ -13,7 +13,7 @@ use gpui::{
 use image::RgbaImage;
 use laid_out_book::ThreadCount;
 use lege::ReaderWindow;
-use session::file_picker::KindOfFile;
+use session::file_picker::FileKind;
 use session::narrowed_rows::Narrowing;
 use session::recent_books::StateMark;
 use session::{BookStrip, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box};
@@ -409,8 +409,8 @@ impl TestReader {
                                 sign_of_a_row(row.is_selected),
                                 row.name,
                                 match row.kind {
-                                    KindOfFile::Folder => "/",
-                                    KindOfFile::Book => "",
+                                    FileKind::Folder => "/",
+                                    FileKind::Book => "",
                                 }
                             ));
                         }
@@ -528,7 +528,7 @@ impl TestReader {
                 let Some(page) = view.page else {
                     return Vec::new();
                 };
-                view.matches_on_the_page
+                view.matches_on_page
                     .iter()
                     .map(|found| {
                         let words: Vec<&str> = page
@@ -637,8 +637,8 @@ fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
         .map(|piece| {
             format!(
                 "{:.0}%{}{}",
-                piece.share_of_the_book * PERCENT_PER_WHOLE,
-                if piece.holds_the_place { " place" } else { "" },
+                piece.book_share * PERCENT_PER_WHOLE,
+                if piece.holds_place { " place" } else { "" },
                 if piece.is_selected { " selected" } else { "" }
             )
         })
@@ -649,7 +649,7 @@ fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
             "mark {} in piece {} at {:.0}%\n",
             mark.letter,
             mark.piece.0 + 1,
-            mark.share_of_the_piece * PERCENT_PER_WHOLE
+            mark.piece_share * PERCENT_PER_WHOLE
         ));
     }
     words

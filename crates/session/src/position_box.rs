@@ -4,26 +4,26 @@ use crate::open_book::OpenBook;
 use crate::percent::Percent;
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct PositionBox {
+pub struct View {
     pub chapter_name: String,
     pub book_strip: BookStrip,
     pub percent: Percent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MarksOnTheStrip {
+pub(crate) enum StripMarks {
     Shown,
     Hidden,
 }
 
 impl OpenBook {
-    pub(crate) fn position_box(&self, marks: MarksOnTheStrip) -> PositionBox {
+    pub(crate) fn position_box(&self, marks: StripMarks) -> View {
         let marks_to_show = match marks {
-            MarksOnTheStrip::Shown => Some(&self.marks),
-            MarksOnTheStrip::Hidden => None,
+            StripMarks::Shown => Some(&self.marks),
+            StripMarks::Hidden => None,
         };
         let chapter_lengths = self.chapter_lengths();
-        PositionBox {
+        View {
             chapter_name: entry_holding(&self.contents, self.place.chapter)
                 .and_then(|index| self.contents.get(index))
                 .map_or(&self.title, |entry| &entry.name)

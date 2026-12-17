@@ -422,7 +422,7 @@ impl Session {
         let Some(open_book) = &mut self.open_book else {
             return;
         };
-        let current_match = open_book.marked_matches().current.map(Match::place);
+        let current_match = open_book.highlighted_matches().current.map(Match::place);
         let (Some(shown), Some(pages)) = (&open_book.shown, open_book.shown_chapter_pages()) else {
             return;
         };

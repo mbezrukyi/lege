@@ -36,7 +36,7 @@ pub(crate) struct Stepped {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct MarkedMatches<'a> {
+pub(crate) struct HighlightedMatches<'a> {
     pub(crate) on_page: &'a [Match],
     pub(crate) current: Option<&'a Match>,
 }
@@ -46,7 +46,7 @@ pub(crate) struct Search {
     typed: String,
     matches: Matches,
     current: CurrentMatch,
-    are_matches_marked: bool,
+    are_matches_highlighted: bool,
 }
 
 impl CurrentMatch {
@@ -77,7 +77,7 @@ impl Search {
             typed: typed.to_string(),
             matches,
             current,
-            are_matches_marked: true,
+            are_matches_highlighted: true,
         })
     }
 
@@ -105,7 +105,7 @@ impl Search {
         };
         let match_count = self.matches.count() as i64;
         self.current = CurrentMatch::at(index.rem_euclid(match_count) as usize, &self.matches)?;
-        self.are_matches_marked = true;
+        self.are_matches_highlighted = true;
         Some(Stepped {
             current: self.current.clone(),
             has_passed_end: !(0..match_count).contains(&index),
@@ -118,13 +118,13 @@ impl Search {
             .is_some_and(|found| found.place() == place)
     }
 
-    pub(crate) fn unmark(&mut self) {
-        self.are_matches_marked = false;
+    pub(crate) fn remove_highlights(&mut self) {
+        self.are_matches_highlighted = false;
     }
 
-    pub(crate) fn marked_on(&self, page: &BookPage) -> MarkedMatches<'_> {
-        if !self.are_matches_marked {
-            return MarkedMatches::default();
+    pub(crate) fn highlighted_on(&self, page: &BookPage) -> HighlightedMatches<'_> {
+        if !self.are_matches_highlighted {
+            return HighlightedMatches::default();
         }
         let in_chapter = self.matches.in_chapter(page.chapter);
         let first =
@@ -132,7 +132,7 @@ impl Search {
         let after_last =
             in_chapter.partition_point(|found| found.characters.start < page.characters.end);
         let on_page = &in_chapter[first..after_last.max(first)];
-        MarkedMatches {
+        HighlightedMatches {
             on_page,
             current: Some(&self.current.found).filter(|current| on_page.contains(current)),
         }

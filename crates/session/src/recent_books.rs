@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use content::Place;
 
-use crate::narrowed_rows::{IndexInTheWholeList, NarrowedRows, Narrowing};
+use crate::narrowed_rows::{NarrowedRows, Narrowing, WholeListIndex};
 use crate::percent::Percent;
 use crate::saved_state::SavedBook;
 
@@ -15,13 +15,13 @@ pub enum StateMark {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecentBooksBox {
+pub struct View {
     pub narrowing: Option<Narrowing>,
-    pub shown_rows: Vec<RecentBookRow>,
+    pub shown_rows: Vec<Row>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecentBookRow {
+pub struct Row {
     pub name: String,
     pub state_mark: StateMark,
     pub is_selected: bool,
@@ -57,7 +57,7 @@ impl RecentBooks {
         books_most_recent_first: Vec<SavedBook>,
         selected: usize,
         open_book_path: Option<PathBuf>,
-        rows_that_fit_in_the_box: usize,
+        rows_that_fit: usize,
     ) -> RecentBooks {
         let books: Vec<RecentBook> = books_most_recent_first
             .into_iter()
@@ -76,8 +76,8 @@ impl RecentBooks {
             open_book_path,
             rows: NarrowedRows::of(
                 names,
-                IndexInTheWholeList(selected.min(last_book)),
-                rows_that_fit_in_the_box,
+                WholeListIndex(selected.min(last_book)),
+                rows_that_fit,
             ),
         }
     }
@@ -87,7 +87,7 @@ impl RecentBooks {
     }
 
     pub(crate) fn selected(&self) -> Option<&SavedBook> {
-        let IndexInTheWholeList(selected) = self.rows.selected()?;
+        let WholeListIndex(selected) = self.rows.selected()?;
         self.books.get(selected).map(|book| &book.saved_book)
     }
 
@@ -96,25 +96,22 @@ impl RecentBooks {
             .is_some_and(|selected| self.open_book_path.as_ref() == Some(&selected.path))
     }
 
-    pub(crate) fn remove_the_selected(
-        &mut self,
-        rows_that_fit_in_the_box: usize,
-    ) -> Option<SavedBook> {
-        let IndexInTheWholeList(selected) = self.rows.selected()?;
+    pub(crate) fn remove_selected(&mut self, rows_that_fit: usize) -> Option<SavedBook> {
+        let WholeListIndex(selected) = self.rows.selected()?;
         let removed = self.books.remove(selected);
-        self.rows.remove_the_selected(rows_that_fit_in_the_box);
+        self.rows.remove_selected(rows_that_fit);
         Some(removed.saved_book)
     }
 
-    pub(crate) fn shown(&self, rows_that_fit_in_the_box: usize) -> RecentBooksBox {
-        RecentBooksBox {
+    pub(crate) fn view(&self, rows_that_fit: usize) -> View {
+        View {
             narrowing: self.rows.narrowing(),
             shown_rows: self
                 .rows
-                .shown(rows_that_fit_in_the_box)
+                .shown(rows_that_fit)
                 .filter_map(|row| {
                     let book = self.books.get(row.index.0)?;
-                    Some(RecentBookRow {
+                    Some(Row {
                         name: book.saved_book.title.clone(),
                         state_mark: book.state_mark,
                         is_selected: row.is_selected,

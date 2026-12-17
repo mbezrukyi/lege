@@ -358,7 +358,7 @@ impl Render for ReaderWindow {
                         if let Some(page) = &view.page {
                             let highlights = PageHighlights::of(
                                 page,
-                                &view.matches_on_the_page,
+                                &view.matches_on_page,
                                 view.current_match.as_ref(),
                                 view.selection.as_ref(),
                                 view.cursor.as_ref(),
@@ -558,7 +558,7 @@ struct PageHighlights {
 impl PageHighlights {
     fn of(
         page: &Page,
-        matches_on_the_page: &[Match],
+        matches_on_page: &[Match],
         current_match: Option<&Match>,
         selection: Option<&Range<CharacterCount>>,
         cursor: Option<&Range<CharacterCount>>,
@@ -566,7 +566,7 @@ impl PageHighlights {
         cx: &gpui::App,
     ) -> PageHighlights {
         let mut highlights = PageHighlights::default();
-        if matches_on_the_page.is_empty() && selection.is_none() && cursor.is_none() {
+        if matches_on_page.is_empty() && selection.is_none() && cursor.is_none() {
             return highlights;
         }
         let measurer =
@@ -577,7 +577,7 @@ impl PageHighlights {
         if let Some(cursor) = cursor {
             highlights.of_the_cursor = highlights::highlights_of(page, cursor, &measurer);
         }
-        for found in matches_on_the_page {
+        for found in matches_on_page {
             let match_highlights = highlights::highlights_of(page, &found.characters, &measurer);
             if current_match == Some(found) {
                 highlights.of_the_current_match.extend(match_highlights);

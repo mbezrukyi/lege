@@ -10,7 +10,7 @@ pub(crate) struct MarkLetter(char);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct MarkLetters {
-    bit_of_each_letter: u32,
+    letter_bits: u32,
 }
 
 pub(crate) type Marks = BTreeMap<MarkLetter, Place>;
@@ -41,14 +41,14 @@ impl MarkLetter {
 
 impl MarkLetters {
     pub(crate) fn insert(&mut self, letter: MarkLetter) {
-        self.bit_of_each_letter |= letter.bit();
+        self.letter_bits |= letter.bit();
     }
 
     pub(crate) fn is_empty(self) -> bool {
-        self.bit_of_each_letter == 0
+        self.letter_bits == 0
     }
 
     pub(crate) fn contains(self, letter: MarkLetter) -> bool {
-        self.bit_of_each_letter & letter.bit() != 0
+        self.letter_bits & letter.bit() != 0
     }
 }

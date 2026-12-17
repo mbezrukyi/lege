@@ -8,7 +8,7 @@ use toml::de::{DeTable, DeValue};
 
 use crate::{Session, Theme, WindowRequests};
 
-const NAME_OF_THE_CONFIG_FILE: &str = "config.toml";
+const FILE_NAME: &str = "config.toml";
 const DEFAULT_READING_FONT: &str = "Literata";
 const DEFAULT_INTERFACE_FONT: &str = "Inter";
 const DEFAULT_CODE_FONT: &str = "JetBrains Mono";
@@ -21,23 +21,23 @@ const DEFAULT_INTERFACE_TEXT_SIZE: Pixels = Pixels(14.0);
 const DEFAULT_LINE_SPACING: f32 = 1.45;
 const DEFAULT_COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const DEFAULT_VERTICAL_MARGIN: LineHeights = LineHeights(2.0);
-const LIMITS_OF_THE_INTERFACE_TEXT_SIZE: Limits = Limits {
+const INTERFACE_TEXT_SIZE_LIMITS: Limits = Limits {
     least: 10.0,
     most: 20.0,
 };
-const LIMITS_OF_THE_LINE_SPACING: Limits = Limits {
+const LINE_SPACING_LIMITS: Limits = Limits {
     least: 1.0,
     most: 3.0,
 };
-const LIMITS_OF_THE_COLUMN_WIDTH: Limits = Limits {
+const COLUMN_WIDTH_LIMITS: Limits = Limits {
     least: 20.0,
     most: 200.0,
 };
-const LIMITS_OF_THE_VERTICAL_MARGIN: Limits = Limits {
+const VERTICAL_MARGIN_LIMITS: Limits = Limits {
     least: 0.0,
     most: 10.0,
 };
-const DEFAULT_DARK_THEME: ColoursOfATheme = ColoursOfATheme {
+const DEFAULT_DARK_THEME: ThemeColours = ThemeColours {
     ground: Colour::of(0x16181c),
     text: Colour::of(0xd6d3cc),
     grey_text: Colour::of(0x9197a1),
@@ -49,7 +49,7 @@ const DEFAULT_DARK_THEME: ColoursOfATheme = ColoursOfATheme {
     error: Colour::of(0xe27d60),
     book_icon: Colour::of(0x7fb0e0),
 };
-const DEFAULT_LIGHT_THEME: ColoursOfATheme = ColoursOfATheme {
+const DEFAULT_LIGHT_THEME: ThemeColours = ThemeColours {
     ground: Colour::of(0xd3ccbc),
     text: Colour::of(0x2b2722),
     grey_text: Colour::of(0x5e574b),
@@ -61,17 +61,17 @@ const DEFAULT_LIGHT_THEME: ColoursOfATheme = ColoursOfATheme {
     error: Colour::of(0xa23b1f),
     book_icon: Colour::of(0x2f6ea8),
 };
-const NAME_OF_THE_READING_FONT: &str = "reading_font";
-const NAME_OF_THE_INTERFACE_FONT: &str = "interface_font";
-const NAME_OF_THE_CODE_FONT: &str = "code_font";
-const NAME_OF_THE_INTERFACE_TEXT_SIZE: &str = "interface_text_size";
-const NAME_OF_THE_LINE_SPACING: &str = "line_spacing";
-const NAME_OF_THE_COLUMN_WIDTH: &str = "column_width";
-const NAME_OF_THE_VERTICAL_MARGIN: &str = "vertical_margin";
-const NAME_OF_THE_THEMES: &str = "theme";
-const NAME_OF_THE_DARK_THEME: &str = "dark";
-const NAME_OF_THE_LIGHT_THEME: &str = "light";
-const COLOURS_OF_A_THEME: [(&str, ColourOfATheme); 10] = [
+const READING_FONT_KEY: &str = "reading_font";
+const INTERFACE_FONT_KEY: &str = "interface_font";
+const CODE_FONT_KEY: &str = "code_font";
+const INTERFACE_TEXT_SIZE_KEY: &str = "interface_text_size";
+const LINE_SPACING_KEY: &str = "line_spacing";
+const COLUMN_WIDTH_KEY: &str = "column_width";
+const VERTICAL_MARGIN_KEY: &str = "vertical_margin";
+const THEMES_KEY: &str = "theme";
+const DARK_THEME_KEY: &str = "dark";
+const LIGHT_THEME_KEY: &str = "light";
+const THEME_COLOURS: [(&str, ColourField); 10] = [
     ("ground", |colours| &mut colours.ground),
     ("text", |colours| &mut colours.text),
     ("grey_text", |colours| &mut colours.grey_text),
@@ -83,14 +83,14 @@ const COLOURS_OF_A_THEME: [(&str, ColourOfATheme); 10] = [
     ("error", |colours| &mut colours.error),
     ("book_icon", |colours| &mut colours.book_icon),
 ];
-const SIGN_BEFORE_A_COLOUR: char = '#';
-const DIGITS_OF_A_COLOUR: usize = 6;
-const BASE_OF_THE_DIGITS_OF_A_COLOUR: u32 = 16;
-const BASE_OF_A_DECIMAL_NUMBER: u32 = 10;
-const WORDS_FOR_A_FILE_THAT_IS_NOT_TOML: &str = "the file is not valid TOML";
-const WORDS_FOR_A_CONFIG_FILE_THAT_CANNOT_BE_READ: &str = "cannot be read";
+const COLOUR_SIGN: char = '#';
+const COLOUR_DIGIT_COUNT: usize = 6;
+const COLOUR_DIGIT_BASE: u32 = 16;
+const DECIMAL_BASE: u32 = 10;
+const WORDS_FOR_INVALID_TOML: &str = "the file is not valid TOML";
+const WORDS_FOR_UNREADABLE_FILE: &str = "cannot be read";
 
-type ColourOfATheme = fn(&mut ColoursOfATheme) -> &mut Colour;
+type ColourField = fn(&mut ThemeColours) -> &mut Colour;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Colour {
@@ -100,7 +100,7 @@ pub struct Colour {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ColoursOfATheme {
+pub struct ThemeColours {
     pub ground: Colour,
     pub text: Colour,
     pub grey_text: Colour,
@@ -128,8 +128,8 @@ pub struct Settings {
     pub line_spacing: f32,
     pub column_width: CharacterWidths,
     pub vertical_margin: LineHeights,
-    pub dark_theme: ColoursOfATheme,
-    pub light_theme: ColoursOfATheme,
+    pub dark_theme: ThemeColours,
+    pub light_theme: ThemeColours,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -168,13 +168,13 @@ impl Colour {
     }
 
     fn written_as(text: &str) -> Option<Colour> {
-        let digits = text.strip_prefix(SIGN_BEFORE_A_COLOUR)?;
-        let is_every_digit_there = digits.len() == DIGITS_OF_A_COLOUR
+        let digits = text.strip_prefix(COLOUR_SIGN)?;
+        let is_every_digit_there = digits.len() == COLOUR_DIGIT_COUNT
             && digits.chars().all(|digit| digit.is_ascii_hexdigit());
         if !is_every_digit_there {
             return None;
         }
-        u32::from_str_radix(digits, BASE_OF_THE_DIGITS_OF_A_COLOUR)
+        u32::from_str_radix(digits, COLOUR_DIGIT_BASE)
             .ok()
             .map(Colour::of)
     }
@@ -184,7 +184,7 @@ impl fmt::Display for Colour {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "{SIGN_BEFORE_A_COLOUR}{:02x}{:02x}{:02x}",
+            "{COLOUR_SIGN}{:02x}{:02x}{:02x}",
             self.red, self.green, self.blue
         )
     }
@@ -213,7 +213,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn colours_of(&self, theme: Theme) -> &ColoursOfATheme {
+    pub fn colours_of(&self, theme: Theme) -> &ThemeColours {
         match theme {
             Theme::Dark => &self.dark_theme,
             Theme::Light => &self.light_theme,
@@ -266,16 +266,10 @@ impl LineNumber {
 impl fmt::Display for Mistake {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.line {
-            Some(LineNumber(line)) => write!(
-                formatter,
-                "{NAME_OF_THE_CONFIG_FILE} line {line}: {}",
-                self.what_is_wrong
-            ),
-            None => write!(
-                formatter,
-                "{NAME_OF_THE_CONFIG_FILE} {}",
-                self.what_is_wrong
-            ),
+            Some(LineNumber(line)) => {
+                write!(formatter, "{FILE_NAME} line {line}: {}", self.what_is_wrong)
+            }
+            None => write!(formatter, "{FILE_NAME} {}", self.what_is_wrong),
         }
     }
 }
@@ -283,34 +277,25 @@ impl fmt::Display for Mistake {
 pub fn default_config_file() -> String {
     let settings = Settings::default();
     let mut lines = vec![
+        format!("{READING_FONT_KEY} = \"{}\"", settings.reading_font.0),
+        format!("{INTERFACE_FONT_KEY} = \"{}\"", settings.interface_font.0),
+        format!("{CODE_FONT_KEY} = \"{}\"", settings.code_font.0),
         format!(
-            "{NAME_OF_THE_READING_FONT} = \"{}\"",
-            settings.reading_font.0
-        ),
-        format!(
-            "{NAME_OF_THE_INTERFACE_FONT} = \"{}\"",
-            settings.interface_font.0
-        ),
-        format!("{NAME_OF_THE_CODE_FONT} = \"{}\"", settings.code_font.0),
-        format!(
-            "{NAME_OF_THE_INTERFACE_TEXT_SIZE} = {}",
+            "{INTERFACE_TEXT_SIZE_KEY} = {}",
             settings.interface_text_size.0
         ),
-        format!("{NAME_OF_THE_LINE_SPACING} = {}", settings.line_spacing),
-        format!("{NAME_OF_THE_COLUMN_WIDTH} = {}", settings.column_width.0),
-        format!(
-            "{NAME_OF_THE_VERTICAL_MARGIN} = {}",
-            settings.vertical_margin.0
-        ),
+        format!("{LINE_SPACING_KEY} = {}", settings.line_spacing),
+        format!("{COLUMN_WIDTH_KEY} = {}", settings.column_width.0),
+        format!("{VERTICAL_MARGIN_KEY} = {}", settings.vertical_margin.0),
     ];
     let themes = [
-        (NAME_OF_THE_DARK_THEME, settings.dark_theme),
-        (NAME_OF_THE_LIGHT_THEME, settings.light_theme),
+        (DARK_THEME_KEY, settings.dark_theme),
+        (LIGHT_THEME_KEY, settings.light_theme),
     ];
-    for (name_of_the_theme, mut colours) in themes {
+    for (theme_name, mut colours) in themes {
         lines.push(String::new());
-        lines.push(format!("[{NAME_OF_THE_THEMES}.{name_of_the_theme}]"));
-        for (name, colour_of) in COLOURS_OF_A_THEME {
+        lines.push(format!("[{THEMES_KEY}.{theme_name}]"));
+        for (name, colour_of) in THEME_COLOURS {
             lines.push(format!("{name} = \"{}\"", colour_of(&mut colours)));
         }
     }
@@ -319,19 +304,19 @@ pub fn default_config_file() -> String {
 }
 
 fn read_file_in(folder: &Path, font_families: &SystemFontFamilies) -> ReadConfig {
-    match fs::read_to_string(folder.join(NAME_OF_THE_CONFIG_FILE)) {
+    match fs::read_to_string(folder.join(FILE_NAME)) {
         Ok(text) => read(&text, font_families),
         Err(error) if error.kind() == io::ErrorKind::NotFound => ReadConfig {
             settings: Settings::default(),
             first_mistake: None,
         },
         Err(error) => {
-            eprintln!("lege: {NAME_OF_THE_CONFIG_FILE}: {error}");
+            eprintln!("lege: {FILE_NAME}: {error}");
             ReadConfig {
                 settings: Settings::default(),
                 first_mistake: Some(Mistake {
                     line: None,
-                    what_is_wrong: WORDS_FOR_A_CONFIG_FILE_THAT_CANNOT_BE_READ.to_string(),
+                    what_is_wrong: WORDS_FOR_UNREADABLE_FILE.to_string(),
                 }),
             }
         }
@@ -349,7 +334,7 @@ fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
                     line: error
                         .span()
                         .map(|span| LineNumber::holding(span.start, text)),
-                    what_is_wrong: WORDS_FOR_A_FILE_THAT_IS_NOT_TOML.to_string(),
+                    what_is_wrong: WORDS_FOR_INVALID_TOML.to_string(),
                 }),
             };
         }
@@ -361,27 +346,21 @@ fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
         let line = LineNumber::holding(spanned_name.span().start, text);
         let read =
             match name {
-                NAME_OF_THE_READING_FONT => font_family(name, value, font_families)
+                READING_FONT_KEY => font_family(name, value, font_families)
                     .map(|family| settings.reading_font = family),
-                NAME_OF_THE_INTERFACE_FONT => font_family(name, value, font_families)
+                INTERFACE_FONT_KEY => font_family(name, value, font_families)
                     .map(|family| settings.interface_font = family),
-                NAME_OF_THE_CODE_FONT => font_family(name, value, font_families)
+                CODE_FONT_KEY => font_family(name, value, font_families)
                     .map(|family| settings.code_font = family),
-                NAME_OF_THE_INTERFACE_TEXT_SIZE => {
-                    number_within(&LIMITS_OF_THE_INTERFACE_TEXT_SIZE, name, value)
-                        .map(|size| settings.interface_text_size = Pixels(size))
-                }
-                NAME_OF_THE_LINE_SPACING => number_within(&LIMITS_OF_THE_LINE_SPACING, name, value)
+                INTERFACE_TEXT_SIZE_KEY => number_within(&INTERFACE_TEXT_SIZE_LIMITS, name, value)
+                    .map(|size| settings.interface_text_size = Pixels(size)),
+                LINE_SPACING_KEY => number_within(&LINE_SPACING_LIMITS, name, value)
                     .map(|line_spacing| settings.line_spacing = line_spacing),
-                NAME_OF_THE_COLUMN_WIDTH => {
-                    whole_number_within(&LIMITS_OF_THE_COLUMN_WIDTH, name, value)
-                        .map(|width| settings.column_width = CharacterWidths(width))
-                }
-                NAME_OF_THE_VERTICAL_MARGIN => {
-                    number_within(&LIMITS_OF_THE_VERTICAL_MARGIN, name, value)
-                        .map(|margin| settings.vertical_margin = LineHeights(margin))
-                }
-                NAME_OF_THE_THEMES => match value {
+                COLUMN_WIDTH_KEY => whole_number_within(&COLUMN_WIDTH_LIMITS, name, value)
+                    .map(|width| settings.column_width = CharacterWidths(width)),
+                VERTICAL_MARGIN_KEY => number_within(&VERTICAL_MARGIN_LIMITS, name, value)
+                    .map(|margin| settings.vertical_margin = LineHeights(margin)),
+                THEMES_KEY => match value {
                     DeValue::Table(themes) => {
                         mistakes.extend(read_themes(themes, &mut settings, text));
                         Ok(())
@@ -406,46 +385,45 @@ fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
 fn read_themes(themes: &DeTable<'_>, settings: &mut Settings, text: &str) -> Vec<Mistake> {
     let mut mistakes = Vec::new();
     for (spanned_name, spanned_value) in themes {
-        let name_of_the_theme = spanned_name.get_ref().as_ref();
-        let line_of_the_theme = LineNumber::holding(spanned_name.span().start, text);
-        let colours_of_the_theme = match name_of_the_theme {
-            NAME_OF_THE_DARK_THEME => Some(&mut settings.dark_theme),
-            NAME_OF_THE_LIGHT_THEME => Some(&mut settings.light_theme),
+        let theme_name = spanned_name.get_ref().as_ref();
+        let theme_line = LineNumber::holding(spanned_name.span().start, text);
+        let theme_colours = match theme_name {
+            DARK_THEME_KEY => Some(&mut settings.dark_theme),
+            LIGHT_THEME_KEY => Some(&mut settings.light_theme),
             _ => None,
         };
-        let (Some(colours_of_the_theme), DeValue::Table(colours)) =
-            (colours_of_the_theme, spanned_value.get_ref())
+        let (Some(theme_colours), DeValue::Table(colours)) =
+            (theme_colours, spanned_value.get_ref())
         else {
-            let is_a_theme =
-                [NAME_OF_THE_DARK_THEME, NAME_OF_THE_LIGHT_THEME].contains(&name_of_the_theme);
+            let is_theme_name = [DARK_THEME_KEY, LIGHT_THEME_KEY].contains(&theme_name);
             mistakes.push(Mistake {
-                line: Some(line_of_the_theme),
-                what_is_wrong: if is_a_theme {
-                    format!("{NAME_OF_THE_THEMES}.{name_of_the_theme} must be a table")
+                line: Some(theme_line),
+                what_is_wrong: if is_theme_name {
+                    format!("{THEMES_KEY}.{theme_name} must be a table")
                 } else {
-                    format!("unknown setting {NAME_OF_THE_THEMES}.{name_of_the_theme}")
+                    format!("unknown setting {THEMES_KEY}.{theme_name}")
                 },
             });
             continue;
         };
         for (spanned_name, spanned_value) in colours {
             let name = spanned_name.get_ref().as_ref();
-            let colour_of = COLOURS_OF_A_THEME
+            let colour_of = THEME_COLOURS
                 .iter()
-                .find(|(name_of_a_colour, _)| *name_of_a_colour == name)
+                .find(|(colour_name, _)| *colour_name == name)
                 .map(|(_, colour_of)| colour_of);
             let what_is_wrong = match (colour_of, spanned_value.get_ref()) {
                 (None, _) => {
-                    format!("unknown setting {NAME_OF_THE_THEMES}.{name_of_the_theme}.{name}")
+                    format!("unknown setting {THEMES_KEY}.{theme_name}.{name}")
                 }
                 (Some(colour_of), DeValue::String(written)) => match Colour::written_as(written) {
                     Some(colour) => {
-                        *colour_of(colours_of_the_theme) = colour;
+                        *colour_of(theme_colours) = colour;
                         continue;
                     }
-                    None => what_is_wrong_with_a_colour(name),
+                    None => what_is_wrong_with_colour(name),
                 },
-                (Some(_), _) => what_is_wrong_with_a_colour(name),
+                (Some(_), _) => what_is_wrong_with_colour(name),
             };
             mistakes.push(Mistake {
                 line: Some(LineNumber::holding(spanned_name.span().start, text)),
@@ -456,7 +434,7 @@ fn read_themes(themes: &DeTable<'_>, settings: &mut Settings, text: &str) -> Vec
     mistakes
 }
 
-fn what_is_wrong_with_a_colour(name: &str) -> String {
+fn what_is_wrong_with_colour(name: &str) -> String {
     format!("{name} must be a colour written as #rrggbb")
 }
 
@@ -476,7 +454,7 @@ fn font_family(
 
 fn number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Result<f32, String> {
     let number = match value {
-        DeValue::Integer(integer) if integer.radix() == BASE_OF_A_DECIMAL_NUMBER => {
+        DeValue::Integer(integer) if integer.radix() == DECIMAL_BASE => {
             integer.as_str().parse::<f32>().ok()
         }
         DeValue::Float(float) => float.as_str().parse::<f32>().ok(),

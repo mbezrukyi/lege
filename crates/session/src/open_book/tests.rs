@@ -1,18 +1,17 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::WORDS_FOR_AN_EMPTY_BOOK;
+use super::WORDS_FOR_EMPTY_BOOK;
 use crate::percent::Percent;
 use crate::saved_state::{Current, CurrentBook, SavedBook, SavedState};
 use crate::test_session::{
-    MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES, TestSession, WINDOW, test_book, test_folder,
-    time_of_the_test,
+    MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES, TestSession, WINDOW, test_book, test_folder, test_time,
 };
 use crate::{Event, Key, Start, View, boxes, command_box};
 
 const LONG_ENOUGH_TO_TELL_TWO_READINGS_APART: Duration = Duration::from_secs(5);
 const BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY: &str = "every-chapter-empty";
-const ERROR_OF_AN_EMPTY_BOOK: &str = "error: the book is empty";
+const EMPTY_BOOK_ERROR: &str = "error: the book is empty";
 
 fn last_book(data_folder: &Path) -> Option<PathBuf> {
     SavedState::in_folder(data_folder)
@@ -36,19 +35,19 @@ fn started_on_recent_books() -> TestSession {
 }
 
 #[test]
-fn a_session_shows_no_page_before_it_knows_the_window() {
+fn no_page_shows_before_session_knows_window_size() {
     let session = TestSession::start_with_no_window("three-chapters");
     assert!(session.view().page.is_none());
     assert_eq!(session.view().title, "Three Chapters");
 }
 
 #[test]
-fn the_book_opens_at_its_first_page() {
+fn book_opens_at_its_first_page() {
     assert_eq!(TestSession::open().first_line(), "The Harbour");
 }
 
 #[test]
-fn a_renamed_file_keeps_its_place() {
+fn renamed_file_keeps_its_place() {
     let mut session = TestSession::open();
     session.press("jj");
     let third_page = session.first_line();
@@ -62,32 +61,32 @@ fn a_renamed_file_keeps_its_place() {
 }
 
 #[test]
-fn a_copy_beside_the_original_is_a_new_book() {
+fn copy_beside_original_is_new_book() {
     let mut session = TestSession::open();
     session.press("jj");
     let third_page = session.first_line();
     session.press("q");
-    let path_of_copy = session.book_path().with_extension("copy.epub");
-    std::fs::copy(session.book_path(), &path_of_copy).unwrap();
-    let mut copy = session.open_another_book(&path_of_copy);
+    let copy_path = session.book_path().with_extension("copy.epub");
+    std::fs::copy(session.book_path(), &copy_path).unwrap();
+    let mut copy = session.open_another_book(&copy_path);
     assert_eq!(copy.first_line(), "The Harbour");
     copy.press("jq");
     assert_eq!(session.start_again().first_line(), third_page);
 }
 
 #[test]
-fn a_book_opened_through_a_link_is_the_same_book() {
+fn book_opened_through_symlink_is_same_book() {
     let mut session = TestSession::open();
     session.press("jj");
     let third_page = session.first_line();
     session.press("q");
-    let link = session.data_folder.join("link-to-the-book.epub");
-    std::os::unix::fs::symlink(session.book_path(), &link).unwrap();
-    assert_eq!(session.open_another_book(&link).first_line(), third_page);
+    let symlink = session.data_folder.join("link-to-the-book.epub");
+    std::os::unix::fs::symlink(session.book_path(), &symlink).unwrap();
+    assert_eq!(session.open_another_book(&symlink).first_line(), third_page);
 }
 
 #[test]
-fn a_place_past_the_end_of_a_changed_file_lands_on_the_last_page() {
+fn place_past_changed_file_end_lands_on_last_page() {
     let mut shorter_book = TestSession::open_book("page-structure");
     shorter_book.press(&"j".repeat(MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES));
     let mut session = TestSession::open();
@@ -98,7 +97,7 @@ fn a_place_past_the_end_of_a_changed_file_lands_on_the_last_page() {
 }
 
 #[test]
-fn the_last_book_is_the_book_read_most_recently() {
+fn last_book_is_book_read_most_recently() {
     let mut first = TestSession::open();
     assert_eq!(
         last_book(&first.data_folder).as_deref(),
@@ -130,7 +129,7 @@ fn there_is_no_last_book_before_any_book_was_opened() {
 }
 
 #[test]
-fn with_no_last_book_the_empty_window_shows_its_four_hints_and_no_error() {
+fn empty_window_with_no_last_book_shows_its_four_hints_and_no_error() {
     let session = TestSession::start(Start::LastBook, &test_folder::empty());
     let view = session.view();
     let hints: Vec<(&str, &str)> = view
@@ -154,14 +153,14 @@ fn with_no_last_book_the_empty_window_shows_its_four_hints_and_no_error() {
 }
 
 #[test]
-fn an_open_book_shows_no_hints() {
+fn open_book_shows_no_hints() {
     let session = TestSession::start_with_no_window("three-chapters");
     assert!(session.view().empty_window_hints.is_none());
     assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
-fn a_path_that_does_not_exist_gives_the_empty_window_with_no_such_file() {
+fn path_that_does_not_exist_gives_empty_window_with_error() {
     let data_folder = test_folder::empty();
     let missing = data_folder.join("missing.epub");
     let session = TestSession::start(Start::Path(missing), &data_folder);
@@ -170,7 +169,7 @@ fn a_path_that_does_not_exist_gives_the_empty_window_with_no_such_file() {
 }
 
 #[test]
-fn a_folder_gives_the_empty_window_with_no_error() {
+fn folder_gives_empty_window_with_no_error() {
     let data_folder = test_folder::empty();
     let session = TestSession::start(Start::Path(data_folder.clone()), &data_folder);
     assert!(session.view().empty_window_hints.is_some());
@@ -178,9 +177,9 @@ fn a_folder_gives_the_empty_window_with_no_error() {
 }
 
 #[test]
-fn a_book_that_does_not_open_gives_its_words_and_never_enters_the_saved_state() {
-    let not_an_epub = test_folder::empty().join("notes.txt");
-    std::fs::write(&not_an_epub, "notes").unwrap();
+fn book_that_does_not_open_gives_error_and_never_enters_saved_state() {
+    let not_epub = test_folder::empty().join("notes.txt");
+    std::fs::write(&not_epub, "notes").unwrap();
     let with_no_permission = test_book::zipped("three-chapters");
     {
         use std::os::unix::fs::PermissionsExt;
@@ -188,7 +187,7 @@ fn a_book_that_does_not_open_gives_its_words_and_never_enters_the_saved_state() 
         std::fs::set_permissions(&with_no_permission, no_permission).unwrap();
     }
     let cases = [
-        (not_an_epub, "lege opens only EPUB books"),
+        (not_epub, "lege opens only EPUB books"),
         (test_book::zipped("no-container"), "the book is damaged"),
         (
             test_book::zipped("no-chapter-can-be-read"),
@@ -212,14 +211,14 @@ fn a_book_that_does_not_open_gives_its_words_and_never_enters_the_saved_state() 
 }
 
 #[test]
-fn a_book_with_obfuscated_fonts_opens_with_no_error() {
+fn book_with_obfuscated_fonts_opens_with_no_error() {
     let session = TestSession::start_with_no_window("obfuscated-font-and-locked-picture");
     assert!(session.view().empty_window_hints.is_none());
     assert_eq!(session.command_box(), "closed");
 }
 
 #[test]
-fn a_last_book_that_was_deleted_starts_on_recent_books_with_no_error() {
+fn deleted_last_book_starts_on_recent_books_with_no_error() {
     let mut session = TestSession::open();
     session.press("q");
     std::fs::remove_file(session.book_path()).unwrap();
@@ -258,7 +257,7 @@ fn q_on_recent_books_at_start_does_nothing() {
 }
 
 #[test]
-fn with_no_argument_the_last_book_opens() {
+fn last_book_opens_with_no_argument() {
     let mut session = TestSession::open();
     session.press("q");
     let started_again = TestSession::start(Start::LastBook, &session.data_folder);
@@ -268,23 +267,23 @@ fn with_no_argument_the_last_book_opens() {
 #[test]
 fn new_book_shows_its_page_in_event_that_opens_it() {
     let mut session = TestSession::open();
-    let first_line_of_the_book_before = session.first_line();
+    let previous_book_first_line = session.first_line();
     let another_book = test_book::zipped("nested-contents");
     session.press(&format!(":open {}", another_book.display()));
     session.press_key(Key::Enter);
     assert_eq!(session.view().title, "A Year at the Harbour");
-    assert_ne!(session.first_line(), first_line_of_the_book_before);
+    assert_ne!(session.first_line(), previous_book_first_line);
 }
 
 #[test]
-fn a_book_where_every_chapter_is_empty_gives_the_empty_window_and_never_enters_the_saved_state() {
+fn book_where_every_chapter_is_empty_gives_empty_window_and_never_enters_saved_state() {
     let data_folder = test_folder::empty();
     let mut session = TestSession::open_at(
         &test_book::zipped(BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY),
         &data_folder,
-        time_of_the_test(),
+        test_time(),
     );
-    assert_eq!(session.command_box(), ERROR_OF_AN_EMPTY_BOOK);
+    assert_eq!(session.command_box(), EMPTY_BOOK_ERROR);
     assert!(session.view().empty_window_hints.is_some());
     assert!(session.view().page.is_none());
     assert_eq!(session.view().title, "lege");
@@ -303,7 +302,7 @@ fn empty_book_opened_from_command_box_leaves_open_book_untouched() {
     session.run(&typed);
     assert_eq!(
         session.command_box(),
-        format!(":{typed}, {ERROR_OF_AN_EMPTY_BOOK}")
+        format!(":{typed}, {EMPTY_BOOK_ERROR}")
     );
     assert_eq!(session.view().title, "Three Chapters");
     assert_eq!(session.lines(), page_before);
@@ -319,7 +318,7 @@ fn empty_book_opened_from_command_box_leaves_open_book_untouched() {
 }
 
 #[test]
-fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
+fn last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
     let mut session = TestSession::open();
     session.press("jq");
     let place_before = session.place();
@@ -331,7 +330,7 @@ fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
     let mut started_again =
         TestSession::start_at(Start::LastBook, &session.data_folder, session.now);
     started_again.send(Event::Resized(WINDOW));
-    assert_eq!(started_again.command_box(), ERROR_OF_AN_EMPTY_BOOK);
+    assert_eq!(started_again.command_box(), EMPTY_BOOK_ERROR);
     assert!(matches!(
         started_again.view().shown_box,
         Some(boxes::View::RecentBooks(_))
@@ -348,7 +347,7 @@ fn view_with_error(view: View, typed: Option<String>) -> View {
     View {
         command_box: Some(command_box::View::Error {
             typed,
-            reason: WORDS_FOR_AN_EMPTY_BOOK.to_string(),
+            reason: WORDS_FOR_EMPTY_BOOK.to_string(),
         }),
         ..view
     }
@@ -386,7 +385,7 @@ fn empty_book_chosen_in_file_picker_changes_only_command_box() {
         BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY,
         &folder.join("empty.epub"),
     );
-    let mut session = TestSession::open_at(&open_path, &test_folder::empty(), time_of_the_test());
+    let mut session = TestSession::open_at(&open_path, &test_folder::empty(), test_time());
     session.press("jo");
     let view_before = session.view();
     assert!(matches!(
@@ -404,7 +403,7 @@ fn empty_book_chosen_in_recent_books_changes_only_command_box() {
     let data_folder = test_folder::empty();
     let emptied_path = folder.join("emptied.epub");
     copy_test_book("page-structure", &emptied_path);
-    let mut emptied = TestSession::open_at(&emptied_path, &data_folder, time_of_the_test());
+    let mut emptied = TestSession::open_at(&emptied_path, &data_folder, test_time());
     emptied.press("jq");
     let mut session = emptied.open_another_book(&test_book::zipped("three-chapters"));
     copy_test_book(BOOK_WHERE_EVERY_CHAPTER_IS_EMPTY, &emptied_path);
@@ -424,7 +423,7 @@ fn moved_book_pointed_to_empty_book_keeps_both_saved_books() {
     let emptied_path = folder.join("emptied.epub");
     copy_test_book("three-chapters", &moved_path);
     copy_test_book("page-structure", &emptied_path);
-    let mut moved = TestSession::open_at(&moved_path, &data_folder, time_of_the_test());
+    let mut moved = TestSession::open_at(&moved_path, &data_folder, test_time());
     moved.press("jq");
     moved.open_another_book(&emptied_path).press("jq");
     std::fs::remove_file(&moved_path).unwrap();
@@ -438,7 +437,7 @@ fn moved_book_pointed_to_empty_book_keeps_both_saved_books() {
         Some(boxes::View::FilePicker(_))
     ));
     session.press_key(Key::Enter);
-    assert_eq!(session.command_box(), ERROR_OF_AN_EMPTY_BOOK);
+    assert_eq!(session.command_box(), EMPTY_BOOK_ERROR);
     assert_eq!(saved_books(&data_folder), saved_before);
 }
 

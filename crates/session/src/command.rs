@@ -612,7 +612,7 @@ impl Session {
                 if let Some(open_book) = &mut self.open_book
                     && let Some(search) = &mut open_book.search
                 {
-                    search.unmark();
+                    search.remove_highlights();
                 }
                 WindowRequests::default()
             }

@@ -2,7 +2,7 @@ use crate::test_session::{TestSession, WINDOW, test_book};
 use crate::{Event, Key, view};
 
 #[test]
-fn view_holds_bytes_of_pictures_on_its_page() {
+fn view_holds_picture_bytes_for_its_page() {
     let mut session = TestSession::open();
     let book_path = test_book::zipped("code-tables-pictures");
     session.run(&format!("open {}", book_path.display()));
@@ -28,21 +28,21 @@ fn session_on_first_page() -> TestSession {
 }
 
 #[test]
-fn a_key_that_does_nothing_changes_nothing_to_draw() {
+fn key_that_does_nothing_changes_nothing_to_draw() {
     let mut session = session_on_first_page();
     let response = session.press_key(Key::Escape);
     assert_eq!(response.view_change, view::Change::Unchanged);
 }
 
 #[test]
-fn a_page_turn_changes_the_view() {
+fn page_turn_changes_view() {
     let mut session = session_on_first_page();
     let response = session.press_key(Key::Character('j'));
     assert_eq!(response.view_change, view::Change::Changed);
 }
 
 #[test]
-fn a_switch_of_the_theme_changes_the_view() {
+fn theme_switch_changes_view() {
     let mut session = session_on_first_page();
     let response = session.press_control('r');
     assert_eq!(response.view_change, view::Change::Changed);

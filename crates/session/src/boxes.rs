@@ -6,13 +6,13 @@ use layout::Pixels;
 
 use crate::Key;
 use crate::box_mode::{self, Action};
-use crate::contents_box::{ContentsBox, TableOfContents};
-use crate::file_picker::{FilePicker, FilePickerBox, KindOfFile};
-use crate::keys_box::{KeysBox, ListedBinding, ListedKeys};
+use crate::contents_box::{self, ContentsBox};
+use crate::file_picker::{self, FileKind, FilePicker};
+use crate::keys_box::{self, KeysBox, ListedBinding};
 use crate::open_book::OpenBook;
 use crate::pending_keys::{PendingKeys, Pressed};
-use crate::position_box::{MarksOnTheStrip, PositionBox};
-use crate::recent_books::{RecentBooks, RecentBooksBox};
+use crate::position_box::{self, StripMarks};
+use crate::recent_books::{self, RecentBooks};
 use crate::saved_state::SavedBook;
 
 const WINDOW_SHARE_FOR_ROWS: f32 = 0.6;
@@ -22,11 +22,11 @@ const OPEN_BOOK_STAYS: &str = "the open book stays in recent books";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum View {
-    TableOfContents(TableOfContents),
-    Position(PositionBox),
-    RecentBooks(RecentBooksBox),
-    FilePicker(FilePickerBox),
-    Keys(KeysBox),
+    TableOfContents(contents_box::View),
+    Position(position_box::View),
+    RecentBooks(recent_books::View),
+    FilePicker(file_picker::View),
+    Keys(keys_box::View),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +52,7 @@ enum OpenBox {
     TableOfContents(ContentsBox),
     RecentBooks(RecentBooks),
     FilePicker(FilePicker),
-    Keys(ListedKeys),
+    Keys(KeysBox),
 }
 
 #[derive(Default)]
@@ -77,14 +77,14 @@ impl OpenBox {
             OpenBox::TableOfContents(_) => return false,
             OpenBox::RecentBooks(recent_books) => &mut recent_books.rows,
             OpenBox::FilePicker(file_picker) => &mut file_picker.rows,
-            OpenBox::Keys(listed_keys) => &mut listed_keys.narrowed,
+            OpenBox::Keys(keys_box) => &mut keys_box.narrowed,
         };
         if !rows.is_narrowing_being_typed() {
             return false;
         }
         rows.press_while_narrowing(key, rows_that_fit);
-        if let OpenBox::Keys(listed_keys) = self {
-            listed_keys.show_from_the_top();
+        if let OpenBox::Keys(keys_box) = self {
+            keys_box.show_from_top();
         }
         true
     }
@@ -92,8 +92,8 @@ impl OpenBox {
 
 impl Boxes {
     pub(crate) fn resize(&mut self, window_height: Pixels) {
-        let height_for_rows = window_height.0 * WINDOW_SHARE_FOR_ROWS;
-        let rows_that_fit = ((height_for_rows / ROW_HEIGHT.0) as usize).max(FEWEST_ROWS);
+        let height_for_rows = window_height * WINDOW_SHARE_FOR_ROWS;
+        let rows_that_fit = ((height_for_rows / ROW_HEIGHT) as usize).max(FEWEST_ROWS);
         let is_first_size = self.rows_that_fit.replace(rows_that_fit).is_none();
         for open_box in &mut self.stack {
             let rows = match open_box {
@@ -106,9 +106,9 @@ impl Boxes {
                 OpenBox::Keys(_) => continue,
             };
             if is_first_size {
-                rows.show_the_rows_around_the_selection(rows_that_fit);
+                rows.show_rows_around_selection(rows_that_fit);
             } else {
-                rows.keep_the_selection_shown(rows_that_fit);
+                rows.keep_selection_shown(rows_that_fit);
             }
         }
     }
@@ -139,8 +139,8 @@ impl Boxes {
     }
 
     pub(crate) fn open_keys_box(&mut self, bindings: impl Iterator<Item = ListedBinding>) {
-        let listed_keys = ListedKeys::of(bindings, self.rows_that_fit());
-        self.stack.push(OpenBox::Keys(listed_keys));
+        let keys_box = KeysBox::of(bindings, self.rows_that_fit());
+        self.stack.push(OpenBox::Keys(keys_box));
     }
 
     pub(crate) fn show_position_box(&mut self) {
@@ -185,24 +185,20 @@ impl Boxes {
         }
     }
 
-    pub(crate) fn view(
-        &self,
-        open_book: Option<&OpenBook>,
-        marks: MarksOnTheStrip,
-    ) -> Option<View> {
+    pub(crate) fn view(&self, open_book: Option<&OpenBook>, marks: StripMarks) -> Option<View> {
         let rows_that_fit = self.rows_that_fit();
         Some(match self.stack.last() {
             Some(OpenBox::TableOfContents(contents_box)) => {
                 View::TableOfContents(contents_box.view(open_book?, rows_that_fit))
             }
             Some(OpenBox::RecentBooks(recent_books)) => {
-                View::RecentBooks(recent_books.shown(rows_that_fit))
+                View::RecentBooks(recent_books.view(rows_that_fit))
             }
             Some(OpenBox::FilePicker(file_picker)) => {
-                View::FilePicker(file_picker.shown(rows_that_fit))
+                View::FilePicker(file_picker.view(rows_that_fit))
             }
-            Some(OpenBox::Keys(listed_keys)) => View::Keys(listed_keys.shown(rows_that_fit)),
-            None if self.is_position_box_shown || marks == MarksOnTheStrip::Shown => {
+            Some(OpenBox::Keys(keys_box)) => View::Keys(keys_box.view(rows_that_fit)),
+            None if self.is_position_box_shown || marks == StripMarks::Shown => {
                 View::Position(open_book?.position_box(marks))
             }
             None => return None,
@@ -232,7 +228,7 @@ impl Boxes {
                     return Some(Request::ShowError(OPEN_BOOK_STAYS));
                 }
                 Action::RemoveSelectedRow => {
-                    let removed = recent_books.remove_the_selected(rows_that_fit)?;
+                    let removed = recent_books.remove_selected(rows_that_fit)?;
                     if recent_books.is_empty() {
                         self.stack.pop();
                     }
@@ -249,7 +245,7 @@ impl Boxes {
                             moved_book: None,
                         });
                     }
-                    let file_picker = FilePicker::for_the_moved_book(chosen, rows_that_fit);
+                    let file_picker = FilePicker::for_moved_book(chosen, rows_that_fit);
                     self.stack.push(OpenBox::FilePicker(file_picker));
                 }
                 Action::GoUpFolder => {}
@@ -257,12 +253,12 @@ impl Boxes {
             OpenBox::FilePicker(file_picker) => match action {
                 Action::Move(motion) => file_picker.rows.move_by(motion, count, rows_that_fit),
                 Action::Narrow => file_picker.rows.start_narrowing(rows_that_fit),
-                Action::GoUpFolder => file_picker.go_up_a_folder(rows_that_fit),
+                Action::GoUpFolder => file_picker.go_up_folder(rows_that_fit),
                 Action::ChooseSelectedRow => {
                     let chosen = file_picker.selected()?;
                     match chosen.kind {
-                        KindOfFile::Folder => file_picker.go_into(&chosen.path, rows_that_fit),
-                        KindOfFile::Book => {
+                        FileKind::Folder => file_picker.go_into(&chosen.path, rows_that_fit),
+                        FileKind::Book => {
                             return Some(Request::OpenBook {
                                 path: chosen.path,
                                 moved_book: file_picker.moved_book_to_point_to.clone(),
@@ -272,11 +268,11 @@ impl Boxes {
                 }
                 Action::RemoveSelectedRow => {}
             },
-            OpenBox::Keys(listed_keys) => match action {
-                Action::Move(motion) => listed_keys.scroll_by(motion, count, rows_that_fit),
+            OpenBox::Keys(keys_box) => match action {
+                Action::Move(motion) => keys_box.scroll_by(motion, count, rows_that_fit),
                 Action::Narrow => {
-                    listed_keys.narrowed.start_narrowing(rows_that_fit);
-                    listed_keys.show_from_the_top();
+                    keys_box.narrowed.start_narrowing(rows_that_fit);
+                    keys_box.show_from_top();
                 }
                 Action::ChooseSelectedRow | Action::RemoveSelectedRow | Action::GoUpFolder => {}
             },

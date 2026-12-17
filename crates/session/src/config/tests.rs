@@ -4,7 +4,7 @@ use super::{
     Colour, Config, FontFamily, ReadConfig, Settings, SystemFontFamilies, default_config_file, read,
 };
 use crate::test_session::{
-    TestSession, config_folder_of, test_book, test_folder, time_of_the_test, write_config_file,
+    TestSession, config_folder_of, test_book, test_folder, test_time, write_config_file,
 };
 use crate::{Start, Theme};
 
@@ -41,33 +41,33 @@ error = "#a23b1f"
 book_icon = "#2f6ea8"
 "##;
 
-fn read_with_no_font_of_the_system(text: &str) -> ReadConfig {
+fn read_with_no_system_font(text: &str) -> ReadConfig {
     read(text, &SystemFontFamilies::default())
 }
 
 fn settings_of(text: &str) -> Settings {
-    let read_config = read_with_no_font_of_the_system(text);
+    let read_config = read_with_no_system_font(text);
     assert_eq!(read_config.first_mistake, None, "{text}");
     read_config.settings
 }
 
 fn first_mistake_of(text: &str) -> String {
-    let read_config = read_with_no_font_of_the_system(text);
+    let read_config = read_with_no_system_font(text);
     read_config.first_mistake.unwrap().to_string()
 }
 
 #[test]
-fn the_default_config_file_holds_every_setting_with_its_default() {
+fn default_config_file_holds_every_setting_with_its_default() {
     assert_eq!(default_config_file(), DEFAULT_CONFIG_FILE);
 }
 
 #[test]
-fn the_default_config_file_reads_back_as_the_defaults() {
+fn default_config_file_reads_back_as_defaults() {
     assert_eq!(settings_of(&default_config_file()), Settings::default());
 }
 
 #[test]
-fn every_line_of_the_default_config_file_is_read() {
+fn every_line_in_default_config_file_is_read() {
     let changed = default_config_file()
         .replace("Literata", "Inter")
         .replace("\"Inter\"\ncode", "\"JetBrains Mono\"\ncode")
@@ -118,12 +118,12 @@ fn every_line_of_the_default_config_file_is_read() {
 }
 
 #[test]
-fn an_empty_file_gives_every_default() {
+fn empty_file_gives_every_default() {
     assert_eq!(settings_of(""), Settings::default());
 }
 
 #[test]
-fn one_colour_of_one_theme_is_overridden_on_its_own() {
+fn one_colour_in_one_theme_is_overridden_on_its_own() {
     let settings = settings_of("[theme.light]\naccent = \"#0a1B2c\"\n");
     let accent = Colour {
         red: 0x0a,
@@ -143,10 +143,10 @@ fn one_colour_of_one_theme_is_overridden_on_its_own() {
 }
 
 #[test]
-fn a_colour_is_written_as_rrggbb_only() {
+fn colour_is_written_as_rrggbb_only() {
     for written in ["\"#abc\"", "\"a8690a\"", "\"#a8690a80\"", "\"amber\"", "7"] {
         let text = format!("[theme.dark]\nground = \"#000000\"\naccent = {written}\n");
-        let read_config = read_with_no_font_of_the_system(&text);
+        let read_config = read_with_no_system_font(&text);
         assert_eq!(
             read_config.first_mistake.unwrap().to_string(),
             "config.toml line 3: accent must be a colour written as #rrggbb",
@@ -168,8 +168,8 @@ fn a_colour_is_written_as_rrggbb_only() {
 }
 
 #[test]
-fn a_bad_value_keeps_its_default_and_every_valid_entry_applies() {
-    let read_config = read_with_no_font_of_the_system(
+fn bad_value_keeps_its_default_and_every_valid_entry_applies() {
+    let read_config = read_with_no_system_font(
         "line_spacing = 2\ncolumn_width = \"wide\"\nvertical_margin = 1\n",
     );
     assert_eq!(
@@ -187,7 +187,7 @@ fn a_bad_value_keeps_its_default_and_every_valid_entry_applies() {
 }
 
 #[test]
-fn the_first_bad_line_is_named_whatever_the_names_of_the_settings() {
+fn first_bad_line_is_named_whatever_its_setting() {
     assert_eq!(
         first_mistake_of("vertical_margin = true\ncolumn_width = \"wide\"\n"),
         "config.toml line 1: vertical_margin must be a number"
@@ -199,7 +199,7 @@ fn the_first_bad_line_is_named_whatever_the_names_of_the_settings() {
 }
 
 #[test]
-fn an_unknown_name_is_a_mistake() {
+fn unknown_name_is_mistake() {
     assert_eq!(
         first_mistake_of("colum_width = 30\n"),
         "config.toml line 1: unknown setting colum_width"
@@ -219,7 +219,7 @@ fn an_unknown_name_is_a_mistake() {
 }
 
 #[test]
-fn a_number_outside_its_limits_is_a_mistake() {
+fn number_outside_its_limits_is_mistake() {
     assert_eq!(
         first_mistake_of("column_width = 5\n"),
         "config.toml line 1: column_width must be from 20 to 200"
@@ -243,7 +243,7 @@ fn a_number_outside_its_limits_is_a_mistake() {
 }
 
 #[test]
-fn the_column_width_is_a_whole_number_and_the_other_numbers_take_a_fraction() {
+fn column_width_is_whole_number_and_other_numbers_take_fraction() {
     assert_eq!(
         first_mistake_of("column_width = 60.5\n"),
         "config.toml line 1: column_width must be a whole number"
@@ -254,7 +254,7 @@ fn the_column_width_is_a_whole_number_and_the_other_numbers_take_a_fraction() {
 }
 
 #[test]
-fn a_font_must_be_a_name_that_the_system_has() {
+fn font_must_be_name_that_system_has() {
     assert_eq!(
         first_mistake_of("reading_font = 12\n"),
         "config.toml line 1: reading_font must be the name of a font"
@@ -278,8 +278,8 @@ fn a_font_must_be_a_name_that_the_system_has() {
 }
 
 #[test]
-fn a_file_that_is_not_toml_gives_every_default_and_names_the_line() {
-    let read_config = read_with_no_font_of_the_system("column_width = 30\nline_spacing = = 2\n");
+fn file_that_is_not_toml_gives_every_default_and_names_line() {
+    let read_config = read_with_no_system_font("column_width = 30\nline_spacing = = 2\n");
     assert_eq!(read_config.settings, Settings::default());
     assert_eq!(
         read_config.first_mistake.unwrap().to_string(),
@@ -347,23 +347,23 @@ fn reload_lays_book_out_again_for_each_layout_setting() {
 }
 
 #[test]
-fn the_config_file_sets_the_column_width_from_the_start() {
+fn config_file_sets_column_width_from_start() {
     let data_folder = test_folder::empty();
     let book_path = test_book::zipped("three-chapters");
     let widest_line = |session: &TestSession| {
         let lengths = session.lines().into_iter().map(|line| line.chars().count());
         lengths.max().unwrap()
     };
-    let with_defaults = TestSession::open_at(&book_path, &data_folder, time_of_the_test());
+    let with_defaults = TestSession::open_at(&book_path, &data_folder, test_time());
     write_config_file(&data_folder, "column_width = 30\n");
-    let with_a_narrow_column = TestSession::open_at(&book_path, &data_folder, time_of_the_test());
+    let with_narrow_column = TestSession::open_at(&book_path, &data_folder, test_time());
     assert!(widest_line(&with_defaults) > 30);
-    assert!(widest_line(&with_a_narrow_column) <= 30);
-    assert_eq!(with_a_narrow_column.command_box(), "closed");
+    assert!(widest_line(&with_narrow_column) <= 30);
+    assert_eq!(with_narrow_column.command_box(), "closed");
 }
 
 #[test]
-fn reload_reads_the_config_file_again_and_keeps_the_place() {
+fn reload_reads_config_file_again_and_keeps_place() {
     let mut session = TestSession::open();
     session.press("jj");
     let place = session.place();
@@ -384,7 +384,7 @@ fn reload_reads_the_config_file_again_and_keeps_the_place() {
 }
 
 #[test]
-fn a_mistake_in_the_config_file_shows_at_the_start_and_costs_only_its_own_entry() {
+fn config_file_mistake_shows_at_start_and_costs_only_its_own_entry() {
     let data_folder = test_folder::empty();
     write_config_file(
         &data_folder,
@@ -393,7 +393,7 @@ fn a_mistake_in_the_config_file_shows_at_the_start_and_costs_only_its_own_entry(
     let session = TestSession::open_at(
         &test_book::zipped("three-chapters"),
         &data_folder,
-        time_of_the_test(),
+        test_time(),
     );
     assert_eq!(
         session.command_box(),
@@ -406,7 +406,7 @@ fn a_mistake_in_the_config_file_shows_at_the_start_and_costs_only_its_own_entry(
 }
 
 #[test]
-fn reload_shows_a_mistake_as_the_start_does_and_the_next_key_removes_it() {
+fn reload_shows_mistake_as_start_does_and_next_key_removes_it() {
     let mut session = TestSession::open();
     write_config_file(&session.data_folder, "colum_width = 30\n");
     session.run("reload");
@@ -419,7 +419,7 @@ fn reload_shows_a_mistake_as_the_start_does_and_the_next_key_removes_it() {
 }
 
 #[test]
-fn the_error_of_the_book_shows_before_a_mistake_in_the_config_file() {
+fn book_error_shows_before_config_file_mistake() {
     let data_folder = test_folder::empty();
     write_config_file(&data_folder, "colum_width = 30\n");
     let missing = data_folder.join("missing.epub");
@@ -428,7 +428,7 @@ fn the_error_of_the_book_shows_before_a_mistake_in_the_config_file() {
 }
 
 #[test]
-fn a_font_of_the_system_is_taken_and_a_font_it_lacks_falls_back_to_the_shipped_font() {
+fn system_font_is_taken_and_missing_font_falls_back_to_shipped_font() {
     let data_folder = test_folder::empty();
     write_config_file(
         &data_folder,

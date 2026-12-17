@@ -18,7 +18,7 @@ use crate::{
     SystemFontFamilies, Time, View, WheelDirection, WindowPoint, WindowSize, command_box,
 };
 
-const FONT_FAMILY_OF_THE_SYSTEM: &str = "A Font Of The System";
+const SYSTEM_FONT_FAMILY: &str = "A Font Of The System";
 const NO_WORKER: ThreadCount = ThreadCount(0);
 pub(crate) const WINDOW: WindowSize = WindowSize {
     width: Pixels(900.0),
@@ -40,7 +40,7 @@ pub(crate) struct TestSession {
     pub(crate) wake_at: Option<Instant>,
 }
 
-pub(crate) fn time_of_the_test() -> Time {
+pub(crate) fn test_time() -> Time {
     Time {
         monotonic: Instant::now(),
         wall_clock: SystemTime::now(),
@@ -73,7 +73,7 @@ impl TestSession {
         TestSession::open_at(
             &test_book::zipped(test_book_name),
             &test_folder::empty(),
-            time_of_the_test(),
+            test_time(),
         )
     }
 
@@ -92,7 +92,7 @@ impl TestSession {
     }
 
     pub(crate) fn start(start: Start, data_folder: &Path) -> TestSession {
-        TestSession::start_at(start, data_folder, time_of_the_test())
+        TestSession::start_at(start, data_folder, test_time())
     }
 
     pub(crate) fn start_at(start: Start, data_folder: &Path, now: Time) -> TestSession {
@@ -104,7 +104,7 @@ impl TestSession {
             session: Session::start(
                 start.clone(),
                 &folders,
-                SystemFontFamilies(vec![FONT_FAMILY_OF_THE_SYSTEM.to_string()]),
+                SystemFontFamilies(vec![SYSTEM_FONT_FAMILY.to_string()]),
                 one_thread_resources(),
                 now,
             ),
@@ -285,18 +285,21 @@ impl TestSession {
             .iter()
             .flat_map(|line| &line.words)
             .filter(|word| {
-                word.characters_in_chapter.as_ref().is_some_and(|of_word| {
-                    of_word.start < characters.end && characters.start < of_word.end
-                })
+                word.characters_in_chapter
+                    .as_ref()
+                    .is_some_and(|word_characters| {
+                        word_characters.start < characters.end
+                            && characters.start < word_characters.end
+                    })
             })
             .map(|word| word.text.as_str())
             .collect();
         words.join(" ")
     }
 
-    pub(crate) fn marked_matches(&self) -> Vec<String> {
+    pub(crate) fn highlighted_matches(&self) -> Vec<String> {
         let view = self.view();
-        view.matches_on_the_page
+        view.matches_on_page
             .iter()
             .map(|found| {
                 let is_current = view.current_match.as_ref() == Some(found);
@@ -371,11 +374,11 @@ impl TestSession {
     }
 
     pub(crate) fn drag_from_word_to_word(&mut self, pressed: &str, released: &str) {
-        let point_of_the_press = self.point_on_word(pressed);
-        let point_of_the_release = self.point_on_word(released);
-        self.press_mouse_at(point_of_the_press);
-        self.move_pressed_mouse_to(point_of_the_release);
-        self.send(Event::MouseReleased(point_of_the_release));
+        let press_point = self.point_on_word(pressed);
+        let release_point = self.point_on_word(released);
+        self.press_mouse_at(press_point);
+        self.move_pressed_mouse_to(release_point);
+        self.send(Event::MouseReleased(release_point));
     }
 
     fn characters_shown_among(&self, characters: &Range<CharacterCount>) -> String {
@@ -385,14 +388,14 @@ impl TestSession {
             .iter()
             .flat_map(|line| &line.words)
             .filter_map(|word| {
-                let of_word = word.characters_in_chapter.as_ref()?;
+                let word_characters = word.characters_in_chapter.as_ref()?;
                 let piece: String = word
                     .text
                     .chars()
-                    .take(of_word.end.0 - of_word.start.0)
+                    .take(word_characters.end.0 - word_characters.start.0)
                     .enumerate()
                     .filter(|(index, _)| {
-                        characters.contains(&CharacterCount(of_word.start.0 + index))
+                        characters.contains(&CharacterCount(word_characters.start.0 + index))
                     })
                     .map(|(_, character)| character)
                     .collect();
@@ -411,7 +414,7 @@ impl TestSession {
             .find(|word| {
                 word.characters_in_chapter
                     .as_ref()
-                    .is_some_and(|of_word| of_word.contains(&cursor.start))
+                    .is_some_and(|word_characters| word_characters.contains(&cursor.start))
             })
             .map(|word| word.text.clone())
     }

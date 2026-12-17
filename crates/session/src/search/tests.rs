@@ -6,7 +6,7 @@ use laid_out_book::search::SearchedText;
 use laid_out_book::{BookPage, Direction, FontFamilies, LaidOutBook, PageSetup};
 use layout::{CharacterWidths, LineHeights, Pixels, pages};
 
-use super::{MarkedMatches, Origin, Search, Step, Stepped};
+use super::{HighlightedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
 use crate::test_session::{TestSession, WINDOW, one_thread_resources, test_book, test_folder};
 use crate::{Event, HeldKey, Key, Start, WheelDirection, WindowSize};
@@ -135,16 +135,16 @@ fn step_past_either_book_end_says_so() {
 }
 
 #[test]
-fn unmarked_matches_are_marked_again_by_step() {
+fn step_highlights_matches_again_after_highlights_are_removed() {
     let laid_out_book = laid_out_book();
     let mut search = started("island", start_of(0), &laid_out_book).unwrap();
     let page = page_holding(search.current().found.place(), &laid_out_book);
-    assert_eq!(search.marked_on(&page).on_page.len(), 2);
-    search.unmark();
-    assert_eq!(search.marked_on(&page), MarkedMatches::default());
+    assert_eq!(search.highlighted_on(&page).on_page.len(), 2);
+    search.remove_highlights();
+    assert_eq!(search.highlighted_on(&page), HighlightedMatches::default());
     search.step(forward(1), Origin::ShownPage(&page));
-    let marked = search.marked_on(&page);
-    assert_eq!(marked.current, marked.on_page.last());
+    let highlighted = search.highlighted_on(&page);
+    assert_eq!(highlighted.current, highlighted.on_page.last());
 }
 
 #[test]
@@ -158,30 +158,30 @@ fn search_starts_from_shown_page_start_after_new_text_size() {
     let first_word = first_line.split(' ').next().unwrap();
     session.search(first_word);
     assert_eq!(session.first_line(), first_line);
-    assert!(session.marked_matches()[0].ends_with(", current"));
+    assert!(session.highlighted_matches()[0].ends_with(", current"));
 }
 
 #[test]
-fn click_removes_match_count_and_keeps_matches_marked() {
+fn click_removes_match_count_and_keeps_matches_highlighted() {
     let mut session = TestSession::open();
     session.search("island");
     assert_eq!(session.command_box(), "/island, match 1 of 2");
     session.click_on_word("Island");
     assert_eq!(session.command_box(), "closed");
-    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
+    assert_eq!(session.highlighted_matches(), ["Island, current", "island"]);
 }
 
 #[test]
-fn a_search_goes_to_the_first_match_from_the_place_and_counts_the_matches() {
+fn search_goes_to_first_match_from_place_and_counts_matches() {
     let mut session = TestSession::open();
     session.search("island");
     assert_eq!(session.chapter(), 2);
     assert_eq!(session.command_box(), "/island, match 1 of 2");
-    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
+    assert_eq!(session.highlighted_matches(), ["Island, current", "island"]);
 }
 
 #[test]
-fn the_typed_search_shows_in_the_command_box_with_no_grey_part() {
+fn typed_search_shows_in_command_box_with_no_completion() {
     let mut session = TestSession::open();
     session.press("/qu");
     assert_eq!(session.command_box(), "/qu[]");
@@ -197,15 +197,15 @@ fn enter_with_no_text_searches_for_nothing() {
 }
 
 #[test]
-fn a_search_in_lowercase_finds_any_case_and_one_with_a_capital_only_that_case() {
+fn lowercase_search_finds_any_case_and_search_with_capital_only_that_case() {
     let mut session = TestSession::open();
     session.search("Island");
     assert_eq!(session.command_box(), "/Island, match 1 of 1");
-    assert_eq!(session.marked_matches(), ["Island, current"]);
+    assert_eq!(session.highlighted_matches(), ["Island, current"]);
 }
 
 #[test]
-fn a_search_finds_a_word_across_a_hyphen_and_a_line_break_that_the_layout_added() {
+fn search_finds_words_across_hyphen_and_line_break_that_layout_added() {
     let mut session = TestSession::open();
     assert!(
         session.lines().contains(
@@ -214,38 +214,38 @@ fn a_search_finds_a_word_across_a_hyphen_and_a_line_break_that_the_layout_added(
     );
     session.search("west before noon");
     assert_eq!(
-        session.marked_matches(),
+        session.highlighted_matches(),
         ["west before noon, current", "west be- fore noon"]
     );
 }
 
 #[test]
-fn a_search_with_no_match_keeps_the_place_and_shows_an_error() {
+fn search_with_no_match_keeps_place_and_shows_error() {
     let mut session = TestSession::open();
     session.press("j");
     let place = session.place();
     session.search("Jabberwock");
     assert_eq!(session.command_box(), "/Jabberwock, error: not found");
     assert_eq!(session.place(), place);
-    assert!(session.marked_matches().is_empty());
+    assert!(session.highlighted_matches().is_empty());
     session.press("n");
     assert_eq!(session.place(), place);
 }
 
 #[test]
-fn n_and_capital_n_go_to_the_next_and_the_previous_match() {
+fn n_and_capital_n_go_to_next_and_previous_match() {
     let mut session = TestSession::open();
     session.search("island");
     session.press("n");
     assert_eq!(session.command_box(), "/island, match 2 of 2");
-    assert_eq!(session.marked_matches(), ["Island", "island, current"]);
+    assert_eq!(session.highlighted_matches(), ["Island", "island, current"]);
     session.press("N");
     assert_eq!(session.command_box(), "/island, match 1 of 2");
-    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
+    assert_eq!(session.highlighted_matches(), ["Island, current", "island"]);
 }
 
 #[test]
-fn n_at_the_last_match_goes_to_the_first_with_a_message_and_capital_n_mirrors_it() {
+fn n_at_last_match_goes_to_first_with_message_and_capital_n_mirrors_it() {
     let mut session = TestSession::open();
     session.search("island");
     session.press("n");
@@ -254,17 +254,17 @@ fn n_at_the_last_match_goes_to_the_first_with_a_message_and_capital_n_mirrors_it
         session.command_box(),
         "message: search continued from the start"
     );
-    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
+    assert_eq!(session.highlighted_matches(), ["Island, current", "island"]);
     session.press("N");
     assert_eq!(
         session.command_box(),
         "message: search continued from the end"
     );
-    assert_eq!(session.marked_matches(), ["Island", "island, current"]);
+    assert_eq!(session.highlighted_matches(), ["Island", "island, current"]);
 }
 
 #[test]
-fn a_search_past_the_last_match_of_the_book_goes_to_the_first() {
+fn search_past_last_match_goes_to_first() {
     let mut session = TestSession::open();
     session.press("G");
     session.search("Paragraph 1 of the harbour");
@@ -277,7 +277,7 @@ fn a_search_past_the_last_match_of_the_book_goes_to_the_first() {
 }
 
 #[test]
-fn a_count_before_n_passes_that_many_matches() {
+fn count_before_n_passes_that_many_matches() {
     let mut session = TestSession::open();
     session.search("crossing");
     session.press("3n");
@@ -285,57 +285,57 @@ fn a_count_before_n_passes_that_many_matches() {
 }
 
 #[test]
-fn a_search_and_each_n_are_jumps() {
+fn search_and_each_n_are_jumps() {
     let mut session = TestSession::open();
     session.search("Paragraph 12 of the");
-    let page_of_the_first_match = session.first_line();
-    assert_ne!(page_of_the_first_match, "The Harbour");
+    let first_match_page = session.first_line();
+    assert_ne!(first_match_page, "The Harbour");
     assert_eq!(session.chapter(), 0);
     session.press("n");
     assert_eq!(session.chapter(), 1);
     session.press_control('o');
-    assert_eq!(session.first_line(), page_of_the_first_match);
+    assert_eq!(session.first_line(), first_match_page);
     session.press_control('o');
     assert_eq!(session.first_line(), "The Harbour");
 }
 
 #[test]
-fn n_counts_from_the_shown_page_when_the_current_match_is_on_another() {
+fn n_counts_from_shown_page_when_current_match_is_on_another() {
     let mut session = TestSession::open();
     session.search("harbour lay");
-    let match_count_of_the_book = 15;
+    let match_count = 15;
     assert_eq!(
         session.command_box(),
-        format!("/harbour lay, match 1 of {match_count_of_the_book}")
+        format!("/harbour lay, match 1 of {match_count}")
     );
     session.press("G");
     session.press("N");
     assert_eq!(
         session.command_box(),
-        format!("/harbour lay, match {match_count_of_the_book} of {match_count_of_the_book}")
+        format!("/harbour lay, match {match_count} of {match_count}")
     );
     assert_eq!(session.chapter(), 1);
     session.press("gg");
     session.press("n");
     assert_eq!(
         session.command_box(),
-        format!("/harbour lay, match 1 of {match_count_of_the_book}")
+        format!("/harbour lay, match 1 of {match_count}")
     );
 }
 
 #[test]
-fn escape_clears_the_marked_matches_and_n_marks_them_again() {
+fn escape_removes_highlights_and_n_highlights_matches_again() {
     let mut session = TestSession::open();
     session.search("island");
     session.press_key(Key::Escape);
-    assert!(session.marked_matches().is_empty());
+    assert!(session.highlighted_matches().is_empty());
     assert_eq!(session.command_box(), "closed");
     session.press("n");
-    assert_eq!(session.marked_matches(), ["Island", "island, current"]);
+    assert_eq!(session.highlighted_matches(), ["Island", "island, current"]);
 }
 
 #[test]
-fn the_count_goes_away_on_the_next_key_and_the_matches_stay_marked() {
+fn match_count_goes_away_on_next_key_and_matches_stay_highlighted() {
     let mut session = TestSession::open();
     session.search("island");
     session.press_control('g');
@@ -343,7 +343,7 @@ fn the_count_goes_away_on_the_next_key_and_the_matches_stay_marked() {
     session.search("island");
     session.press("m");
     assert_eq!(session.command_box(), "closed");
-    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
+    assert_eq!(session.highlighted_matches(), ["Island, current", "island"]);
 }
 
 #[test]
@@ -353,9 +353,9 @@ fn search_runs_by_its_name_with_its_text() {
     assert_eq!(session.chapter(), 2);
     assert_eq!(session.command_box(), ":search island, match 1 of 2");
     session.run("next-match");
-    assert_eq!(session.marked_matches(), ["Island", "island, current"]);
+    assert_eq!(session.highlighted_matches(), ["Island", "island, current"]);
     session.run("previous-match");
-    assert_eq!(session.marked_matches(), ["Island, current", "island"]);
+    assert_eq!(session.highlighted_matches(), ["Island, current", "island"]);
     session.run("search");
     assert_eq!(
         session.command_box(),
@@ -364,7 +364,7 @@ fn search_runs_by_its_name_with_its_text() {
 }
 
 #[test]
-fn first_match_and_count_of_every_match_show_right_after_enter() {
+fn first_match_and_match_count_show_right_after_enter() {
     let mut session = TestSession::open();
     session.search("quay");
     assert_eq!(session.command_box(), "/quay, match 1 of 16");
@@ -383,10 +383,10 @@ fn matches_and_current_match_stay_after_new_text_size() {
 }
 
 #[test]
-fn the_matches_mark_the_right_characters_after_a_change_of_the_column() {
+fn right_characters_are_highlighted_after_column_change() {
     let mut session = TestSession::open_book("css-short-list");
     session.search("pilot");
-    assert_eq!(session.marked_matches(), ["pilot, current"]);
+    assert_eq!(session.highlighted_matches(), ["pilot, current"]);
     session.send(Event::Resized(WindowSize {
         width: Pixels(300.0),
         height: WINDOW.height,
@@ -397,12 +397,12 @@ fn the_matches_mark_the_right_characters_after_a_change_of_the_column() {
             .join(" ")
             .contains("the long table of signals")
     );
-    assert_eq!(session.marked_matches(), ["pi- lot, current"]);
+    assert_eq!(session.highlighted_matches(), ["pi- lot, current"]);
     assert_eq!(session.command_box(), "/pilot, match 1 of 1");
 }
 
 #[test]
-fn a_search_in_the_empty_window_does_nothing() {
+fn search_in_empty_window_does_nothing() {
     let mut session = TestSession::start(Start::LastBook, &test_folder::empty());
     for key in [Key::Character('/'), Key::Character('a'), Key::Enter] {
         session.press_key(key);
@@ -411,7 +411,7 @@ fn a_search_in_the_empty_window_does_nothing() {
 }
 
 #[test]
-fn n_pressed_again_before_the_page_of_its_match_shows_counts_from_that_match() {
+fn each_n_counts_from_match_that_previous_n_went_to() {
     let mut session = TestSession::open();
     session.search("Paragraph 14 of the");
     assert_eq!(session.command_box(), "/Paragraph 14 of the, match 1 of 2");

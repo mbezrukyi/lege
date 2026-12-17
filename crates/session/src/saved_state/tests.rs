@@ -10,15 +10,15 @@ use layout::Pixels;
 use super::{Cause, Current, CurrentBook, ForAllBooks, SavedBook, SavedState, WAIT_AFTER_LAST_KEY};
 use crate::mark::{MarkLetter, Marks};
 use crate::percent::Percent;
-use crate::test_session::{TestSession, test_book, test_folder, time_of_the_test};
+use crate::test_session::{TestSession, test_book, test_folder, test_time};
 use crate::{Event, Theme, Time, view};
 
 const TITLE: &str = "The Harbour";
 const SAVED_CHAPTER: ChapterIndex = ChapterIndex(2);
 const SAVED_DISTANCE_FROM_CHAPTER_START: CharacterCount = CharacterCount(1530);
 const SAVED_LAST_READ_SINCE_1970: Duration = Duration::from_secs(1_800_000_000);
-const SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(900);
-const REST_OF_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(100);
+const SHORTER_THAN_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(900);
+const REMAINING_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(100);
 
 fn fingerprint(text: &str) -> Fingerprint {
     Fingerprint(text.to_string())
@@ -37,7 +37,7 @@ fn files_in(folder: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn write_a_book_with_a_place(folder: &Path, book_path: &Path, fingerprint_text: &str) {
+fn write_book_with_place(folder: &Path, book_path: &Path, fingerprint_text: &str) {
     let saved_state = SavedState::in_folder(folder);
     let mut book = saved_state.book(book_path, &fingerprint(fingerprint_text), TITLE);
     book.place = Place {
@@ -49,9 +49,9 @@ fn write_a_book_with_a_place(folder: &Path, book_path: &Path, fingerprint_text: 
 }
 
 #[test]
-fn a_book_file_is_toml_that_a_person_can_read() {
+fn book_file_is_toml_that_person_can_read() {
     let folder = test_folder::empty();
-    write_a_book_with_a_place(
+    write_book_with_place(
         &folder,
         Path::new("/books/harbour.epub"),
         "00aa11bb22cc33dd",
@@ -71,11 +71,11 @@ fn a_book_file_is_toml_that_a_person_can_read() {
 }
 
 #[test]
-fn a_written_book_is_read_back_as_it_was() {
+fn written_book_is_read_back_as_it_was() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
     let path = Path::new("/books/harbour.epub");
-    write_a_book_with_a_place(&folder, path, "00aa");
+    write_book_with_place(&folder, path, "00aa");
     let book = saved_state.book(path, &fingerprint("00aa"), TITLE);
     assert_eq!(book.place.chapter, SAVED_CHAPTER);
     assert_eq!(
@@ -89,11 +89,11 @@ fn a_written_book_is_read_back_as_it_was() {
 }
 
 #[test]
-fn a_book_file_is_replaced_in_one_step_and_leaves_no_other_file() {
+fn book_file_is_replaced_in_one_step_and_leaves_no_other_file() {
     let folder = test_folder::empty();
     let path = Path::new("/books/harbour.epub");
-    write_a_book_with_a_place(&folder, path, "00aa");
-    write_a_book_with_a_place(&folder, path, "00aa");
+    write_book_with_place(&folder, path, "00aa");
+    write_book_with_place(&folder, path, "00aa");
     assert_eq!(
         files_in(&folder.join("books")),
         vec![folder.join("books/00aa.toml")]
@@ -101,11 +101,11 @@ fn a_book_file_is_replaced_in_one_step_and_leaves_no_other_file() {
 }
 
 #[test]
-fn a_book_is_recognised_by_its_path_first_and_its_fingerprint_is_refreshed() {
+fn book_is_recognised_by_its_path_first_and_its_fingerprint_is_refreshed() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
     let path = Path::new("/books/harbour.epub");
-    write_a_book_with_a_place(&folder, path, "00aa");
+    write_book_with_place(&folder, path, "00aa");
     let book = saved_state.book(path, &fingerprint("99ff"), "A New Title");
     assert_eq!(book.place.chapter, SAVED_CHAPTER);
     assert_eq!(book.fingerprint, fingerprint("99ff"));
@@ -115,10 +115,10 @@ fn a_book_is_recognised_by_its_path_first_and_its_fingerprint_is_refreshed() {
 }
 
 #[test]
-fn a_book_at_an_unknown_path_is_recognised_by_its_fingerprint_when_the_saved_path_is_gone() {
+fn book_at_unknown_path_is_recognised_by_its_fingerprint_when_saved_path_is_gone() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
-    write_a_book_with_a_place(&folder, &folder.join("gone.epub"), "00aa");
+    write_book_with_place(&folder, &folder.join("gone.epub"), "00aa");
     let new_path = folder.join("moved.epub");
     let book = saved_state.book(&new_path, &fingerprint("00aa"), TITLE);
     assert_eq!(book.place.chapter, SAVED_CHAPTER);
@@ -132,12 +132,12 @@ fn a_book_at_an_unknown_path_is_recognised_by_its_fingerprint_when_the_saved_pat
 }
 
 #[test]
-fn a_book_with_a_known_fingerprint_is_a_new_book_while_the_saved_path_exists() {
+fn book_with_known_fingerprint_is_new_book_while_saved_path_exists() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
     let original = folder.join("original.epub");
     fs::write(&original, "a book").unwrap();
-    write_a_book_with_a_place(&folder, &original, "00aa");
+    write_book_with_place(&folder, &original, "00aa");
     let copy = saved_state.book(&folder.join("copy.epub"), &fingerprint("00aa"), TITLE);
     assert_eq!(copy.place, Place::default());
     saved_state.write_book(&copy).unwrap();
@@ -153,11 +153,11 @@ fn a_book_with_a_known_fingerprint_is_a_new_book_while_the_saved_path_exists() {
 }
 
 #[test]
-fn a_book_file_that_cannot_be_read_is_ignored() {
+fn book_file_that_cannot_be_read_is_ignored() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
     let path = Path::new("/books/harbour.epub");
-    write_a_book_with_a_place(&folder, path, "00aa");
+    write_book_with_place(&folder, path, "00aa");
     fs::write(folder.join("books/00aa.toml"), "path = [not toml").unwrap();
     assert_eq!(saved_state.last_book(), None);
     let book = saved_state.book(path, &fingerprint("00aa"), TITLE);
@@ -168,7 +168,7 @@ fn a_book_file_that_cannot_be_read_is_ignored() {
 fn book_file_with_progress_above_100_fails_to_read() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
-    write_a_book_with_a_place(&folder, Path::new("/books/harbour.epub"), "00aa");
+    write_book_with_place(&folder, Path::new("/books/harbour.epub"), "00aa");
     let book_file = folder.join("books/00aa.toml");
     let written = fs::read_to_string(&book_file).unwrap();
     for (progress, is_read) in [(100, true), (101, false)] {
@@ -180,7 +180,7 @@ fn book_file_with_progress_above_100_fails_to_read() {
 }
 
 #[test]
-fn the_text_size_and_the_theme_are_the_defaults_until_they_are_written() {
+fn text_size_and_theme_are_defaults_until_they_are_written() {
     let folder = test_folder::empty();
     let mut saved_state = SavedState::in_folder(&folder);
     assert_eq!(saved_state.for_all_books(), ForAllBooks::default());
@@ -198,7 +198,7 @@ fn the_text_size_and_the_theme_are_the_defaults_until_they_are_written() {
 }
 
 #[test]
-fn a_file_for_all_books_that_cannot_be_read_gives_the_defaults() {
+fn file_for_all_books_that_cannot_be_read_gives_defaults() {
     let folder = test_folder::empty();
     fs::write(folder.join("all-books.toml"), "text_size = \"large\"").unwrap();
     assert_eq!(
@@ -208,7 +208,7 @@ fn a_file_for_all_books_that_cannot_be_read_gives_the_defaults() {
 }
 
 #[test]
-fn a_missing_entry_for_all_books_keeps_its_default() {
+fn missing_entry_for_all_books_keeps_its_default() {
     let folder = test_folder::empty();
     fs::write(folder.join("all-books.toml"), "theme = \"light\"").unwrap();
     assert_eq!(
@@ -221,17 +221,16 @@ fn a_missing_entry_for_all_books_keeps_its_default() {
 }
 
 #[test]
-fn the_marks_of_a_book_are_in_its_file_and_come_back() {
+fn marks_are_in_book_file_and_come_back() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
     let book_path = Path::new("/books/harbour.epub");
     let mut book = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), TITLE);
-    let place_of_the_mark = Place {
+    let mark_place = Place {
         chapter: SAVED_CHAPTER,
         distance_from_chapter_start: SAVED_DISTANCE_FROM_CHAPTER_START,
     };
-    book.marks
-        .insert(MarkLetter::of('h').unwrap(), place_of_the_mark);
+    book.marks.insert(MarkLetter::of('h').unwrap(), mark_place);
     book.marks
         .insert(MarkLetter::of('a').unwrap(), Place::default());
     saved_state.write_book(&book).unwrap();
@@ -260,7 +259,7 @@ fn the_marks_of_a_book_are_in_its_file_and_come_back() {
 }
 
 #[test]
-fn a_mark_in_the_file_that_is_no_letter_from_a_to_z_is_left_out() {
+fn mark_in_book_file_with_no_lowercase_letter_is_left_out() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
     let book_path = Path::new("/books/harbour.epub");
@@ -297,7 +296,7 @@ fn text_size_outside_its_limits_is_read_as_nearest_limit_and_counts_as_written()
             book: None,
             for_all_books,
         };
-        let wake_at = saved_state.after_event(time_of_the_test(), Cause::Key, &current);
+        let wake_at = saved_state.after_event(test_time(), Cause::Key, &current);
         assert_eq!(wake_at, None);
     }
 }
@@ -369,7 +368,7 @@ fn key_starts_wait_again_and_other_event_does_not() {
     let folder = test_folder::empty();
     let mut saved_state = SavedState::in_folder(&folder);
     let mut book = BookInHand::new(&saved_state, "00aa");
-    let start = time_of_the_test();
+    let start = test_time();
     book.move_to(10);
     let first_due = saved_state.after_event(start, Cause::Key, &book.current());
     assert_eq!(first_due, Some(start.monotonic + WAIT_AFTER_LAST_KEY));
@@ -393,7 +392,7 @@ fn key_starts_wait_again_and_other_event_does_not() {
 fn values_changed_back_to_written_ones_wait_for_no_write() {
     let mut saved_state = SavedState::in_folder(&test_folder::empty());
     let mut book = BookInHand::new(&saved_state, "00aa");
-    let now = time_of_the_test();
+    let now = test_time();
     book.move_to(10);
     saved_state.write_now(now, &book.current());
     book.move_to(20);
@@ -413,7 +412,7 @@ fn values_changed_back_to_written_ones_wait_for_no_write() {
 fn percent_is_counted_only_once_place_moved() {
     let mut saved_state = SavedState::in_folder(&test_folder::empty());
     let mut book = BookInHand::new(&saved_state, "00aa");
-    let now = time_of_the_test();
+    let now = test_time();
     saved_state.write_now(now, &book.current());
     book.marks.insert(MarkLetter::of('a').unwrap(), book.place);
     saved_state.write_now(now, &book.current());
@@ -428,7 +427,7 @@ fn percent_is_counted_only_once_place_moved() {
 #[test]
 fn percent_is_counted_once_for_written_book_whose_file_changed() {
     let mut saved_state = SavedState::in_folder(&test_folder::empty());
-    let now = time_of_the_test();
+    let now = test_time();
     saved_state.write_now(now, &BookInHand::new(&saved_state, "00aa").current());
     let changed = BookInHand::new(&saved_state, "99ff");
     saved_state.write_now(now, &changed.current());
@@ -439,11 +438,11 @@ fn percent_is_counted_once_for_written_book_whose_file_changed() {
 #[test]
 fn book_written_last_is_last_book_though_clock_went_back() {
     let folder = test_folder::empty();
-    write_a_book_with_a_place(&folder, Path::new("/books/island.epub"), "11bb");
+    write_book_with_place(&folder, Path::new("/books/island.epub"), "11bb");
     let mut saved_state = SavedState::in_folder(&folder);
     let before_other_book = Time {
         wall_clock: SystemTime::UNIX_EPOCH,
-        ..time_of_the_test()
+        ..test_time()
     };
     let book = BookInHand::new(&saved_state, "00aa");
     saved_state.write_now(before_other_book, &book.current());
@@ -458,15 +457,15 @@ fn mark_set_and_nothing_else_is_written_after_wait() {
         book.unwrap().marks.len()
     };
     session.press("ma");
-    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
+    session.wait(SHORTER_THAN_WAIT_BEFORE_WRITE);
     assert_eq!(saved_marks(&session), 0);
-    session.wait(REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    session.wait(REMAINING_WAIT_BEFORE_WRITE);
     assert_eq!(saved_marks(&session), 1);
     assert!(session.wake_at.is_none());
 }
 
 #[test]
-fn the_place_survives_a_restart() {
+fn place_survives_restart() {
     let mut session = TestSession::open();
     session.press("jj");
     let third_page = session.first_line();
@@ -475,7 +474,7 @@ fn the_place_survives_a_restart() {
 }
 
 #[test]
-fn the_place_in_a_later_chapter_survives_a_restart() {
+fn place_in_later_chapter_survives_restart() {
     let mut session = TestSession::open();
     session.turn_to_page_starting_with("The Crossing");
     session.press("j");
@@ -485,35 +484,35 @@ fn the_place_in_a_later_chapter_survives_a_restart() {
 }
 
 #[test]
-fn the_place_is_written_a_second_after_the_last_key() {
+fn place_is_written_one_second_after_last_key() {
     let mut session = TestSession::open();
     session.press("j");
-    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
+    session.wait(SHORTER_THAN_WAIT_BEFORE_WRITE);
     session.press("j");
     let third_page = session.first_line();
-    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE);
+    session.wait(SHORTER_THAN_WAIT_BEFORE_WRITE);
     assert_eq!(session.start_again().first_line(), "The Harbour");
-    session.wait(REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    session.wait(REMAINING_WAIT_BEFORE_WRITE);
     assert_eq!(session.start_again().first_line(), third_page);
 }
 
 #[test]
-fn a_session_asks_for_no_wake_when_nothing_is_unsaved() {
+fn session_asks_for_no_wake_when_nothing_is_unsaved() {
     let mut session = TestSession::open();
     assert!(session.wake_at.is_none());
     session.press("j");
     assert!(session.wake_at.is_some());
-    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    session.wait(SHORTER_THAN_WAIT_BEFORE_WRITE + REMAINING_WAIT_BEFORE_WRITE);
     assert!(session.wake_at.is_none());
 }
 
 #[test]
-fn ctrl_r_switches_the_theme_for_all_books() {
+fn ctrl_r_switches_theme_for_all_books() {
     let mut session = TestSession::open();
     assert_eq!(session.view().theme, Theme::Dark);
     session.press_control('r');
     assert_eq!(session.view().theme, Theme::Light);
-    session.wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE);
+    session.wait(SHORTER_THAN_WAIT_BEFORE_WRITE + REMAINING_WAIT_BEFORE_WRITE);
     let other_book = session.open_another_book(&test_book::zipped("page-structure"));
     assert_eq!(other_book.view().theme, Theme::Light);
     session.press_control('r');
@@ -535,7 +534,7 @@ fn marks_are_saved_for_each_book() {
 }
 
 #[test]
-fn a_deleted_mark_is_gone_after_a_restart() {
+fn deleted_mark_is_gone_after_restart() {
     let mut session = TestSession::open();
     session.press("mamb");
     session.run("delmarks a");
@@ -544,11 +543,11 @@ fn a_deleted_mark_is_gone_after_a_restart() {
 }
 
 #[test]
-fn a_wake_that_writes_the_saved_state_changes_nothing_to_draw() {
+fn wake_that_writes_saved_state_changes_nothing_to_draw() {
     let mut session = TestSession::open();
     session.press("j");
     let response = session
-        .wait(SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE + REST_OF_THE_WAIT_BEFORE_A_WRITE)
+        .wait(SHORTER_THAN_WAIT_BEFORE_WRITE + REMAINING_WAIT_BEFORE_WRITE)
         .expect("the saved state is not due");
     assert_eq!(response.view_change, view::Change::Unchanged);
 }
