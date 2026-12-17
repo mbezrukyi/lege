@@ -8,10 +8,8 @@ use layout::Page;
 
 use crate::book_strip::PiecesOfTheBook;
 use crate::chapter_lengths::ChapterLengths;
-use crate::file_picker::FilePicker;
 use crate::jump_list::JumpList;
 use crate::mark::Marks;
-use crate::recent_books::RecentBooks;
 use crate::saved_state::{CurrentBook, SavedBook, SavedState};
 use crate::search::{MarkedMatches, Search};
 use crate::visual_mode::VisualMode;
@@ -183,6 +181,21 @@ impl OpenBook {
         self.place = shown.start();
     }
 
+    pub(crate) fn end_of_the_shown_page(&self) -> Place {
+        let Some(shown) = self.shown.as_ref().filter(|shown| {
+            shown.chapter == self.place.chapter
+                && shown
+                    .characters
+                    .contains(&self.place.characters_from_chapter_start)
+        }) else {
+            return self.place;
+        };
+        Place {
+            chapter: shown.chapter,
+            characters_from_chapter_start: shown.characters.end,
+        }
+    }
+
     pub(crate) fn to_save(&self) -> Option<CurrentBook<'_>> {
         self.shown.as_ref()?;
         Some(CurrentBook {
@@ -201,7 +214,7 @@ impl Session {
     pub(crate) fn start_with(&mut self, path: &Path) {
         match OpenBook::open(path, &self.saved_state, None, &self.work_of_laid_out_books) {
             Opening::Book(open_book) => self.open_book = Some(*open_book),
-            Opening::Folder(folder) => self.open_file_picker_in(&folder),
+            Opening::Folder(folder) => self.boxes.open_file_picker(&folder),
             Opening::Failure(reason) => self.command_box.show_error(reason, None),
         }
     }
@@ -232,11 +245,11 @@ impl Session {
     }
 
     fn start_on_recent_books(&mut self) {
-        self.recent_books = Some(RecentBooks::of(
+        self.boxes.open_recent_books(
             self.saved_state.books_most_recent_first(),
             ROW_OF_THE_BOOK_AFTER_THE_LAST_BOOK,
-            self.rows_that_fit_in_a_box(),
-        ));
+            None,
+        );
     }
 
     pub(crate) fn leave_empty_book(&mut self, reason: &'static str) {
@@ -273,14 +286,10 @@ impl Session {
         };
         match self.open(&path, None) {
             Opening::Book(new_book) => self.show_in_place_of_open_book(*new_book)?,
-            Opening::Folder(folder) => self.open_file_picker_in(&folder),
+            Opening::Folder(folder) => self.boxes.open_file_picker(&folder),
             Opening::Failure(reason) => return Err(reason),
         }
         Ok(RequestsToTheWindow::default())
-    }
-
-    fn open_file_picker_in(&mut self, folder: &Path) {
-        self.file_picker = Some(FilePicker::in_folder(folder, self.rows_that_fit_in_a_box()));
     }
 
     fn open(&mut self, path: &Path, moved_book_whose_place_it_takes: Option<SavedBook>) -> Opening {
@@ -303,13 +312,9 @@ impl Session {
         };
         self.open_book = Some(new_book);
         self.is_last_book_awaiting_page = false;
-        self.recent_books = None;
-        self.file_picker = None;
-        self.contents_box = None;
-        self.keys_box = None;
+        self.boxes.close_all();
         self.link_labels = None;
         self.visual_mode = None;
-        self.is_position_box_shown = false;
         if let Some(first_page) = first_page {
             self.show(first_page, AskedPage::OfThePlace);
         }

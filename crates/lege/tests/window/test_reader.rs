@@ -13,8 +13,8 @@ use gpui::{
 use image::RgbaImage;
 use lege::ReaderWindow;
 use session::{
-    BookStrip, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, ShownBox, Start, StateMark,
-    Theme, ThreadCount, Time, command_box,
+    BookStrip, Folders, KeysBoxRow, KindOfFile, Narrowing, Session, Start, StateMark, Theme,
+    ThreadCount, Time, boxes, command_box,
 };
 
 use crate::{test_book, test_folder};
@@ -365,7 +365,7 @@ impl TestReader {
                     None => {}
                 }
                 match view.shown_box {
-                    Some(ShownBox::TableOfContents(table_of_contents)) => {
+                    Some(boxes::View::TableOfContents(table_of_contents)) => {
                         words.push_str("table of contents\n");
                         words.push_str(&words_of_the_book_strip(&table_of_contents.book_strip));
                         for row in &table_of_contents.shown_rows {
@@ -377,14 +377,14 @@ impl TestReader {
                             ));
                         }
                     }
-                    Some(ShownBox::Position(position_box)) => {
+                    Some(boxes::View::Position(position_box)) => {
                         words.push_str(&format!(
                             "position box: {}, {}%\n",
                             position_box.chapter_name, position_box.percent
                         ));
                         words.push_str(&words_of_the_book_strip(&position_box.book_strip));
                     }
-                    Some(ShownBox::RecentBooks(recent_books)) => {
+                    Some(boxes::View::RecentBooks(recent_books)) => {
                         words.push_str("recent books\n");
                         words.push_str(&words_of_the_narrowing(recent_books.narrowing));
                         for row in &recent_books.shown_rows {
@@ -401,7 +401,7 @@ impl TestReader {
                             ));
                         }
                     }
-                    Some(ShownBox::FilePicker(file_picker)) => {
+                    Some(boxes::View::FilePicker(file_picker)) => {
                         words.push_str(&format!("file picker in {}\n", file_picker.folder));
                         words.push_str(&words_of_the_narrowing(file_picker.narrowing));
                         for row in &file_picker.shown_rows {
@@ -416,7 +416,7 @@ impl TestReader {
                             ));
                         }
                     }
-                    Some(ShownBox::Keys(keys_box)) => {
+                    Some(boxes::View::Keys(keys_box)) => {
                         words.push_str("keys box\n");
                         words.push_str(&words_of_the_narrowing(keys_box.narrowing));
                         for row in &keys_box.shown_rows {

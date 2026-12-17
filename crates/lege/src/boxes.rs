@@ -1,8 +1,8 @@
 use gpui::{Div, Hsla, ParentElement, SharedString, Styled, div, px, rems};
 use session::{
     BookStrip, ContentsRow, FilePickerBox, FileRow, KeysBox, KeysBoxRow, KeysOfABinding,
-    KindOfFile, Narrowing, PositionBox, RecentBookRow, RecentBooksBox, ShownBox, StateMark,
-    TableOfContents,
+    KindOfFile, Narrowing, PositionBox, RecentBookRow, RecentBooksBox, StateMark, TableOfContents,
+    boxes,
 };
 
 use crate::icons::{ColoursOfAnIcon, Icon, drawn};
@@ -34,7 +34,7 @@ const TEXT_SIZE_OF_A_KEY_IN_INTERFACE_TEXT_SIZES: f32 = 12.0 / 14.0;
 const WORD_FOR_THE_LETTER_OF_A_MARK: &str = "letter";
 
 pub(crate) fn box_over_the_dimmed_page(
-    shown_box: ShownBox,
+    shown_box: boxes::View,
     colours: &Colours,
     window_width: gpui::Pixels,
 ) -> Div {
@@ -43,15 +43,15 @@ pub(crate) fn box_over_the_dimmed_page(
         .max(0.0);
     let width_inside = (width - 2.0 * (BORDER_OF_A_BOX + PADDING_AT_THE_SIDES_OF_A_BOX)).max(0.0);
     let parts = match shown_box {
-        ShownBox::TableOfContents(table_of_contents) => {
+        boxes::View::TableOfContents(table_of_contents) => {
             parts_of_the_table_of_contents(table_of_contents, colours, width_inside)
         }
-        ShownBox::Position(position_box) => {
+        boxes::View::Position(position_box) => {
             parts_of_the_position_box(position_box, colours, width_inside)
         }
-        ShownBox::RecentBooks(recent_books) => parts_of_recent_books(&recent_books, colours),
-        ShownBox::FilePicker(file_picker) => parts_of_the_file_picker(&file_picker, colours),
-        ShownBox::Keys(keys_box) => parts_of_the_keys_box(&keys_box, colours),
+        boxes::View::RecentBooks(recent_books) => parts_of_recent_books(&recent_books, colours),
+        boxes::View::FilePicker(file_picker) => parts_of_the_file_picker(&file_picker, colours),
+        boxes::View::Keys(keys_box) => parts_of_the_keys_box(&keys_box, colours),
     };
     div()
         .absolute()

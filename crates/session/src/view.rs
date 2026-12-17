@@ -8,10 +8,11 @@ use laid_out_book::{Match, SharedPage};
 use crate::config::Settings;
 use crate::link_labels::LinkLabel;
 use crate::open_book::OpenBook;
+use crate::position_box::MarksOnTheStrip;
 use crate::search::MarkedMatches;
-use crate::shown_box::{MarksOnTheStrip, ShownBox};
 use crate::{
-    HINTS_OF_THE_EMPTY_WINDOW, KeyHint, Session, TITLE_OF_THE_EMPTY_WINDOW, Theme, command_box,
+    HINTS_OF_THE_EMPTY_WINDOW, KeyHint, Session, TITLE_OF_THE_EMPTY_WINDOW, Theme, boxes,
+    command_box,
 };
 
 #[derive(Clone, PartialEq)]
@@ -28,7 +29,7 @@ pub struct View {
     pub settings: Settings,
     pub hints_of_the_empty_window: Option<&'static [KeyHint]>,
     pub command_box: Option<command_box::View>,
-    pub shown_box: Option<ShownBox>,
+    pub shown_box: Option<boxes::View>,
     pub pending_key_and_count: Option<String>,
 }
 
@@ -65,6 +66,11 @@ impl Session {
             .open_book
             .as_ref()
             .map_or(MarkedMatches::default(), OpenBook::marked_matches);
+        let marks = if self.pending_keys.is_awaiting_mark_to_jump_to() {
+            MarksOnTheStrip::Shown
+        } else {
+            MarksOnTheStrip::Hidden
+        };
         View {
             title: self
                 .open_book
@@ -102,39 +108,8 @@ impl Session {
                 .is_none()
                 .then_some(&HINTS_OF_THE_EMPTY_WINDOW),
             command_box: self.command_box.view(),
-            shown_box: self.shown_box(),
+            shown_box: self.boxes.view(self.open_book.as_ref(), marks),
             pending_key_and_count: Some(self.pending_keys.text()).filter(|text| !text.is_empty()),
         }
-    }
-
-    fn shown_box(&self) -> Option<ShownBox> {
-        if let Some(keys_box) = &self.keys_box {
-            return Some(ShownBox::Keys(
-                keys_box.shown(self.rows_that_fit_in_a_box()),
-            ));
-        }
-        if let Some(file_picker) = &self.file_picker {
-            return Some(ShownBox::FilePicker(
-                file_picker.shown(self.rows_that_fit_in_a_box()),
-            ));
-        }
-        if let Some(recent_books) = &self.recent_books {
-            return Some(ShownBox::RecentBooks(
-                recent_books.shown(self.rows_that_fit_in_a_box()),
-            ));
-        }
-        let open_book = self.open_book.as_ref()?;
-        if let Some(list_box) = &self.contents_box {
-            return Some(ShownBox::TableOfContents(
-                open_book.table_of_contents(list_box, self.rows_that_fit_in_a_box()),
-            ));
-        }
-        if self.pending_keys.is_awaiting_mark_to_jump_to() {
-            return Some(ShownBox::Position(
-                open_book.position_box(MarksOnTheStrip::Shown),
-            ));
-        }
-        self.is_position_box_shown
-            .then(|| ShownBox::Position(open_book.position_box(MarksOnTheStrip::Hidden)))
     }
 }

@@ -4,7 +4,7 @@ use std::time::Duration;
 use super::WORDS_FOR_AN_EMPTY_BOOK;
 use crate::saved_state::{Current, CurrentBook, SavedBook, SavedState};
 use crate::test_session::{TestSession, WINDOW, test_book, test_folder, time_of_the_test};
-use crate::{Event, Key, ShownBox, Start, View, command_box};
+use crate::{Event, Key, Start, View, boxes, command_box};
 
 const LONG_ENOUGH_TO_TELL_TWO_READINGS_APART: Duration = Duration::from_secs(5);
 const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
@@ -227,7 +227,7 @@ fn a_last_book_that_was_deleted_starts_on_recent_books_with_no_error() {
     let started_again = TestSession::start(Start::LastBook, &session.data_folder);
     assert!(matches!(
         started_again.view().shown_box,
-        Some(ShownBox::RecentBooks(_))
+        Some(boxes::View::RecentBooks(_))
     ));
     assert_eq!(started_again.command_box(), "closed");
     assert_eq!(
@@ -245,7 +245,7 @@ fn escape_on_recent_books_at_start_shows_empty_window() {
     session.press("b");
     assert!(matches!(
         session.view().shown_box,
-        Some(ShownBox::RecentBooks(_))
+        Some(boxes::View::RecentBooks(_))
     ));
 }
 
@@ -335,7 +335,7 @@ fn a_last_book_that_became_empty_starts_on_recent_books_and_keeps_its_row() {
     assert_eq!(started_again.command_box(), ERROR_OF_AN_EMPTY_BOOK);
     assert!(matches!(
         started_again.view().shown_box,
-        Some(ShownBox::RecentBooks(_))
+        Some(boxes::View::RecentBooks(_))
     ));
     started_again.press("q");
     let saved_book = SavedState::in_folder(&session.data_folder)
@@ -392,7 +392,7 @@ fn empty_book_chosen_in_file_picker_changes_only_command_box() {
     let view_before = session.view();
     assert!(matches!(
         view_before.shown_box,
-        Some(ShownBox::FilePicker(_))
+        Some(boxes::View::FilePicker(_))
     ));
     session.press_key(Key::Enter);
     assert!(session.view() == view_with_error(view_before, None));
@@ -436,7 +436,7 @@ fn moved_book_pointed_to_empty_book_keeps_both_saved_books() {
     session.press_key(Key::Enter);
     assert!(matches!(
         session.view().shown_box,
-        Some(ShownBox::FilePicker(_))
+        Some(boxes::View::FilePicker(_))
     ));
     session.press_key(Key::Enter);
     assert_eq!(session.command_box(), ERROR_OF_AN_EMPTY_BOOK);

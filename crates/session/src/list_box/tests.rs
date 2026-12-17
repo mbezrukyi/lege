@@ -1,6 +1,4 @@
-use super::{BoxAction, KindOfBox, ListBox, Motion, RowCounts, bindings_of};
-use crate::Key;
-use crate::pending_keys::{PendingKeys, Pressed};
+use super::{ListBox, Motion, RowCounts};
 
 const ROWS: RowCounts = RowCounts {
     in_the_list: 20,
@@ -82,51 +80,4 @@ fn a_smaller_box_keeps_the_selection_shown() {
     };
     list_box.keep_the_selection_shown(smaller);
     assert_eq!(list_box.shown_rows(smaller), 3..6);
-}
-
-fn action_of(characters: &str, kind: KindOfBox) -> Option<BoxAction> {
-    let mut pending_keys = PendingKeys::default();
-    let pressed = characters
-        .chars()
-        .map(|character| pending_keys.press(Key::Character(character), bindings_of(kind)))
-        .last()?;
-    match pressed {
-        Pressed::Action { action, .. } => Some(action),
-        Pressed::MoreKeysToCome | Pressed::Nothing => None,
-    }
-}
-
-#[test]
-fn g_waits_for_a_second_g_in_a_box() {
-    assert_eq!(action_of("g", KindOfBox::TableOfContents), None);
-    assert_eq!(
-        action_of("gg", KindOfBox::TableOfContents),
-        Some(BoxAction::Move(Motion::ToTheFirstRow))
-    );
-}
-
-#[test]
-fn a_key_of_normal_mode_does_nothing_in_a_box() {
-    for key in ["?", "t", ":"] {
-        assert_eq!(action_of(key, KindOfBox::TableOfContents), None, "{key}");
-    }
-}
-
-#[test]
-fn each_box_has_its_own_keys_beside_the_keys_of_every_box() {
-    assert_eq!(action_of("/", KindOfBox::TableOfContents), None);
-    assert_eq!(
-        action_of("/", KindOfBox::RecentBooks),
-        Some(BoxAction::Narrow)
-    );
-    assert_eq!(
-        action_of("dd", KindOfBox::RecentBooks),
-        Some(BoxAction::RemoveTheSelectedRow)
-    );
-    assert_eq!(action_of("dd", KindOfBox::FilePicker), None);
-    assert_eq!(
-        action_of("h", KindOfBox::FilePicker),
-        Some(BoxAction::GoUpAFolder)
-    );
-    assert_eq!(action_of("h", KindOfBox::RecentBooks), None);
 }

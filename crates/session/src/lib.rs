@@ -1,8 +1,11 @@
 mod book_strip;
+mod box_mode;
+pub mod boxes;
 mod chapter_lengths;
 mod command;
 pub mod command_box;
 mod config;
+mod contents_box;
 mod file_picker;
 mod jump_list;
 mod keys_box;
@@ -13,10 +16,10 @@ mod mouse;
 mod narrowed_rows;
 mod open_book;
 mod pending_keys;
+mod position_box;
 mod recent_books;
 mod saved_state;
 mod search;
-mod shown_box;
 mod shown_text;
 mod view;
 mod visual_mode;
@@ -35,48 +38,39 @@ pub use laid_out_book::{
 use layout::{PageSettings, Pixels};
 
 pub use book_strip::{BookStrip, MarkOnTheStrip, Piece, PieceIndex};
+use boxes::Boxes;
 use chapter_lengths::Percent;
-use command::{BINDINGS_OF_NORMAL_MODE, Command, listed_bindings_of_normal_mode};
+use command::{BINDINGS_OF_NORMAL_MODE, Command};
 use command_box::{CommandBox, Sign};
 pub use config::{
     Colour, ColoursOfATheme, FontFamiliesOfTheSystem, FontFamily, Settings, default_config_file,
 };
 use config::{Config, Mistake};
-use file_picker::{FilePicker, folder_to_start_in};
+pub use contents_box::{ContentsRow, TableOfContents};
 pub use file_picker::{FilePickerBox, FileRow, KindOfFile};
 use jump_list::{JumpList, StepCount};
-use keys_box::ListedKeys;
 pub use keys_box::{KeysBox, KeysBoxRow, KeysOfABinding};
 pub use link_labels::LinkLabel;
 use link_labels::{AfterALetter, LinkLabels};
-use list_box::{BoxAction, KindOfBox, ListBox, RowCounts};
 use mouse::Mouse;
 pub use mouse::PressCount;
-use narrowed_rows::NarrowedRows;
 pub use narrowed_rows::Narrowing;
 use open_book::OpenBook;
 use pending_keys::{PendingKeys, Pressed};
-use recent_books::RecentBooks;
+pub use position_box::PositionBox;
 pub use recent_books::{RecentBookRow, RecentBooksBox, StateMark};
 use saved_state::{Cause, Current, ForAllBooks, SavedState};
 use serde::{Deserialize, Serialize};
-use shown_box::entry_holding;
-pub use shown_box::{ContentsRow, PositionBox, ShownBox, TableOfContents};
 pub use view::{Pictures, View, ViewChange};
-use visual_mode::{VisualMode, listed_bindings_of_visual_mode};
+use visual_mode::VisualMode;
 
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
 const LARGEST_TEXT_SIZE: Pixels = Pixels(40.0);
 const TEXT_SIZE_STEP: Pixels = Pixels(2.0);
 const TITLE_OF_THE_EMPTY_WINDOW: &str = "lege";
-const WORDS_FOR_NO_RECENT_BOOKS: &str = "there are no recent books";
-const WORDS_FOR_REMOVING_THE_OPEN_BOOK: &str = "the open book stays in recent books";
 const WORDS_FOR_A_MARK_THAT_IS_NOT_SET: &str = "mark not set";
-const WORDS_FOR_A_BOOK_WITH_NO_TABLE_OF_CONTENTS: &str = "this book has no table of contents";
 const WORDS_FOR_A_LINK_WITH_NO_TARGET: &str = "the link's target is not in the book";
-const SHARE_OF_THE_WINDOW_HEIGHT_FOR_THE_ROWS_OF_A_BOX: f32 = 0.6;
-const HEIGHT_OF_A_ROW_OF_A_BOX: Pixels = Pixels(28.0);
 const HINTS_OF_THE_EMPTY_WINDOW: [KeyHint; 4] = [
     KeyHint {
         key: "o",
@@ -211,15 +205,11 @@ pub struct Session {
     now: Time,
     open_book: Option<OpenBook>,
     is_last_book_awaiting_page: bool,
-    recent_books: Option<RecentBooks>,
-    file_picker: Option<FilePicker>,
+    boxes: Boxes,
     command_box: CommandBox,
-    contents_box: Option<ListBox>,
-    keys_box: Option<ListedKeys>,
     link_labels: Option<LinkLabels>,
     visual_mode: Option<VisualMode>,
     mouse: Mouse,
-    is_position_box_shown: bool,
     pending_keys: PendingKeys,
     window_size: Option<WindowSize>,
     work_of_laid_out_books: WorkOfLaidOutBooks,
@@ -244,15 +234,11 @@ impl Session {
             now,
             open_book: None,
             is_last_book_awaiting_page: false,
-            recent_books: None,
-            file_picker: None,
+            boxes: Boxes::default(),
             command_box: CommandBox::default(),
-            contents_box: None,
-            keys_box: None,
             link_labels: None,
             visual_mode: None,
             mouse: Mouse::default(),
-            is_position_box_shown: false,
             pending_keys: PendingKeys::default(),
             window_size: None,
             work_of_laid_out_books,
@@ -309,11 +295,11 @@ impl Session {
         let is_key = matches!(event, Event::Key(_));
         if is_key {
             self.command_box.clear();
-            self.is_position_box_shown = false;
+            self.boxes.hide_position_box();
         }
         let mut response = match event {
             Event::Key(key) if self.command_box.is_taking_text() => self.press_in_command_mode(key),
-            Event::Key(key) if self.kind_of_the_open_box().is_some() => self.press_in_box_mode(key),
+            Event::Key(key) if self.boxes.is_taking_keys() => self.press_in_box_mode(key),
             Event::Key(key) if self.link_labels.is_some() => self.press_in_link_mode(key),
             Event::Key(key) if self.visual_mode.is_some() => self.press_in_visual_mode(key),
             Event::Key(key) => self.press_in_normal_mode(key),
@@ -348,281 +334,8 @@ impl Session {
         response
     }
 
-    fn rows_that_fit_in_a_box(&self) -> usize {
-        let height_for_the_rows = self.window_size.map_or(0.0, |window_size| {
-            window_size.height.0 * SHARE_OF_THE_WINDOW_HEIGHT_FOR_THE_ROWS_OF_A_BOX
-        });
-        ((height_for_the_rows / HEIGHT_OF_A_ROW_OF_A_BOX.0) as usize).max(1)
-    }
-
-    fn rows_of_the_contents_box(&self) -> RowCounts {
-        RowCounts {
-            in_the_list: self
-                .open_book
-                .as_ref()
-                .map_or(0, |open_book| open_book.contents.len()),
-            that_fit_in_the_box: self.rows_that_fit_in_a_box(),
-        }
-    }
-
-    fn open_the_contents_box(&mut self) {
-        let Some(open_book) = &self.open_book else {
-            return;
-        };
-        if open_book.contents.is_empty() {
-            self.command_box
-                .show_message(WORDS_FOR_A_BOOK_WITH_NO_TABLE_OF_CONTENTS);
-            return;
-        }
-        let entry_of_the_place =
-            entry_holding(&open_book.contents, open_book.place.chapter).unwrap_or(0);
-        self.contents_box = Some(ListBox::open_on(
-            entry_of_the_place,
-            self.rows_of_the_contents_box(),
-        ));
-    }
-
-    fn open_the_keys_box(&mut self) {
-        let rows_that_fit = self.rows_that_fit_in_a_box();
-        self.keys_box = Some(if self.visual_mode.is_some() {
-            ListedKeys::of(listed_bindings_of_visual_mode(), rows_that_fit)
-        } else {
-            ListedKeys::of(listed_bindings_of_normal_mode(), rows_that_fit)
-        });
-    }
-
-    fn kind_of_the_open_box(&self) -> Option<KindOfBox> {
-        if self.keys_box.is_some() {
-            Some(KindOfBox::Keys)
-        } else if self.file_picker.is_some() {
-            Some(KindOfBox::FilePicker)
-        } else if self.recent_books.is_some() {
-            Some(KindOfBox::RecentBooks)
-        } else if self.contents_box.is_some() {
-            Some(KindOfBox::TableOfContents)
-        } else {
-            None
-        }
-    }
-
     fn is_the_page_under_a_box(&self) -> bool {
-        self.command_box.is_taking_text() || self.kind_of_the_open_box().is_some()
-    }
-
-    fn narrowed_rows_of_the_open_box(&mut self) -> Option<&mut NarrowedRows> {
-        match (
-            &mut self.keys_box,
-            &mut self.file_picker,
-            &mut self.recent_books,
-        ) {
-            (Some(keys_box), _, _) => Some(&mut keys_box.narrowed),
-            (None, Some(file_picker), _) => Some(&mut file_picker.rows),
-            (None, None, Some(recent_books)) => Some(&mut recent_books.rows),
-            (None, None, None) => None,
-        }
-    }
-
-    fn close_the_open_box(&mut self, kind: KindOfBox) {
-        match kind {
-            KindOfBox::FilePicker => self.file_picker = None,
-            KindOfBox::RecentBooks => self.recent_books = None,
-            KindOfBox::TableOfContents => self.contents_box = None,
-            KindOfBox::Keys => self.keys_box = None,
-        }
-    }
-
-    fn press_in_box_mode(&mut self, key: Key) -> RequestsToTheWindow {
-        let Some(kind) = self.kind_of_the_open_box() else {
-            return RequestsToTheWindow::default();
-        };
-        let rows_that_fit = self.rows_that_fit_in_a_box();
-        if let Some(rows) = self
-            .narrowed_rows_of_the_open_box()
-            .filter(|rows| rows.is_narrowing_being_typed())
-        {
-            rows.press_while_narrowing(key, rows_that_fit);
-            if let Some(keys_box) = &mut self.keys_box {
-                keys_box.show_from_the_top();
-            }
-            return RequestsToTheWindow::default();
-        }
-        if key == Key::Escape {
-            self.close_the_open_box(kind);
-            self.pending_keys.drop();
-            return RequestsToTheWindow::default();
-        }
-        let Pressed::Action {
-            action,
-            count,
-            typed,
-        } = self.pending_keys.press(key, list_box::bindings_of(kind))
-        else {
-            return RequestsToTheWindow::default();
-        };
-        let done = match kind {
-            KindOfBox::TableOfContents => Ok(self.act_in_the_contents_box(action, count)),
-            KindOfBox::RecentBooks => self.act_in_recent_books(action, count),
-            KindOfBox::FilePicker => self.act_in_the_file_picker(action, count),
-            KindOfBox::Keys => {
-                self.act_in_the_keys_box(action, count);
-                Ok(RequestsToTheWindow::default())
-            }
-        };
-        self.requests_or_shown_mistake(done, typed)
-    }
-
-    fn open_recent_books(&mut self) {
-        self.write_saved_state();
-        let books = self.saved_state.books_most_recent_first();
-        if books.is_empty() {
-            self.command_box.show_message(WORDS_FOR_NO_RECENT_BOOKS);
-            return;
-        }
-        self.recent_books = Some(RecentBooks::of(books, 0, self.rows_that_fit_in_a_box()));
-    }
-
-    fn open_the_file_picker(&mut self) {
-        let path_of_the_open_book = self
-            .open_book
-            .as_ref()
-            .map(|open_book| open_book.saved_book.path.as_path());
-        self.file_picker = Some(FilePicker::in_folder(
-            &folder_to_start_in(path_of_the_open_book),
-            self.rows_that_fit_in_a_box(),
-        ));
-    }
-
-    fn act_in_the_keys_box(&mut self, action: BoxAction, count: Option<usize>) {
-        let rows_that_fit = self.rows_that_fit_in_a_box();
-        let Some(keys_box) = &mut self.keys_box else {
-            return;
-        };
-        match action {
-            BoxAction::Move(motion) => keys_box.scroll_by(motion, count, rows_that_fit),
-            BoxAction::Narrow => {
-                keys_box.narrowed.start_narrowing(rows_that_fit);
-                keys_box.show_from_the_top();
-            }
-            BoxAction::ChooseTheSelectedRow
-            | BoxAction::RemoveTheSelectedRow
-            | BoxAction::GoUpAFolder => {}
-        }
-    }
-
-    fn act_in_recent_books(
-        &mut self,
-        action: BoxAction,
-        count: Option<usize>,
-    ) -> Result<RequestsToTheWindow, &'static str> {
-        let rows_that_fit = self.rows_that_fit_in_a_box();
-        let Some(recent_books) = &mut self.recent_books else {
-            return Ok(RequestsToTheWindow::default());
-        };
-        match action {
-            BoxAction::Move(motion) => recent_books.rows.move_by(motion, count, rows_that_fit),
-            BoxAction::Narrow => recent_books.rows.start_narrowing(rows_that_fit),
-            BoxAction::GoUpAFolder => {}
-            BoxAction::RemoveTheSelectedRow => {
-                let Some(selected) = recent_books.selected() else {
-                    return Ok(RequestsToTheWindow::default());
-                };
-                let is_the_open_book = self
-                    .open_book
-                    .as_ref()
-                    .is_some_and(|open_book| open_book.saved_book.path == selected.path);
-                if is_the_open_book {
-                    return Err(WORDS_FOR_REMOVING_THE_OPEN_BOOK);
-                }
-                if let Err(error) = self.saved_state.remove_book(selected) {
-                    eprintln!("lege: a book was not removed from the saved state: {error}");
-                }
-                recent_books.remove_the_selected(rows_that_fit);
-                if recent_books.is_empty() {
-                    self.recent_books = None;
-                }
-            }
-            BoxAction::ChooseTheSelectedRow => {
-                let Some(selected) = recent_books.selected().cloned() else {
-                    return Ok(RequestsToTheWindow::default());
-                };
-                let is_the_open_book = self
-                    .open_book
-                    .as_ref()
-                    .is_some_and(|open_book| open_book.saved_book.path == selected.path);
-                if is_the_open_book {
-                    self.recent_books = None;
-                } else if selected.is_moved() {
-                    self.file_picker =
-                        Some(FilePicker::for_the_moved_book(selected, rows_that_fit));
-                } else {
-                    return self.open_from_a_box(&selected.path, None);
-                }
-            }
-        }
-        Ok(RequestsToTheWindow::default())
-    }
-
-    fn act_in_the_file_picker(
-        &mut self,
-        action: BoxAction,
-        count: Option<usize>,
-    ) -> Result<RequestsToTheWindow, &'static str> {
-        let rows_that_fit = self.rows_that_fit_in_a_box();
-        let Some(file_picker) = &mut self.file_picker else {
-            return Ok(RequestsToTheWindow::default());
-        };
-        match action {
-            BoxAction::Move(motion) => file_picker.rows.move_by(motion, count, rows_that_fit),
-            BoxAction::Narrow => file_picker.rows.start_narrowing(rows_that_fit),
-            BoxAction::GoUpAFolder => file_picker.go_up_a_folder(rows_that_fit),
-            BoxAction::RemoveTheSelectedRow => {}
-            BoxAction::ChooseTheSelectedRow => {
-                let Some(chosen) = file_picker.selected() else {
-                    return Ok(RequestsToTheWindow::default());
-                };
-                match chosen.kind {
-                    KindOfFile::Folder => file_picker.go_into(&chosen.path, rows_that_fit),
-                    KindOfFile::Book => {
-                        let moved_book = file_picker.moved_book_to_point_to.clone();
-                        return self.open_from_a_box(&chosen.path, moved_book);
-                    }
-                }
-            }
-        }
-        Ok(RequestsToTheWindow::default())
-    }
-
-    fn act_in_the_contents_box(
-        &mut self,
-        action: BoxAction,
-        count: Option<usize>,
-    ) -> RequestsToTheWindow {
-        let rows = self.rows_of_the_contents_box();
-        let Some(list_box) = &mut self.contents_box else {
-            return RequestsToTheWindow::default();
-        };
-        match action {
-            BoxAction::Move(motion) => {
-                list_box.move_by(motion, count, rows);
-                RequestsToTheWindow::default()
-            }
-            BoxAction::ChooseTheSelectedRow => {
-                let selected = list_box.selected();
-                self.contents_box = None;
-                let chapter = self
-                    .open_book
-                    .as_ref()
-                    .and_then(|open_book| open_book.contents.get(selected))
-                    .map(|entry| entry.chapter);
-                match chapter {
-                    Some(chapter) => self.jump_to_the_start_of(chapter),
-                    None => RequestsToTheWindow::default(),
-                }
-            }
-            BoxAction::RemoveTheSelectedRow | BoxAction::GoUpAFolder | BoxAction::Narrow => {
-                RequestsToTheWindow::default()
-            }
-        }
+        self.command_box.is_taking_text() || self.boxes.is_taking_keys()
     }
 
     fn press_in_link_mode(&mut self, key: Key) -> RequestsToTheWindow {
@@ -793,7 +506,7 @@ impl Session {
                 RequestsToTheWindow::default()
             }
             Command::OpenContents => {
-                self.open_the_contents_box();
+                self.open_contents_box();
                 RequestsToTheWindow::default()
             }
             Command::OpenRecentBooks => {
@@ -801,11 +514,11 @@ impl Session {
                 RequestsToTheWindow::default()
             }
             Command::OpenFilePicker => {
-                self.open_the_file_picker();
+                self.open_file_picker();
                 RequestsToTheWindow::default()
             }
             Command::OpenKeysBox => {
-                self.open_the_keys_box();
+                self.open_keys_box();
                 RequestsToTheWindow::default()
             }
             Command::Clear => {
@@ -822,7 +535,7 @@ impl Session {
                 RequestsToTheWindow::default()
             }
             Command::ShowPosition => {
-                self.is_position_box_shown = self.open_book.is_some();
+                self.boxes.show_position_box();
                 RequestsToTheWindow::default()
             }
             Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
@@ -1074,27 +787,8 @@ impl Session {
         if self.window_size == Some(window_size) {
             return RequestsToTheWindow::default();
         }
-        let is_first_size = self.window_size.is_none();
         self.window_size = Some(window_size);
-        let rows = self.rows_of_the_contents_box();
-        if let Some(list_box) = &mut self.contents_box {
-            list_box.keep_the_selection_shown(rows);
-        }
-        let narrowed_rows_of_each_box = [
-            self.recent_books
-                .as_mut()
-                .map(|recent_books| &mut recent_books.rows),
-            self.file_picker
-                .as_mut()
-                .map(|file_picker| &mut file_picker.rows),
-        ];
-        for narrowed_rows in narrowed_rows_of_each_box.into_iter().flatten() {
-            if is_first_size {
-                narrowed_rows.show_the_rows_around_the_selection(rows.that_fit_in_the_box);
-            } else {
-                narrowed_rows.keep_the_selection_shown(rows.that_fit_in_the_box);
-            }
-        }
+        self.boxes.resize(window_size.height);
         self.lay_out_again()
     }
 

@@ -530,7 +530,7 @@ impl Session {
                 RequestsToTheWindow::default()
             }
             ActionOfVisualMode::OpenKeysBox => {
-                self.open_the_keys_box();
+                self.open_keys_box();
                 RequestsToTheWindow::default()
             }
         }
