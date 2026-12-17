@@ -326,7 +326,7 @@ impl HeldChapters {
                 chapter: place.chapter,
                 index_in_the_chapter: page_holding(
                     &pages_of_the_chapter,
-                    place.characters_from_chapter_start,
+                    place.distance_from_chapter_start,
                 ),
                 pages_of_the_chapter,
             }));
@@ -379,7 +379,7 @@ impl HeldChapters {
         }
         Ok(Place {
             chapter: page.chapter,
-            characters_from_chapter_start: page.start(),
+            distance_from_chapter_start: page.start(),
         })
     }
 
@@ -404,7 +404,7 @@ impl HeldChapters {
         Ok(
             first_page_of_the_chapter_reached.map_or(place, |page| Place {
                 chapter: page.chapter,
-                characters_from_chapter_start: page.start(),
+                distance_from_chapter_start: page.start(),
             }),
         )
     }

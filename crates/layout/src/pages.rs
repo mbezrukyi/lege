@@ -177,10 +177,10 @@ pub fn rows_on_a_page(text_size: Pixels, settings: &PageSettings) -> usize {
     (((settings.window_height - margin * 2.0) / row_height).floor() as usize).max(1)
 }
 
-pub fn page_holding(pages: &[Page], characters_from_chapter_start: CharacterCount) -> usize {
+pub fn page_holding(pages: &[Page], distance_from_chapter_start: CharacterCount) -> usize {
     pages
         .iter()
-        .rposition(|page| page.start <= characters_from_chapter_start)
+        .rposition(|page| page.start <= distance_from_chapter_start)
         .unwrap_or(0)
 }
 

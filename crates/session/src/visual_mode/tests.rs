@@ -324,7 +324,7 @@ fn a_count_before_a_percent_sign_moves_the_cursor_to_that_percent_of_the_book() 
     assert_eq!(session.place(), in_normal_mode.place());
     assert_eq!(session.lines(), in_normal_mode.lines());
     let cursor = session.view().cursor.unwrap();
-    assert!(cursor.start >= session.place().characters_from_chapter_start);
+    assert!(cursor.start >= session.place().distance_from_chapter_start);
     session.press("%101%");
     assert_eq!(session.view().cursor, Some(cursor));
 }

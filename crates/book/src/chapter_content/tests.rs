@@ -326,7 +326,7 @@ fn a_blank_line_holds_no_characters() {
         "<p>One.</p><p>&#160;</p><br/><div class=\"empty-line\"></div><p id=\"two\">Two.</p>",
     );
     assert_eq!(
-        chapter.anchors[0].characters_from_chapter_start,
+        chapter.anchors[0].distance_from_chapter_start,
         content::CharacterCount("One.".len())
     );
 }
@@ -359,7 +359,7 @@ fn anchors_of(body: &str) -> Vec<(String, usize)> {
     chapter_of("", body)
         .anchors
         .into_iter()
-        .map(|anchor| (anchor.name.0, anchor.characters_from_chapter_start.0))
+        .map(|anchor| (anchor.name.0, anchor.distance_from_chapter_start.0))
         .collect()
 }
 

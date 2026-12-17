@@ -44,7 +44,7 @@ impl Match {
     pub fn place(&self) -> Place {
         Place {
             chapter: self.chapter,
-            characters_from_chapter_start: self.characters.start,
+            distance_from_chapter_start: self.characters.start,
         }
     }
 }

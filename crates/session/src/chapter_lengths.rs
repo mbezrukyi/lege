@@ -17,7 +17,7 @@ impl ChapterLengths {
         let length_of_the_chapter = self.0.get(place.chapter.0).map_or(0, |length| length.0);
         let characters_before_the_place = characters_in_earlier_chapters
             + place
-                .characters_from_chapter_start
+                .distance_from_chapter_start
                 .0
                 .min(length_of_the_chapter);
         Percent::from_part(characters_before_the_place, length_of_the_book)
@@ -36,7 +36,7 @@ impl ChapterLengths {
                 characters_before_the_place - characters_before_the_chapter;
             place = Place {
                 chapter: ChapterIndex(index),
-                characters_from_chapter_start: CharacterCount(
+                distance_from_chapter_start: CharacterCount(
                     characters_into_the_chapter.min(length.0),
                 ),
             };

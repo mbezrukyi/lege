@@ -15,7 +15,7 @@ fn lengths(characters_of_each_chapter: &[usize]) -> ChapterLengths {
 fn place(chapter: usize, characters: usize) -> Place {
     Place {
         chapter: ChapterIndex(chapter),
-        characters_from_chapter_start: CharacterCount(characters),
+        distance_from_chapter_start: CharacterCount(characters),
     }
 }
 

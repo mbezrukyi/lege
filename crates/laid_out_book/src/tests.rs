@@ -55,7 +55,7 @@ fn settings_with(text_size: Pixels) -> SettingsOfTheLayout {
 fn start_of(chapter: usize) -> Place {
     Place {
         chapter: ChapterIndex(chapter),
-        characters_from_chapter_start: CharacterCount(0),
+        distance_from_chapter_start: CharacterCount(0),
     }
 }
 
@@ -124,12 +124,12 @@ impl BookOnOneThread {
     fn start_of_the_last_page_of(&self, chapter: usize) -> Place {
         let end_of_the_chapter = Place {
             chapter: ChapterIndex(chapter),
-            characters_from_chapter_start: CharacterCount(usize::MAX),
+            distance_from_chapter_start: CharacterCount(usize::MAX),
         };
         let last_page = self.page_holding(end_of_the_chapter);
         Place {
             chapter: last_page.chapter,
-            characters_from_chapter_start: last_page.characters.start,
+            distance_from_chapter_start: last_page.characters.start,
         }
     }
 
@@ -220,7 +220,7 @@ fn a_turn_stops_at_the_ends_of_the_book() {
     let first_page = book.page_holding(start_of(0));
     let start_of_the_book = Place {
         chapter: first_page.chapter,
-        characters_from_chapter_start: first_page.characters.start,
+        distance_from_chapter_start: first_page.characters.start,
     };
     assert_eq!(
         book.place_one_page(Direction::Back, start_of_the_book),
@@ -248,10 +248,7 @@ fn a_place_past_the_last_chapter_is_on_the_last_page_of_the_book() {
     let last_page = book.start_of_the_last_page_of(book.chapter_count - 1);
     let page = book.page_holding(start_of(book.chapter_count + 5));
     assert_eq!(page.chapter, last_page.chapter);
-    assert_eq!(
-        page.characters.start,
-        last_page.characters_from_chapter_start
-    );
+    assert_eq!(page.characters.start, last_page.distance_from_chapter_start);
 }
 
 #[test]
@@ -591,7 +588,7 @@ fn anchor_has_its_place_before_any_layout() {
         panic!("the anchor has no place");
     };
     assert_eq!(place.chapter, ChapterIndex(1));
-    assert!(place.characters_from_chapter_start > CharacterCount(0));
+    assert!(place.distance_from_chapter_start > CharacterCount(0));
 }
 
 #[test]
@@ -619,10 +616,10 @@ fn chapter_lengths_lay_out_no_chapter() {
     assert!((0..book.chapter_count).all(|chapter| !book.is_laid_out(chapter)));
 }
 
-fn place_in(chapter: usize, characters_from_chapter_start: usize) -> Place {
+fn place_in(chapter: usize, distance_from_chapter_start: usize) -> Place {
     Place {
         chapter: ChapterIndex(chapter),
-        characters_from_chapter_start: CharacterCount(characters_from_chapter_start),
+        distance_from_chapter_start: CharacterCount(distance_from_chapter_start),
     }
 }
 
@@ -883,7 +880,7 @@ fn first_match_from_place_after_every_match_is_first_of_book() {
     let matches = book.laid_out_book.matches_of(&searched("island"));
     let end_of_last_chapter = Place {
         chapter: ChapterIndex(2),
-        characters_from_chapter_start: CharacterCount(usize::MAX),
+        distance_from_chapter_start: CharacterCount(usize::MAX),
     };
     assert_eq!(matches.count(), 2);
     assert_eq!(matches.first_from(end_of_last_chapter), matches.at(0));

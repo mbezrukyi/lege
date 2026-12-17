@@ -15,7 +15,7 @@ use crate::{Event, Theme, Time, ViewChange};
 
 const TITLE: &str = "The Harbour";
 const SAVED_CHAPTER: ChapterIndex = ChapterIndex(2);
-const SAVED_CHARACTERS: CharacterCount = CharacterCount(1530);
+const SAVED_DISTANCE_FROM_CHAPTER_START: CharacterCount = CharacterCount(1530);
 const SAVED_LAST_READ_SINCE_1970: Duration = Duration::from_secs(1_800_000_000);
 const SHORTER_THAN_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(900);
 const REST_OF_THE_WAIT_BEFORE_A_WRITE: Duration = Duration::from_millis(100);
@@ -42,7 +42,7 @@ fn write_a_book_with_a_place(folder: &Path, book_path: &Path, fingerprint_text: 
     let mut book = saved_state.book(book_path, &fingerprint(fingerprint_text), TITLE);
     book.place = Place {
         chapter: SAVED_CHAPTER,
-        characters_from_chapter_start: SAVED_CHARACTERS,
+        distance_from_chapter_start: SAVED_DISTANCE_FROM_CHAPTER_START,
     };
     book.last_read = SystemTime::UNIX_EPOCH + SAVED_LAST_READ_SINCE_1970;
     saved_state.write_book(&book).unwrap();
@@ -66,7 +66,7 @@ fn a_book_file_is_toml_that_a_person_can_read() {
 
     [place]
     chapter = 2
-    characters = 1530
+    distance_from_chapter_start = 1530
     "#);
 }
 
@@ -78,7 +78,10 @@ fn a_written_book_is_read_back_as_it_was() {
     write_a_book_with_a_place(&folder, path, "00aa");
     let book = saved_state.book(path, &fingerprint("00aa"), TITLE);
     assert_eq!(book.place.chapter, SAVED_CHAPTER);
-    assert_eq!(book.place.characters_from_chapter_start, SAVED_CHARACTERS);
+    assert_eq!(
+        book.place.distance_from_chapter_start,
+        SAVED_DISTANCE_FROM_CHAPTER_START
+    );
     assert_eq!(
         book.last_read,
         SystemTime::UNIX_EPOCH + SAVED_LAST_READ_SINCE_1970
@@ -225,7 +228,7 @@ fn the_marks_of_a_book_are_in_its_file_and_come_back() {
     let mut book = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), TITLE);
     let place_of_the_mark = Place {
         chapter: SAVED_CHAPTER,
-        characters_from_chapter_start: SAVED_CHARACTERS,
+        distance_from_chapter_start: SAVED_DISTANCE_FROM_CHAPTER_START,
     };
     book.marks
         .insert(MarkLetter::of('h').unwrap(), place_of_the_mark);
@@ -242,15 +245,15 @@ fn the_marks_of_a_book_are_in_its_file_and_come_back() {
 
     [place]
     chapter = 0
-    characters = 0
+    distance_from_chapter_start = 0
 
     [marks.a]
     chapter = 0
-    characters = 0
+    distance_from_chapter_start = 0
 
     [marks.h]
     chapter = 2
-    characters = 1530
+    distance_from_chapter_start = 1530
     "#);
     let read_again = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), TITLE);
     assert_eq!(read_again.marks, book.marks);
@@ -266,7 +269,7 @@ fn a_mark_in_the_file_that_is_no_letter_from_a_to_z_is_left_out() {
     let book_file = folder.join("books/00aa11bb22cc33dd.toml");
     let mut text = fs::read_to_string(&book_file).unwrap();
     text.push_str(
-        "\n[marks.A]\nchapter = 1\ncharacters = 2\n\n[marks.b]\nchapter = 1\ncharacters = 2\n",
+        "\n[marks.A]\nchapter = 1\ndistance_from_chapter_start = 2\n\n[marks.b]\nchapter = 1\ndistance_from_chapter_start = 2\n",
     );
     fs::write(&book_file, text).unwrap();
     let read_again = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), TITLE);
@@ -344,7 +347,7 @@ impl BookInHand {
     }
 
     fn move_to(&mut self, characters: usize) {
-        self.place.characters_from_chapter_start = CharacterCount(characters);
+        self.place.distance_from_chapter_start = CharacterCount(characters);
     }
 }
 

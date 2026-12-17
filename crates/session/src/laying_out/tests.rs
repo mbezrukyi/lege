@@ -148,12 +148,12 @@ fn a_new_text_size_keeps_the_place() {
     let lines_before = session.lines().len();
     session.press("++++");
     assert_eq!(session.place(), place);
-    assert!(session.view().page.unwrap().start <= place.characters_from_chapter_start);
+    assert!(session.view().page.unwrap().start <= place.distance_from_chapter_start);
     assert!(session.lines().len() < lines_before);
     session.press("----");
     assert_eq!(
         session.view().page.unwrap().start,
-        place.characters_from_chapter_start
+        place.distance_from_chapter_start
     );
 }
 

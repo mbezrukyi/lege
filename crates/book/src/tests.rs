@@ -358,7 +358,7 @@ fn the_anchors_of_a_chapter_leave_the_book_with_their_character_counts() {
         .map(|anchor| anchor.name.0.as_str())
         .collect();
     assert_eq!(names, ["last-entry"]);
-    assert!(chapter.anchors[0].characters_from_chapter_start.0 > 0);
+    assert!(chapter.anchors[0].distance_from_chapter_start.0 > 0);
 }
 
 #[test]

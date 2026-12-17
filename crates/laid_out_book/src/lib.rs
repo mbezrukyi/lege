@@ -99,7 +99,7 @@ impl PageOfTheBook {
     pub fn start(&self) -> Place {
         Place {
             chapter: self.chapter,
-            characters_from_chapter_start: self.characters.start,
+            distance_from_chapter_start: self.characters.start,
         }
     }
 }
@@ -344,7 +344,7 @@ impl LaidOutBook {
     pub fn place_of_anchor(&self, chapter: ChapterIndex, anchor: &AnchorName) -> Option<Place> {
         let start_of_the_chapter = Place {
             chapter,
-            characters_from_chapter_start: CharacterCount(0),
+            distance_from_chapter_start: CharacterCount(0),
         };
         let Some(content) = self.shared.read(chapter) else {
             return Some(start_of_the_chapter);
@@ -355,7 +355,7 @@ impl LaidOutBook {
             .find(|anchor_of_the_chapter| anchor_of_the_chapter.name == *anchor)
             .map(|anchor_of_the_chapter| Place {
                 chapter,
-                characters_from_chapter_start: anchor_of_the_chapter.characters_from_chapter_start,
+                distance_from_chapter_start: anchor_of_the_chapter.distance_from_chapter_start,
             })
     }
 

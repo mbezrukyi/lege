@@ -95,7 +95,7 @@ impl Session {
     pub(crate) fn jump_to_the_start_of(&mut self, chapter: ChapterIndex) -> RequestsToTheWindow {
         self.jump_to_place(Place {
             chapter,
-            characters_from_chapter_start: CharacterCount(0),
+            distance_from_chapter_start: CharacterCount(0),
         })
     }
 

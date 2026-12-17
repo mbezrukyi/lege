@@ -15,12 +15,12 @@ pub(crate) fn text_between(places: &Range<Place>, contents: &[ContentOfAChapter]
         .iter()
         .flat_map(|of_a_chapter| {
             let first = if of_a_chapter.chapter == places.start.chapter {
-                places.start.characters_from_chapter_start
+                places.start.distance_from_chapter_start
             } else {
                 CharacterCount(0)
             };
             let after_the_last = if of_a_chapter.chapter == places.end.chapter {
-                places.end.characters_from_chapter_start
+                places.end.distance_from_chapter_start
             } else {
                 CharacterCount(usize::MAX)
             };

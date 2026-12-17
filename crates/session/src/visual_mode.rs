@@ -298,7 +298,7 @@ pub(crate) fn listed_bindings_of_visual_mode() -> impl Iterator<Item = ListedBin
 }
 
 fn one_character_at(place: Place) -> Range<CharacterCount> {
-    place.characters_from_chapter_start..CharacterCount(place.characters_from_chapter_start.0 + 1)
+    place.distance_from_chapter_start..CharacterCount(place.distance_from_chapter_start.0 + 1)
 }
 
 impl VisualMode {
@@ -329,7 +329,7 @@ impl VisualMode {
             && self.cursor_to_land_on.is_none()
             && self
                 .line_of_the_cursor
-                .contains(&self.cursor.characters_from_chapter_start);
+                .contains(&self.cursor.distance_from_chapter_start);
         is_shown.then(|| one_character_at(self.cursor))
     }
 
@@ -341,12 +341,12 @@ impl VisualMode {
         let start = if ends.start.chapter < chapter {
             CharacterCount(0)
         } else {
-            ends.start.characters_from_chapter_start
+            ends.start.distance_from_chapter_start
         };
         let end = if ends.end.chapter > chapter {
             CharacterCount(usize::MAX)
         } else {
-            ends.end.characters_from_chapter_start
+            ends.end.distance_from_chapter_start
         };
         Some(start..end)
     }
@@ -373,16 +373,16 @@ impl VisualMode {
             SelectionKind::ByCharacter => {
                 first..Place {
                     chapter: last.chapter,
-                    characters_from_chapter_start: one_character_at(last).end,
+                    distance_from_chapter_start: one_character_at(last).end,
                 }
             }
             SelectionKind::ByLine => {
                 Place {
                     chapter: first.chapter,
-                    characters_from_chapter_start: line_of_the_first.start,
+                    distance_from_chapter_start: line_of_the_first.start,
                 }..Place {
                     chapter: last.chapter,
-                    characters_from_chapter_start: line_of_the_last.end,
+                    distance_from_chapter_start: line_of_the_last.end,
                 }
             }
         })
@@ -391,7 +391,7 @@ impl VisualMode {
     fn put_the_cursor(&mut self, chapter: ChapterIndex, text: &ShownText, cursor: CursorOnAPage) {
         self.cursor = Place {
             chapter,
-            characters_from_chapter_start: cursor.character,
+            distance_from_chapter_start: cursor.character,
         };
         self.line_of_the_cursor = text
             .line_holding(cursor.character)
@@ -407,7 +407,7 @@ impl VisualMode {
         let cursor = match self.cursor_to_land_on.take() {
             Some(cursor_to_land_on) => text.landing(cursor_to_land_on, shown.characters.start),
             None if self.cursor.chapter == shown.chapter => {
-                text.at_or_after(self.cursor.characters_from_chapter_start)
+                text.at_or_after(self.cursor.distance_from_chapter_start)
             }
             None if self.cursor.chapter > shown.chapter => {
                 text.landing(CursorToLandOn::LastCharacter, shown.characters.start)
@@ -419,14 +419,14 @@ impl VisualMode {
             None => {
                 self.cursor = Place {
                     chapter: shown.chapter,
-                    characters_from_chapter_start: CharacterCount(0),
+                    distance_from_chapter_start: CharacterCount(0),
                 };
                 self.line_of_the_cursor = CharacterCount(0)..CharacterCount(0);
             }
         }
         if let Some(selection) = &mut self.selection
             && selection.other_end.chapter == shown.chapter
-            && let Some(line) = text.line_holding(selection.other_end.characters_from_chapter_start)
+            && let Some(line) = text.line_holding(selection.other_end.distance_from_chapter_start)
         {
             selection.line_of_the_other_end = line;
         }
@@ -465,14 +465,14 @@ impl Session {
         };
         let text = ShownText::of(&pages);
         let first_place_of_the_cursor = current_match
-            .and_then(|place| text.at_or_after(place.characters_from_chapter_start))
+            .and_then(|place| text.at_or_after(place.distance_from_chapter_start))
             .or_else(|| text.first_on_the_page_starting_at(shown.characters.start));
         let Some(cursor) = first_place_of_the_cursor else {
             return;
         };
         let mut visual_mode = VisualMode::with_the_cursor_at(Place {
             chapter: shown.chapter,
-            characters_from_chapter_start: cursor.character,
+            distance_from_chapter_start: cursor.character,
         });
         open_book.rest_the_cursor_of(&mut visual_mode);
         self.visual_mode = Some(visual_mode);
@@ -576,11 +576,11 @@ impl Session {
         let chapter = shown.chapter;
         let start_of_a_page_of_the_shown_chapter = |page: Option<&Page>| Place {
             chapter,
-            characters_from_chapter_start: page.map_or(CharacterCount(0), |page| page.start),
+            distance_from_chapter_start: page.map_or(CharacterCount(0), |page| page.start),
         };
         let start_of_the_first_page = start_of_a_page_of_the_shown_chapter(pages.first());
         let start_of_the_last_page = start_of_a_page_of_the_shown_chapter(pages.last());
-        let from = visual_mode.cursor.characters_from_chapter_start;
+        let from = visual_mode.cursor.distance_from_chapter_start;
         let after_the_motion = match text.moved(from, motion, repeats) {
             Moved::To(cursor) => {
                 visual_mode.put_the_cursor(chapter, &text, cursor);
@@ -700,11 +700,11 @@ impl Session {
         };
         let mut visual_mode = VisualMode::with_the_cursor_at(Place {
             chapter,
-            characters_from_chapter_start: cursor,
+            distance_from_chapter_start: cursor,
         });
         let other_end = Place {
             chapter,
-            characters_from_chapter_start: other_end,
+            distance_from_chapter_start: other_end,
         };
         visual_mode.selection = Some(Selection {
             kind: SelectionKind::ByCharacter,

@@ -297,11 +297,11 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn place_the_waiting_anchors_at(&mut self, characters_from_chapter_start: CharacterCount) {
+    fn place_the_waiting_anchors_at(&mut self, distance_from_chapter_start: CharacterCount) {
         for name in self.anchors_waiting_for_content.drain(..) {
             self.anchors.push(Anchor {
                 name,
-                characters_from_chapter_start,
+                distance_from_chapter_start,
             });
         }
     }
@@ -503,7 +503,7 @@ impl ContentBuilder<'_> {
         let mut flattened = TableCell::default();
         flatten_into_cell(self.blocks_inside(cell), &mut flattened);
         for anchor in &mut self.anchors[anchors_before_the_cell..] {
-            anchor.characters_from_chapter_start = characters_before_the_cell;
+            anchor.distance_from_chapter_start = characters_before_the_cell;
         }
         self.characters_of_closed_blocks = characters_before_the_cell + length_of(&flattened.spans);
         flattened

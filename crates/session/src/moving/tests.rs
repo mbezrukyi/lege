@@ -194,12 +194,12 @@ fn a_jump_rests_on_the_start_of_the_page_it_shows() {
     session.press("30%");
     let place_in_the_shown_chapter = session.place();
     assert_eq!(
-        place_in_the_shown_chapter.characters_from_chapter_start,
+        place_in_the_shown_chapter.distance_from_chapter_start,
         session.view().page.unwrap().start
     );
     session.press("90%");
     assert_eq!(
-        session.place().characters_from_chapter_start,
+        session.place().distance_from_chapter_start,
         session.view().page.unwrap().start
     );
     session.press_control('o');

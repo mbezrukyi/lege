@@ -103,10 +103,10 @@ fn matches_by_chapter(of_each_chapter: Vec<Vec<Match>>) -> Matches {
     }
 }
 
-fn place(chapter: usize, characters_from_chapter_start: usize) -> Place {
+fn place(chapter: usize, distance_from_chapter_start: usize) -> Place {
     Place {
         chapter: ChapterIndex(chapter),
-        characters_from_chapter_start: CharacterCount(characters_from_chapter_start),
+        distance_from_chapter_start: CharacterCount(distance_from_chapter_start),
     }
 }
 

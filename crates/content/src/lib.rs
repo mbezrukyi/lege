@@ -23,7 +23,7 @@ pub struct BlockText {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Anchor {
     pub name: AnchorName,
-    pub characters_from_chapter_start: CharacterCount,
+    pub distance_from_chapter_start: CharacterCount,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,7 +171,7 @@ pub struct CharacterCount(pub usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct Place {
     pub chapter: ChapterIndex,
-    pub characters_from_chapter_start: CharacterCount,
+    pub distance_from_chapter_start: CharacterCount,
 }
 
 impl Chapter {

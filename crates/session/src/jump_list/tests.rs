@@ -7,7 +7,7 @@ const ONE_STEP: StepCount = StepCount(1);
 fn place(characters: usize) -> Place {
     Place {
         chapter: ChapterIndex(0),
-        characters_from_chapter_start: CharacterCount(characters),
+        distance_from_chapter_start: CharacterCount(characters),
     }
 }
 

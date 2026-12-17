@@ -151,7 +151,7 @@ impl OpenBook {
         };
         let start_of_the_page = Place {
             chapter: shown.chapter,
-            characters_from_chapter_start: start,
+            distance_from_chapter_start: start,
         };
         if let Ok(page) = self.laid_out_book.page_holding(start_of_the_page) {
             self.shown = Some(page);
@@ -187,13 +187,13 @@ impl OpenBook {
             shown.chapter == self.place.chapter
                 && shown
                     .characters
-                    .contains(&self.place.characters_from_chapter_start)
+                    .contains(&self.place.distance_from_chapter_start)
         }) else {
             return self.place;
         };
         Place {
             chapter: shown.chapter,
-            characters_from_chapter_start: shown.characters.end,
+            distance_from_chapter_start: shown.characters.end,
         }
     }
 

@@ -37,7 +37,7 @@ fn laid_out_book() -> LaidOutBook {
 fn start_of(chapter: usize) -> Place {
     Place {
         chapter: ChapterIndex(chapter),
-        characters_from_chapter_start: CharacterCount(0),
+        distance_from_chapter_start: CharacterCount(0),
     }
 }
 

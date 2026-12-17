@@ -109,21 +109,21 @@ struct BookFile {
 #[derive(Serialize, Deserialize)]
 struct PlaceInBookFile {
     chapter: usize,
-    characters: usize,
+    distance_from_chapter_start: usize,
 }
 
 impl PlaceInBookFile {
     fn of(place: Place) -> PlaceInBookFile {
         PlaceInBookFile {
             chapter: place.chapter.0,
-            characters: place.characters_from_chapter_start.0,
+            distance_from_chapter_start: place.distance_from_chapter_start.0,
         }
     }
 
     fn place(&self) -> Place {
         Place {
             chapter: ChapterIndex(self.chapter),
-            characters_from_chapter_start: CharacterCount(self.characters),
+            distance_from_chapter_start: CharacterCount(self.distance_from_chapter_start),
         }
     }
 }

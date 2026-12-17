@@ -139,7 +139,7 @@ impl PiecesOfTheBook {
             .map_or(0, |length| length.0);
         characters_in_earlier_chapters
             + place
-                .characters_from_chapter_start
+                .distance_from_chapter_start
                 .0
                 .min(length_of_the_chapter)
     }
