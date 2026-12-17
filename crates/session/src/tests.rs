@@ -752,6 +752,16 @@ fn click_drops_pending_keys_in_every_mode() {
 }
 
 #[test]
+fn error_in_box_shows_typed_keys() {
+    let mut session = TestSession::open();
+    session.press("b3dd");
+    assert_eq!(
+        session.command_box(),
+        "3dd, error: the open book stays in recent books"
+    );
+}
+
+#[test]
 fn a_count_turns_pages_across_chapters() {
     let mut counted = TestSession::open();
     let mut one_by_one = TestSession::open();

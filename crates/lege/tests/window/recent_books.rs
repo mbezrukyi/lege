@@ -120,7 +120,7 @@ fn dd_on_the_open_book_keeps_its_row_and_says_why() {
     reader.type_keys("bdd");
     assert_eq!(
         reader.words_of_the_window().lines().nth(1),
-        Some("command box, error: the open book stays in recent books")
+        Some("command box: dd, error: the open book stays in recent books")
     );
     assert_eq!(rows(&mut reader).len(), 3);
 }

@@ -533,20 +533,24 @@ impl Session {
             self.pending_keys.drop();
             return RequestsToTheWindow::default();
         }
-        let Pressed::Action { action, count, .. } =
-            self.pending_keys.press(key, list_box::bindings_of(kind))
+        let Pressed::Action {
+            action,
+            count,
+            typed,
+        } = self.pending_keys.press(key, list_box::bindings_of(kind))
         else {
             return RequestsToTheWindow::default();
         };
-        match kind {
-            KindOfBox::TableOfContents => self.act_in_the_contents_box(action, count),
+        let done = match kind {
+            KindOfBox::TableOfContents => Ok(self.act_in_the_contents_box(action, count)),
             KindOfBox::RecentBooks => self.act_in_recent_books(action, count),
             KindOfBox::FilePicker => self.act_in_the_file_picker(action, count),
             KindOfBox::Keys => {
                 self.act_in_the_keys_box(action, count);
-                RequestsToTheWindow::default()
+                Ok(RequestsToTheWindow::default())
             }
-        }
+        };
+        self.requests_or_shown_mistake(done, typed)
     }
 
     fn open_recent_books(&mut self) {
@@ -592,33 +596,32 @@ impl Session {
         &mut self,
         action: BoxAction,
         count: Option<usize>,
-    ) -> RequestsToTheWindow {
+    ) -> Result<RequestsToTheWindow, &'static str> {
         let rows_that_fit = self.rows_that_fit_in_a_box();
         let is_nothing_behind = self.is_nothing_behind_recent_books();
         let Some(recent_books) = &mut self.recent_books else {
-            return RequestsToTheWindow::default();
+            return Ok(RequestsToTheWindow::default());
         };
         match action {
             BoxAction::Move(motion) => recent_books.rows.move_by(motion, count, rows_that_fit),
             BoxAction::Narrow => recent_books.rows.start_narrowing(rows_that_fit),
             BoxAction::GoUpAFolder => {}
             BoxAction::Quit => {
-                return RequestsToTheWindow {
+                return Ok(RequestsToTheWindow {
                     should_quit: is_nothing_behind,
                     ..RequestsToTheWindow::default()
-                };
+                });
             }
             BoxAction::RemoveTheSelectedRow => {
                 let Some(selected) = recent_books.selected() else {
-                    return RequestsToTheWindow::default();
+                    return Ok(RequestsToTheWindow::default());
                 };
                 let is_the_open_book = self
                     .open_book
                     .as_ref()
                     .is_some_and(|open_book| open_book.saved_book.path == selected.path);
                 if is_the_open_book {
-                    self.show_error(WORDS_FOR_REMOVING_THE_OPEN_BOOK);
-                    return RequestsToTheWindow::default();
+                    return Err(WORDS_FOR_REMOVING_THE_OPEN_BOOK);
                 }
                 if let Err(error) = self.saved_state.remove_book(selected) {
                     eprintln!("lege: a book was not removed from the saved state: {error}");
@@ -630,7 +633,7 @@ impl Session {
             }
             BoxAction::ChooseTheSelectedRow => {
                 let Some(selected) = recent_books.selected().cloned() else {
-                    return RequestsToTheWindow::default();
+                    return Ok(RequestsToTheWindow::default());
                 };
                 let is_the_open_book = self
                     .open_book
@@ -646,17 +649,17 @@ impl Session {
                 }
             }
         }
-        RequestsToTheWindow::default()
+        Ok(RequestsToTheWindow::default())
     }
 
     fn act_in_the_file_picker(
         &mut self,
         action: BoxAction,
         count: Option<usize>,
-    ) -> RequestsToTheWindow {
+    ) -> Result<RequestsToTheWindow, &'static str> {
         let rows_that_fit = self.rows_that_fit_in_a_box();
         let Some(file_picker) = &mut self.file_picker else {
-            return RequestsToTheWindow::default();
+            return Ok(RequestsToTheWindow::default());
         };
         match action {
             BoxAction::Move(motion) => file_picker.rows.move_by(motion, count, rows_that_fit),
@@ -665,7 +668,7 @@ impl Session {
             BoxAction::RemoveTheSelectedRow | BoxAction::Quit => {}
             BoxAction::ChooseTheSelectedRow => {
                 let Some(chosen) = file_picker.selected() else {
-                    return RequestsToTheWindow::default();
+                    return Ok(RequestsToTheWindow::default());
                 };
                 match chosen.kind {
                     KindOfFile::Folder => file_picker.go_into(&chosen.path, rows_that_fit),
@@ -676,7 +679,7 @@ impl Session {
                 }
             }
         }
-        RequestsToTheWindow::default()
+        Ok(RequestsToTheWindow::default())
     }
 
     fn act_in_the_contents_box(
@@ -827,16 +830,22 @@ impl Session {
         count: Option<usize>,
         typed: String,
     ) -> RequestsToTheWindow {
-        match self.run(command, count, &typed) {
-            Ok(response) => response,
-            Err(reason) => {
-                self.error = Some(ShownError {
-                    typed: Some(typed),
-                    reason: reason.into(),
-                });
-                RequestsToTheWindow::default()
-            }
-        }
+        let done = self.run(command, count, &typed);
+        self.requests_or_shown_mistake(done, typed)
+    }
+
+    fn requests_or_shown_mistake(
+        &mut self,
+        done: Result<RequestsToTheWindow, &'static str>,
+        typed: String,
+    ) -> RequestsToTheWindow {
+        done.unwrap_or_else(|reason| {
+            self.error = Some(ShownError {
+                typed: Some(typed).filter(|typed| !typed.is_empty()),
+                reason: reason.into(),
+            });
+            RequestsToTheWindow::default()
+        })
     }
 
     fn press_in_command_mode(&mut self, key: Key) -> RequestsToTheWindow {

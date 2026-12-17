@@ -256,16 +256,13 @@ impl Session {
         &mut self,
         path: &Path,
         moved_book_whose_place_it_takes: Option<SavedBook>,
-    ) -> RequestsToTheWindow {
-        let opened = match self.open(path, moved_book_whose_place_it_takes) {
-            Opening::Book(new_book) => self.show_in_place_of_open_book(*new_book),
-            Opening::Folder(_) => Err(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB),
-            Opening::Failure(reason) => Err(reason),
-        };
-        if let Err(reason) = opened {
-            self.show_error(reason);
+    ) -> Result<RequestsToTheWindow, &'static str> {
+        match self.open(path, moved_book_whose_place_it_takes) {
+            Opening::Book(new_book) => self.show_in_place_of_open_book(*new_book)?,
+            Opening::Folder(_) => return Err(WORDS_FOR_A_FILE_THAT_IS_NOT_AN_EPUB),
+            Opening::Failure(reason) => return Err(reason),
         }
-        RequestsToTheWindow::default()
+        Ok(RequestsToTheWindow::default())
     }
 
     pub(crate) fn open_the_typed_path(
