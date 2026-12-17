@@ -13,6 +13,7 @@ mod fullscreen;
 mod keys_box;
 mod links;
 mod moving;
+mod opening_boxes;
 mod page;
 mod page_turns;
 mod recent_books;

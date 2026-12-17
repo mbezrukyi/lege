@@ -324,6 +324,7 @@ impl<'a> Run<'a> {
     fn move_in_box(&self, run_folder: &RunFolder) -> Result<Outcome, Box<dyn Error>> {
         let mut lege = self.open_on_text_page(run_folder)?;
         let mut times = press_as_held_key(&mut lege, TABLE_OF_CONTENTS_KEY, 1)?;
+        lege.wait_for_still_picture();
         for key in DOWN_THEN_UP_KEYS {
             times.extend(press_as_held_key(&mut lege, key, ROWS_MOVED_EACH_WAY)?);
         }
