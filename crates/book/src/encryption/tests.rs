@@ -29,14 +29,5 @@ fn file_with_any_other_method_is_locked() {
         "http://www.w3.org/2001/04/xmlenc#aes128-cbc",
         "EPUB/text/chapter-1.xhtml",
     ));
-    assert_eq!(locked, ["/EPUB/text/chapter-1.xhtml"]);
-}
-
-#[test]
-fn locked_file_is_named_from_archive_root_with_percent_codes_read() {
-    let locked = hrefs_locked_by_drm(&encryption_xml(
-        "http://www.w3.org/2001/04/xmlenc#aes256-cbc",
-        "EPUB/text/chapter%20one%2x.xhtml",
-    ));
-    assert_eq!(locked, ["/EPUB/text/chapter one%2x.xhtml"]);
+    assert_eq!(locked, ["EPUB/text/chapter-1.xhtml"]);
 }

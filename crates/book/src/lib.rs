@@ -34,6 +34,7 @@ const PICTURE_TYPES_THAT_CAN_BE_SHOWN: [ImageType; 5] = [
 
 const CHARACTER_THAT_NO_TEXT_HOLDS: char = '\0';
 const PICTURE_MEDIA_TYPE_START: &str = "image/";
+const ARCHIVE_ROOT: &str = "/";
 const ENCRYPTION_FILE: &str = "/META-INF/encryption.xml";
 const TOP_LEVEL_DEPTH: usize = 1;
 const WEB_ADDRESS_SCHEMES: [&str; 2] = ["http", "https"];
@@ -119,11 +120,19 @@ impl Book {
 
     fn chapter_locked_by_drm(&self) -> Option<String> {
         let encryption_xml = self.epub.read_resource_str(ENCRYPTION_FILE).ok()?;
-        let locked_hrefs = encryption::hrefs_locked_by_drm(&encryption_xml);
+        let locked_files: Vec<EpubManifestEntry<'_>> =
+            encryption::hrefs_locked_by_drm(&encryption_xml)
+                .iter()
+                .filter_map(|href| file_lookup::find(&self.epub, ARCHIVE_ROOT, href))
+                .collect();
         self.chapters()
             .files()
-            .map(|file| encryption::href_from_archive_root(file.href().as_str()))
-            .find(|href| locked_hrefs.contains(href))
+            .find(|file| {
+                locked_files
+                    .iter()
+                    .any(|locked| locked.href() == file.href())
+            })
+            .map(|file| file.href().decode().into_owned())
     }
 
     pub fn fingerprint(&self) -> &Fingerprint {

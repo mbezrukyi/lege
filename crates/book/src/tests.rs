@@ -203,6 +203,18 @@ fn epub_with_locked_chapter_is_locked_by_drm() {
 }
 
 #[test]
+fn locked_chapter_is_found_by_encoded_name_and_named_decoded() {
+    let Err(error) = Book::open(&test_book::zipped("locked-by-drm-with-encoded-name")) else {
+        panic!("a book with a locked chapter opened");
+    };
+    assert_eq!(error.failure, open_error::Failure::LockedByDrm);
+    assert_eq!(
+        error.to_string(),
+        "the chapter /EPUB/text/chapter 1 é.xhtml is locked by DRM"
+    );
+}
+
+#[test]
 fn epub_with_obfuscated_fonts_and_locked_picture_opens() {
     let book = Book::open(&test_book::zipped("obfuscated-font-and-locked-picture")).unwrap();
     assert!(book.chapter(ChapterIndex(0)).is_ok());
