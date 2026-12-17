@@ -1,6 +1,6 @@
 ---
 source: crates/lege/tests/window/page_turns.rs
-expression: reader.lines_of_the_page()
+expression: window.page_lines()
 ---
 top   63 from  123 to  309  The Harbour
 top  141 from  145 to  777  Paragraph 1 of the harbour. A boy sat on a coil of rope and counted the

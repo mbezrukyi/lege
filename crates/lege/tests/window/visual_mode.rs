@@ -1,47 +1,44 @@
 use crate::reference_picture::assert_matches_reference;
-use crate::test_reader::TestReader;
+use crate::test_window::TestWindow;
 
 const BOOK: &str = "three-chapters";
 
 #[test]
-fn v_shows_the_cursor_on_the_first_word_of_the_page() {
-    let mut reader = TestReader::open(BOOK);
-    assert_eq!(reader.word_under_the_cursor(), None);
-    let accent_pixels_while_reading = reader.pixel_count_of_the_accent();
-    reader.press("v");
-    assert_eq!(reader.word_under_the_cursor().as_deref(), Some("The"));
-    assert!(reader.pixel_count_of_the_accent() > accent_pixels_while_reading);
-    reader.press("escape");
-    assert_eq!(reader.word_under_the_cursor(), None);
-    assert_eq!(
-        reader.pixel_count_of_the_accent(),
-        accent_pixels_while_reading
-    );
+fn v_shows_cursor_on_first_word_on_page() {
+    let mut window = TestWindow::open(BOOK);
+    assert_eq!(window.word_under_cursor(), None);
+    let accent_pixels_while_reading = window.accent_pixel_count();
+    window.press("v");
+    assert_eq!(window.word_under_cursor().as_deref(), Some("The"));
+    assert!(window.accent_pixel_count() > accent_pixels_while_reading);
+    window.press("escape");
+    assert_eq!(window.word_under_cursor(), None);
+    assert_eq!(window.accent_pixel_count(), accent_pixels_while_reading);
 }
 
 #[test]
-fn y_copies_the_selection_as_running_text_and_leaves_visual_mode() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_keys("vjVj");
-    reader.press("y");
-    let copied = reader.copied_text().unwrap();
+fn y_copies_selection_as_running_text_and_leaves_visual_mode() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_keys("vjVj");
+    window.press("y");
+    let copied = window.copied_text().unwrap();
     assert!(
         copied.starts_with("Paragraph 1 of the harbour. A boy sat on a coil of rope"),
         "{copied}"
     );
     assert!(!copied.contains('\n'), "{copied}");
-    assert_eq!(reader.word_under_the_cursor(), None);
-    assert_eq!(reader.selected_words(), None);
+    assert_eq!(window.word_under_cursor(), None);
+    assert_eq!(window.selected_words(), None);
 }
 
 #[test]
-fn a_selection_runs_into_the_next_chapter_and_is_copied_whole() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_keys("vwv999j");
-    assert!(reader.lines_of_the_page().contains("The Crossing\n"));
-    assert_eq!(reader.selected_words().as_deref(), Some("The"));
-    reader.press("y");
-    let copied = reader.copied_text().unwrap();
+fn selection_runs_into_next_chapter_and_is_copied_whole() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_keys("vwv999j");
+    assert!(window.page_lines().contains("The Crossing\n"));
+    assert_eq!(window.selected_words().as_deref(), Some("The"));
+    window.press("y");
+    let copied = window.copied_text().unwrap();
     assert!(
         copied.starts_with("Harbour\nParagraph 1 of the harbour."),
         "{copied}"
@@ -50,48 +47,48 @@ fn a_selection_runs_into_the_next_chapter_and_is_copied_whole() {
 }
 
 #[test]
-fn a_double_click_selects_the_word_as_visual_mode_does() {
-    let mut reader = TestReader::open(BOOK);
-    reader.double_click_on_the_word("gulls");
-    assert_eq!(reader.selected_words().as_deref(), Some("gulls"));
-    reader.press("y");
-    assert_eq!(reader.copied_text().as_deref(), Some("gulls"));
+fn double_click_selects_word_as_visual_mode_does() {
+    let mut window = TestWindow::open(BOOK);
+    window.double_click_on_word("gulls");
+    assert_eq!(window.selected_words().as_deref(), Some("gulls"));
+    window.press("y");
+    assert_eq!(window.copied_text().as_deref(), Some("gulls"));
 }
 
 #[test]
-fn a_drag_selects_and_a_click_outside_the_selection_drops_it() {
-    let mut reader = TestReader::open(BOOK);
-    reader.drag_from_the_word_to_the_word("boy", "rope");
+fn drag_selects_and_click_outside_selection_drops_it() {
+    let mut window = TestWindow::open(BOOK);
+    window.drag_from_word_to_word("boy", "rope");
     assert_eq!(
-        reader.selected_words().as_deref(),
+        window.selected_words().as_deref(),
         Some("boy sat on a coil of rope")
     );
-    reader.click_on_the_word("coil");
+    window.click_on_word("coil");
     assert_eq!(
-        reader.selected_words().as_deref(),
+        window.selected_words().as_deref(),
         Some("boy sat on a coil of rope")
     );
-    reader.click_on_the_word("masts,");
-    assert_eq!(reader.selected_words(), None);
-    assert_eq!(reader.word_under_the_cursor(), None);
+    window.click_on_word("masts,");
+    assert_eq!(window.selected_words(), None);
+    assert_eq!(window.word_under_cursor(), None);
 }
 
 #[test]
-fn a_selection_is_drawn_as_its_reference_image() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_keys("vj3wv2j5w");
-    assert_matches_reference("a-selection", &reader.picture_of_the_window());
+fn selection_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_keys("vj3wv2j5w");
+    assert_matches_reference("selection", &window.picture());
 }
 
 #[test]
-fn the_cursor_covers_a_whole_ligature_from_either_of_its_letters() {
-    let mut reader = TestReader::open(BOOK);
-    reader.press("v");
-    let cursor_on_the_first_letter = reader.cursor();
-    let picture_on_the_first_letter = reader.picture_of_the_window();
-    reader.press("l");
-    assert_ne!(reader.cursor(), cursor_on_the_first_letter);
-    assert!(reader.picture_of_the_window() == picture_on_the_first_letter);
-    reader.press("l");
-    assert!(reader.picture_of_the_window() != picture_on_the_first_letter);
+fn cursor_covers_whole_ligature_from_either_letter() {
+    let mut window = TestWindow::open(BOOK);
+    window.press("v");
+    let cursor_on_first_letter = window.cursor();
+    let picture_on_first_letter = window.picture();
+    window.press("l");
+    assert_ne!(window.cursor(), cursor_on_first_letter);
+    assert!(window.picture() == picture_on_first_letter);
+    window.press("l");
+    assert!(window.picture() != picture_on_first_letter);
 }

@@ -1,6 +1,6 @@
 ---
 source: crates/lege/tests/window/recent_books.rs
-expression: reader.words_of_the_window()
+expression: window.words()
 ---
 a page
 recent books

@@ -1,6 +1,6 @@
 ---
 source: crates/lege/tests/window/page_turns.rs
-expression: reader.lines_of_the_page()
+expression: window.page_lines()
 ---
 top   63 from  145 to  777  Paragraph 7 of the harbour. Nobody in the town could say when the old
 top   89 from  123 to  777  captain would sail again, though everyone had an opinion. By evening the

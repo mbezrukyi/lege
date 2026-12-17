@@ -1,6 +1,6 @@
 ---
 source: crates/lege/tests/window/page.rs
-expression: "format!(\"{page_with_svg_files_in_the_text}\\n\\\n         {page_of_a_chapter_whose_one_picture_is_an_svg_file}\\n\\\n         {page_of_the_svg_file_in_the_reading_order}\")"
+expression: "format!(\"{page_with_svg_files_in_text}\\n\\\n         {page_with_only_svg_picture}\\n\\\n         {svg_chapter_page}\")"
 ---
 top   63 from  123 to  256  The Buoy
 top  141 from  145 to  777  The keeper drew the buoy at the harbour mouth with a compass and a

@@ -1,18 +1,12 @@
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
-use crate::{
-    Display, KilledOnDrop, a_book_opens_a_page_turns_and_the_quit_command_quits,
-    a_missing_book_opens_the_empty_window_and_lege_quits,
-    a_web_link_opens_in_the_program_of_the_system, capital_f_toggles_fullscreen,
-    fullscreen_containers_in, output_of, test_folder, the_window_title_is_the_name_of_the_book,
-    wait_for,
-};
+use crate::{Display, KilledOnDrop, fullscreen_containers_in, output_of, test_folder, wait_for};
 
-const NAME_OF_THE_ENTER_KEY: &str = "Return";
+const ENTER_KEY_NAME: &str = "Return";
 
-const CONFIG_OF_THE_WINDOW_MANAGER: &str = "# i3 config file (v4)\n";
-const VARIABLE_OF_THE_SOCKET_OF_THE_WINDOW_MANAGER: &str = "I3SOCK";
+const WINDOW_MANAGER_CONFIG: &str = "# i3 config file (v4)\n";
+const WINDOW_MANAGER_SOCKET_VARIABLE: &str = "I3SOCK";
 
 struct HeadlessX11 {
     display_name: String,
@@ -47,10 +41,10 @@ impl HeadlessX11 {
         }
     }
 
-    fn start_with_a_window_manager() -> HeadlessX11 {
+    fn start_with_window_manager() -> HeadlessX11 {
         let mut display = HeadlessX11::start();
         let config = test_folder::empty().join("i3-config");
-        std::fs::write(&config, CONFIG_OF_THE_WINDOW_MANAGER).unwrap();
+        std::fs::write(&config, WINDOW_MANAGER_CONFIG).unwrap();
         let window_manager = display
             .command("i3")
             .arg("-c")
@@ -60,11 +54,11 @@ impl HeadlessX11 {
             .spawn()
             .unwrap();
         display._window_manager = Some(KilledOnDrop(window_manager));
-        wait_for("the window manager", || display.tree_of_the_windows());
+        wait_for("the window manager", || display.window_tree());
         display
     }
 
-    fn tree_of_the_windows(&self) -> Option<Vec<u8>> {
+    fn window_tree(&self) -> Option<Vec<u8>> {
         output_of(self.command("i3-msg").args(["-t", "get_tree"]))
     }
 }
@@ -74,7 +68,7 @@ impl Display for HeadlessX11 {
         let mut command = Command::new(program);
         command
             .env("DISPLAY", &self.display_name)
-            .env_remove(VARIABLE_OF_THE_SOCKET_OF_THE_WINDOW_MANAGER)
+            .env_remove(WINDOW_MANAGER_SOCKET_VARIABLE)
             .env_remove("WAYLAND_DISPLAY");
         command
     }
@@ -91,7 +85,7 @@ impl Display for HeadlessX11 {
     fn press_enter(&self) {
         let pressed = self
             .command("xdotool")
-            .args(["key", NAME_OF_THE_ENTER_KEY])
+            .args(["key", ENTER_KEY_NAME])
             .status()
             .unwrap();
         assert!(pressed.success());
@@ -104,7 +98,7 @@ impl Display for HeadlessX11 {
         )
     }
 
-    fn has_a_window_titled(&self, title: &str) -> bool {
+    fn has_window_titled(&self, title: &str) -> bool {
         let whole_title = format!("^{title}$");
         output_of(
             self.command("xdotool")
@@ -114,32 +108,32 @@ impl Display for HeadlessX11 {
     }
 
     fn fullscreen_containers(&self) -> Option<usize> {
-        self.tree_of_the_windows()
+        self.window_tree()
             .map(|tree| fullscreen_containers_in(&tree))
     }
 }
 
 #[test]
-fn on_x11_capital_f_toggles_fullscreen() {
-    capital_f_toggles_fullscreen(&HeadlessX11::start_with_a_window_manager());
+fn capital_f_toggles_fullscreen() {
+    crate::capital_f_toggles_fullscreen(&HeadlessX11::start_with_window_manager());
 }
 
 #[test]
-fn on_x11_the_window_title_is_the_name_of_the_book() {
-    the_window_title_is_the_name_of_the_book(&HeadlessX11::start());
+fn window_title_is_book_name() {
+    crate::window_title_is_book_name(&HeadlessX11::start());
 }
 
 #[test]
-fn on_x11_a_book_opens_a_page_turns_and_the_quit_command_quits() {
-    a_book_opens_a_page_turns_and_the_quit_command_quits(&HeadlessX11::start());
+fn book_opens_page_turns_and_quit_command_quits() {
+    crate::book_opens_page_turns_and_quit_command_quits(&HeadlessX11::start());
 }
 
 #[test]
-fn on_x11_a_missing_book_opens_the_empty_window_and_lege_quits() {
-    a_missing_book_opens_the_empty_window_and_lege_quits(&HeadlessX11::start());
+fn missing_book_opens_empty_window_and_lege_quits() {
+    crate::missing_book_opens_empty_window_and_lege_quits(&HeadlessX11::start());
 }
 
 #[test]
-fn on_x11_a_web_link_opens_in_the_program_of_the_system() {
-    a_web_link_opens_in_the_program_of_the_system(&HeadlessX11::start());
+fn web_link_opens_in_system_program() {
+    crate::web_link_opens_in_system_program(&HeadlessX11::start());
 }

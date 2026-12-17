@@ -16,21 +16,21 @@ use std::time::{Duration, Instant};
 const PATIENCE: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const LIGHT_CHANNEL_THRESHOLD: u8 = 0x80;
-const LEAST_LIGHT_PIXELS_OF_A_PAGE: usize = 500;
-const LEAST_LIGHT_PIXELS_OF_THE_EMPTY_WINDOW: usize = 100;
-const CHANNELS_OF_A_PIXEL: usize = 3;
-const VARIABLE_OF_THE_DATA_HOME: &str = "XDG_DATA_HOME";
-const VARIABLE_OF_THE_PROGRAM_FOLDERS: &str = "PATH";
-const VARIABLE_OF_THE_OPENED_ADDRESS: &str = "LEGE_TEST_OPENED_ADDRESS";
-const PROGRAM_THAT_OPENS_A_WEB_ADDRESS: &str = "xdg-open";
-const PROGRAM_THAT_WRITES_THE_ADDRESS_IT_IS_ASKED_TO_OPEN: &str =
+const LEAST_LIGHT_PIXELS_ON_PAGE: usize = 500;
+const LEAST_LIGHT_PIXELS_IN_EMPTY_WINDOW: usize = 100;
+const CHANNELS_PER_PIXEL: usize = 3;
+const DATA_HOME_VARIABLE: &str = "XDG_DATA_HOME";
+const PROGRAM_FOLDERS_VARIABLE: &str = "PATH";
+const OPENED_ADDRESS_VARIABLE: &str = "LEGE_TEST_OPENED_ADDRESS";
+const WEB_ADDRESS_OPENER: &str = "xdg-open";
+const OPENER_THAT_WRITES_ITS_ADDRESS: &str =
     "#!/bin/sh\nprintf '%s' \"$1\" > \"$LEGE_TEST_OPENED_ADDRESS\"\n";
-const TITLE_OF_THE_BOOK_OF_THREE_CHAPTERS: &str = "Three Chapters";
-const KEY_OF_FULLSCREEN: &str = "F";
-const FULLSCREEN_CONTAINER_IN_THE_TREE: &str = "\"fullscreen_mode\":1";
-const KEY_OF_LINK_LABELS: &str = "f";
-const LABEL_OF_THE_WEB_LINK: &str = "b";
-const ADDRESS_OF_THE_WEB_LINK: &str = "https://example.org/tides";
+const THREE_CHAPTERS_TITLE: &str = "Three Chapters";
+const FULLSCREEN_KEY: &str = "F";
+const FULLSCREEN_CONTAINER_IN_TREE: &str = "\"fullscreen_mode\":1";
+const LINK_LABELS_KEY: &str = "f";
+const WEB_LINK_LABEL: &str = "b";
+const WEB_LINK_ADDRESS: &str = "https://example.org/tides";
 
 pub struct KilledOnDrop(pub Child);
 
@@ -46,7 +46,7 @@ pub trait Display {
     fn press(&self, key: &str);
     fn press_enter(&self);
     fn pixels(&self) -> Option<Vec<u8>>;
-    fn has_a_window_titled(&self, title: &str) -> bool;
+    fn has_window_titled(&self, title: &str) -> bool;
     fn fullscreen_containers(&self) -> Option<usize>;
 }
 
@@ -68,36 +68,34 @@ pub fn output_of(command: &mut Command) -> Option<Vec<u8>> {
 
 fn light_pixels(pixels: &[u8]) -> usize {
     pixels
-        .as_chunks::<CHANNELS_OF_A_PIXEL>()
+        .as_chunks::<CHANNELS_PER_PIXEL>()
         .0
         .iter()
         .filter(|pixel| pixel[0] > LIGHT_CHANNEL_THRESHOLD)
         .count()
 }
 
-fn shows_a_page(pixels: &[u8]) -> bool {
-    light_pixels(pixels) > LEAST_LIGHT_PIXELS_OF_A_PAGE
+fn shows_page(pixels: &[u8]) -> bool {
+    light_pixels(pixels) > LEAST_LIGHT_PIXELS_ON_PAGE
 }
 
-fn shows_the_empty_window(pixels: &[u8]) -> bool {
-    light_pixels(pixels) > LEAST_LIGHT_PIXELS_OF_THE_EMPTY_WINDOW
+fn shows_empty_window(pixels: &[u8]) -> bool {
+    light_pixels(pixels) > LEAST_LIGHT_PIXELS_IN_EMPTY_WINDOW
 }
 
-pub fn a_missing_book_opens_the_empty_window_and_lege_quits(display: &dyn Display) {
+pub fn missing_book_opens_empty_window_and_lege_quits(display: &dyn Display) {
     let data_home = test_folder::empty();
     let mut lege = KilledOnDrop(
         display
             .command(env!("CARGO_BIN_EXE_lege"))
             .arg(data_home.join("missing.epub"))
-            .env(VARIABLE_OF_THE_DATA_HOME, &data_home)
+            .env(DATA_HOME_VARIABLE, &data_home)
             .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
     );
     wait_for("the empty window", || {
-        display
-            .pixels()
-            .filter(|pixels| shows_the_empty_window(pixels))
+        display.pixels().filter(|pixels| shows_empty_window(pixels))
     });
 
     display.press("q");
@@ -117,25 +115,25 @@ pub fn a_missing_book_opens_the_empty_window_and_lege_quits(display: &dyn Displa
     assert!(std::fs::read_dir(&data_home).unwrap().next().is_none());
 }
 
-pub fn a_book_opens_a_page_turns_and_the_quit_command_quits(display: &dyn Display) {
+pub fn book_opens_page_turns_and_quit_command_quits(display: &dyn Display) {
     let book = test_book::zipped("three-chapters");
     let mut lege = KilledOnDrop(
         display
             .command(env!("CARGO_BIN_EXE_lege"))
             .arg(&book)
-            .env(VARIABLE_OF_THE_DATA_HOME, test_folder::empty())
+            .env(DATA_HOME_VARIABLE, test_folder::empty())
             .spawn()
             .unwrap(),
     );
     let first_page = wait_for("the first page", || {
-        display.pixels().filter(|pixels| shows_a_page(pixels))
+        display.pixels().filter(|pixels| shows_page(pixels))
     });
 
     display.press("j");
     wait_for("the second page", || {
         display
             .pixels()
-            .filter(|pixels| shows_a_page(pixels) && *pixels != first_page)
+            .filter(|pixels| shows_page(pixels) && *pixels != first_page)
     });
 
     display.press(":");
@@ -145,26 +143,26 @@ pub fn a_book_opens_a_page_turns_and_the_quit_command_quits(display: &dyn Displa
     assert!(status.success(), "lege ended with {status}");
 }
 
-pub fn the_window_title_is_the_name_of_the_book(display: &dyn Display) {
+pub fn window_title_is_book_name(display: &dyn Display) {
     let _lege = KilledOnDrop(
         display
             .command(env!("CARGO_BIN_EXE_lege"))
             .arg(test_book::zipped("three-chapters"))
-            .env(VARIABLE_OF_THE_DATA_HOME, test_folder::empty())
+            .env(DATA_HOME_VARIABLE, test_folder::empty())
             .spawn()
             .unwrap(),
     );
     wait_for("a window titled as the book", || {
         display
-            .has_a_window_titled(TITLE_OF_THE_BOOK_OF_THREE_CHAPTERS)
+            .has_window_titled(THREE_CHAPTERS_TITLE)
             .then_some(())
     });
 }
 
-pub fn fullscreen_containers_in(tree_of_the_windows: &[u8]) -> usize {
-    String::from_utf8_lossy(tree_of_the_windows)
+pub fn fullscreen_containers_in(window_tree: &[u8]) -> usize {
+    String::from_utf8_lossy(window_tree)
         .replace(' ', "")
-        .matches(FULLSCREEN_CONTAINER_IN_THE_TREE)
+        .matches(FULLSCREEN_CONTAINER_IN_TREE)
         .count()
 }
 
@@ -173,66 +171,62 @@ pub fn capital_f_toggles_fullscreen(display: &dyn Display) {
         display
             .command(env!("CARGO_BIN_EXE_lege"))
             .arg(test_book::zipped("three-chapters"))
-            .env(VARIABLE_OF_THE_DATA_HOME, test_folder::empty())
+            .env(DATA_HOME_VARIABLE, test_folder::empty())
             .spawn()
             .unwrap(),
     );
     wait_for("the first page", || {
-        display.pixels().filter(|pixels| shows_a_page(pixels))
+        display.pixels().filter(|pixels| shows_page(pixels))
     });
     let containers_before = display.fullscreen_containers().unwrap();
 
-    display.press(KEY_OF_FULLSCREEN);
+    display.press(FULLSCREEN_KEY);
     wait_for("the window to be fullscreen", || {
         (display.fullscreen_containers() == Some(containers_before + 1)).then_some(())
     });
-    display.press(KEY_OF_FULLSCREEN);
+    display.press(FULLSCREEN_KEY);
     wait_for("the window to leave fullscreen", || {
         (display.fullscreen_containers() == Some(containers_before)).then_some(())
     });
 }
 
-pub fn a_web_link_opens_in_the_program_of_the_system(display: &dyn Display) {
+pub fn web_link_opens_in_system_program(display: &dyn Display) {
     use std::os::unix::fs::PermissionsExt;
     let folder = test_folder::empty();
-    let program = folder.join(PROGRAM_THAT_OPENS_A_WEB_ADDRESS);
-    std::fs::write(
-        &program,
-        PROGRAM_THAT_WRITES_THE_ADDRESS_IT_IS_ASKED_TO_OPEN,
-    )
-    .unwrap();
+    let program = folder.join(WEB_ADDRESS_OPENER);
+    std::fs::write(&program, OPENER_THAT_WRITES_ITS_ADDRESS).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let opened_address = folder.join("opened-address");
     let mut program_folders = vec![folder.clone()];
     program_folders.extend(std::env::split_paths(
-        &std::env::var_os(VARIABLE_OF_THE_PROGRAM_FOLDERS).unwrap(),
+        &std::env::var_os(PROGRAM_FOLDERS_VARIABLE).unwrap(),
     ));
     let _lege = KilledOnDrop(
         display
             .command(env!("CARGO_BIN_EXE_lege"))
             .arg(test_book::zipped("links"))
-            .env(VARIABLE_OF_THE_DATA_HOME, test_folder::empty())
+            .env(DATA_HOME_VARIABLE, test_folder::empty())
             .env(
-                VARIABLE_OF_THE_PROGRAM_FOLDERS,
+                PROGRAM_FOLDERS_VARIABLE,
                 std::env::join_paths(program_folders).unwrap(),
             )
-            .env(VARIABLE_OF_THE_OPENED_ADDRESS, &opened_address)
+            .env(OPENED_ADDRESS_VARIABLE, &opened_address)
             .spawn()
             .unwrap(),
     );
     let first_page = wait_for("the first page", || {
-        display.pixels().filter(|pixels| shows_a_page(pixels))
+        display.pixels().filter(|pixels| shows_page(pixels))
     });
 
-    display.press(KEY_OF_LINK_LABELS);
+    display.press(LINK_LABELS_KEY);
     wait_for("the link labels", || {
         display.pixels().filter(|pixels| *pixels != first_page)
     });
-    display.press(LABEL_OF_THE_WEB_LINK);
+    display.press(WEB_LINK_LABEL);
     let address = wait_for("the web address to be opened", || {
         std::fs::read_to_string(&opened_address)
             .ok()
             .filter(|address| !address.is_empty())
     });
-    assert_eq!(address, ADDRESS_OF_THE_WEB_LINK);
+    assert_eq!(address, WEB_LINK_ADDRESS);
 }

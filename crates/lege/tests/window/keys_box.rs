@@ -1,11 +1,11 @@
-use crate::test_reader::TestReader;
+use crate::test_window::TestWindow;
 use session::Start;
 
 const BOOK: &str = "three-chapters";
-const TITLE_OF_THE_KEYS_BOX: &str = "keys box";
-const SIGN_OF_A_NARROWING: &str = "narrowed by";
+const TITLE: &str = "keys box";
+const NARROWING_PREFIX: &str = "narrowed by";
 
-const ROWS_OF_NORMAL_MODE: &str = "\
+const NORMAL_MODE_ROWS: &str = "\
 Pages
   [j] [k]  next, previous page
   [gg] [G]  start, end of the book
@@ -37,7 +37,7 @@ Other
   [q]  quit
 ";
 
-const ROWS_OF_VISUAL_MODE: &str = "\
+const VISUAL_MODE_ROWS: &str = "\
 Cursor
   [h] [l]  character
   [w] [b] [e]  word
@@ -63,23 +63,23 @@ Look
   [F]  fullscreen
 ";
 
-fn shown_rows(reader: &mut TestReader) -> Vec<String> {
-    let words = reader.words_of_the_window();
+fn shown_rows(window: &mut TestWindow) -> Vec<String> {
+    let words = window.words();
     words
         .lines()
-        .skip_while(|line| *line != TITLE_OF_THE_KEYS_BOX)
+        .skip_while(|line| *line != TITLE)
         .skip(1)
-        .filter(|line| !line.starts_with(SIGN_OF_A_NARROWING))
+        .filter(|line| !line.starts_with(NARROWING_PREFIX))
         .map(str::to_string)
         .collect()
 }
 
-fn every_row_found_by_scrolling(reader: &mut TestReader) -> String {
+fn every_row_found_by_scrolling(window: &mut TestWindow) -> String {
     let mut rows = Vec::new();
     loop {
-        let shown = shown_rows(reader);
-        reader.press("j");
-        if shown_rows(reader) == shown {
+        let shown = shown_rows(window);
+        window.press("j");
+        if shown_rows(window) == shown {
             rows.extend(shown);
             break;
         }
@@ -89,136 +89,124 @@ fn every_row_found_by_scrolling(reader: &mut TestReader) -> String {
 }
 
 #[test]
-fn a_question_mark_lists_every_binding_of_normal_mode_in_its_group() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_text("?");
-    assert_eq!(
-        every_row_found_by_scrolling(&mut reader),
-        ROWS_OF_NORMAL_MODE
-    );
+fn question_mark_lists_every_normal_mode_binding_in_its_group() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_text("?");
+    assert_eq!(every_row_found_by_scrolling(&mut window), NORMAL_MODE_ROWS);
 }
 
 #[test]
-fn a_question_mark_in_visual_mode_lists_every_binding_of_visual_mode_but_itself() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_text("v?");
-    assert_eq!(
-        every_row_found_by_scrolling(&mut reader),
-        ROWS_OF_VISUAL_MODE
-    );
+fn question_mark_in_visual_mode_lists_every_visual_mode_binding_but_itself() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_text("v?");
+    assert_eq!(every_row_found_by_scrolling(&mut window), VISUAL_MODE_ROWS);
 }
 
 #[test]
-fn the_command_keys_opens_the_keys_box() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_text(":keys");
-    reader.press("enter");
-    assert_eq!(
-        every_row_found_by_scrolling(&mut reader),
-        ROWS_OF_NORMAL_MODE
-    );
+fn keys_command_opens_keys_box() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_text(":keys");
+    window.press("enter");
+    assert_eq!(every_row_found_by_scrolling(&mut window), NORMAL_MODE_ROWS);
 }
 
 #[test]
-fn the_keys_of_box_mode_scroll_the_keys_box() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_text("?");
-    assert_eq!(shown_rows(&mut reader)[0], "Pages");
-    reader.press("j");
-    assert_eq!(shown_rows(&mut reader)[0], "  [j] [k]  next, previous page");
-    reader.type_keys("3j");
-    assert_eq!(shown_rows(&mut reader)[0], "  [N%]  percent of the book");
-    reader.press("k");
+fn box_mode_keys_scroll_keys_box() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_text("?");
+    assert_eq!(shown_rows(&mut window)[0], "Pages");
+    window.press("j");
+    assert_eq!(shown_rows(&mut window)[0], "  [j] [k]  next, previous page");
+    window.type_keys("3j");
+    assert_eq!(shown_rows(&mut window)[0], "  [N%]  percent of the book");
+    window.press("k");
     assert_eq!(
-        shown_rows(&mut reader)[0],
+        shown_rows(&mut window)[0],
         "  []]] [[[]  next, previous chapter"
     );
-    reader.press("shift-g");
-    assert_eq!(shown_rows(&mut reader).last().unwrap(), "  [q]  quit");
-    reader.press("j");
-    assert_eq!(shown_rows(&mut reader).last().unwrap(), "  [q]  quit");
-    reader.type_keys("gg");
-    assert_eq!(shown_rows(&mut reader)[0], "Pages");
-    reader.press("k");
-    assert_eq!(shown_rows(&mut reader)[0], "Pages");
-    reader.press("ctrl-d");
-    let rows_after_half_a_box = shown_rows(&mut reader);
-    assert_ne!(rows_after_half_a_box[0], "Pages");
-    reader.press("ctrl-u");
-    assert_eq!(shown_rows(&mut reader)[0], "Pages");
+    window.press("shift-g");
+    assert_eq!(shown_rows(&mut window).last().unwrap(), "  [q]  quit");
+    window.press("j");
+    assert_eq!(shown_rows(&mut window).last().unwrap(), "  [q]  quit");
+    window.type_keys("gg");
+    assert_eq!(shown_rows(&mut window)[0], "Pages");
+    window.press("k");
+    assert_eq!(shown_rows(&mut window)[0], "Pages");
+    window.press("ctrl-d");
+    let rows_after_half_box = shown_rows(&mut window);
+    assert_ne!(rows_after_half_box[0], "Pages");
+    window.press("ctrl-u");
+    assert_eq!(shown_rows(&mut window)[0], "Pages");
 }
 
 #[test]
-fn a_slash_narrows_the_keys_box_to_the_rows_that_hold_the_typed_text() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_text("?/mark");
+fn slash_narrows_keys_box_to_rows_that_hold_typed_text() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_text("?/mark");
     assert_eq!(
-        reader.words_of_the_window(),
+        window.words(),
         "a page\nkeys box\nnarrowed by: mark|\nJumps\n  [m] letter  set a mark\n  ['] letter  jump to a mark\n"
     );
-    reader.press("enter");
+    window.press("enter");
     assert_eq!(
-        reader.words_of_the_window(),
+        window.words(),
         "a page\nkeys box\nnarrowed by: mark\nJumps\n  [m] letter  set a mark\n  ['] letter  jump to a mark\n"
     );
-    reader.press("escape");
-    assert_eq!(reader.words_of_the_window(), "a page\n");
+    window.press("escape");
+    assert_eq!(window.words(), "a page\n");
 }
 
 #[test]
-fn a_narrowing_finds_a_row_by_its_key() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_text("?/Ctrl-g");
-    assert_eq!(shown_rows(&mut reader), ["Boxes", "  [Ctrl-g]  position"]);
-    reader.press("escape");
-    assert_eq!(
-        every_row_found_by_scrolling(&mut reader),
-        ROWS_OF_NORMAL_MODE
-    );
+fn narrowing_finds_row_by_its_key() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_text("?/Ctrl-g");
+    assert_eq!(shown_rows(&mut window), ["Boxes", "  [Ctrl-g]  position"]);
+    window.press("escape");
+    assert_eq!(every_row_found_by_scrolling(&mut window), NORMAL_MODE_ROWS);
 }
 
 #[test]
-fn only_escape_closes_the_keys_box_and_no_key_acts_through_it() {
-    let mut reader = TestReader::open(BOOK);
-    let first_page = reader.lines_of_the_page();
-    reader.type_text("?");
-    let open_keys_box = reader.words_of_the_window();
-    reader.type_text("?q:tbo");
-    reader.press("enter");
-    assert!(reader.is_open());
-    assert_eq!(reader.words_of_the_window(), open_keys_box);
-    reader.press("escape");
-    assert_eq!(reader.words_of_the_window(), "a page\n");
-    assert_eq!(reader.lines_of_the_page(), first_page);
+fn only_escape_closes_keys_box_and_no_key_acts_through_it() {
+    let mut window = TestWindow::open(BOOK);
+    let first_page = window.page_lines();
+    window.type_text("?");
+    let open_keys_box = window.words();
+    window.type_text("?q:tbo");
+    window.press("enter");
+    assert!(window.is_open());
+    assert_eq!(window.words(), open_keys_box);
+    window.press("escape");
+    assert_eq!(window.words(), "a page\n");
+    assert_eq!(window.page_lines(), first_page);
 }
 
 #[test]
-fn escape_in_the_keys_box_of_visual_mode_goes_back_to_visual_mode() {
-    let mut reader = TestReader::open(BOOK);
-    reader.type_text("v");
-    let cursor = reader.cursor();
+fn escape_in_visual_mode_keys_box_goes_back_to_visual_mode() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_text("v");
+    let cursor = window.cursor();
     assert!(cursor.is_some());
-    reader.type_text("?");
-    reader.press("escape");
-    assert_eq!(reader.words_of_the_window(), "a page\n");
-    assert_eq!(reader.cursor(), cursor);
-    reader.press("escape");
-    assert_eq!(reader.cursor(), None);
+    window.type_text("?");
+    window.press("escape");
+    assert_eq!(window.words(), "a page\n");
+    assert_eq!(window.cursor(), cursor);
+    window.press("escape");
+    assert_eq!(window.cursor(), None);
 }
 
 #[test]
-fn a_question_mark_opens_the_keys_box_in_the_empty_window() {
-    let mut reader = TestReader::start(Start::LastBook);
-    reader.type_text("?");
-    assert_eq!(shown_rows(&mut reader)[0], "Pages");
-    reader.press("escape");
-    assert_eq!(shown_rows(&mut reader), Vec::<String>::new());
+fn question_mark_opens_keys_box_in_empty_window() {
+    let mut window = TestWindow::start(Start::LastBook);
+    window.type_text("?");
+    assert_eq!(shown_rows(&mut window)[0], "Pages");
+    window.press("escape");
+    assert_eq!(shown_rows(&mut window), Vec::<String>::new());
 }
 
 #[test]
-fn the_keys_box_draws_each_key_in_a_square_under_grey_group_names() {
-    let mut reader = TestReader::open(BOOK);
-    let grey_pixels_of_the_page = reader.pixel_count_of_the_grey_text();
-    reader.type_text("?");
-    assert!(reader.pixel_count_of_the_grey_text() > grey_pixels_of_the_page);
+fn keys_box_draws_each_key_in_square_under_grey_group_names() {
+    let mut window = TestWindow::open(BOOK);
+    let page_grey_pixels = window.grey_text_pixel_count();
+    window.type_text("?");
+    assert!(window.grey_text_pixel_count() > page_grey_pixels);
 }

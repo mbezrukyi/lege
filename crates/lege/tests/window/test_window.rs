@@ -20,53 +20,53 @@ use session::{BookStrip, Folders, Session, Start, Theme, Time, boxes, command_bo
 
 use crate::{test_book, test_folder};
 
-const WINDOW_WIDTH: f32 = 900.0;
-const WINDOW_HEIGHT: f32 = 700.0;
-const LINES_OF_A_NOTCH_OF_THE_WHEEL: f32 = 3.0;
+const WINDOW_WIDTH: Pixels = px(900.0);
+const WINDOW_HEIGHT: Pixels = px(700.0);
+const LINES_PER_WHEEL_NOTCH: f32 = 3.0;
 const FALLBACK_FONT_FAMILY: &str = "Literata";
-const NAME_OF_THE_CONFIG_FILE: &str = "config.toml";
+const CONFIG_FILE_NAME: &str = "config.toml";
 const NO_WORKER: ThreadCount = ThreadCount(0);
 
-fn folders_of_a_first_start() -> Folders {
+fn first_start_folders() -> Folders {
     Folders {
         data: test_folder::empty(),
         config: test_folder::empty(),
     }
 }
 
-pub struct TestReader {
+pub struct TestWindow {
     cx: HeadlessAppContext,
-    window: WindowHandle<Window>,
+    handle: WindowHandle<Window>,
     start: Start,
     data_folder: PathBuf,
     config_folder: PathBuf,
 }
 
-impl TestReader {
-    pub fn open(test_book_name: &str) -> TestReader {
-        TestReader::start(Start::Path(test_book::zipped(test_book_name)))
+impl TestWindow {
+    pub fn open(test_book_name: &str) -> TestWindow {
+        TestWindow::start(Start::Path(test_book::zipped(test_book_name)))
     }
 
-    pub fn start(start: Start) -> TestReader {
-        TestReader::start_at(start, folders_of_a_first_start())
+    pub fn start(start: Start) -> TestWindow {
+        TestWindow::start_at(start, first_start_folders())
     }
 
-    pub fn start_with_config_file(start: Start, text: &str) -> TestReader {
-        let folders = folders_of_a_first_start();
-        fs::write(folders.config.join(NAME_OF_THE_CONFIG_FILE), text).unwrap();
-        TestReader::start_at(start, folders)
+    pub fn start_with_config_file(start: Start, text: &str) -> TestWindow {
+        let folders = first_start_folders();
+        fs::write(folders.config.join(CONFIG_FILE_NAME), text).unwrap();
+        TestWindow::start_at(start, folders)
     }
 
-    pub fn start_again(&self) -> TestReader {
-        TestReader::start_at(self.start.clone(), self.folders())
+    pub fn start_again(&self) -> TestWindow {
+        TestWindow::start_at(self.start.clone(), self.folders())
     }
 
-    pub fn start_again_with(&self, start: Start) -> TestReader {
-        TestReader::start_at(start, self.folders())
+    pub fn start_again_with(&self, start: Start) -> TestWindow {
+        TestWindow::start_at(start, self.folders())
     }
 
     pub fn write_config_file(&self, text: &str) {
-        fs::write(self.config_folder.join(NAME_OF_THE_CONFIG_FILE), text).unwrap();
+        fs::write(self.config_folder.join(CONFIG_FILE_NAME), text).unwrap();
     }
 
     fn folders(&self) -> Folders {
@@ -76,7 +76,7 @@ impl TestReader {
         }
     }
 
-    fn start_at(start: Start, folders: Folders) -> TestReader {
+    fn start_at(start: Start, folders: Folders) -> TestWindow {
         let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new(FALLBACK_FONT_FAMILY));
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
             gpui_platform::current_headless_renderer()
@@ -89,26 +89,26 @@ impl TestReader {
         let font_families = cx.update(|cx| lege::fonts::system_font_families(cx));
         let resources = lege::laid_out_book_resources(NO_WORKER);
         let session = Session::start(start.clone(), &folders, font_families, resources, now);
-        let window = cx
-            .open_window(size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), |window, cx| {
+        let handle = cx
+            .open_window(size(WINDOW_WIDTH, WINDOW_HEIGHT), |window, cx| {
                 cx.new(|cx| Window::new(session, window, cx))
             })
             .unwrap();
-        let mut reader = TestReader {
+        let mut window = TestWindow {
             cx,
-            window,
+            handle,
             start,
             data_folder: folders.data,
             config_folder: folders.config,
         };
-        reader.settle();
-        reader
+        window.settle();
+        window
     }
 
     pub fn press(&mut self, key: &'static str) {
         let keystroke = Keystroke::parse(key).unwrap();
         self.cx
-            .update_window(self.window.into(), |_, window, cx| {
+            .update_window(self.handle.into(), |_, window, cx| {
                 window.dispatch_keystroke(keystroke, cx);
             })
             .ok();
@@ -117,11 +117,7 @@ impl TestReader {
 
     pub fn type_keys(&mut self, keys: &'static str) {
         for key in keys.split_inclusive(|_: char| true) {
-            self.press(if key == " " {
-                NAME_OF_THE_SPACE_KEY
-            } else {
-                key
-            });
+            self.press(if key == " " { SPACE_KEY_NAME } else { key });
         }
     }
 
@@ -133,7 +129,7 @@ impl TestReader {
                 key_char: Some(character.to_string()),
             };
             self.cx
-                .update_window(self.window.into(), |_, window, cx| {
+                .update_window(self.handle.into(), |_, window, cx| {
                     window.dispatch_keystroke(keystroke, cx);
                 })
                 .ok();
@@ -141,15 +137,15 @@ impl TestReader {
         }
     }
 
-    pub fn open_by_its_typed_path(&mut self, path: &Path) {
+    pub fn open_typed_path(&mut self, path: &Path) {
         self.type_text(&format!(":open {}", path.display()));
         self.press("enter");
     }
 
-    fn middle_of_the_word(&mut self, text: &str) -> Point<Pixels> {
+    fn point_on_word(&mut self, text: &str) -> Point<Pixels> {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                let page = reader.read(cx).view().page.unwrap();
+            .read_window(&self.handle, |this, cx| {
+                let page = this.read(cx).view().page.unwrap();
                 page.lines
                     .iter()
                     .find_map(|line| {
@@ -167,7 +163,7 @@ impl TestReader {
     fn send_mouse_events(&mut self, events: Vec<PlatformInput>) {
         for event in events {
             self.cx
-                .update_window(self.window.into(), |_, window, cx| {
+                .update_window(self.handle.into(), |_, window, cx| {
                     window.dispatch_event(event, cx);
                 })
                 .ok();
@@ -175,16 +171,16 @@ impl TestReader {
         }
     }
 
-    pub fn click_on_the_word(&mut self, text: &str) {
-        let position = self.middle_of_the_word(text);
+    pub fn click_on_word(&mut self, text: &str) {
+        let position = self.point_on_word(text);
         self.send_mouse_events(vec![
             mouse_down(position, FIRST_PRESS),
             mouse_up(position, FIRST_PRESS),
         ]);
     }
 
-    pub fn double_click_on_the_word(&mut self, text: &str) {
-        let position = self.middle_of_the_word(text);
+    pub fn double_click_on_word(&mut self, text: &str) {
+        let position = self.point_on_word(text);
         self.send_mouse_events(vec![
             mouse_down(position, FIRST_PRESS),
             mouse_up(position, FIRST_PRESS),
@@ -193,17 +189,17 @@ impl TestReader {
         ]);
     }
 
-    pub fn drag_from_the_word_to_the_word(&mut self, pressed: &str, released: &str) {
-        let position_of_the_press = self.middle_of_the_word(pressed);
-        let position_of_the_release = self.middle_of_the_word(released);
+    pub fn drag_from_word_to_word(&mut self, pressed: &str, released: &str) {
+        let press_position = self.point_on_word(pressed);
+        let release_position = self.point_on_word(released);
         self.send_mouse_events(vec![
-            mouse_down(position_of_the_press, FIRST_PRESS),
+            mouse_down(press_position, FIRST_PRESS),
             PlatformInput::MouseMove(MouseMoveEvent {
-                position: position_of_the_release,
+                position: release_position,
                 pressed_button: Some(MouseButton::Left),
                 modifiers: Modifiers::default(),
             }),
-            mouse_up(position_of_the_release, FIRST_PRESS),
+            mouse_up(release_position, FIRST_PRESS),
         ]);
     }
 
@@ -214,14 +210,14 @@ impl TestReader {
 
     pub fn cursor(&mut self) -> Option<Range<CharacterCount>> {
         self.cx
-            .read_window(&self.window, |reader, cx| reader.read(cx).view().cursor)
+            .read_window(&self.handle, |this, cx| this.read(cx).view().cursor)
             .unwrap()
     }
 
-    pub fn word_under_the_cursor(&mut self) -> Option<String> {
+    pub fn word_under_cursor(&mut self) -> Option<String> {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                let view = reader.read(cx).view();
+            .read_window(&self.handle, |this, cx| {
+                let view = this.read(cx).view();
                 let cursor = view.cursor?;
                 view.page?
                     .lines
@@ -230,7 +226,7 @@ impl TestReader {
                     .find(|word| {
                         word.characters_in_chapter
                             .as_ref()
-                            .is_some_and(|of_word| of_word.contains(&cursor.start))
+                            .is_some_and(|word_characters| word_characters.contains(&cursor.start))
                     })
                     .map(|word| word.text.clone())
             })
@@ -239,8 +235,8 @@ impl TestReader {
 
     pub fn selected_words(&mut self) -> Option<String> {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                let view = reader.read(cx).view();
+            .read_window(&self.handle, |this, cx| {
+                let view = this.read(cx).view();
                 let selection = view.selection?;
                 let page = view.page?;
                 let words: Vec<&str> = page
@@ -248,9 +244,12 @@ impl TestReader {
                     .iter()
                     .flat_map(|line| &line.words)
                     .filter(|word| {
-                        word.characters_in_chapter.as_ref().is_some_and(|of_word| {
-                            of_word.start < selection.end && selection.start < of_word.end
-                        })
+                        word.characters_in_chapter
+                            .as_ref()
+                            .is_some_and(|word_characters| {
+                                word_characters.start < selection.end
+                                    && selection.start < word_characters.end
+                            })
                     })
                     .map(|word| word.text.as_str())
                     .collect();
@@ -261,9 +260,8 @@ impl TestReader {
 
     pub fn link_labels(&mut self) -> Vec<String> {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                reader
-                    .read(cx)
+            .read_window(&self.handle, |this, cx| {
+                this.read(cx)
                     .view()
                     .link_labels
                     .unwrap_or_default()
@@ -281,37 +279,34 @@ impl TestReader {
 
     pub fn theme(&mut self) -> Theme {
         self.cx
-            .read_window(&self.window, |reader, cx| reader.read(cx).view().theme)
+            .read_window(&self.handle, |this, cx| this.read(cx).view().theme)
             .unwrap()
     }
 
     pub fn title(&mut self) -> String {
         self.cx
-            .read_window(&self.window, |reader, cx| reader.read(cx).view().title)
+            .read_window(&self.handle, |this, cx| this.read(cx).view().title)
             .unwrap()
     }
 
-    pub fn turn_the_wheel(&mut self, notches_away_from_the_user: f32, modifiers: Modifiers) {
+    pub fn turn_wheel(&mut self, notches_away_from_user: f32, modifiers: Modifiers) {
         let turned = PlatformInput::Scroll(ScrollEvent {
-            position: point(px(WINDOW_WIDTH / 2.0), px(WINDOW_HEIGHT / 2.0)),
-            delta: ScrollDelta::Lines(point(
-                0.0,
-                notches_away_from_the_user * LINES_OF_A_NOTCH_OF_THE_WHEEL,
-            )),
+            position: point(WINDOW_WIDTH / 2.0, WINDOW_HEIGHT / 2.0),
+            delta: ScrollDelta::Lines(point(0.0, notches_away_from_user * LINES_PER_WHEEL_NOTCH)),
             modifiers,
             ..ScrollEvent::default()
         });
         self.send_mouse_events(vec![turned]);
     }
 
-    pub fn height_of_the_tallest_line(&mut self) -> f32 {
+    pub fn tallest_line_height(&mut self) -> content::Pixels {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                let page = reader.read(cx).view().page.unwrap();
+            .read_window(&self.handle, |this, cx| {
+                let page = this.read(cx).view().page.unwrap();
                 page.lines
                     .iter()
-                    .map(|line| line.height.0)
-                    .fold(0.0, f32::max)
+                    .map(|line| line.height)
+                    .fold(content::Pixels::ZERO, content::Pixels::max)
             })
             .unwrap()
     }
@@ -322,10 +317,10 @@ impl TestReader {
             .is_ok_and(|mut entries| entries.next().is_some())
     }
 
-    pub fn words_of_the_window(&mut self) -> String {
+    pub fn words(&mut self) -> String {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                let view = reader.read(cx).view();
+            .read_window(&self.handle, |this, cx| {
+                let view = this.read(cx).view();
                 let mut words = String::new();
                 for hint in view.empty_window_hints.unwrap_or_default() {
                     words.push_str(&format!("{}  {}\n", hint.key, hint.effect));
@@ -366,7 +361,7 @@ impl TestReader {
                 match view.shown_box {
                     Some(boxes::View::TableOfContents(table_of_contents)) => {
                         words.push_str("table of contents\n");
-                        words.push_str(&words_of_the_book_strip(&table_of_contents.book_strip));
+                        words.push_str(&book_strip_words(&table_of_contents.book_strip));
                         for row in &table_of_contents.shown_rows {
                             words.push_str(&format!(
                                 "{} {}{}\n",
@@ -381,11 +376,11 @@ impl TestReader {
                             "position box: {}, {}\n",
                             position_box.chapter_name, position_box.percent
                         ));
-                        words.push_str(&words_of_the_book_strip(&position_box.book_strip));
+                        words.push_str(&book_strip_words(&position_box.book_strip));
                     }
                     Some(boxes::View::RecentBooks(recent_books)) => {
                         words.push_str("recent books\n");
-                        words.push_str(&words_of_the_narrowing(recent_books.narrowing));
+                        words.push_str(&narrowing_words(recent_books.narrowing));
                         for row in &recent_books.shown_rows {
                             let state_mark = match row.state_mark {
                                 StateMark::NotStarted => "not started".to_string(),
@@ -395,18 +390,18 @@ impl TestReader {
                             };
                             words.push_str(&format!(
                                 "{} {}, {state_mark}\n",
-                                sign_of_a_row(row.is_selected),
+                                row_sign(row.is_selected),
                                 row.name
                             ));
                         }
                     }
                     Some(boxes::View::FilePicker(file_picker)) => {
                         words.push_str(&format!("file picker in {}\n", file_picker.folder));
-                        words.push_str(&words_of_the_narrowing(file_picker.narrowing));
+                        words.push_str(&narrowing_words(file_picker.narrowing));
                         for row in &file_picker.shown_rows {
                             words.push_str(&format!(
                                 "{} {}{}\n",
-                                sign_of_a_row(row.is_selected),
+                                row_sign(row.is_selected),
                                 row.name,
                                 match row.kind {
                                     FileKind::Folder => "/",
@@ -417,7 +412,7 @@ impl TestReader {
                     }
                     Some(boxes::View::Keys(keys_box)) => {
                         words.push_str("keys box\n");
-                        words.push_str(&words_of_the_narrowing(keys_box.narrowing));
+                        words.push_str(&narrowing_words(keys_box.narrowing));
                         for row in &keys_box.shown_rows {
                             match row {
                                 keys_box::Row::GroupName(name) => {
@@ -455,7 +450,7 @@ impl TestReader {
 
     pub fn is_fullscreen(&mut self) -> bool {
         self.cx
-            .update_window(self.window.into(), |_, window, _| window.is_fullscreen())
+            .update_window(self.handle.into(), |_, window, _| window.is_fullscreen())
             .unwrap()
     }
 
@@ -463,10 +458,10 @@ impl TestReader {
         self.cx.update(|cx| !cx.windows().is_empty())
     }
 
-    pub fn lines_of_the_page(&mut self) -> String {
+    pub fn page_lines(&mut self) -> String {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                let view = reader.read(cx).view();
+            .read_window(&self.handle, |this, cx| {
+                let view = this.read(cx).view();
                 let Some(page) = view.page else {
                     return "no page".to_string();
                 };
@@ -510,21 +505,21 @@ impl TestReader {
             .unwrap()
     }
 
-    pub fn width_of_the_only_horizontal_rule(&mut self) -> usize {
+    pub fn only_horizontal_rule_width(&mut self) -> content::Pixels {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                let page = reader.read(cx).view().page.unwrap();
+            .read_window(&self.handle, |this, cx| {
+                let page = this.read(cx).view().page.unwrap();
                 let horizontal_rules = &page.horizontal_rules;
                 assert_eq!(horizontal_rules.len(), 1);
-                horizontal_rules[0].width.0.round() as usize
+                horizontal_rules[0].width
             })
             .unwrap()
     }
 
-    pub fn marked_matches(&mut self) -> Vec<String> {
+    pub fn highlighted_matches(&mut self) -> Vec<String> {
         self.cx
-            .read_window(&self.window, |reader, cx| {
-                let view = reader.read(cx).view();
+            .read_window(&self.handle, |this, cx| {
+                let view = this.read(cx).view();
                 let Some(page) = view.page else {
                     return Vec::new();
                 };
@@ -536,10 +531,12 @@ impl TestReader {
                             .iter()
                             .flat_map(|line| &line.words)
                             .filter(|word| {
-                                word.characters_in_chapter.as_ref().is_some_and(|of_word| {
-                                    of_word.start < found.characters.end
-                                        && found.characters.start < of_word.end
-                                })
+                                word.characters_in_chapter
+                                    .as_ref()
+                                    .is_some_and(|word_characters| {
+                                        word_characters.start < found.characters.end
+                                            && found.characters.start < word_characters.end
+                                    })
                             })
                             .map(|word| word.text.as_str())
                             .collect();
@@ -555,39 +552,39 @@ impl TestReader {
             .unwrap()
     }
 
-    pub fn picture_of_the_window(&mut self) -> RgbaImage {
-        self.cx.capture_screenshot(self.window.into()).unwrap()
+    pub fn picture(&mut self) -> RgbaImage {
+        self.cx.capture_screenshot(self.handle.into()).unwrap()
     }
 
-    pub fn pixel_count_of_the_accent(&mut self) -> usize {
+    pub fn accent_pixel_count(&mut self) -> usize {
         self.pixel_count_of(DARK_ACCENT)
     }
 
-    pub fn pixel_count_of_the_grey_text(&mut self) -> usize {
+    pub fn grey_text_pixel_count(&mut self) -> usize {
         self.pixel_count_of(DARK_GREY_TEXT)
     }
 
     fn pixel_count_of(&mut self, colour: [u8; 4]) -> usize {
-        self.picture_of_the_window()
+        self.picture()
             .pixels()
             .filter(|pixel| pixel.0 == colour)
             .count()
     }
 
-    pub fn share_of_pixels_lighter_than_the_ground(&mut self) -> f32 {
-        let picture = self.picture_of_the_window();
-        let light = picture
+    pub fn light_pixel_share(&mut self) -> f32 {
+        let picture = self.picture();
+        let light_pixel_count = picture
             .pixels()
             .filter(|pixel| pixel.0[0] > LIGHT_CHANNEL_THRESHOLD)
             .count();
-        light as f32 / (picture.width() * picture.height()) as f32
+        light_pixel_count as f32 / (picture.width() * picture.height()) as f32
     }
 
     fn settle(&mut self) {
         for _ in 0..DRAWS_TO_SETTLE {
             self.cx.run_until_parked();
             self.cx
-                .update_window(self.window.into(), |_, window, cx| {
+                .update_window(self.handle.into(), |_, window, cx| {
                     window.draw(cx).clear(cx);
                 })
                 .ok();
@@ -615,11 +612,11 @@ fn mouse_up(position: Point<Pixels>, click_count: usize) -> PlatformInput {
     })
 }
 
-fn sign_of_a_row(is_selected: bool) -> &'static str {
+fn row_sign(is_selected: bool) -> &'static str {
     if is_selected { ">" } else { " " }
 }
 
-fn words_of_the_narrowing(narrowing: Option<Narrowing>) -> String {
+fn narrowing_words(narrowing: Option<Narrowing>) -> String {
     match narrowing {
         Some(narrowing) => format!(
             "narrowed by: {}{}\n",
@@ -630,7 +627,7 @@ fn words_of_the_narrowing(narrowing: Option<Narrowing>) -> String {
     }
 }
 
-fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
+fn book_strip_words(book_strip: &BookStrip) -> String {
     let pieces: Vec<String> = book_strip
         .pieces
         .iter()
@@ -655,7 +652,7 @@ fn words_of_the_book_strip(book_strip: &BookStrip) -> String {
     words
 }
 
-const NAME_OF_THE_SPACE_KEY: &str = "space";
+const SPACE_KEY_NAME: &str = "space";
 const FIRST_PRESS: usize = 1;
 const SECOND_PRESS: usize = 2;
 const PERCENT_PER_WHOLE: f32 = 100.0;

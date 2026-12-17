@@ -1,6 +1,6 @@
 ---
 source: crates/lege/tests/window/page.rs
-expression: "format!(\"{first_page}\\n{}\", reader.lines_of_the_page())"
+expression: "format!(\"{first_page}\\n{}\", window.page_lines())"
 ---
 top   63 from  123 to  348  The Lighthouse
 top  141 from  145 to  777  The lighthouse keeper had lived on the island for nineteen extraordinarily
