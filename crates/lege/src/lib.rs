@@ -11,6 +11,7 @@ mod link_label;
 mod page;
 mod pending_key;
 mod pictures;
+mod shadow;
 mod shaped_words;
 mod theme;
 mod wheel;

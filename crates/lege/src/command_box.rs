@@ -1,6 +1,7 @@
 use gpui::{Div, ParentElement, Pixels, SharedString, Styled, div, px};
 use session::command_box::View;
 
+use crate::shadow;
 use crate::theme::Colours;
 use crate::window::{INTERFACE_TEXT_SIZE, ROW_HEIGHT};
 
@@ -70,8 +71,7 @@ pub(crate) fn drawn(command_box: View, colours: &Colours) -> Div {
                 .min_w(LEAST_WIDTH)
                 .px(SIDE_PADDING)
                 .bg(colours.box_fill)
-                .border_1()
-                .border_color(colours.hairline)
+                .shadow(shadow::narrow(colours))
                 .child(words),
         )
 }

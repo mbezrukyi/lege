@@ -11,22 +11,24 @@ use session::narrowed_rows::Narrowing;
 
 use crate::command_box::text_cursor;
 use crate::icons::{self, Icon};
+use crate::shadow;
 use crate::theme::Colours;
 use crate::window::ROW_HEIGHT;
 
 const WIDTH: Pixels = px(520.0);
 const LEAST_WINDOW_GAP: Pixels = px(24.0);
-const BORDER: Pixels = px(1.0);
 const CORNER_RADIUS: Pixels = px(8.0);
 const SIDE_PADDING: Pixels = px(16.0);
 const VERTICAL_PADDING: Pixels = px(8.0);
 const ICON_GAP: Pixels = px(10.0);
+const SELECTABLE_ROW_INSET: Pixels = px(8.0);
+const SELECTABLE_ROW_CORNER_RADIUS: Pixels = px(6.0);
 
 pub(crate) fn drawn(shown_box: &View, colours: &Colours, window_width: Pixels) -> Div {
     let width = WIDTH
         .min(window_width - LEAST_WINDOW_GAP * 2.0)
         .max(Pixels::ZERO);
-    let inner_width = (width - (BORDER + SIDE_PADDING) * 2.0).max(Pixels::ZERO);
+    let inner_width = (width - SIDE_PADDING * 2.0).max(Pixels::ZERO);
     let parts = match shown_box {
         View::TableOfContents(table_of_contents) => {
             contents::parts(table_of_contents, colours, inner_width)
@@ -50,9 +52,8 @@ pub(crate) fn drawn(shown_box: &View, colours: &Colours, window_width: Pixels) -
                 .flex_col()
                 .py(VERTICAL_PADDING)
                 .bg(colours.box_fill)
-                .border_1()
-                .border_color(colours.hairline)
                 .rounded(CORNER_RADIUS)
+                .shadow(shadow::wide(colours))
                 .text_color(colours.text)
                 .children(parts),
         )
@@ -63,10 +64,14 @@ fn row() -> Div {
 }
 
 fn selectable_row(is_selected: bool, colours: &Colours) -> Div {
+    let row = row()
+        .mx(SELECTABLE_ROW_INSET)
+        .px(SIDE_PADDING - SELECTABLE_ROW_INSET)
+        .rounded(SELECTABLE_ROW_CORNER_RADIUS);
     if is_selected {
-        row().bg(colours.selected_row)
+        row.bg(colours.selected_row)
     } else {
-        row()
+        row
     }
 }
 

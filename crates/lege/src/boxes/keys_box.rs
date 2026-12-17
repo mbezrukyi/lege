@@ -10,6 +10,7 @@ const KEYS_WIDTH: Pixels = px(136.0);
 const KEY_GAP: Pixels = px(6.0);
 const SQUARE_HEIGHT: Pixels = px(20.0);
 const SQUARE_PADDING: Pixels = px(5.0);
+const SQUARE_CORNER_RADIUS: Pixels = px(4.0);
 const SQUARE_TEXT_SIZE: Rems = rems(12.0 / 14.0);
 const MARK_LETTER_WORD: &str = "letter";
 
@@ -68,8 +69,8 @@ fn square(keys: &BindingKeys, colours: &Colours) -> Div {
         .h(SQUARE_HEIGHT)
         .min_w(SQUARE_HEIGHT)
         .px(SQUARE_PADDING)
-        .border_1()
-        .border_color(colours.hairline)
+        .bg(colours.hairline)
+        .rounded(SQUARE_CORNER_RADIUS)
         .text_size(SQUARE_TEXT_SIZE)
         .child(SharedString::new(keys.square_text.as_str()))
 }

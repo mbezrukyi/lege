@@ -1,6 +1,7 @@
 use gpui::{Div, ParentElement, Pixels, SharedString, Styled, div, px};
 
 use crate::command_box;
+use crate::shadow;
 use crate::theme::Colours;
 use crate::window::ROW_HEIGHT;
 
@@ -19,8 +20,7 @@ pub(crate) fn drawn(pending_key_and_count: &str, colours: &Colours) -> Div {
         .min_w(ROW_HEIGHT)
         .px(SIDE_PADDING)
         .bg(colours.box_fill)
-        .border_1()
-        .border_color(colours.hairline)
+        .shadow(shadow::narrow(colours))
         .text_color(colours.text)
         .child(SharedString::new(pending_key_and_count))
 }
