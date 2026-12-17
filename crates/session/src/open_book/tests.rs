@@ -468,3 +468,13 @@ fn saved_percent_is_counted_again_for_changed_file() {
     session.start_again();
     assert_ne!(saved_percent(&session), PERCENT_THAT_NO_PAGE_GIVES);
 }
+
+#[test]
+fn open_book_opened_again_keeps_its_newest_place_and_marks() {
+    let mut session = TestSession::open();
+    session.press("jjma");
+    let page_before = session.lines();
+    session.run(&format!("open {}", session.book_path().display()));
+    assert_eq!(session.lines(), page_before);
+    assert_eq!(session.marks(), "a");
+}

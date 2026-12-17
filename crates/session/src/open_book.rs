@@ -292,6 +292,7 @@ impl Session {
     }
 
     fn open(&mut self, path: &Path, moved_book_whose_place_it_takes: Option<SavedBook>) -> Opening {
+        self.write_saved_state(self.now);
         OpenBook::open(
             path,
             &self.saved_state,
@@ -308,7 +309,6 @@ impl Session {
             }
             None => None,
         };
-        self.write_saved_state(self.now);
         self.open_book = Some(new_book);
         self.is_last_book_awaiting_page = false;
         self.recent_books = None;
