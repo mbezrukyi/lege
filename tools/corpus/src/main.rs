@@ -13,7 +13,7 @@ use letters::Letters;
 
 const CORPUS_FOLDER_IN_HOME: &str = ".local/share/lege-corpus";
 const FOLDER_WITH_NO_BOOK: &str = "spike";
-const EXTENSION_OF_A_BOOK: &str = "epub";
+const BOOK_EXTENSION: &str = "epub";
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const DIMENSIONS: pages::Dimensions = pages::Dimensions {
@@ -58,11 +58,11 @@ fn main() -> ExitCode {
         for _ in 0..worker_count {
             scope.spawn(|| {
                 while let Some(path) = books.get(next_book.fetch_add(1, Ordering::Relaxed)) {
-                    let of_book = report_of(path, &corpus_folder);
+                    let book_report = report_of(path, &corpus_folder);
                     if let Ok(mut report) = report.lock() {
-                        report.chapter_count += of_book.chapter_count;
-                        report.empty_chapters.extend(of_book.empty_chapters);
-                        report.failures.extend(of_book.failures);
+                        report.chapter_count += book_report.chapter_count;
+                        report.empty_chapters.extend(book_report.empty_chapters);
+                        report.failures.extend(book_report.failures);
                     }
                 }
             });
@@ -103,7 +103,7 @@ fn books_in(corpus_folder: &Path) -> Vec<PathBuf> {
         .flat_map(|folder| entries_of(&folder))
         .filter(|path| {
             path.extension()
-                .is_some_and(|extension| extension == EXTENSION_OF_A_BOOK)
+                .is_some_and(|extension| extension == BOOK_EXTENSION)
         })
         .collect();
     books.sort();
@@ -145,11 +145,11 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
                 }
             };
             let pages = pages::lay_out(&chapter, column, &DIMENSIONS, &FixedWidthMeasurer);
-            let letters_of_the_content = Letters::of_content(&chapter);
-            let letters_of_the_pages = Letters::of_pages(&pages);
-            if letters_of_the_pages != letters_of_the_content {
+            let content_letters = Letters::in_content(&chapter);
+            let page_letters = Letters::in_pages(&pages);
+            if page_letters != content_letters {
                 return Outcome::PagesHoldOtherLetters {
-                    difference: letters_of_the_pages.difference_from(&letters_of_the_content),
+                    difference: page_letters.difference_from(&content_letters),
                 };
             }
             if pages.is_empty() {

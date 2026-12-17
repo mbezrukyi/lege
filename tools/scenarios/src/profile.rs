@@ -2,26 +2,26 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use crate::reference_books::{SizeOfBook, reference_books};
-use crate::running_lege::{FoldersOfARun, ProgramToStart};
+use crate::reference_books::{self, BookSize};
+use crate::running_lege::{ProgramToStart, RunFolder};
 use crate::scenario::{Run, Scenario};
 use crate::x_server::XServer;
 
-const NAME_OF_THE_RECORDED_FILE: &str = "recorded";
-const LINES_OF_THE_TOP_FUNCTIONS: usize = 60;
-const SIGN_OF_A_COMMENT_OF_PERF: char = '#';
+const RECORDED_FILE_NAME: &str = "recorded";
+const TOP_FUNCTION_LINE_COUNT: usize = 60;
+const PERF_COMMENT_SIGN: char = '#';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KindOfProfile {
+pub enum Kind {
     Time,
     Memory,
 }
 
-impl KindOfProfile {
-    pub fn named(name: &str) -> Option<KindOfProfile> {
+impl Kind {
+    pub fn named(name: &str) -> Option<Kind> {
         match name {
-            "time" => Some(KindOfProfile::Time),
-            "memory" => Some(KindOfProfile::Memory),
+            "time" => Some(Kind::Time),
+            "memory" => Some(Kind::Memory),
             _ => None,
         }
     }
@@ -29,10 +29,10 @@ impl KindOfProfile {
     fn programs_around_lege(self, recorded: &Path) -> Vec<String> {
         let recorded = recorded.to_string_lossy().into_owned();
         match self {
-            KindOfProfile::Time => ["perf", "record", "--output", &recorded, "--"]
+            Kind::Time => ["perf", "record", "--output", &recorded, "--"]
                 .map(String::from)
                 .to_vec(),
-            KindOfProfile::Memory => ["heaptrack", "--record-only", "--output", &recorded]
+            Kind::Memory => ["heaptrack", "--record-only", "--output", &recorded]
                 .map(String::from)
                 .to_vec(),
         }
@@ -40,7 +40,7 @@ impl KindOfProfile {
 
     fn program_that_prints(self, recorded: &Path) -> Command {
         match self {
-            KindOfProfile::Time => {
+            Kind::Time => {
                 let mut perf = Command::new("perf");
                 perf.args(["report", "--stdio", "--no-children"])
                     .args(["--fields", "overhead,dso,symbol"])
@@ -48,7 +48,7 @@ impl KindOfProfile {
                     .arg(recorded);
                 perf
             }
-            KindOfProfile::Memory => {
+            Kind::Memory => {
                 let mut heaptrack_print = Command::new("heaptrack_print");
                 heaptrack_print
                     .args(["--print-allocators", "0", "--print-temporary", "0"])
@@ -65,34 +65,29 @@ fn file_recorded_in(folder: &Path) -> Result<PathBuf, Box<dyn Error>> {
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
         .find(|path| {
-            path.file_name().is_some_and(|name| {
-                name.to_string_lossy()
-                    .starts_with(NAME_OF_THE_RECORDED_FILE)
-            })
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(RECORDED_FILE_NAME))
         })
         .ok_or_else(|| "nothing was recorded".into())
 }
 
-pub fn profile(
-    kind: KindOfProfile,
+pub fn scenario(
+    kind: Kind,
     scenario: Scenario,
-    size_of_book: SizeOfBook,
+    book_size: BookSize,
     lege: &Path,
 ) -> Result<ExitCode, Box<dyn Error>> {
     let x_server = XServer::connect()?;
-    let books = reference_books()?;
+    let books = reference_books::all()?;
     let book = books
         .iter()
-        .find(|book| book.size == size_of_book)
+        .find(|book| book.size == book_size)
         .ok_or("there is no such reference book")?;
-    let folder_of_the_recorded_file = FoldersOfARun::empty()?;
+    let recorded_file_folder = RunFolder::empty()?;
     let program = ProgramToStart {
         lege: lege.to_path_buf(),
-        programs_around_lege: kind.programs_around_lege(
-            &folder_of_the_recorded_file
-                .path()
-                .join(NAME_OF_THE_RECORDED_FILE),
-        ),
+        programs_around_lege: kind
+            .programs_around_lege(&recorded_file_folder.path().join(RECORDED_FILE_NAME)),
     };
     let run = Run {
         x_server: &x_server,
@@ -103,7 +98,7 @@ pub fn profile(
     for measured in &outcome.measured {
         println!("{}: {}", measured.what, measured.number);
     }
-    let recorded = file_recorded_in(folder_of_the_recorded_file.path())?;
+    let recorded = file_recorded_in(recorded_file_folder.path())?;
     let printed = kind.program_that_prints(&recorded).output()?;
     if !printed.status.success() {
         return Err(String::from_utf8_lossy(&printed.stderr)
@@ -113,8 +108,8 @@ pub fn profile(
     }
     String::from_utf8_lossy(&printed.stdout)
         .lines()
-        .filter(|line| !line.trim().is_empty() && !line.starts_with(SIGN_OF_A_COMMENT_OF_PERF))
-        .take(LINES_OF_THE_TOP_FUNCTIONS)
+        .filter(|line| !line.trim().is_empty() && !line.starts_with(PERF_COMMENT_SIGN))
+        .take(TOP_FUNCTION_LINE_COUNT)
         .for_each(|line| println!("{}", line.trim_end()));
     Ok(ExitCode::SUCCESS)
 }

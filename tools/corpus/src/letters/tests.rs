@@ -29,7 +29,7 @@ fn paragraph(text: &str) -> Block {
     })
 }
 
-fn chapter_of_hyphenated_text_a_list_and_a_picture_that_cannot_be_shown() -> Chapter {
+fn chapter_with_hyphenated_text_list_and_picture_without_file() -> Chapter {
     Chapter {
         language: Some(LanguageTag("en".to_string())),
         blocks: vec![
@@ -57,30 +57,30 @@ fn pages_of(chapter: &Chapter) -> Vec<Page> {
 }
 
 #[test]
-fn the_pages_of_a_chapter_hold_the_letters_of_its_content() {
-    let chapter = chapter_of_hyphenated_text_a_list_and_a_picture_that_cannot_be_shown();
+fn pages_hold_content_letters() {
+    let chapter = chapter_with_hyphenated_text_list_and_picture_without_file();
     let pages = pages_of(&chapter);
-    let is_a_word_hyphenated = pages
+    let is_any_word_hyphenated = pages
         .iter()
         .flat_map(|page| &page.lines)
         .filter_map(|line| line.words.last())
         .any(|word| word.text.ends_with('-'));
-    assert!(is_a_word_hyphenated);
-    assert_eq!(Letters::of_pages(&pages), Letters::of_content(&chapter));
+    assert!(is_any_word_hyphenated);
+    assert_eq!(Letters::in_pages(&pages), Letters::in_content(&chapter));
 }
 
 #[test]
-fn pages_that_lost_a_line_hold_other_letters_than_the_content() {
-    let chapter = chapter_of_hyphenated_text_a_list_and_a_picture_that_cannot_be_shown();
+fn pages_with_lost_line_hold_other_letters_than_content() {
+    let chapter = chapter_with_hyphenated_text_list_and_picture_without_file();
     let mut pages = pages_of(&chapter);
     let lost_line = pages[0].lines.remove(0);
     assert!(!lost_line.words.is_empty());
-    let letters_of_the_pages = Letters::of_pages(&pages);
-    let letters_of_the_content = Letters::of_content(&chapter);
-    assert_ne!(letters_of_the_pages, letters_of_the_content);
+    let page_letters = Letters::in_pages(&pages);
+    let content_letters = Letters::in_content(&chapter);
+    assert_ne!(page_letters, content_letters);
     assert!(
-        letters_of_the_pages
-            .difference_from(&letters_of_the_content)
+        page_letters
+            .difference_from(&content_letters)
             .contains("E 0/1")
     );
 }

@@ -11,10 +11,10 @@ use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
 
-use reference_books::SizeOfBook;
+use reference_books::BookSize;
 use scenario::Scenario;
 
-const EXIT_CODE_OF_A_WRONG_COMMAND_LINE: u8 = 2;
+const WRONG_COMMAND_LINE_EXIT_CODE: u8 = 2;
 const USAGE: &str = "usage:
   scenarios measure <lege>
   scenarios compare <lege of the commit> <lege of the current code>
@@ -34,15 +34,14 @@ fn main() -> ExitCode {
 }
 
 fn run(arguments: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
-    let _workspace = workspace::WorkspaceForMeasuring::show();
+    let _workspace = workspace::MeasuringWorkspace::show();
     match arguments {
-        ["measure", lege] => measure::measure(Path::new(lege)),
-        ["compare", lege_of_the_commit, lege_of_the_current_code] => compare::compare(
-            Path::new(lege_of_the_commit),
-            Path::new(lege_of_the_current_code),
-        ),
+        ["measure", lege] => measure::every_scenario(Path::new(lege)),
+        ["compare", commit_lege, current_code_lege] => {
+            compare::versions(Path::new(commit_lege), Path::new(current_code_lege))
+        }
         ["profile", kind, scenario, lege] => {
-            profile_named(kind, scenario, SizeOfBook::Typical.name(), lege)
+            profile_named(kind, scenario, BookSize::Typical.name(), lege)
         }
         ["profile", kind, scenario, book, lege] => profile_named(kind, scenario, book, lege),
         _ => Ok(wrong_command_line()),
@@ -51,7 +50,7 @@ fn run(arguments: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
 
 fn wrong_command_line() -> ExitCode {
     eprintln!("{USAGE}");
-    ExitCode::from(EXIT_CODE_OF_A_WRONG_COMMAND_LINE)
+    ExitCode::from(WRONG_COMMAND_LINE_EXIT_CODE)
 }
 
 fn profile_named(
@@ -61,11 +60,11 @@ fn profile_named(
     lege: &str,
 ) -> Result<ExitCode, Box<dyn Error>> {
     let (Some(kind), Some(scenario), Some(book)) = (
-        profile::KindOfProfile::named(kind),
+        profile::Kind::named(kind),
         Scenario::named(scenario),
-        SizeOfBook::named(book),
+        BookSize::named(book),
     ) else {
         return Ok(wrong_command_line());
     };
-    profile::profile(kind, scenario, book, Path::new(lege))
+    profile::scenario(kind, scenario, book, Path::new(lege))
 }
