@@ -8,6 +8,7 @@ use gpui::{
 };
 use laid_out_book::search::Match;
 use layout::highlights::{self, Highlight};
+use layout::links;
 use layout::pages::{Line, Page, Word};
 use layout::{Pixels, TextSizes, Tone};
 
@@ -229,8 +230,8 @@ fn paint_link_underlines(
     let measurer = measurer_with(fonts, cx);
     let ground_colour = |_: Tone| Hsla::from(colours.ground);
     for link in &page.links {
-        for highlight in highlights::highlights_of(page, &link.characters, &measurer) {
-            let Some(baseline) = text_baseline(page, &highlight, &link.characters, fonts, window)
+        for underline in links::underlines_of(page, link, &measurer) {
+            let Some(baseline) = text_baseline(page, &underline, &link.characters, fonts, window)
             else {
                 continue;
             };
@@ -242,12 +243,12 @@ fn paint_link_underlines(
                 .round()
                 .max(LEAST_UNDERLINE_THICKNESS);
             let bounds = Bounds::new(
-                point(px(highlight.left.0), px(top)),
-                size(px(highlight.width.0), px(thickness)),
+                point(px(underline.left.0), px(top)),
+                size(px(underline.width.0), px(thickness)),
             );
             window.paint_quad(fill(bounds, colours.grey_text));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                for line in page.lines.iter().filter(|line| holds(line, &highlight)) {
+                for line in page.lines.iter().filter(|line| holds(line, &underline)) {
                     let link_words: Vec<Word> = line
                         .words
                         .iter()

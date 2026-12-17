@@ -26,6 +26,7 @@ const TALL_WINDOW: Dimensions = Dimensions {
     ..DIMENSIONS
 };
 const SENTENCE: &str = "The gulls walked along the harbour wall as if they owned it.";
+const HEBREW_WORD: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
 const SENTENCE_WITH_LONG_WORDS: &str =
     "Nobody remembered when the extraordinarily patient harbourmaster had disappeared.";
 
@@ -936,6 +937,16 @@ fn character_at_point_is_measured_inside_word() {
     assert_eq!(at(131.0), Some(CharacterCount(6)));
     assert_eq!(at(0.0), Some(CharacterCount(4)));
     assert_eq!(at(900.0), Some(CharacterCount(8)));
+}
+
+#[test]
+fn character_at_point_is_counted_from_right_in_word_from_right_to_left() {
+    let hebrew = word(100.0, HEBREW_WORD, 4);
+    let at = |left: f32| hebrew.character_at(Pixels(left), &FixedWidthMeasurer);
+    assert_eq!(at(119.0), Some(CharacterCount(4)));
+    assert_eq!(at(109.0), Some(CharacterCount(6)));
+    assert_eq!(at(900.0), Some(CharacterCount(4)));
+    assert_eq!(at(0.0), Some(CharacterCount(7)));
 }
 
 #[test]

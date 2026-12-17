@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use content::CharacterCount;
 
-use crate::pages::{Page, Word};
+use crate::pages::{Line, Page, Word};
 use crate::{Measurer, Pixels};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -20,25 +20,31 @@ pub fn highlights_of(
 ) -> Vec<Highlight> {
     page.lines
         .iter()
-        .filter_map(|line| {
-            let mut edges: Option<(Pixels, Pixels)> = None;
-            for word in &line.words {
-                let Some((left, right)) = edges_in_word(word, characters, measurer) else {
-                    continue;
-                };
-                edges = Some(match edges {
-                    None => (left, right),
-                    Some((leftmost, rightmost)) => (leftmost.min(left), rightmost.max(right)),
-                });
-            }
-            edges.map(|(left, right)| Highlight {
-                left,
-                top: line.top + (line.height - line.highlight_height) / 2.0,
-                width: right - left,
-                height: line.highlight_height,
-            })
-        })
+        .filter_map(|line| highlight_in(line, characters, measurer))
         .collect()
+}
+
+pub(crate) fn highlight_in(
+    line: &Line,
+    characters: &Range<CharacterCount>,
+    measurer: &dyn Measurer,
+) -> Option<Highlight> {
+    let mut edges: Option<(Pixels, Pixels)> = None;
+    for word in &line.words {
+        let Some((left, right)) = edges_in_word(word, characters, measurer) else {
+            continue;
+        };
+        edges = Some(match edges {
+            None => (left, right),
+            Some((leftmost, rightmost)) => (leftmost.min(left), rightmost.max(right)),
+        });
+    }
+    edges.map(|(left, right)| Highlight {
+        left,
+        top: line.top + (line.height - line.highlight_height) / 2.0,
+        width: right - left,
+        height: line.highlight_height,
+    })
 }
 
 fn edges_in_word(
@@ -58,17 +64,18 @@ fn edges_in_word(
     let characters_in_word = characters.start.0.saturating_sub(word_characters.start.0)
         ..characters.end.0.min(word_characters.end.0) - word_characters.start.0;
     let edges = measurer.character_edges(&word.text, word.style, characters_in_word);
-    let left = if starts_before_word {
-        word.left
+    let start = if starts_before_word {
+        Pixels::ZERO
     } else {
-        word.left + edges.start
+        edges.start
     };
-    let right = if ends_after_word {
-        word.left + word.width
+    let end = if ends_after_word {
+        word.width
     } else {
-        word.left + edges.end
+        edges.end
     };
-    Some((left, right))
+    let edges_on_page = word.edges_of(start..end);
+    Some((edges_on_page.start, edges_on_page.end))
 }
 
 #[cfg(test)]

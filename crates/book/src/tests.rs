@@ -366,6 +366,7 @@ fn link_leaves_book_with_chapter_or_web_address_it_leads_to() {
                 "the last entry".to_string(),
                 in_book(INDEX_CHAPTER, Some("last-entry"))
             ),
+            ("[1]".to_string(), in_book(COAST_CHAPTER, None)),
         ]
     );
 }

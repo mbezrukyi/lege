@@ -14,6 +14,7 @@ const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     line_spacing: 2.0,
     vertical_margin: LineHeights(1.0),
 };
+const HEBREW_WORD: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
 const SENTENCE_WITH_LONG_WORDS: &str =
     "Nobody remembered when the extraordinarily patient harbourmaster had disappeared.";
 
@@ -67,6 +68,32 @@ fn word_part_is_highlighted_only_as_wide_as_that_part() {
     assert_eq!(
         highlights_over(&page, SENTENCE_WITH_LONG_WORDS, "member"),
         ["top 20 from 185 to 215"]
+    );
+}
+
+#[test]
+fn word_part_from_right_to_left_is_highlighted_from_right_edge_of_word() {
+    let text = format!("{HEBREW_WORD} {HEBREW_WORD}");
+    let page = page_of(&text);
+    let first_word = page.lines[0]
+        .words
+        .iter()
+        .find(|word| word.characters_in_chapter == Some(CharacterCount(0)..CharacterCount(4)))
+        .unwrap();
+    let right = (first_word.left + first_word.width).0;
+    let first_two_letters: String = HEBREW_WORD.chars().take(2).collect();
+    let last_two_letters: String = HEBREW_WORD.chars().skip(2).collect();
+    assert_eq!(
+        highlights_over(&page, &text, &first_two_letters),
+        [format!("top 20 from {} to {right}", right - 10.0)]
+    );
+    assert_eq!(
+        highlights_over(&page, &text, &format!("{last_two_letters} ")),
+        [format!(
+            "top 20 from {} to {}",
+            first_word.left.0,
+            right - 10.0
+        )]
     );
 }
 

@@ -2,8 +2,12 @@ use std::ops::Range;
 
 use content::{CharacterCount, LinkTarget, Span};
 
-use crate::Pixels;
-use crate::pages::Page;
+use crate::highlights::{Highlight, highlight_in};
+use crate::pages::{Line, Page, Word};
+use crate::{Measurer, Pixels};
+
+const OPENING_BRACKETS: [char; 3] = ['(', '[', '{'];
+const CLOSING_BRACKETS: [char; 3] = [')', ']', '}'];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link {
@@ -34,6 +38,34 @@ pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
         }
         edges.is_some_and(|(leftmost, rightmost)| leftmost <= left && left < rightmost)
     })
+}
+
+pub fn underlines_of(page: &Page, link: &Link, measurer: &dyn Measurer) -> Vec<Highlight> {
+    page.lines
+        .iter()
+        .filter_map(|line| highlight_in(line, &underlined_characters(line, link), measurer))
+        .collect()
+}
+
+fn underlined_characters(line: &Line, link: &Link) -> Range<CharacterCount> {
+    let link_characters = || {
+        line.words
+            .iter()
+            .flat_map(Word::chapter_characters)
+            .filter(|(distance, _)| link.characters.contains(distance))
+    };
+    let first = link_characters()
+        .filter(|(_, character)| !OPENING_BRACKETS.contains(character))
+        .map(|(distance, _)| distance)
+        .min();
+    let last = link_characters()
+        .filter(|(_, character)| !CLOSING_BRACKETS.contains(character))
+        .map(|(distance, _)| distance)
+        .max();
+    match (first, last) {
+        (Some(first), Some(last)) if first <= last => first..CharacterCount(last.0 + 1),
+        _ => link.characters.clone(),
+    }
 }
 
 pub(crate) fn add_links_of(spans: &[Span], start: CharacterCount, chapter_links: &mut Vec<Link>) {
