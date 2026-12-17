@@ -1,11 +1,11 @@
 use book::{ContentsEntry, ContentsLevel};
 use content::{ChapterIndex, Place};
 
-use crate::OpenBook;
 use crate::book_strip::{BookStrip, PieceIndex};
 use crate::file_picker::FilePickerBox;
 use crate::keys_box::KeysBox;
 use crate::list_box::{ListBox, RowCounts};
+use crate::open_book::OpenBook;
 use crate::recent_books::RecentBooksBox;
 
 #[derive(Debug, Clone, PartialEq)]

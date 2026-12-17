@@ -8,10 +8,10 @@ use laid_out_book::{Match, SharedPage};
 use crate::command::KEY_BEFORE_THE_MARK_TO_JUMP_TO;
 use crate::config::Settings;
 use crate::link_labels::LinkLabel;
+use crate::open_book::OpenBook;
 use crate::shown_box::{MarksOnTheStrip, ShownBox};
 use crate::{
-    CommandBox, HINTS_OF_THE_EMPTY_WINDOW, KeyHint, OpenBook, Session, TITLE_OF_THE_EMPTY_WINDOW,
-    Theme,
+    CommandBox, HINTS_OF_THE_EMPTY_WINDOW, KeyHint, Session, TITLE_OF_THE_EMPTY_WINDOW, Theme,
 };
 
 #[derive(Clone, PartialEq)]
@@ -61,20 +61,6 @@ impl Session {
             .open_book
             .as_ref()
             .and_then(|open_book| open_book.shown.as_ref());
-        let book_behind = self
-            .behind_the_open_book_until_it_has_a_page
-            .as_ref()
-            .and_then(|behind| behind.book.as_ref());
-        let (page, pictures) = [self.open_book.as_ref(), book_behind]
-            .into_iter()
-            .flatten()
-            .find_map(|book| {
-                let pictures = Pictures {
-                    book: book.book.clone(),
-                };
-                Some((book.shown.as_ref()?.page.clone(), pictures))
-            })
-            .unzip();
         let (matches_on_the_page, current_match) = self
             .open_book
             .as_ref()
@@ -85,8 +71,14 @@ impl Session {
                 .as_ref()
                 .map_or(TITLE_OF_THE_EMPTY_WINDOW, |open_book| &open_book.title)
                 .to_string(),
-            page,
-            pictures,
+            page: shown.map(|shown| shown.page.clone()),
+            pictures: self
+                .open_book
+                .as_ref()
+                .filter(|open_book| open_book.shown.is_some())
+                .map(|open_book| Pictures {
+                    book: open_book.book.clone(),
+                }),
             matches_on_the_page: matches_on_the_page.to_vec(),
             current_match: current_match.cloned(),
             link_labels: self

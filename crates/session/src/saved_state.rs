@@ -29,12 +29,23 @@ pub(crate) struct SavedBook {
     pub(crate) place: Place,
     pub(crate) last_read: SystemTime,
     pub(crate) progress_in_percent: usize,
+    pub(crate) is_percent_out_of_date: bool,
     pub(crate) marks: Marks,
 }
 
 impl SavedBook {
     pub(crate) fn is_moved(&self) -> bool {
         !self.path.exists()
+    }
+
+    pub(crate) fn found_at(self, path: &Path, fingerprint: &Fingerprint, title: &str) -> SavedBook {
+        SavedBook {
+            is_percent_out_of_date: self.fingerprint != *fingerprint,
+            path: path.to_path_buf(),
+            fingerprint: fingerprint.clone(),
+            title: title.to_string(),
+            ..self
+        }
     }
 }
 
@@ -103,8 +114,8 @@ impl SavedState {
                 .iter()
                 .position(|book| book.fingerprint == *fingerprint && !book.path.exists())
         });
-        let mut book = match known {
-            Some(index) => books.swap_remove(index),
+        match known {
+            Some(index) => books.swap_remove(index).found_at(path, fingerprint, title),
             None => SavedBook {
                 file: self.unused_book_file(fingerprint),
                 path: path.to_path_buf(),
@@ -113,41 +124,22 @@ impl SavedState {
                 place: Place::default(),
                 last_read: SystemTime::UNIX_EPOCH,
                 progress_in_percent: 0,
+                is_percent_out_of_date: false,
                 marks: Marks::new(),
             },
-        };
-        book.path = path.to_path_buf();
-        book.fingerprint = fingerprint.clone();
-        book.title = title.to_string();
-        book
+        }
     }
 
-    pub(crate) fn book_taking_the_place_of(
-        &self,
-        moved_book: SavedBook,
-        path: &Path,
-        fingerprint: &Fingerprint,
-        title: &str,
-    ) -> SavedBook {
-        for book_of_the_same_file in self
+    pub(crate) fn remove_other_books_of_same_file(&self, book: &SavedBook) {
+        for other_book in self
             .books()
             .iter()
-            .filter(|book| book.path == path && book.file != moved_book.file)
+            .filter(|other_book| other_book.path == book.path && other_book.file != book.file)
         {
-            if let Err(error) = self.remove_book(book_of_the_same_file) {
+            if let Err(error) = self.remove_book(other_book) {
                 eprintln!("lege: a book was not removed from the saved state: {error}");
             }
         }
-        SavedBook {
-            path: path.to_path_buf(),
-            fingerprint: fingerprint.clone(),
-            title: title.to_string(),
-            ..moved_book
-        }
-    }
-
-    pub(crate) fn holds(&self, book: &SavedBook) -> bool {
-        book.file.exists()
     }
 
     pub(crate) fn last_book(&self) -> Option<SavedBook> {
@@ -255,6 +247,7 @@ fn read_book(file: PathBuf) -> Option<SavedBook> {
         place: book_file.place.place(),
         last_read: SystemTime::UNIX_EPOCH + Duration::from_secs(book_file.last_read),
         progress_in_percent: book_file.progress,
+        is_percent_out_of_date: false,
         marks: book_file
             .marks
             .iter()
