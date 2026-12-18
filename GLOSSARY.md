@@ -61,6 +61,11 @@ A point in a chapter where the book asks that what follows start at the top of a
 
 _Avoid_: Forced break, new page, section break
 
+**Inline picture**:
+A picture that the application lays out inside a line of text, beside the words of the line.
+
+_Avoid_: Inline image, symbol, glyph
+
 **Last book**:
 The book the user read most recently. The application opens it when it starts with no file.
 
