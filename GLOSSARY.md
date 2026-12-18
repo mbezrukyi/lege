@@ -254,7 +254,7 @@ A real public-domain book on which the performance targets are measured. There a
 _Avoid_: Benchmark book, sample book
 
 **Corpus**:
-The collection of books that people usually read, in the files their publishers and libraries give out, kept outside the repo, on which the application is run to find books it handles badly.
+The collection of books that people usually read, in the files that their publishers, authors and libraries give out, kept outside the repo, on which the application is run to find books it handles badly.
 
 _Avoid_: Sample set, test set, library
 
