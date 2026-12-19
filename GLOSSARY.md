@@ -77,7 +77,7 @@ The width and height that the file of a picture brings, before the book or the p
 _Avoid_: Natural size, intrinsic size, real size
 
 **Description**:
-The words that a book gives for a picture, to stand in its place when it cannot be shown.
+The words that a book gives for a picture, to stand in its place in a copy and when it cannot be shown.
 
 _Avoid_: Alt text, alternative text
 
@@ -218,7 +218,7 @@ A state of the application in which the keys have their own meaning. There are f
 _Avoid_: State, context, layer
 
 **Visual mode**:
-The mode in which a cursor sits in the text of the page and Vim motions select text to copy.
+The mode in which a cursor sits on a letter or a picture of the page and Vim motions select what to copy.
 
 _Avoid_: Selection mode, caret mode
 
