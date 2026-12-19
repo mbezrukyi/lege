@@ -258,6 +258,11 @@ The collection of books that people usually read, in the files that their publis
 
 _Avoid_: Sample set, test set, library
 
+**Excerpt**:
+A book that holds only the opening of another book, given out free so that people can try the whole one.
+
+_Avoid_: Sample, preview
+
 **Logic test**:
 A test that calls the code with no window, such as one that breaks a chapter into lines.
 
