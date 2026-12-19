@@ -76,6 +76,11 @@ The width and height that the file of a picture brings, before the book or the p
 
 _Avoid_: Natural size, intrinsic size, real size
 
+**Description**:
+The words that a book gives for a picture, to stand in its place when it cannot be shown.
+
+_Avoid_: Alt text, alternative text
+
 **Last book**:
 The book the user read most recently. The application opens it when it starts with no file.
 
