@@ -66,6 +66,11 @@ A picture that stands in a line of text as a letter does, beside words or beside
 
 _Avoid_: Inline image, symbol, glyph
 
+**Floated picture**:
+A picture that the book sets at the left or the right side of the text, so that the lines beside it are shorter and run down its other side.
+
+_Avoid_: Float, side picture, wrapped picture
+
 **Last book**:
 The book the user read most recently. The application opens it when it starts with no file.
 
