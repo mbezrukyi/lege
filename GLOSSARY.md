@@ -62,7 +62,7 @@ A point in a chapter where the book asks that what follows start at the top of a
 _Avoid_: Forced break, new page, section break
 
 **Inline picture**:
-A picture that the application lays out inside a line of text, beside the words of the line.
+A picture that stands in a line of text as a letter does, beside words or beside another picture.
 
 _Avoid_: Inline image, symbol, glyph
 
