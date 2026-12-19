@@ -32,7 +32,7 @@ The list inside a book that names its files in the order they are read.
 _Avoid_: Spine, itemref list
 
 **Chapter**:
-One entry of the reading order that names a file of the book. An entry that names no file is no chapter.
+One entry of the reading order.
 
 _Avoid_: Section, spine item, document
 
