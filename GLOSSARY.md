@@ -91,6 +91,11 @@ A book in recent books whose file is no longer at its saved path.
 
 _Avoid_: Missing book, broken book
 
+**Damaged**:
+Said of a book, or of its table of contents, that the application cannot show because the file holds a mistake or lacks a part. What still shows in spite of a mistake is not damaged.
+
+_Avoid_: Broken, corrupt, invalid
+
 **Fingerprint**:
 A short value computed from a book's content, by which the application recognises the book after its file moves.
 
@@ -244,7 +249,7 @@ _Avoid_: Option, preference, parameter
 ### Testing
 
 **Test book**:
-A small book that we write ourselves to test one case, such as a broken chapter or a nested table of contents. It lives in the repo.
+A small book that we write ourselves to test one case, such as a chapter that cannot be read or a nested table of contents. It lives in the repo.
 
 _Avoid_: Fixture, sample, test file
 
