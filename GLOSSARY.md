@@ -71,6 +71,11 @@ A picture that the book sets at the left or the right side of the text, so that 
 
 _Avoid_: Float, side picture, wrapped picture
 
+**Own size**:
+The width and height that the file of a picture brings, before the book or the page changes them.
+
+_Avoid_: Natural size, intrinsic size, real size
+
 **Last book**:
 The book the user read most recently. The application opens it when it starts with no file.
 
