@@ -153,6 +153,11 @@ The one centred block of text on a page. Its width is a setting, counted in char
 
 _Avoid_: Text block, text area, line width
 
+**Line**:
+One row of text that the application breaks from one block, such as a paragraph, a table cell or a side note. Lines of different blocks can stand side by side.
+
+_Avoid_: Line box, visual line, screen line
+
 **Text direction**:
 The way a text runs, from left to right as English or from right to left as Hebrew and Arabic. The book sets it, and it decides at which side a line, its indent and the marker of a list start.
 
