@@ -153,6 +153,11 @@ The one centred block of text on a page. Its width is a setting, counted in char
 
 _Avoid_: Text block, text area, line width
 
+**Text direction**:
+The way a text runs, from left to right as English or from right to left as Hebrew and Arabic. The book sets it, and it decides at which side a line, its indent and the marker of a list start.
+
+_Avoid_: Direction alone, writing direction, base direction
+
 **Text size**:
 The size of the body text of a book, which the user chooses and which holds for all books. Every other size on the page is counted from it, and so is a length that a book gives in `em`.
 
