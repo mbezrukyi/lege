@@ -163,6 +163,11 @@ The way a text runs, from left to right as English or from right to left as Hebr
 
 _Avoid_: Direction alone, writing direction, base direction
 
+**Marker**:
+The bullet, number or letter that stands before an item of a list, at the side where its text starts. The book chooses its kind, or none.
+
+_Avoid_: Bullet, list symbol, counter, label
+
 **Text size**:
 The size of the body text of a book, which the user chooses and which holds for all books. Every other size on the page is counted from it, and so is a length that a book gives in `em`.
 
