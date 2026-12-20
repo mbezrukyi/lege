@@ -200,13 +200,13 @@ The letters shown after a link while the user follows links from the keyboard. T
 
 _Avoid_: Hint, tag
 
-**Book strip**:
-The drawing of a whole book as one row of pieces, one piece for each chapter, as long as the chapter.
+**Book edge**:
+The edge of a box, drawn as the whole book from its start to its end. It has one piece for each entry of the table of contents, or for each chapter when the book has none, as long as the text up to the next one.
 
-_Avoid_: Progress bar, rail, timeline
+_Avoid_: Book strip, progress bar, border, frame, timeline
 
 **Position box**:
-The box that shows where the user is in the book: the chapter, the book strip and the percent.
+The box that shows where the user is in the book: the percent, the chapter and the book edge. While the application waits for the letter of a mark to jump to, it lists the marks in place of the percent and the chapter.
 
 _Avoid_: Status bar, status line
 
