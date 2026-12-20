@@ -42,7 +42,7 @@ A chapter that gives nothing to show on a page: no text and no picture that the 
 _Avoid_: Blank chapter, blank page, chapter with nothing to show
 
 **Content**:
-A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks, pictures, blank lines, horizontal rules and page breaks, with spans of italic, bold and link. It holds no HTML and no CSS.
+A chapter in the application's own words: boxes that hold boxes or lines of text and pictures, list items and tables, each with the space, the size and the look that its book gives, computed from its CSS. It holds no HTML and no CSS.
 
 _Avoid_: Document, tree, markup, DOM
 
