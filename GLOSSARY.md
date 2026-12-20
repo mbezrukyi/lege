@@ -71,6 +71,11 @@ A picture that the book sets at the left or the right side of the text, so that 
 
 _Avoid_: Float, side picture, wrapped picture
 
+**Floated text**:
+Text that the book sets at the left or the right side of the other text, so that the lines beside it are shorter and run down its other side, such as a large first letter, the number of a note or a side note.
+
+_Avoid_: Float, drop cap, sidebar
+
 **Own size**:
 The width and height that the file of a picture brings, before the book or the page changes them.
 
