@@ -47,12 +47,12 @@ A chapter in the application's own words: boxes that hold boxes or lines of text
 _Avoid_: Document, tree, markup, DOM
 
 **Blank line**:
-An empty row that the book puts between two blocks of text, to set apart an example, a stanza or a scene.
+A line that shows no text, a line of spaces or a lone line break, that the book puts between two blocks of text, to set apart an example, a stanza or a scene.
 
 _Avoid_: Empty line, spacer, gap, scene break
 
 **Horizontal rule**:
-A short line that the book draws between two blocks of text, most often between two scenes.
+A thin line that the book draws across its block between two blocks of text, most often between two scenes.
 
 _Avoid_: Rule, divider, separator, scene break
 
