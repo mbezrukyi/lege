@@ -13,6 +13,7 @@ mod laying_out;
 pub mod link_labels;
 mod list_box;
 mod mark;
+pub mod mark_list;
 pub mod mouse;
 mod moving;
 pub mod narrowed_rows;
@@ -39,6 +40,7 @@ use boxes::Boxes;
 use command_box::CommandBox;
 use config::{Config, SystemFontFamilies};
 use link_labels::LinkLabels;
+use mark_list::MarkList;
 use mouse::{Mouse, PressCount};
 use open_book::OpenBook;
 use pending_keys::{PendingKeys, Pressed};
@@ -162,6 +164,7 @@ pub struct Session {
     visual_mode: Option<VisualMode>,
     mouse: Mouse,
     pending_keys: PendingKeys,
+    mark_list: MarkList,
     window_size: Option<WindowSize>,
     laid_out_book_resources: laid_out_book::Resources,
     text_size: Pixels,
@@ -191,6 +194,7 @@ impl Session {
             visual_mode: None,
             mouse: Mouse::default(),
             pending_keys: PendingKeys::default(),
+            mark_list: MarkList::default(),
             window_size: None,
             laid_out_book_resources,
             text_size: for_all_books.text_size,
@@ -273,6 +277,13 @@ impl Session {
     }
 
     fn press_in_normal_mode(&mut self, key: Key) -> WindowRequests {
+        if self.is_mark_list_shown()
+            && let Some(motion) = mark_list::motion_of(key)
+        {
+            self.scroll_mark_list(motion, None);
+            return WindowRequests::default();
+        }
+        self.mark_list = MarkList::default();
         match self.pending_keys.press(key, &command::NORMAL_MODE_BINDINGS) {
             Pressed::Action {
                 action: command,

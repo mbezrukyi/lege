@@ -1,5 +1,6 @@
 use layout::Pixels;
 
+use crate::position_box::Inside;
 use crate::test_session::{BOOK_WITH_EMPTY_CHAPTERS, TestSession, WINDOW};
 use crate::{Event, Key, Percent, WindowSize, boxes, contents_box};
 
@@ -24,6 +25,20 @@ fn shown_contents_rows(session: &TestSession) -> Vec<String> {
         )
         | None => Vec::new(),
     }
+}
+
+fn shown_place(session: &TestSession) -> (String, Percent) {
+    let Some(boxes::View::Position(position_box)) = session.view().shown_box else {
+        panic!("the position box does not show");
+    };
+    let Inside::Place {
+        percent,
+        chapter_name,
+    } = position_box.inside
+    else {
+        panic!("the position box lists marks");
+    };
+    (chapter_name, percent)
 }
 
 #[test]
@@ -64,7 +79,7 @@ fn position_box_shows_percent_and_piece_lengths_right_after_book_opens() {
         .iter()
         .map(|piece| piece.book_share)
         .collect();
-    assert_eq!(position_box.percent, Percent::ZERO);
+    assert_eq!(shown_place(&session).1, Percent::ZERO);
     assert_eq!(shares.len(), 7);
     assert!(shares.iter().all(|share| *share > 0.0));
 }
@@ -111,13 +126,10 @@ fn table_of_contents_and_position_box_follow_last_entry_that_starts_by_page_end(
             .find_map(|row| Some(row.strip_prefix("> ")?.to_string()));
         session.press_key(Key::Escape);
         session.press_control('g');
-        let Some(boxes::View::Position(position_box)) = session.view().shown_box else {
-            panic!("the position box does not show");
-        };
         followed_entries.push((
             session.first_line(),
             selected_row.unwrap(),
-            position_box.chapter_name,
+            shown_place(&session).0,
         ));
         session.press("j");
     }
@@ -317,8 +329,5 @@ fn entry_below_heading_at_same_place_is_followed_in_place_of_heading() {
     assert!(shown_contents_rows(&session).contains(&"> The Harbour".to_string()));
     session.press_key(Key::Escape);
     session.press_control('g');
-    let Some(boxes::View::Position(position_box)) = session.view().shown_box else {
-        panic!("the position box does not show");
-    };
-    assert_eq!(position_box.chapter_name, "The Harbour");
+    assert_eq!(shown_place(&session).0, "The Harbour");
 }

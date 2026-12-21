@@ -217,14 +217,15 @@ fn book_with_damaged_table_of_contents_has_piece_for_each_chapter() {
 }
 
 #[test]
-fn mark_letters_sit_on_book_edge_after_quote() {
+fn quote_lists_marks_and_sets_their_letters_on_book_edge() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]ma]]]]mbgg");
     let first_page = window.page_lines();
     window.press("'");
     assert_eq!(
         window.words(),
-        "a page\nposition box: A Year at the Harbour, 0%\n\
+        "a page\nposition box with marks\n\
+         a The Harbour, 1%\nb Part Two: Summer, 72%\n\
          book edge: 1% read 52% | 45% | 0% | 27% | 1% | 26% | 1%\n\
          mark a in piece 2 at 0%\nmark b in piece 5 at 0%\npending key: '\n"
     );
@@ -284,6 +285,14 @@ fn position_box_with_marks_is_drawn_as_its_reference_picture() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]jma]]]]mbgg'");
     assert_matches_reference("position-box-with-marks", &window.picture());
+}
+
+#[test]
+fn position_box_with_more_marks_than_rows_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_keys("mambmcmd]]memfmgmh]]mimjmkml]]mmmnmomp]]mqmrmsmt]]mumvmwmx]]mymz");
+    window.type_keys("gg]]]]]]'");
+    assert_matches_reference("position-box-with-pale-rows", &window.picture());
 }
 
 #[test]

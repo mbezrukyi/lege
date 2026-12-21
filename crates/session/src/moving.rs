@@ -27,6 +27,10 @@ impl Session {
         if is_wheel_ignored {
             return WindowRequests::default();
         }
+        if self.is_mark_list_shown() {
+            self.turn_wheel_over_mark_list(direction, notches);
+            return WindowRequests::default();
+        }
         let text_size_change = TEXT_SIZE_STEP.0 * notches as f32;
         match (held_key, direction) {
             (HeldKey::None, wheel_direction) => {

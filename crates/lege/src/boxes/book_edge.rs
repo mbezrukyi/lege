@@ -251,6 +251,20 @@ fn paint(book_edge: &BookEdge, colours: &Colours, box_bounds: Bounds<Pixels>, wi
     }
 }
 
+pub(super) fn mark_circle(letter: char, colours: &Colours) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(MARK_SIDE)
+        .rounded_full()
+        .bg(colours.accent)
+        .text_color(colours.box_fill)
+        .text_size(MARK_LETTER_SIZE)
+        .child(SharedString::new(letter.to_string()))
+}
+
 fn drawn_mark(
     mark: &ShownMark,
     outline: &Outline,
@@ -260,19 +274,10 @@ fn drawn_mark(
     let span = spans.get(mark.piece.0)?;
     let centre = outline.point_at(share_of(span, mark.piece_share));
     Some(
-        div()
+        mark_circle(mark.letter, colours)
             .absolute()
             .left(centre.x - MARK_SIDE / 2.0)
-            .top(centre.y - MARK_SIDE / 2.0)
-            .size(MARK_SIDE)
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(colours.accent)
-            .text_color(colours.box_fill)
-            .text_size(MARK_LETTER_SIZE)
-            .child(SharedString::new(mark.letter.to_string())),
+            .top(centre.y - MARK_SIDE / 2.0),
     )
 }
 

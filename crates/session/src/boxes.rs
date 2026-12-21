@@ -8,9 +8,10 @@ use crate::box_mode::{self, Action};
 use crate::contents_box::{self, ContentsBox};
 use crate::file_picker::{self, FileKind, FilePicker};
 use crate::keys_box::{self, KeysBox, ListedBinding};
+use crate::mark_list::MarkList;
 use crate::open_book::OpenBook;
 use crate::pending_keys::{PendingKeys, Pressed};
-use crate::position_box::{self, EdgeMarks};
+use crate::position_box;
 use crate::recent_books::{self, RecentBooks};
 use crate::saved_state::SavedBook;
 
@@ -185,7 +186,11 @@ impl Boxes {
         }
     }
 
-    pub(crate) fn view(&self, open_book: Option<&OpenBook>, marks: EdgeMarks) -> Option<View> {
+    pub(crate) fn view(
+        &self,
+        open_book: Option<&OpenBook>,
+        mark_list: Option<&MarkList>,
+    ) -> Option<View> {
         let rows_that_fit = self.rows_that_fit();
         Some(match self.stack.last() {
             Some(OpenBox::TableOfContents(contents_box)) => {
@@ -198,14 +203,14 @@ impl Boxes {
                 View::FilePicker(file_picker.view(rows_that_fit))
             }
             Some(OpenBox::Keys(keys_box)) => View::Keys(keys_box.view(rows_that_fit)),
-            None if self.is_position_box_shown || marks == EdgeMarks::Shown => {
-                View::Position(open_book?.position_box(marks))
+            None if self.is_position_box_shown || mark_list.is_some() => {
+                View::Position(open_book?.position_box(mark_list, rows_that_fit))
             }
             None => return None,
         })
     }
 
-    fn rows_that_fit(&self) -> usize {
+    pub(crate) fn rows_that_fit(&self) -> usize {
         self.rows_that_fit.unwrap_or(FEWEST_ROWS)
     }
 

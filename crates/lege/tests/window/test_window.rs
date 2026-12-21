@@ -15,8 +15,11 @@ use laid_out_book::ThreadCount;
 use lege::Window;
 use session::file_picker::FileKind;
 use session::narrowed_rows::Narrowing;
+use session::position_box::Inside;
 use session::recent_books::StateMark;
-use session::{BookEdge, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box};
+use session::{
+    BookEdge, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box, mark_list,
+};
 
 use crate::{test_book, test_folder};
 
@@ -393,10 +396,20 @@ impl TestWindow {
                         }
                     }
                     Some(boxes::View::Position(position_box)) => {
-                        words.push_str(&format!(
-                            "position box: {}, {}\n",
-                            position_box.chapter_name, position_box.percent
-                        ));
+                        match &position_box.inside {
+                            Inside::Place {
+                                percent,
+                                chapter_name,
+                            } => {
+                                words.push_str(&format!(
+                                    "position box: {chapter_name}, {percent}\n"
+                                ));
+                            }
+                            Inside::Marks(mark_list) => {
+                                words.push_str("position box with marks\n");
+                                words.push_str(&mark_list_words(mark_list));
+                            }
+                        }
                         words.push_str(&book_edge_words(&position_box.book_edge));
                     }
                     Some(boxes::View::RecentBooks(recent_books)) => {
@@ -647,6 +660,23 @@ fn narrowing_words(narrowing: Option<Narrowing>) -> String {
         ),
         None => String::new(),
     }
+}
+
+fn mark_list_words(mark_list: &mark_list::View) -> String {
+    let mut words = String::new();
+    if mark_list.hides_rows_above {
+        words.push_str("more above\n");
+    }
+    for row in &mark_list.shown_rows {
+        words.push_str(&format!(
+            "{} {}, {}\n",
+            row.letter, row.chapter_name, row.percent
+        ));
+    }
+    if mark_list.hides_rows_below {
+        words.push_str("more below\n");
+    }
+    words
 }
 
 fn book_edge_words(book_edge: &BookEdge) -> String {
