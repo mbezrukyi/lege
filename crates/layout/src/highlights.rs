@@ -41,9 +41,9 @@ pub(crate) fn highlight_in(
     }
     edges.map(|(left, right)| Highlight {
         left,
-        top: line.top + (line.height - line.highlight_height) / 2.0,
+        top: line.text_top,
         width: right - left,
-        height: line.highlight_height,
+        height: line.text_height,
     })
 }
 

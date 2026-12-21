@@ -6,6 +6,7 @@ use std::ops::{Add, AddAssign};
 pub use pixels::Pixels;
 
 const PICTURE_LENGTH: CharacterCount = CharacterCount(1);
+pub const OBJECT_REPLACEMENT_CHARACTER: char = '\u{fffc}';
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Chapter {
@@ -63,13 +64,19 @@ pub enum Block {
 pub struct Heading {
     pub level: HeadingLevel,
     pub alignment: Alignment,
-    pub spans: Vec<Span>,
+    pub inlines: Vec<Inline>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paragraph {
     pub alignment: Alignment,
-    pub spans: Vec<Span>,
+    pub inlines: Vec<Inline>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Inline {
+    Text(Span),
+    Picture(Picture),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,8 +197,8 @@ impl Chapter {
 impl Block {
     pub fn length(&self) -> CharacterCount {
         match self {
-            Block::Heading(heading) => length_of(&heading.spans),
-            Block::Paragraph(paragraph) => length_of(&paragraph.spans),
+            Block::Heading(heading) => length_of(&heading.inlines),
+            Block::Paragraph(paragraph) => length_of(&paragraph.inlines),
             Block::BlockQuote(quote) => blocks_length(&quote.blocks),
             Block::List(list) => list
                 .items
@@ -203,10 +210,31 @@ impl Block {
                 .rows
                 .iter()
                 .flat_map(|row| &row.cells)
-                .map(|cell| length_of(&cell.spans))
+                .map(TableCell::length)
                 .sum(),
             Block::Picture(picture) => picture.length(),
             Block::BlankLine | Block::HorizontalRule | Block::PageBreak => CharacterCount(0),
+        }
+    }
+}
+
+impl TableCell {
+    pub fn length(&self) -> CharacterCount {
+        self.spans.iter().map(Span::length).sum()
+    }
+}
+
+impl Span {
+    pub fn length(&self) -> CharacterCount {
+        CharacterCount(self.text.chars().count())
+    }
+}
+
+impl Inline {
+    pub fn length(&self) -> CharacterCount {
+        match self {
+            Inline::Text(span) => span.length(),
+            Inline::Picture(picture) => picture.length(),
         }
     }
 }
@@ -247,8 +275,8 @@ impl Sum for CharacterCount {
     }
 }
 
-pub fn length_of(spans: &[Span]) -> CharacterCount {
-    CharacterCount(spans.iter().map(|span| span.text.chars().count()).sum())
+pub fn length_of(inlines: &[Inline]) -> CharacterCount {
+    inlines.iter().map(Inline::length).sum()
 }
 
 fn blocks_length(blocks: &[Block]) -> CharacterCount {
@@ -258,8 +286,8 @@ fn blocks_length(blocks: &[Block]) -> CharacterCount {
 fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mut Vec<BlockText>) {
     for block in blocks {
         match block {
-            Block::Heading(heading) => add_spans_text(&heading.spans, characters, texts),
-            Block::Paragraph(paragraph) => add_spans_text(&paragraph.spans, characters, texts),
+            Block::Heading(heading) => add_inlines_text(&heading.inlines, characters, texts),
+            Block::Paragraph(paragraph) => add_inlines_text(&paragraph.inlines, characters, texts),
             Block::BlockQuote(quote) => add_block_texts(&quote.blocks, characters, texts),
             Block::List(list) => {
                 for item in &list.items {
@@ -275,7 +303,11 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
             }
             Block::Table(table) => {
                 for cell in table.rows.iter().flat_map(|row| &row.cells) {
-                    add_spans_text(&cell.spans, characters, texts);
+                    texts.push(BlockText {
+                        start: *characters,
+                        text: cell.spans.iter().map(|span| span.text.as_str()).collect(),
+                    });
+                    *characters += cell.length();
                 }
             }
             Block::Picture(picture) => *characters += picture.length(),
@@ -284,12 +316,27 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
     }
 }
 
-fn add_spans_text(spans: &[Span], characters: &mut CharacterCount, texts: &mut Vec<BlockText>) {
+fn add_inlines_text(
+    inlines: &[Inline],
+    characters: &mut CharacterCount,
+    texts: &mut Vec<BlockText>,
+) {
+    let mut text = String::new();
+    for inline in inlines {
+        match inline {
+            Inline::Text(span) => text.push_str(&span.text),
+            Inline::Picture(picture) => {
+                for _ in 0..picture.length().0 {
+                    text.push(OBJECT_REPLACEMENT_CHARACTER);
+                }
+            }
+        }
+    }
     texts.push(BlockText {
         start: *characters,
-        text: spans.iter().map(|span| span.text.as_str()).collect(),
+        text,
     });
-    *characters += length_of(spans);
+    *characters += length_of(inlines);
 }
 
 #[cfg(test)]

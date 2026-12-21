@@ -2994,6 +2994,7 @@ version = "0.1.0"
 dependencies = [
  "book",
  "content",
+ "insta",
  "layout",
  "zip",
 ]
@@ -3005,6 +3006,7 @@ dependencies = [
  "content",
  "hypher",
  "insta",
+ "unicode-linebreak",
 ]
 
 [[package]]

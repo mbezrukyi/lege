@@ -6,49 +6,63 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
     Paragraph(
         Paragraph {
             alignment: Start,
-            spans: [
-                Span {
-                    text: "The ",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                },
-                Span {
-                    text: "Arrow",
-                    is_italic: true,
-                    is_bold: false,
-                    link: None,
-                },
-                Span {
-                    text: " was ",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                },
-                Span {
-                    text: "very",
-                    is_italic: true,
-                    is_bold: false,
-                    link: None,
-                },
-                Span {
-                    text: " ",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                },
-                Span {
-                    text: "fast",
-                    is_italic: false,
-                    is_bold: true,
-                    link: None,
-                },
-                Span {
-                    text: ".",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                },
+            inlines: [
+                Text(
+                    Span {
+                        text: "The ",
+                        is_italic: false,
+                        is_bold: false,
+                        link: None,
+                    },
+                ),
+                Text(
+                    Span {
+                        text: "Arrow",
+                        is_italic: true,
+                        is_bold: false,
+                        link: None,
+                    },
+                ),
+                Text(
+                    Span {
+                        text: " was ",
+                        is_italic: false,
+                        is_bold: false,
+                        link: None,
+                    },
+                ),
+                Text(
+                    Span {
+                        text: "very",
+                        is_italic: true,
+                        is_bold: false,
+                        link: None,
+                    },
+                ),
+                Text(
+                    Span {
+                        text: " ",
+                        is_italic: false,
+                        is_bold: false,
+                        link: None,
+                    },
+                ),
+                Text(
+                    Span {
+                        text: "fast",
+                        is_italic: false,
+                        is_bold: true,
+                        link: None,
+                    },
+                ),
+                Text(
+                    Span {
+                        text: ".",
+                        is_italic: false,
+                        is_bold: false,
+                        link: None,
+                    },
+                ),
             ],
         },
     ),

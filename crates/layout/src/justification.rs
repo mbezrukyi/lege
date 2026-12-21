@@ -1,7 +1,7 @@
 use crate::Pixels;
 use crate::direction::{Direction, order_from_left, word_direction};
 use crate::line_breaking::{BrokenLine, UnbrokenWord};
-use crate::pages::Word;
+use crate::pages::{Picture, Word};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LineAlignment {
@@ -17,14 +17,25 @@ pub(crate) struct LineFrame {
     pub(crate) width: Pixels,
 }
 
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct PositionedLine {
+    pub(crate) words: Vec<Word>,
+    pub(crate) pictures: Vec<Picture>,
+}
+
 pub(crate) fn position_words(
     line: BrokenLine,
     frame: LineFrame,
     alignment: LineAlignment,
     space_width: Pixels,
     block_direction: Direction,
-) -> Vec<Word> {
-    let gap_count = line.words.len().saturating_sub(1);
+) -> PositionedLine {
+    let gap_count = line
+        .words
+        .iter()
+        .skip(1)
+        .filter(|word| word.is_after_space)
+        .count();
     let natural_width = line
         .words
         .iter()
@@ -53,26 +64,43 @@ pub(crate) fn position_words(
         .iter()
         .map(|word| word_direction(&word.text()))
         .collect();
+    let are_after_space: Vec<bool> = line.words.iter().map(|word| word.is_after_space).collect();
     let mut words: Vec<Option<UnbrokenWord>> = line.words.into_iter().map(Some).collect();
-    let mut positioned = Vec::new();
+    let mut positioned = PositionedLine::default();
+    let mut index_before: Option<usize> = None;
     for index in order_from_left(&directions, block_direction) {
         let Some(mut word) = words[index].take() else {
             continue;
         };
+        if let Some(before) = index_before
+            && are_after_space[before.max(index)]
+        {
+            pen += gap_width;
+        }
+        index_before = Some(index);
         if directions[index] == Some(Direction::RightToLeft) {
             word.pieces.reverse();
         }
         for piece in word.pieces {
-            positioned.push(Word {
-                left: pen,
-                width: piece.width,
-                text: piece.text,
-                style: piece.style,
-                characters_in_chapter: Some(piece.characters_in_chapter),
-            });
+            match piece.picture {
+                Some(picture) => positioned.pictures.push(Picture {
+                    left: pen,
+                    top: Pixels::ZERO,
+                    width: piece.width,
+                    height: picture.height,
+                    href: picture.href,
+                    description_if_it_cannot_be_shown: None,
+                }),
+                None => positioned.words.push(Word {
+                    left: pen,
+                    width: piece.width,
+                    text: piece.text,
+                    style: piece.style,
+                    characters_in_chapter: piece.characters_in_chapter,
+                }),
+            }
             pen += piece.width;
         }
-        pen += gap_width;
     }
     positioned
 }

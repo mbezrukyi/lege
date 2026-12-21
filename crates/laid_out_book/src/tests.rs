@@ -1,6 +1,8 @@
 #[path = "../../../tests/test_book.rs"]
 mod test_book;
 
+mod inline_pictures;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
@@ -9,7 +11,8 @@ use std::time::{Duration, Instant};
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::{
-    CharacterWidths, FixedWidthMeasurer, LineHeights, Measurer, Pixels, TextStyle, pages,
+    CharacterWidths, FixedWidthMeasurer, FontMetrics, LineHeights, Measurer, Pixels, TextStyle,
+    pages,
 };
 
 use crate::chapters::{
@@ -421,6 +424,10 @@ impl Measurer for GatedMeasurer {
         self.threads_at_gate.fetch_sub(1, Ordering::SeqCst);
         FixedWidthMeasurer.width_of(text, style)
     }
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics {
+        FixedWidthMeasurer.font_metrics(style)
+    }
 }
 
 #[test]
@@ -479,6 +486,10 @@ impl Measurer for MeasurerThatPanicsOnce {
             "the measurer of a test panics once"
         );
         FixedWidthMeasurer.width_of(text, style)
+    }
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics {
+        FixedWidthMeasurer.font_metrics(style)
     }
 }
 

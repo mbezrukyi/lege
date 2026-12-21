@@ -46,6 +46,12 @@ fn horizontal_rule_between_two_scenes_is_drawn_as_one_thin_grey_line() {
 }
 
 #[test]
+fn sign_in_line_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open("inline-pictures");
+    assert_matches_reference("sign-in-line", &window.picture());
+}
+
+#[test]
 fn justified_page_is_drawn_as_its_reference_picture() {
     let mut window = TestWindow::open("page-structure");
     assert_matches_reference("justified-page", &window.picture());

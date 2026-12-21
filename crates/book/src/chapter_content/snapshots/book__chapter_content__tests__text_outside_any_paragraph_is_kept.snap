@@ -6,39 +6,45 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
     Paragraph(
         Paragraph {
             alignment: Start,
-            spans: [
-                Span {
-                    text: "loose text",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                },
+            inlines: [
+                Text(
+                    Span {
+                        text: "loose text",
+                        is_italic: false,
+                        is_bold: false,
+                        link: None,
+                    },
+                ),
             ],
         },
     ),
     Paragraph(
         Paragraph {
             alignment: Start,
-            spans: [
-                Span {
-                    text: "a paragraph",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                },
+            inlines: [
+                Text(
+                    Span {
+                        text: "a paragraph",
+                        is_italic: false,
+                        is_bold: false,
+                        link: None,
+                    },
+                ),
             ],
         },
     ),
     Paragraph(
         Paragraph {
             alignment: Start,
-            spans: [
-                Span {
-                    text: "more loose text",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                },
+            inlines: [
+                Text(
+                    Span {
+                        text: "more loose text",
+                        is_italic: false,
+                        is_bold: false,
+                        link: None,
+                    },
+                ),
             ],
         },
     ),

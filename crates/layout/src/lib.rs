@@ -55,8 +55,16 @@ impl TextStyle {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FontMetrics {
+    pub ascent: Pixels,
+    pub descent: Pixels,
+}
+
 pub trait Measurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels;
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics;
 
     fn character_edges(
         &self,

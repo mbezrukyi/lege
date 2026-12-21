@@ -13,88 +13,108 @@ Chapter {
             Heading {
                 level: One,
                 alignment: Start,
-                spans: [
-                    Span {
-                        text: "The Island",
-                        is_italic: false,
-                        is_bold: true,
-                        link: None,
-                    },
+                inlines: [
+                    Text(
+                        Span {
+                            text: "The Island",
+                            is_italic: false,
+                            is_bold: true,
+                            link: None,
+                        },
+                    ),
                 ],
             },
         ),
         Paragraph(
             Paragraph {
                 alignment: Start,
-                spans: [
-                    Span {
-                        text: "The ",
-                        is_italic: false,
-                        is_bold: false,
-                        link: None,
-                    },
-                    Span {
-                        text: "Arrow",
-                        is_italic: true,
-                        is_bold: false,
-                        link: None,
-                    },
-                    Span {
-                        text: " reached the island at ",
-                        is_italic: false,
-                        is_bold: false,
-                        link: None,
-                    },
-                    Span {
-                        text: "dawn",
-                        is_italic: true,
-                        is_bold: false,
-                        link: None,
-                    },
-                    Span {
-                        text: ", and the crew was ",
-                        is_italic: false,
-                        is_bold: false,
-                        link: None,
-                    },
-                    Span {
-                        text: "very",
-                        is_italic: false,
-                        is_bold: true,
-                        link: None,
-                    },
-                    Span {
-                        text: " glad of it.",
-                        is_italic: false,
-                        is_bold: false,
-                        link: None,
-                    },
+                inlines: [
+                    Text(
+                        Span {
+                            text: "The ",
+                            is_italic: false,
+                            is_bold: false,
+                            link: None,
+                        },
+                    ),
+                    Text(
+                        Span {
+                            text: "Arrow",
+                            is_italic: true,
+                            is_bold: false,
+                            link: None,
+                        },
+                    ),
+                    Text(
+                        Span {
+                            text: " reached the island at ",
+                            is_italic: false,
+                            is_bold: false,
+                            link: None,
+                        },
+                    ),
+                    Text(
+                        Span {
+                            text: "dawn",
+                            is_italic: true,
+                            is_bold: false,
+                            link: None,
+                        },
+                    ),
+                    Text(
+                        Span {
+                            text: ", and the crew was ",
+                            is_italic: false,
+                            is_bold: false,
+                            link: None,
+                        },
+                    ),
+                    Text(
+                        Span {
+                            text: "very",
+                            is_italic: false,
+                            is_bold: true,
+                            link: None,
+                        },
+                    ),
+                    Text(
+                        Span {
+                            text: " glad of it.",
+                            is_italic: false,
+                            is_bold: false,
+                            link: None,
+                        },
+                    ),
                 ],
             },
         ),
         Paragraph(
             Paragraph {
                 alignment: Start,
-                spans: [
-                    Span {
-                        text: "Nobody was to go ashore alone.",
-                        is_italic: false,
-                        is_bold: true,
-                        link: None,
-                    },
+                inlines: [
+                    Text(
+                        Span {
+                            text: "Nobody was to go ashore alone.",
+                            is_italic: false,
+                            is_bold: true,
+                            link: None,
+                        },
+                    ),
                 ],
             },
         ),
         Paragraph(
             Paragraph {
                 alignment: Start,
-                spans: [
-                    Span {
-                        text: "They found cafés where they had expected only sand.",
-                        is_italic: false,
-                        is_bold: false,
-                        link: None,
-                    },
+                inlines: [
+                    Text(
+                        Span {
+                            text: "They found cafés where they had expected only sand.",
+                            is_italic: false,
+                            is_bold: false,
+                            link: None,
+                        },
+                    ),
                 ],
             },
         ),

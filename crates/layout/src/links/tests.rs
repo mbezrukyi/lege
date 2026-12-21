@@ -1,6 +1,6 @@
 use content::{
-    Alignment, Block, Chapter, ChapterIndex, CharacterCount, LinkTarget, Paragraph, Span, Table,
-    TableCell, TableRow,
+    Alignment, Block, Chapter, ChapterIndex, CharacterCount, Inline, LinkTarget, Paragraph, Span,
+    Table, TableCell, TableRow,
 };
 
 use super::{link_at, underlines_of};
@@ -38,7 +38,7 @@ fn span(text: &str, link: Option<LinkTarget>) -> Span {
 fn paragraph(spans: Vec<Span>) -> Block {
     Block::Paragraph(Paragraph {
         alignment: Alignment::Start,
-        spans,
+        inlines: spans.into_iter().map(Inline::Text).collect(),
     })
 }
 

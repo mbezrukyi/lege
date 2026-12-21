@@ -58,9 +58,10 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
             lines.push(Line {
                 top: LINE_HEIGHT * row as f32,
                 height: LINE_HEIGHT,
+                text_top: LINE_HEIGHT * row as f32,
+                text_height: LINE_HEIGHT,
                 start,
                 starts_block,
-                highlight_height: LINE_HEIGHT,
                 words,
             });
         }

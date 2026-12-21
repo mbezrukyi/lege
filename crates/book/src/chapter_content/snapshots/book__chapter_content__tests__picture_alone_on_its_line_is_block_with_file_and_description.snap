@@ -1,0 +1,9 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p><img src=\\\"lighthouse.png\\\" alt=\\\"A  lighthouse\\n at dusk\\\"/></p>\\\n         <div><svg><image xlink:href=\\\"lighthouse.png\\\"/></svg> <p>Caption.</p></div>\\\n         <p>&#160;<img src=\\\"missing.png\\\" alt=\\\"A harbour\\\"/><br/>Below the line.</p>\\\n         <img src=\\\"missing.png\\\" alt=\\\"\\\"/><img src=\\\"missing.png\\\"/>\")"
+---
+picture Some(("lighthouse.png", 240, 160)), described as Some("A lighthouse at dusk")
+picture Some(("lighthouse.png", 240, 160)), described as None
+paragraph Start: Caption.
+picture None, described as Some("A harbour")
+paragraph Start: Below the line.

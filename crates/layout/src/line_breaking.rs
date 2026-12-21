@@ -1,25 +1,50 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use content::{CharacterCount, Span};
+use content::{CharacterCount, Inline, OBJECT_REPLACEMENT_CHARACTER, Picture, PictureHref};
+use unicode_linebreak::{BreakClass, break_property};
 
 use crate::hyphenation::{BreakOpportunity, HyphenAtBreak, Hyphenator};
-use crate::{Measurer, Pixels, TextStyle};
+use crate::{Measurer, Pixels, TextStyle, Tone};
 
 const HYPHEN: char = '-';
+const NON_BREAKING_SPACE: char = '\u{a0}';
+const DESCRIPTION_WORD_SEPARATOR: char = ' ';
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MeasuredPiece {
     pub(crate) text: String,
     pub(crate) style: TextStyle,
     pub(crate) width: Pixels,
-    pub(crate) characters_in_chapter: Range<CharacterCount>,
+    pub(crate) characters_in_chapter: Option<Range<CharacterCount>>,
+    pub(crate) picture: Option<InlinePicture>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct InlinePicture {
+    pub(crate) href: PictureHref,
+    pub(crate) height: Pixels,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct UnbrokenWord {
     pub(crate) pieces: Vec<MeasuredPiece>,
     pub(crate) start: CharacterCount,
+    pub(crate) is_after_space: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PictureRoom {
+    pub(crate) width: Pixels,
+    pub(crate) height: Pixels,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum PieceBefore {
+    #[default]
+    Nothing,
+    Letters,
+    Picture,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,7 +69,7 @@ impl MeasuredPiece {
     fn measured(
         text: String,
         style: TextStyle,
-        characters_in_chapter: Range<CharacterCount>,
+        characters_in_chapter: Option<Range<CharacterCount>>,
         measurer: &dyn Measurer,
     ) -> MeasuredPiece {
         MeasuredPiece {
@@ -52,6 +77,7 @@ impl MeasuredPiece {
             text,
             style,
             characters_in_chapter,
+            picture: None,
         }
     }
 }
@@ -74,50 +100,105 @@ impl UnbrokenWord {
 impl LineBreaker<'_> {
     pub(crate) fn words_of(
         &self,
-        spans: &[Span],
+        inlines: &[Inline],
         block_style: TextStyle,
         characters_before: CharacterCount,
+        picture_room: PictureRoom,
     ) -> Vec<UnbrokenWord> {
-        let mut words: Vec<UnbrokenWord> = Vec::new();
-        let mut is_word_open = false;
+        let mut words = WordsInWork::default();
         let mut characters = characters_before.0;
-        for span in spans {
-            let style = TextStyle {
-                is_italic: span.is_italic,
-                is_bold: span.is_bold,
-                ..block_style
-            };
-            let mut rest = span.text.as_str();
-            while !rest.is_empty() {
-                let space_length = rest.len() - rest.trim_start_matches(' ').len();
-                if space_length > 0 {
-                    is_word_open = false;
-                    characters += space_length;
-                    rest = &rest[space_length..];
-                    continue;
+        for inline in inlines {
+            match inline {
+                Inline::Text(span) => {
+                    let style = TextStyle {
+                        is_italic: span.is_italic,
+                        is_bold: span.is_bold,
+                        ..block_style
+                    };
+                    let mut rest = span.text.as_str();
+                    while !rest.is_empty() {
+                        let space_length = rest.len() - rest.trim_start_matches(' ').len();
+                        if space_length > 0 {
+                            words.add_space();
+                            characters += space_length;
+                            rest = &rest[space_length..];
+                            continue;
+                        }
+                        let text_length = rest.find(' ').unwrap_or(rest.len());
+                        let text = &rest[..text_length];
+                        let characters_after = characters + text.chars().count();
+                        words.add_letters(
+                            MeasuredPiece::measured(
+                                text.to_string(),
+                                style,
+                                Some(CharacterCount(characters)..CharacterCount(characters_after)),
+                                self.measurer,
+                            ),
+                            CharacterCount(characters),
+                        );
+                        characters = characters_after;
+                        rest = &rest[text_length..];
+                    }
                 }
-                let text_length = rest.find(' ').unwrap_or(rest.len());
-                let text = &rest[..text_length];
-                let characters_after = characters + text.chars().count();
-                let piece = MeasuredPiece::measured(
-                    text.to_string(),
-                    style,
-                    CharacterCount(characters)..CharacterCount(characters_after),
-                    self.measurer,
-                );
-                match words.last_mut() {
-                    Some(word) if is_word_open => word.pieces.push(piece),
-                    _ => words.push(UnbrokenWord {
-                        pieces: vec![piece],
-                        start: CharacterCount(characters),
-                    }),
+                Inline::Picture(picture) => {
+                    let start = CharacterCount(characters);
+                    for (index, piece) in self
+                        .picture_pieces(picture, block_style, start, picture_room)
+                        .into_iter()
+                        .enumerate()
+                    {
+                        if index > 0 {
+                            words.add_space();
+                        }
+                        words.add_picture(piece, start);
+                    }
+                    characters += picture.length().0;
                 }
-                is_word_open = true;
-                characters = characters_after;
-                rest = &rest[text_length..];
             }
         }
-        words
+        words.words
+    }
+
+    fn picture_pieces(
+        &self,
+        picture: &Picture,
+        block_style: TextStyle,
+        start: CharacterCount,
+        room: PictureRoom,
+    ) -> Vec<MeasuredPiece> {
+        match (&picture.file, &picture.description) {
+            (Some(file), _) => {
+                let own_width = Pixels(file.size.width.max(1) as f32);
+                let own_height = Pixels(file.size.height.max(1) as f32);
+                let scale = (room.width / own_width)
+                    .min(room.height / own_height)
+                    .clamp(0.0, 1.0);
+                vec![MeasuredPiece {
+                    text: OBJECT_REPLACEMENT_CHARACTER.to_string(),
+                    style: block_style,
+                    width: own_width * scale,
+                    characters_in_chapter: Some(start..CharacterCount(start.0 + 1)),
+                    picture: Some(InlinePicture {
+                        href: file.href.clone(),
+                        height: own_height * scale,
+                    }),
+                }]
+            }
+            (None, Some(description)) => {
+                let style = TextStyle {
+                    tone: Tone::Grey,
+                    ..block_style
+                };
+                description
+                    .split(DESCRIPTION_WORD_SEPARATOR)
+                    .filter(|word| !word.is_empty())
+                    .map(|word| {
+                        MeasuredPiece::measured(word.to_string(), style, None, self.measurer)
+                    })
+                    .collect()
+            }
+            (None, None) => Vec::new(),
+        }
     }
 
     pub(crate) fn break_into_lines(
@@ -136,10 +217,10 @@ impl LineBreaker<'_> {
             } else {
                 widths.rest
             };
-            let width_before_word = if open_words.is_empty() {
-                Pixels::ZERO
-            } else {
-                open_width + space_width
+            let width_before_word = match open_words.is_empty() {
+                true => Pixels::ZERO,
+                false if word.is_after_space => open_width + space_width,
+                false => open_width,
             };
             let room = line_width - width_before_word;
             let word_width = word.width();
@@ -186,7 +267,7 @@ impl LineBreaker<'_> {
             .rev()
             .find_map(|opportunity| {
                 let head = self.head_of(word, opportunity);
-                (head.width() <= room).then(|| (head, self.tail_of(word, &text, opportunity)))
+                (head.width() <= room).then(|| (head, self.tail_of(word, opportunity)))
             })
     }
 
@@ -201,19 +282,21 @@ impl LineBreaker<'_> {
             let is_last_in_head = length_in_head <= piece.text.len();
             let is_whole = length_in_head >= piece.text.len();
             let needs_hyphen = is_last_in_head && opportunity.hyphen == HyphenAtBreak::Added;
-            if is_whole && !needs_hyphen {
+            if piece.picture.is_some() || (is_whole && !needs_hyphen) {
                 pieces.push(piece.clone());
             } else {
                 let mut text = piece.text[..length_in_head.min(piece.text.len())].to_string();
-                let start = piece.characters_in_chapter.start;
-                let end = CharacterCount(start.0 + text.chars().count());
+                let character_count = text.chars().count();
+                let characters = piece.characters_in_chapter.as_ref().map(|characters| {
+                    characters.start..CharacterCount(characters.start.0 + character_count)
+                });
                 if needs_hyphen {
                     text.push(HYPHEN);
                 }
                 pieces.push(MeasuredPiece::measured(
                     text,
                     piece.style,
-                    start..end,
+                    characters,
                     self.measurer,
                 ));
             }
@@ -222,15 +305,11 @@ impl LineBreaker<'_> {
         UnbrokenWord {
             pieces,
             start: word.start,
+            is_after_space: word.is_after_space,
         }
     }
 
-    fn tail_of(
-        &self,
-        word: &UnbrokenWord,
-        word_text: &str,
-        opportunity: BreakOpportunity,
-    ) -> UnbrokenWord {
+    fn tail_of(&self, word: &UnbrokenWord, opportunity: BreakOpportunity) -> UnbrokenWord {
         let mut pieces: Vec<MeasuredPiece> = Vec::new();
         let mut piece_offset = 0;
         for piece in &word.pieces {
@@ -240,22 +319,88 @@ impl LineBreaker<'_> {
             } else if piece_end > opportunity.offset_in_word {
                 let offset_in_piece = opportunity.offset_in_word - piece_offset;
                 let characters_in_head = piece.text[..offset_in_piece].chars().count();
-                let characters = &piece.characters_in_chapter;
+                let characters = piece.characters_in_chapter.as_ref().map(|characters| {
+                    CharacterCount(characters.start.0 + characters_in_head)..characters.end
+                });
                 pieces.push(MeasuredPiece::measured(
                     piece.text[offset_in_piece..].to_string(),
                     piece.style,
-                    CharacterCount(characters.start.0 + characters_in_head)..characters.end,
+                    characters,
                     self.measurer,
                 ));
             }
             piece_offset = piece_end;
         }
-        let characters_in_head = word_text[..opportunity.offset_in_word].chars().count();
+        let start = pieces
+            .iter()
+            .find_map(|piece| piece.characters_in_chapter.as_ref())
+            .map_or(word.start, |characters| characters.start);
         UnbrokenWord {
             pieces,
-            start: CharacterCount(word.start.0 + characters_in_head),
+            start,
+            is_after_space: false,
         }
     }
+}
+
+#[derive(Default)]
+struct WordsInWork {
+    words: Vec<UnbrokenWord>,
+    piece_before: PieceBefore,
+    is_after_space: bool,
+}
+
+impl WordsInWork {
+    fn add_space(&mut self) {
+        self.piece_before = PieceBefore::Nothing;
+        self.is_after_space = true;
+    }
+
+    fn add_letters(&mut self, piece: MeasuredPiece, start: CharacterCount) {
+        let joins_last_word = match self.piece_before {
+            PieceBefore::Nothing => false,
+            PieceBefore::Letters => true,
+            PieceBefore::Picture => piece
+                .text
+                .chars()
+                .next()
+                .is_some_and(forbids_break_beside_picture),
+        };
+        self.add(piece, start, joins_last_word);
+        self.piece_before = PieceBefore::Letters;
+    }
+
+    fn add_picture(&mut self, piece: MeasuredPiece, start: CharacterCount) {
+        let joins_last_word = self.piece_before == PieceBefore::Letters
+            && self
+                .words
+                .last()
+                .and_then(|word| word.pieces.last())
+                .and_then(|last| last.text.chars().next_back())
+                .is_some_and(forbids_break_beside_picture);
+        self.add(piece, start, joins_last_word);
+        self.piece_before = PieceBefore::Picture;
+    }
+
+    fn add(&mut self, piece: MeasuredPiece, start: CharacterCount, joins_last_word: bool) {
+        match self.words.last_mut() {
+            Some(word) if joins_last_word => word.pieces.push(piece),
+            _ => self.words.push(UnbrokenWord {
+                pieces: vec![piece],
+                start,
+                is_after_space: self.is_after_space,
+            }),
+        }
+        self.is_after_space = false;
+    }
+}
+
+fn forbids_break_beside_picture(character: char) -> bool {
+    character != NON_BREAKING_SPACE
+        && matches!(
+            break_property(u32::from(character)),
+            BreakClass::NonBreakingGlue | BreakClass::WordJoiner | BreakClass::ZeroWidthJoiner
+        )
 }
 
 #[cfg(test)]

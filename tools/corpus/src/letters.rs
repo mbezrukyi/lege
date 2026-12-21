@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use content::{Block, Chapter, Span};
+use content::{Block, Chapter, Inline, Picture, Span};
 use layout::pages::Page;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -59,11 +59,28 @@ impl Letters {
         }
     }
 
+    fn add_inlines(&mut self, inlines: &[Inline]) {
+        for inline in inlines {
+            match inline {
+                Inline::Text(span) => self.add_text(&span.text),
+                Inline::Picture(picture) => self.add_shown_description(picture),
+            }
+        }
+    }
+
+    fn add_shown_description(&mut self, picture: &Picture) {
+        if picture.file.is_none()
+            && let Some(description) = &picture.description
+        {
+            self.add_text(description);
+        }
+    }
+
     fn add_blocks(&mut self, blocks: &[Block]) {
         for block in blocks {
             match block {
-                Block::Heading(heading) => self.add_spans(&heading.spans),
-                Block::Paragraph(paragraph) => self.add_spans(&paragraph.spans),
+                Block::Heading(heading) => self.add_inlines(&heading.inlines),
+                Block::Paragraph(paragraph) => self.add_inlines(&paragraph.inlines),
                 Block::BlockQuote(block_quote) => self.add_blocks(&block_quote.blocks),
                 Block::List(list) => {
                     for item in &list.items {
@@ -76,13 +93,7 @@ impl Letters {
                         self.add_spans(&cell.spans);
                     }
                 }
-                Block::Picture(picture) => {
-                    if picture.file.is_none()
-                        && let Some(description) = &picture.description
-                    {
-                        self.add_text(description);
-                    }
-                }
+                Block::Picture(picture) => self.add_shown_description(picture),
                 Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
             }
         }

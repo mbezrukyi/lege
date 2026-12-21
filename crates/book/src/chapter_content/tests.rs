@@ -88,18 +88,35 @@ fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
     let text_of = |spans: &[content::Span]| -> String {
         spans.iter().map(|span| span.text.as_str()).collect()
     };
+    let line_of = |inlines: &[content::Inline]| -> String {
+        inlines
+            .iter()
+            .map(|inline| match inline {
+                content::Inline::Text(span) => span.text.clone(),
+                content::Inline::Picture(picture) => format!(
+                    "[picture {:?}]",
+                    picture
+                        .file
+                        .as_ref()
+                        .map_or(picture.description.as_deref(), |file| Some(
+                            file.href.0.as_str()
+                        ))
+                ),
+            })
+            .collect()
+    };
     for block in blocks {
         match block {
             Block::Heading(heading) => outline.push_str(&format!(
                 "{indent}heading {:?} {:?}: {}\n",
                 heading.level,
                 heading.alignment,
-                text_of(&heading.spans)
+                line_of(&heading.inlines)
             )),
             Block::Paragraph(paragraph) => outline.push_str(&format!(
                 "{indent}paragraph {:?}: {}\n",
                 paragraph.alignment,
-                text_of(&paragraph.spans)
+                line_of(&paragraph.inlines)
             )),
             Block::BlockQuote(quote) => {
                 outline.push_str(&format!("{indent}block quote\n"));
@@ -218,13 +235,36 @@ fn table_keeps_rows_and_cell_text() {
 }
 
 #[test]
-fn picture_is_block_with_file_and_description() {
+fn picture_alone_on_its_line_is_block_with_file_and_description() {
     insta::assert_snapshot!(outline_of(
-        "<p>Before <img src=\"lighthouse.png\" alt=\"A  lighthouse\n at dusk\"/> after.</p>\
-         <svg><image xlink:href=\"lighthouse.png\"/></svg>\
-         <img src=\"missing.png\" alt=\"A harbour\"/>\
+        "<p><img src=\"lighthouse.png\" alt=\"A  lighthouse\n at dusk\"/></p>\
+         <div><svg><image xlink:href=\"lighthouse.png\"/></svg> <p>Caption.</p></div>\
+         <p>&#160;<img src=\"missing.png\" alt=\"A harbour\"/><br/>Below the line.</p>\
          <img src=\"missing.png\" alt=\"\"/><img src=\"missing.png\"/>"
     ));
+}
+
+#[test]
+fn picture_beside_words_or_another_picture_is_inline_picture() {
+    insta::assert_snapshot!(outline_of(
+        "<p>Before <img src=\"lighthouse.png\" alt=\"A lighthouse\"/>, after.</p>\
+         <p>a<img src=\"lighthouse.png\"/>b</p>\
+         <p><img src=\"lighthouse.png\"/> <img src=\"missing.png\" alt=\"A harbour\"/></p>\
+         <h2><img src=\"lighthouse.png\"/> The Coast</h2>\
+         <p><img src=\"lighthouse.png\"/><br/><img src=\"lighthouse.png\"/> and words</p>"
+    ));
+}
+
+#[test]
+fn anchor_beside_picture_alone_on_its_line_points_at_picture() {
+    assert_eq!(
+        anchors_of("<p>One.</p><p>&#160;<img id=\"lamp\" src=\"lighthouse.png\"/></p>"),
+        [("lamp".to_string(), "One.".len())]
+    );
+    assert_eq!(
+        anchors_of("<p>One <img id=\"lamp\" src=\"lighthouse.png\"/> two.</p>"),
+        [("lamp".to_string(), "One ".len())]
+    );
 }
 
 #[test]
@@ -341,16 +381,15 @@ fn width_rule_under_600_pixels_holds_and_one_under_500_pixels_does_not() {
 fn links_of(body: &str) -> Vec<(String, LinkTarget)> {
     let mut links = Vec::new();
     for block in chapter_of("", body).blocks {
-        let (Block::Paragraph(content::Paragraph { spans, .. })
-        | Block::Heading(content::Heading { spans, .. })) = block
+        let (Block::Paragraph(content::Paragraph { inlines, .. })
+        | Block::Heading(content::Heading { inlines, .. })) = block
         else {
             continue;
         };
-        links.extend(
-            spans
-                .into_iter()
-                .filter_map(|span| Some((span.text, span.link?))),
-        );
+        links.extend(inlines.into_iter().filter_map(|inline| match inline {
+            content::Inline::Text(span) => Some((span.text, span.link?)),
+            content::Inline::Picture(_) => None,
+        }));
     }
     links
 }

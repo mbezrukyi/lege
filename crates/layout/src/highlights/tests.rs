@@ -1,4 +1,4 @@
-use content::{Alignment, Block, Chapter, CharacterCount, LanguageTag, Paragraph, Span};
+use content::{Alignment, Block, Chapter, CharacterCount, Inline, LanguageTag, Paragraph, Span};
 
 use super::highlights_of;
 use crate::pages::{self, Column, Page};
@@ -24,12 +24,12 @@ fn page_of(text: &str) -> Page {
         language: Some(LanguageTag("en".to_string())),
         blocks: vec![Block::Paragraph(Paragraph {
             alignment: Alignment::Start,
-            spans: vec![Span {
+            inlines: vec![Inline::Text(Span {
                 text: text.to_string(),
                 is_italic: false,
                 is_bold: false,
                 link: None,
-            }],
+            })],
         })],
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
@@ -123,29 +123,29 @@ fn block_text_starts_where_layout_counts_it() {
         blocks: vec![
             Block::Paragraph(Paragraph {
                 alignment: Alignment::Start,
-                spans: vec![
-                    Span {
+                inlines: vec![
+                    Inline::Text(Span {
                         text: "one ".to_string(),
                         is_italic: false,
                         is_bold: false,
                         link: None,
-                    },
-                    Span {
+                    }),
+                    Inline::Text(Span {
                         text: "two".to_string(),
                         is_italic: true,
                         is_bold: false,
                         link: None,
-                    },
+                    }),
                 ],
             }),
             Block::Paragraph(Paragraph {
                 alignment: Alignment::Start,
-                spans: vec![Span {
+                inlines: vec![Inline::Text(Span {
                     text: "three".to_string(),
                     is_italic: false,
                     is_bold: false,
                     link: None,
-                }],
+                })],
             }),
         ],
     };
@@ -172,21 +172,21 @@ fn highlight_in_heading_is_as_tall_as_line_in_heading_text_size() {
             Block::Heading(content::Heading {
                 level: content::HeadingLevel::One,
                 alignment: Alignment::Start,
-                spans: vec![Span {
+                inlines: vec![Inline::Text(Span {
                     text: "Gulls".to_string(),
                     is_italic: false,
                     is_bold: false,
                     link: None,
-                }],
+                })],
             }),
             Block::Paragraph(Paragraph {
                 alignment: Alignment::Start,
-                spans: vec![Span {
+                inlines: vec![Inline::Text(Span {
                     text: "walked".to_string(),
                     is_italic: false,
                     is_bold: false,
                     link: None,
-                }],
+                })],
             }),
         ],
     };

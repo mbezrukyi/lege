@@ -1,6 +1,6 @@
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading,
-    HeadingLevel, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
+    HeadingLevel, Inline, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
     PictureFile, Span, Table, TableCell, TableRow, length_of,
 };
 use std::collections::HashMap;
@@ -128,11 +128,10 @@ struct ContentBuilder<'a> {
     element_styles: HashMap<NodeId, Style>,
     blocks: Vec<Block>,
     open_list_items: Option<Vec<ListItem>>,
-    open_spans: Vec<Span>,
+    open_inlines: Vec<Inline>,
     open_alignment: Alignment,
     open_heading: Option<HeadingLevel>,
     open_link: Option<LinkTarget>,
-    is_picture_on_open_line: bool,
     closed_blocks_length: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
@@ -153,11 +152,10 @@ pub(crate) fn read_chapter(
         element_styles: HashMap::new(),
         blocks: Vec::new(),
         open_list_items: None,
-        open_spans: Vec::new(),
+        open_inlines: Vec::new(),
         open_alignment: Alignment::default(),
         open_heading: None,
         open_link: None,
-        is_picture_on_open_line: false,
         closed_blocks_length: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
@@ -336,7 +334,7 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_line_break(&mut self) {
-        let is_alone_on_its_line = self.open_spans.is_empty() && !self.is_picture_on_open_line;
+        let is_alone_on_its_line = self.open_inlines.is_empty();
         self.close_block();
         if is_alone_on_its_line {
             self.blocks.push(Block::BlankLine);
@@ -503,7 +501,7 @@ impl ContentBuilder<'_> {
         for anchor in &mut self.anchors[anchor_count_before_cell..] {
             anchor.distance_from_chapter_start = length_before_cell;
         }
-        self.closed_blocks_length = length_before_cell + length_of(&flattened.spans);
+        self.closed_blocks_length = length_before_cell + flattened.length();
         flattened
     }
 
@@ -516,10 +514,10 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_picture(&mut self, id: NodeId, attribute_with_href: &str) {
-        if !self.style_of(id).is_visible {
+        let style = self.style_of(id);
+        if !style.is_visible {
             return;
         }
-        self.close_block();
         let file = self
             .tree
             .attribute(id, attribute_with_href)
@@ -534,11 +532,15 @@ impl ContentBuilder<'_> {
                     .join(" ")
             })
             .filter(|description| !description.is_empty());
-        if file.is_some() || description.is_some() {
-            self.add_waiting_anchors_at(self.closed_blocks_length);
-            self.add_closed(Block::Picture(Picture { file, description }));
-            self.is_picture_on_open_line = true;
+        if file.is_none() && description.is_none() {
+            return;
         }
+        self.add_waiting_anchors_at(self.closed_blocks_length + length_of(&self.open_inlines));
+        if self.open_inlines.is_empty() {
+            self.open_alignment = alignment_of(&style);
+        }
+        self.open_inlines
+            .push(Inline::Picture(Picture { file, description }));
     }
 
     fn push_text(&mut self, id: NodeId, text: &str) {
@@ -554,10 +556,11 @@ impl ContentBuilder<'_> {
             return;
         }
         let mut collapsed = String::with_capacity(text.len());
-        let mut follows_space = self
-            .open_spans
-            .last()
-            .is_none_or(|span| span.text.ends_with(' '));
+        let mut follows_space = match self.open_inlines.last() {
+            None => true,
+            Some(Inline::Text(span)) => span.text.ends_with(' '),
+            Some(Inline::Picture(_)) => false,
+        };
         for character in text.chars() {
             if character.is_ascii_whitespace() {
                 if !follows_space {
@@ -575,64 +578,94 @@ impl ContentBuilder<'_> {
         if collapsed != " " {
             let spaces_before_text = CharacterCount(usize::from(collapsed.starts_with(' ')));
             self.add_waiting_anchors_at(
-                self.closed_blocks_length + length_of(&self.open_spans) + spaces_before_text,
+                self.closed_blocks_length + length_of(&self.open_inlines) + spaces_before_text,
             );
         }
-        if self.open_spans.is_empty() {
-            self.open_alignment = match style.text_align {
-                TextAlign::Start => Alignment::Start,
-                TextAlign::Centre => Alignment::Centred,
-                TextAlign::End => Alignment::End,
-            };
+        if self.open_inlines.is_empty() {
+            self.open_alignment = alignment_of(&style);
         }
-        match self.open_spans.last_mut() {
-            Some(last)
+        match self.open_inlines.last_mut() {
+            Some(Inline::Text(last))
                 if last.is_italic == style.is_italic
                     && last.is_bold == style.is_bold()
                     && last.link == self.open_link =>
             {
                 last.text.push_str(&collapsed);
             }
-            _ => self.open_spans.push(Span {
+            _ => self.open_inlines.push(Inline::Text(Span {
                 text: collapsed,
                 is_italic: style.is_italic,
                 is_bold: style.is_bold(),
                 link: self.open_link.clone(),
-            }),
+            })),
         }
     }
 
     fn close_block(&mut self) {
-        self.is_picture_on_open_line = false;
-        let mut spans = std::mem::take(&mut self.open_spans);
-        if let Some(last) = spans.last_mut() {
+        let mut inlines = std::mem::take(&mut self.open_inlines);
+        if let Some(Inline::Text(last)) = inlines.last_mut() {
             let trimmed_length = last.text.trim_end_matches(' ').len();
             last.text.truncate(trimmed_length);
             if last.text.is_empty() {
-                spans.pop();
+                inlines.pop();
             }
         }
-        if spans.is_empty() {
+        if inlines.is_empty() {
             return;
         }
-        let holds_only_non_breaking_spaces = spans.iter().all(|span| {
-            span.text
+        let holds_words = inlines.iter().any(|inline| match inline {
+            Inline::Text(span) => span
+                .text
                 .chars()
-                .all(|character| character == NON_BREAKING_SPACE || character == ' ')
+                .any(|character| character != NON_BREAKING_SPACE && character != ' '),
+            Inline::Picture(_) => false,
         });
-        if holds_only_non_breaking_spaces {
-            self.blocks.push(Block::BlankLine);
-            return;
+        if !holds_words {
+            let mut pictures = inlines.iter().filter_map(|inline| match inline {
+                Inline::Picture(picture) => Some(picture),
+                Inline::Text(_) => None,
+            });
+            match (pictures.next(), pictures.next()) {
+                (None, _) => {
+                    self.blocks.push(Block::BlankLine);
+                    return;
+                }
+                (Some(picture), None) => {
+                    let picture = picture.clone();
+                    self.move_line_anchors_to_closed_blocks_end();
+                    self.add_closed(Block::Picture(picture));
+                    return;
+                }
+                (Some(_), Some(_)) => {}
+            }
         }
         let alignment = self.open_alignment;
         self.add_closed(match self.open_heading {
             Some(level) => Block::Heading(Heading {
                 level,
                 alignment,
-                spans,
+                inlines,
             }),
-            None => Block::Paragraph(Paragraph { alignment, spans }),
+            None => Block::Paragraph(Paragraph { alignment, inlines }),
         });
+    }
+
+    fn move_line_anchors_to_closed_blocks_end(&mut self) {
+        let end = self.closed_blocks_length;
+        for anchor in self.anchors.iter_mut().rev() {
+            if anchor.distance_from_chapter_start <= end {
+                break;
+            }
+            anchor.distance_from_chapter_start = end;
+        }
+    }
+}
+
+fn alignment_of(style: &Style) -> Alignment {
+    match style.text_align {
+        TextAlign::Start => Alignment::Start,
+        TextAlign::Centre => Alignment::Centred,
+        TextAlign::End => Alignment::End,
     }
 }
 
@@ -640,14 +673,18 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
     for block in blocks {
         match block {
             Block::Heading(Heading {
-                alignment, spans, ..
+                alignment, inlines, ..
             })
-            | Block::Paragraph(Paragraph { alignment, spans }) => {
+            | Block::Paragraph(Paragraph { alignment, inlines }) => {
                 match cell.spans.last_mut() {
                     Some(last) => last.text.push(' '),
                     None => cell.alignment = alignment,
                 }
-                cell.spans.extend(spans);
+                cell.spans
+                    .extend(inlines.into_iter().filter_map(|inline| match inline {
+                        Inline::Text(span) => Some(span),
+                        Inline::Picture(_) => None,
+                    }));
             }
             Block::BlockQuote(BlockQuote { blocks }) => flatten_into_cell(blocks, cell),
             Block::List(list) => {
@@ -658,7 +695,7 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
             Block::CodeBlock(code) => flatten_into_cell(
                 vec![Block::Paragraph(Paragraph {
                     alignment: Alignment::Start,
-                    spans: vec![Span {
+                    inlines: vec![Inline::Text(Span {
                         text: code
                             .text
                             .split_whitespace()
@@ -667,7 +704,7 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
                         is_italic: false,
                         is_bold: false,
                         link: None,
-                    }],
+                    })],
                 })],
                 cell,
             ),
@@ -676,7 +713,7 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
                     flatten_into_cell(
                         vec![Block::Paragraph(Paragraph {
                             alignment: inner_cell.alignment,
-                            spans: inner_cell.spans,
+                            inlines: inner_cell.spans.into_iter().map(Inline::Text).collect(),
                         })],
                         cell,
                     );

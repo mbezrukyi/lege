@@ -1,6 +1,6 @@
 use content::{
     Alignment, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading, HeadingLevel,
-    LanguageTag, List, ListItem, ListKind, Paragraph, Picture, PictureFile, PictureHref,
+    Inline, LanguageTag, List, ListItem, ListKind, Paragraph, Picture, PictureFile, PictureHref,
     PictureSize, Span, Table, TableCell, TableRow,
 };
 
@@ -39,18 +39,22 @@ fn plain(text: &str) -> Vec<Span> {
     }]
 }
 
+fn plain_inlines(text: &str) -> Vec<Inline> {
+    plain(text).into_iter().map(Inline::Text).collect()
+}
+
 fn heading(text: &str) -> Block {
     Block::Heading(Heading {
         level: HeadingLevel::One,
         alignment: Alignment::Start,
-        spans: plain(text),
+        inlines: plain_inlines(text),
     })
 }
 
 fn aligned(text: &str, alignment: Alignment) -> Block {
     Block::Paragraph(Paragraph {
         alignment,
-        spans: plain(text),
+        inlines: plain_inlines(text),
     })
 }
 
@@ -889,17 +893,19 @@ fn page_with_two_lines() -> Page {
             Line {
                 top: Pixels(20.0),
                 height: Pixels(20.0),
+                text_top: Pixels(20.0),
+                text_height: Pixels(20.0),
                 start: CharacterCount(0),
                 starts_block: true,
-                highlight_height: Pixels(20.0),
                 words: vec![word(100.0, "The", 0), word(120.0, "gulls", 4)],
             },
             Line {
                 top: Pixels(40.0),
                 height: Pixels(20.0),
+                text_top: Pixels(40.0),
+                text_height: Pixels(20.0),
                 start: CharacterCount(10),
                 starts_block: false,
-                highlight_height: Pixels(20.0),
                 words: vec![word(100.0, "walked", 10)],
             },
         ],
@@ -955,4 +961,92 @@ fn added_hyphen_is_no_chapter_character() {
     first_half.characters_in_chapter = Some(CharacterCount(20)..CharacterCount(22));
     let at_hyphen = first_half.character_at(Pixels(112.0), &FixedWidthMeasurer);
     assert_eq!(at_hyphen, Some(CharacterCount(21)));
+}
+
+fn sign(width: u32, height: u32) -> Inline {
+    Inline::Picture(Picture {
+        file: Some(PictureFile {
+            href: PictureHref(format!("pictures/{width}x{height}.png")),
+            size: PictureSize { width, height },
+        }),
+        description: None,
+    })
+}
+
+fn paragraph_of(inlines: Vec<Inline>) -> Block {
+    Block::Paragraph(Paragraph {
+        alignment: Alignment::Start,
+        inlines,
+    })
+}
+
+fn text(text: &str) -> Inline {
+    Inline::Text(plain(text).remove(0))
+}
+
+#[test]
+fn justified_line_puts_no_space_between_picture_and_comma() {
+    let pages = lay_out(
+        &english(vec![paragraph_of(vec![
+            text("The gulls saw "),
+            sign(10, 10),
+            text(", and they walked along the harbour wall as if they owned it."),
+        ])]),
+        COLUMN,
+        &TALL_WINDOW,
+        &FixedWidthMeasurer,
+    );
+    let picture = &pages[0].pictures[0];
+    let line = &pages[0].lines[0];
+    let comma = line.words.iter().find(|word| word.text == ",").unwrap();
+    assert_eq!(comma.left, picture.left + picture.width);
+    let last_word = line.words.last().unwrap();
+    let justified_right = line.words[0].left + COLUMN.width - COLUMN.text_size * 1.2;
+    assert!(
+        ((last_word.left + last_word.width) - justified_right)
+            .0
+            .abs()
+            < 0.01
+    );
+}
+
+#[test]
+fn picture_taller_than_page_shrinks_until_its_line_fits() {
+    let pages = lay_out(
+        &english(vec![paragraph_of(vec![text("A "), sign(10, 1000)])]),
+        COLUMN,
+        &DIMENSIONS,
+        &FixedWidthMeasurer,
+    );
+    let page_height = Pixels(160.0);
+    let line = &pages[0].lines[0];
+    assert_eq!(line.height, page_height);
+    assert_eq!(pages[0].pictures[0].height, Pixels(153.0));
+}
+
+#[test]
+fn heading_with_picture_taller_than_its_line_takes_whole_rows() {
+    let pages = lay_out(
+        &english(vec![
+            Block::Heading(Heading {
+                level: HeadingLevel::One,
+                alignment: Alignment::Start,
+                inlines: vec![sign(10, 30), text(" Gulls")],
+            }),
+            paragraph(SENTENCE),
+        ]),
+        COLUMN,
+        &TALL_WINDOW,
+        &FixedWidthMeasurer,
+    );
+    let heading_line = &pages[0].lines[0];
+    let picture = &pages[0].pictures[0];
+    assert_eq!(heading_line.height, Pixels(60.0));
+    assert!(heading_line.top < picture.top);
+    assert!(picture.top + picture.height < heading_line.text_top + heading_line.text_height);
+    let row_height = Pixels(20.0);
+    assert_eq!(
+        pages[0].lines[1].top,
+        heading_line.top + heading_line.height + row_height
+    );
 }

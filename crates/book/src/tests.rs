@@ -4,10 +4,35 @@ mod test_book;
 mod test_folder;
 
 use content::{
-    Alignment, AnchorName, Block, ChapterIndex, LinkTarget, Paragraph, PictureHref, WebAddress,
+    Alignment, AnchorName, Block, ChapterIndex, Inline, LinkTarget, Paragraph, Picture,
+    PictureHref, Span, WebAddress,
 };
 
 use crate::{Book, open_error, scheme_of};
+
+fn spans_in(inlines: Vec<Inline>) -> impl Iterator<Item = Span> {
+    inlines.into_iter().filter_map(|inline| match inline {
+        Inline::Text(span) => Some(span),
+        Inline::Picture(_) => None,
+    })
+}
+
+fn pictures_in(blocks: Vec<Block>) -> Vec<Picture> {
+    blocks
+        .into_iter()
+        .flat_map(|block| match block {
+            Block::Picture(picture) => vec![picture],
+            Block::Paragraph(Paragraph { inlines, .. }) => inlines
+                .into_iter()
+                .filter_map(|inline| match inline {
+                    Inline::Picture(picture) => Some(picture),
+                    Inline::Text(_) => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
 
 #[test]
 fn test_book_opens_with_title_and_chapters() {
@@ -163,10 +188,8 @@ fn first_text_of(book: &Book, chapter: ChapterIndex) -> String {
     let Some(Block::Heading(heading)) = blocks.first() else {
         panic!("chapter {} starts with no heading: {blocks:?}", chapter.0);
     };
-    heading
-        .spans
-        .iter()
-        .map(|span| span.text.as_str())
+    spans_in(heading.inlines.clone())
+        .map(|span| span.text)
         .collect()
 }
 
@@ -199,7 +222,7 @@ fn table_of_contents_and_link_count_only_entries_that_name_file() {
         .blocks
         .into_iter()
         .filter_map(|block| match block {
-            Block::Paragraph(paragraph) => Some(paragraph.spans),
+            Block::Paragraph(paragraph) => Some(spans_in(paragraph.inlines)),
             _ => None,
         })
         .flatten()
@@ -331,10 +354,7 @@ fn link_leaves_book_with_chapter_or_web_address_it_leads_to() {
     for block in chapter.blocks {
         if let Block::Paragraph(paragraph) = block {
             links.extend(
-                paragraph
-                    .spans
-                    .into_iter()
-                    .filter_map(|span| Some((span.text, span.link?))),
+                spans_in(paragraph.inlines).filter_map(|span| Some((span.text, span.link?))),
             );
         }
     }
@@ -461,7 +481,7 @@ fn harbour_paragraphs() -> Vec<Paragraph> {
 fn link_finds_chapter_by_raw_or_encoded_name() {
     let chapters: Vec<ChapterIndex> = harbour_paragraphs()
         .into_iter()
-        .flat_map(|paragraph| paragraph.spans)
+        .flat_map(|paragraph| spans_in(paragraph.inlines))
         .filter_map(|span| match span.link? {
             LinkTarget::InBook {
                 chapter,
@@ -485,7 +505,7 @@ fn link_finds_chapter_by_raw_or_encoded_name() {
 fn anchor_keeps_percent_sign_that_encodes_nothing() {
     let has_anchor = harbour_paragraphs()
         .into_iter()
-        .flat_map(|paragraph| paragraph.spans)
+        .flat_map(|paragraph| spans_in(paragraph.inlines))
         .any(|span| {
             span.link
                 == Some(LinkTarget::InBook {
@@ -499,17 +519,10 @@ fn anchor_keeps_percent_sign_that_encodes_nothing() {
 #[test]
 fn picture_is_found_by_raw_or_encoded_name() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES)).unwrap();
-    let widths: Vec<Option<u32>> = book
-        .chapter(HARBOUR_CHAPTER)
-        .unwrap()
-        .blocks
+    let widths: Vec<Option<u32>> = pictures_in(book.chapter(HARBOUR_CHAPTER).unwrap().blocks)
         .into_iter()
-        .filter_map(|block| match block {
-            Block::Picture(picture) => Some(picture.file),
-            _ => None,
-        })
-        .map(|file| {
-            let file = file?;
+        .map(|picture| {
+            let file = picture.file?;
             book.picture(&file.href).map(|_| file.size.width)
         })
         .collect();
@@ -519,7 +532,7 @@ fn picture_is_found_by_raw_or_encoded_name() {
 #[test]
 fn stylesheet_and_its_import_are_found_by_raw_or_encoded_name() {
     let paragraphs = harbour_paragraphs();
-    assert!(paragraphs[0].spans[0].is_italic);
+    assert!(matches!(&paragraphs[0].inlines[0], Inline::Text(span) if span.is_italic));
     assert_eq!(paragraphs[1].alignment, Alignment::Centred);
 }
 

@@ -1,5 +1,6 @@
 use content::{
-    Alignment, Block, Chapter, LanguageTag, List, ListItem, ListKind, Paragraph, Picture, Span,
+    Alignment, Block, Chapter, Inline, LanguageTag, List, ListItem, ListKind, Paragraph, Picture,
+    Span,
 };
 use layout::pages::{self, Column, Page};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels};
@@ -17,19 +18,30 @@ const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     vertical_margin: LineHeights(2.0),
 };
 
-fn paragraph(text: &str) -> Block {
-    Block::Paragraph(Paragraph {
-        alignment: Alignment::Start,
-        spans: vec![Span {
-            text: text.to_string(),
-            is_italic: false,
-            is_bold: false,
-            link: None,
-        }],
+fn plain(text: &str) -> Inline {
+    Inline::Text(Span {
+        text: text.to_string(),
+        is_italic: false,
+        is_bold: false,
+        link: None,
     })
 }
 
-fn chapter_with_hyphenated_text_list_and_picture_without_file() -> Chapter {
+fn paragraph(text: &str) -> Block {
+    Block::Paragraph(Paragraph {
+        alignment: Alignment::Start,
+        inlines: vec![plain(text)],
+    })
+}
+
+fn picture_without_file(description: &str) -> Picture {
+    Picture {
+        file: None,
+        description: Some(description.to_string()),
+    }
+}
+
+fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
     Chapter {
         language: Some(LanguageTag("en".to_string())),
         blocks: vec![
@@ -43,9 +55,14 @@ fn chapter_with_hyphenated_text_list_and_picture_without_file() -> Chapter {
                     blocks: vec![paragraph("The first of 2 tides.")],
                 }],
             }),
-            Block::Picture(Picture {
-                file: None,
-                description: Some("A chart of the coast".to_string()),
+            Block::Picture(picture_without_file("A chart of the coast")),
+            Block::Paragraph(Paragraph {
+                alignment: Alignment::Start,
+                inlines: vec![
+                    plain("The keeper drew "),
+                    Inline::Picture(picture_without_file("a gull")),
+                    plain(" on the wall."),
+                ],
             }),
         ],
         anchors: Vec::new(),
@@ -58,7 +75,7 @@ fn pages_of(chapter: &Chapter) -> Vec<Page> {
 
 #[test]
 fn pages_hold_content_letters() {
-    let chapter = chapter_with_hyphenated_text_list_and_picture_without_file();
+    let chapter = chapter_with_hyphenated_text_list_and_pictures_without_file();
     let pages = pages_of(&chapter);
     let is_any_word_hyphenated = pages
         .iter()
@@ -71,7 +88,7 @@ fn pages_hold_content_letters() {
 
 #[test]
 fn pages_with_lost_line_hold_other_letters_than_content() {
-    let chapter = chapter_with_hyphenated_text_list_and_picture_without_file();
+    let chapter = chapter_with_hyphenated_text_list_and_pictures_without_file();
     let mut pages = pages_of(&chapter);
     let lost_line = pages[0].lines.remove(0);
     assert!(!lost_line.words.is_empty());

@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use content::{CharacterCount, LinkTarget, Span};
+use content::{CharacterCount, Inline, LinkTarget};
 
 use crate::highlights::{Highlight, highlight_in};
 use crate::pages::{Line, Page, Word};
@@ -68,10 +68,18 @@ fn underlined_characters(line: &Line, link: &Link) -> Range<CharacterCount> {
     }
 }
 
-pub(crate) fn add_links_of(spans: &[Span], start: CharacterCount, chapter_links: &mut Vec<Link>) {
+pub(crate) fn add_links_of(
+    inlines: &[Inline],
+    start: CharacterCount,
+    chapter_links: &mut Vec<Link>,
+) {
     let mut characters_before_span = start.0;
-    for span in spans {
-        let characters_after_span = characters_before_span + span.text.chars().count();
+    for inline in inlines {
+        let characters_after_span = characters_before_span + inline.length().0;
+        let Inline::Text(span) = inline else {
+            characters_before_span = characters_after_span;
+            continue;
+        };
         if let Some(target) = &span.link {
             match chapter_links.last_mut() {
                 Some(last)

@@ -1,15 +1,15 @@
 use std::ops::Range;
 
 use content::{
-    Alignment, Block, Chapter, CharacterCount, CodeBlock, HeadingLevel, LanguageTag, ListItem,
-    ListKind, PictureHref, Span, Table, length_of,
+    Alignment, Block, Chapter, CharacterCount, CodeBlock, HeadingLevel, Inline, LanguageTag,
+    ListItem, ListKind, PictureHref, Span, Table, length_of,
 };
 
 use crate::code::wrapped_lines;
 use crate::direction::{Direction, block_direction, word_direction};
 use crate::hyphenation::Hyphenator;
 use crate::justification::{LineAlignment, LineFrame, position_words};
-use crate::line_breaking::{BrokenLine, LineBreaker, LineWidths};
+use crate::line_breaking::{BrokenLine, LineBreaker, LineWidths, PictureRoom};
 use crate::links::{Link, add_links_of, put_links_on_their_pages};
 use crate::table::column_widths;
 use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle, Tone, Typeface};
@@ -54,9 +54,10 @@ pub struct Word {
 pub struct Line {
     pub top: Pixels,
     pub height: Pixels,
+    pub text_top: Pixels,
+    pub text_height: Pixels,
     pub start: CharacterCount,
     pub starts_block: bool,
-    pub highlight_height: Pixels,
     pub words: Vec<Word>,
 }
 
@@ -95,10 +96,13 @@ enum Row {
         width: Pixels,
     },
     Text {
-        row_count: usize,
+        height: Height,
+        text_top: Pixels,
+        text_height: Pixels,
         start: CharacterCount,
         starts_block: bool,
         words: Vec<Word>,
+        pictures: Vec<Picture>,
     },
     Picture {
         row_count: usize,
@@ -107,12 +111,23 @@ enum Row {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Height {
+    rows: usize,
+    rest: Pixels,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineHeight {
+    WholeRows,
+    Exact,
+}
+
 struct Geometry {
     column_left: Pixels,
     column_width: Pixels,
     text_size: Pixels,
     row_height: Pixels,
-    line_spacing: f32,
     rows_on_page: usize,
     first_row_top: Pixels,
 }
@@ -162,7 +177,9 @@ pub fn lay_out_notice(
     let mut pages = pages_of(flow.rows, &geometry);
     pages.truncate(1);
     for line in pages.iter_mut().flat_map(|page| &mut page.lines) {
-        line.top += geometry.row_height * rows_above as f32;
+        let shift = geometry.row_height * rows_above as f32;
+        line.top += shift;
+        line.text_top += shift;
     }
     if pages.is_empty() {
         pages.push(Page::default());
@@ -284,7 +301,6 @@ impl Geometry {
             column_width: column.width,
             text_size: column.text_size,
             row_height,
-            line_spacing: dimensions.line_spacing,
             rows_on_page,
             first_row_top: (dimensions.window_height - row_height * rows_on_page as f32) / 2.0,
         }
@@ -324,12 +340,22 @@ enum FirstParagraph {
 }
 
 struct TextBlock<'a> {
-    spans: &'a [Span],
+    inlines: &'a [Inline],
     size: Pixels,
     is_bold: bool,
     tone: Tone,
     alignment: LineAlignment,
+    line_height: LineHeight,
     first_line_indent: Pixels,
+}
+
+impl Height {
+    fn of_rows(rows: usize) -> Height {
+        Height {
+            rows,
+            rest: Pixels::ZERO,
+        }
+    }
 }
 
 struct Flow<'a> {
@@ -385,7 +411,7 @@ impl<'a> Flow<'a> {
                     self.add_gap();
                     self.add_text(
                         TextBlock {
-                            spans: &heading.spans,
+                            inlines: &heading.inlines,
                             size: self.geometry.text_size * heading_size(heading.level),
                             is_bold: true,
                             tone: Tone::Text,
@@ -394,6 +420,7 @@ impl<'a> Flow<'a> {
                                 Alignment::Centred => LineAlignment::Centred,
                                 Alignment::End => LineAlignment::End,
                             },
+                            line_height: LineHeight::WholeRows,
                             first_line_indent: Pixels::ZERO,
                         },
                         frame,
@@ -408,7 +435,7 @@ impl<'a> Flow<'a> {
                         paragraph.alignment == Alignment::Start && !sits_beside_marker;
                     self.add_text(
                         TextBlock {
-                            spans: &paragraph.spans,
+                            inlines: &paragraph.inlines,
                             size: self.geometry.text_size,
                             is_bold: false,
                             tone: Tone::Text,
@@ -417,6 +444,7 @@ impl<'a> Flow<'a> {
                                 Alignment::Centred => LineAlignment::Centred,
                                 Alignment::End => LineAlignment::End,
                             },
+                            line_height: LineHeight::Exact,
                             first_line_indent: if is_indented {
                                 self.geometry.text_size * FIRST_LINE_INDENT
                             } else {
@@ -523,10 +551,13 @@ impl<'a> Flow<'a> {
                 }]
             };
             self.rows.push(Row::Text {
-                row_count: 1,
+                height: Height::of_rows(1),
+                text_top: Pixels::ZERO,
+                text_height: self.geometry.row_height,
                 start,
                 starts_block: index == 0,
                 words,
+                pictures: Vec::new(),
             });
         }
         self.add_gap();
@@ -542,17 +573,22 @@ impl<'a> Flow<'a> {
             .map(|row| row.cells.len())
             .max()
             .unwrap_or(0);
+        let picture_room = PictureRoom {
+            width: frame.width,
+            height: self.geometry.page_height(),
+        };
         let mut natural_widths = vec![Pixels::ZERO; column_count];
         let mut narrowest_widths = vec![Pixels::ZERO; column_count];
         let mut row_words = Vec::new();
         for row in &table.rows {
             let mut cell_words = Vec::new();
             for (column, cell) in row.cells.iter().enumerate() {
-                let words = self
-                    .line_breaker
-                    .words_of(&cell.spans, style, self.characters);
-                add_links_of(&cell.spans, self.characters, &mut self.links);
-                self.characters += length_of(&cell.spans);
+                let inlines: Vec<Inline> = cell.spans.iter().cloned().map(Inline::Text).collect();
+                let words =
+                    self.line_breaker
+                        .words_of(&inlines, style, self.characters, picture_room);
+                add_links_of(&inlines, self.characters, &mut self.links);
+                self.characters += cell.length();
                 let mut natural_width = space_width * words.len().saturating_sub(1) as f32;
                 for word in &words {
                     natural_width += word.width();
@@ -592,7 +628,8 @@ impl<'a> Flow<'a> {
                         Alignment::Centred => LineAlignment::Centred,
                         Alignment::End => LineAlignment::End,
                     };
-                    let words = position_words(line, line_frame, alignment, space_width, direction);
+                    let words =
+                        position_words(line, line_frame, alignment, space_width, direction).words;
                     match row_lines.get_mut(index) {
                         Some((_, line_words)) => line_words.extend(words),
                         None => row_lines.push((start, words)),
@@ -602,10 +639,13 @@ impl<'a> Flow<'a> {
             }
             for (index, (start, words)) in row_lines.into_iter().enumerate() {
                 self.rows.push(Row::Text {
-                    row_count: 1,
+                    height: Height::of_rows(1),
+                    text_top: Pixels::ZERO,
+                    text_height: self.geometry.row_height,
                     start,
                     starts_block: index == 0,
                     words,
+                    pictures: Vec::new(),
                 });
             }
         }
@@ -668,14 +708,20 @@ impl<'a> Flow<'a> {
             tone: Tone::Grey,
             ..TextStyle::reading(self.geometry.text_size)
         };
-        let spans = [Span {
+        let inlines = [Inline::Text(Span {
             text: text.to_string(),
             is_italic: false,
             is_bold: false,
             link: None,
-        }];
+        })];
+        let picture_room = PictureRoom {
+            width: frame.width,
+            height: self.geometry.page_height(),
+        };
         let line = BrokenLine {
-            words: self.line_breaker.words_of(&spans, style, start),
+            words: self
+                .line_breaker
+                .words_of(&inlines, style, start, picture_room),
             is_last_in_block: true,
         };
         let line_frame = LineFrame {
@@ -690,33 +736,36 @@ impl<'a> Flow<'a> {
             LineAlignment::Centred,
             space_width,
             direction,
-        );
+        )
+        .words;
         hold_no_chapter_characters(&mut words);
         Line {
             top: Pixels::ZERO,
             height: self.geometry.row_height,
+            text_top: Pixels::ZERO,
+            text_height: self.geometry.row_height,
             start,
             starts_block: true,
-            highlight_height: self.geometry.row_height,
             words,
         }
     }
 
     fn add_grey_centred_text(&mut self, text: &str, frame: Frame) {
-        let spans = [Span {
+        let inlines = [Inline::Text(Span {
             text: text.to_string(),
             is_italic: false,
             is_bold: false,
             link: None,
-        }];
+        })];
         let row_count_before = self.rows.len();
         self.add_text(
             TextBlock {
-                spans: &spans,
+                inlines: &inlines,
                 size: self.geometry.text_size,
                 is_bold: false,
                 tone: Tone::Grey,
                 alignment: LineAlignment::Centred,
+                line_height: LineHeight::Exact,
                 first_line_indent: Pixels::ZERO,
             },
             frame,
@@ -776,17 +825,33 @@ impl<'a> Flow<'a> {
             tone: block.tone,
             ..TextStyle::reading(block.size)
         };
-        let space_width = self.line_breaker.measurer.width_of(
-            " ",
-            TextStyle {
-                is_bold: block.is_bold,
-                ..style
-            },
-        );
-        let direction = block_direction(block.spans.iter().map(|span| span.text.as_str()));
+        let block_style = TextStyle {
+            is_bold: block.is_bold,
+            ..style
+        };
+        let measurer = self.line_breaker.measurer;
+        let space_width = measurer.width_of(" ", block_style);
+        let direction = block_direction(block.inlines.iter().filter_map(|inline| match inline {
+            Inline::Text(span) => Some(span.text.as_str()),
+            Inline::Picture(_) => None,
+        }));
+        let row_height = self.geometry.row_height;
+        let line_height = block.size * self.dimensions.line_spacing;
+        let row_count = ((line_height / row_height).ceil() as usize).max(1);
+        let text_height = line_height
+            .max(row_height)
+            .min(row_height * row_count as f32);
+        let font_metrics = measurer.font_metrics(block_style);
+        let below_baseline =
+            (text_height - font_metrics.ascent - font_metrics.descent) / 2.0 + font_metrics.descent;
+        let above_baseline = text_height - below_baseline;
+        let picture_room = PictureRoom {
+            width: frame.width,
+            height: (self.geometry.page_height() - below_baseline).max(Pixels::ZERO),
+        };
         let words = self
             .line_breaker
-            .words_of(block.spans, style, self.characters);
+            .words_of(block.inlines, style, self.characters, picture_room);
         let lines = self.line_breaker.break_into_lines(
             words,
             LineWidths {
@@ -795,9 +860,6 @@ impl<'a> Flow<'a> {
             },
             space_width,
         );
-        let row_count = ((block.size * self.dimensions.line_spacing / self.geometry.row_height)
-            .ceil() as usize)
-            .max(1);
         let mut starts_block = true;
         for (index, line) in lines.into_iter().enumerate() {
             let indent = if index == 0 {
@@ -815,16 +877,51 @@ impl<'a> Flow<'a> {
                 },
                 width: frame.width - indent,
             };
+            let positioned =
+                position_words(line, line_frame, block.alignment, space_width, direction);
+            let rise = positioned
+                .pictures
+                .iter()
+                .map(|picture| picture.height - above_baseline)
+                .fold(Pixels::ZERO, Pixels::max);
+            let (height, text_top) = match block.line_height {
+                LineHeight::WholeRows => {
+                    let line_box_height = text_height + rise;
+                    let rows = ((line_box_height / row_height).ceil() as usize).max(row_count);
+                    (
+                        Height::of_rows(rows),
+                        (row_height * rows as f32 - line_box_height) / 2.0 + rise,
+                    )
+                }
+                LineHeight::Exact => (
+                    Height {
+                        rows: row_count,
+                        rest: rise,
+                    },
+                    rise + (row_height * row_count as f32 - text_height) / 2.0,
+                ),
+            };
+            let baseline = text_top + above_baseline;
             self.rows.push(Row::Text {
-                row_count,
+                height,
+                text_top,
+                text_height,
                 start,
                 starts_block,
-                words: position_words(line, line_frame, block.alignment, space_width, direction),
+                words: positioned.words,
+                pictures: positioned
+                    .pictures
+                    .into_iter()
+                    .map(|picture| Picture {
+                        top: baseline - picture.height,
+                        ..picture
+                    })
+                    .collect(),
             });
             starts_block = false;
         }
-        add_links_of(block.spans, self.characters, &mut self.links);
-        self.characters += length_of(block.spans);
+        add_links_of(block.inlines, self.characters, &mut self.links);
+        self.characters += length_of(block.inlines);
     }
 }
 
@@ -837,12 +934,12 @@ fn hold_no_chapter_characters(words: &mut [Word]) {
 fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
     let mut pages: Vec<Page> = Vec::new();
     let mut open_page: Option<Page> = None;
-    let mut used_rows = 0;
+    let mut used = Height::of_rows(0);
     for row in rows {
-        let (row_count, start) = match &row {
+        let (row_height, start) = match &row {
             Row::Gap => {
                 if open_page.is_some() {
-                    used_rows += 1;
+                    used.rows += 1;
                 }
                 continue;
             }
@@ -850,26 +947,27 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
                 pages.extend(open_page.take());
                 continue;
             }
-            Row::HorizontalRule { start, .. } => (1, *start),
-            Row::Text {
+            Row::HorizontalRule { start, .. } => (Height::of_rows(1), *start),
+            Row::Text { height, start, .. } => (*height, *start),
+            Row::Picture {
                 row_count, start, ..
-            }
-            | Row::Picture {
-                row_count, start, ..
-            } => (*row_count, *start),
+            } => (Height::of_rows(*row_count), *start),
         };
-        if used_rows + row_count > geometry.rows_on_page {
+        let bottom = geometry.row_height * (used.rows + row_height.rows) as f32
+            + used.rest
+            + row_height.rest;
+        if bottom > geometry.page_height() {
             pages.extend(open_page.take());
         }
         let page = open_page.get_or_insert_with(|| {
-            used_rows = 0;
+            used = Height::of_rows(0);
             Page {
                 start,
                 ..Page::default()
             }
         });
-        let top = geometry.first_row_top + geometry.row_height * used_rows as f32;
-        let height = geometry.row_height * row_count as f32;
+        let top = geometry.first_row_top + geometry.row_height * used.rows as f32 + used.rest;
+        let height = geometry.row_height * row_height.rows as f32 + row_height.rest;
         match row {
             Row::Gap | Row::PageBreak => {}
             Row::HorizontalRule { left, width, .. } => page.horizontal_rules.push(HorizontalRule {
@@ -878,21 +976,28 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
                 width,
             }),
             Row::Text {
+                text_top,
+                text_height,
                 words,
+                pictures,
                 starts_block,
                 ..
-            } => page.lines.push(Line {
-                top,
-                height,
-                start,
-                starts_block,
-                highlight_height: words
-                    .iter()
-                    .map(|word| word.style.size * geometry.line_spacing)
-                    .fold(geometry.row_height, Pixels::max)
-                    .min(height),
-                words,
-            }),
+            } => {
+                page.lines.push(Line {
+                    top,
+                    height,
+                    text_top: top + text_top,
+                    text_height,
+                    start,
+                    starts_block,
+                    words,
+                });
+                page.pictures
+                    .extend(pictures.into_iter().map(|picture| Picture {
+                        top: top + picture.top,
+                        ..picture
+                    }));
+            }
             Row::Picture { picture, .. } => page.pictures.push(Picture {
                 top: top + (height - picture.height) / 2.0,
                 description_if_it_cannot_be_shown: picture.description_if_it_cannot_be_shown.map(
@@ -904,7 +1009,8 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
                 ..picture
             }),
         }
-        used_rows += row_count;
+        used.rows += row_height.rows;
+        used.rest += row_height.rest;
     }
     pages.extend(open_page);
     pages

@@ -1,12 +1,13 @@
 mod word_widths;
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{Font, Hsla, ShapedLine, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
 use gpui_wgpu::CosmicTextSystem;
-use layout::{Measurer, Pixels, TextStyle, Typeface, edges_by_preceding_text_width};
+use layout::{FontMetrics, Measurer, Pixels, TextStyle, Typeface, edges_by_preceding_text_width};
 
 use crate::fonts::{FontFamilies, add_shipped_fonts};
 
@@ -16,6 +17,7 @@ const MOST_REMEMBERED_TEXTS: usize = 4096;
 const WINDOW_FALLBACK_FONT_FAMILY: &str = "IBM Plex Sans";
 const WORD_THAT_WARMS: &str = "harbour";
 const TEXT_SIZE_THAT_WARMS: Pixels = Pixels(18.0);
+pub(crate) const LETTER_THAT_MEASURES_FONT: &str = "x";
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct WordLook {
@@ -42,6 +44,7 @@ pub(crate) struct GpuiMeasurer {
     remembered_text_count: Cell<usize>,
     font_families: FontFamilies,
     widths: Arc<WordWidths>,
+    font_metrics: RefCell<HashMap<WordLook, FontMetrics>>,
 }
 
 impl GpuiMeasurer {
@@ -56,6 +59,7 @@ impl GpuiMeasurer {
             remembered_text_count: Cell::new(0),
             text_system,
             widths,
+            font_metrics: RefCell::default(),
         }
     }
 
@@ -83,6 +87,20 @@ impl Measurer for GpuiMeasurer {
         self.widths.width_of(text, &look, || {
             Pixels(f32::from(self.shaped(text, style).width()))
         })
+    }
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics {
+        let look = WordLook::of(style, &self.font_families);
+        if let Some(metrics) = self.font_metrics.borrow().get(&look) {
+            return *metrics;
+        }
+        let shaped = self.shaped(LETTER_THAT_MEASURES_FONT, style);
+        let metrics = FontMetrics {
+            ascent: Pixels(f32::from(shaped.ascent)),
+            descent: Pixels(f32::from(shaped.descent)),
+        };
+        self.font_metrics.borrow_mut().insert(look, metrics);
+        metrics
     }
 
     fn character_edges(

@@ -1,26 +1,45 @@
-use content::{CharacterCount, LanguageTag, Span};
+use content::{
+    CharacterCount, Inline, LanguageTag, Picture, PictureFile, PictureHref, PictureSize, Span,
+};
 
-use super::{LineBreaker, LineWidths};
+use super::{LineBreaker, LineWidths, PictureRoom};
 use crate::hyphenation::Hyphenator;
 use crate::{FixedWidthMeasurer, Pixels, TextStyle};
 
 const SIZE: Pixels = Pixels(10.0);
 const SPACE_WIDTH: Pixels = Pixels(5.0);
+const WIDE_ROOM: PictureRoom = PictureRoom {
+    width: Pixels(1000.0),
+    height: Pixels(1000.0),
+};
+const WORD_JOINER: char = '\u{2060}';
+const NON_BREAKING_SPACE: char = '\u{a0}';
 
-fn plain(text: &str) -> Span {
-    Span {
+fn span(text: &str, is_italic: bool) -> Inline {
+    Inline::Text(Span {
         text: text.to_string(),
-        is_italic: false,
+        is_italic,
         is_bold: false,
         link: None,
-    }
+    })
 }
 
-fn italic(text: &str) -> Span {
-    Span {
-        is_italic: true,
-        ..plain(text)
-    }
+fn plain(text: &str) -> Inline {
+    span(text, false)
+}
+
+fn italic(text: &str) -> Inline {
+    span(text, true)
+}
+
+fn sign(width: u32, height: u32) -> Inline {
+    Inline::Picture(Picture {
+        file: Some(PictureFile {
+            href: PictureHref(format!("{width}x{height}.png")),
+            size: PictureSize { width, height },
+        }),
+        description: None,
+    })
 }
 
 fn english() -> Hyphenator {
@@ -31,33 +50,50 @@ fn no_language() -> Hyphenator {
     Hyphenator::for_language(None)
 }
 
-fn lines_of(spans: &[Span], widths: LineWidths, hyphenator: Hyphenator) -> Vec<String> {
+fn lines_of(inlines: &[Inline], widths: LineWidths, hyphenator: Hyphenator) -> Vec<String> {
+    lines_in_room(inlines, widths, hyphenator, WIDE_ROOM)
+}
+
+fn lines_in_room(
+    inlines: &[Inline],
+    widths: LineWidths,
+    hyphenator: Hyphenator,
+    picture_room: PictureRoom,
+) -> Vec<String> {
     let line_breaker = LineBreaker {
         measurer: &FixedWidthMeasurer,
         hyphenator,
     };
-    let words = line_breaker.words_of(spans, TextStyle::reading(SIZE), CharacterCount(0));
+    let words = line_breaker.words_of(
+        inlines,
+        TextStyle::reading(SIZE),
+        CharacterCount(0),
+        picture_room,
+    );
     line_breaker
         .break_into_lines(words, widths, SPACE_WIDTH)
         .into_iter()
         .map(|line| {
-            let words: Vec<String> = line
-                .words
-                .iter()
-                .map(|word| {
-                    let pieces: Vec<String> = word
-                        .pieces
-                        .iter()
-                        .map(|piece| match piece.style.is_italic {
-                            true => format!("_{}_", piece.text),
-                            false => piece.text.clone(),
-                        })
-                        .collect();
-                    format!("{}@{}", pieces.join(""), word.start.0)
-                })
-                .collect();
+            let mut text = String::new();
+            for (index, word) in line.words.iter().enumerate() {
+                if index > 0 {
+                    text.push_str(if word.is_after_space { " " } else { " | " });
+                }
+                let pieces: Vec<String> = word
+                    .pieces
+                    .iter()
+                    .map(|piece| match (&piece.picture, piece.style.is_italic) {
+                        (Some(picture), _) => {
+                            format!("[picture {}x{}]", piece.width.0, picture.height.0)
+                        }
+                        (None, true) => format!("_{}_", piece.text),
+                        (None, false) => piece.text.clone(),
+                    })
+                    .collect();
+                text.push_str(&format!("{}@{}", pieces.join(""), word.start.0));
+            }
             let end = if line.is_last_in_block { " <end>" } else { "" };
-            format!("{}{end}", words.join(" "))
+            format!("{text}{end}")
         })
         .collect()
 }
@@ -142,4 +178,75 @@ fn compound_breaks_after_its_own_hyphen_and_gets_no_second_one() {
         every_line(60.0),
         no_language()
     ));
+}
+
+#[test]
+fn line_can_break_on_both_sides_of_picture_with_no_space_added() {
+    assert_eq!(
+        lines_of(
+            &[plain("(a"), sign(10, 12), plain("b), c")],
+            every_line(200.0),
+            no_language()
+        ),
+        ["(a@0 | [picture 10x12]@2 | b),@3 c@7 <end>"]
+    );
+}
+
+#[test]
+fn comma_after_picture_starts_next_line_when_it_does_not_fit() {
+    assert_eq!(
+        lines_of(
+            &[plain("x "), sign(10, 12), plain(", y")],
+            every_line(22.0),
+            no_language()
+        ),
+        ["x@0 [picture 10x12]@2", ",@3 y@5 <end>"]
+    );
+}
+
+#[test]
+fn pictures_side_by_side_break_between_them() {
+    assert_eq!(
+        lines_of(
+            &[sign(30, 10), sign(30, 10)],
+            every_line(50.0),
+            no_language()
+        ),
+        ["[picture 30x10]@0", "[picture 30x10]@1 <end>"]
+    );
+}
+
+#[test]
+fn word_joiner_holds_picture_to_letters_and_no_break_space_does_not() {
+    assert_eq!(
+        lines_of(
+            &[
+                plain(&format!("a{WORD_JOINER}")),
+                sign(10, 12),
+                plain(&format!("{NON_BREAKING_SPACE}b"))
+            ],
+            every_line(200.0),
+            no_language()
+        ),
+        [format!(
+            "a{WORD_JOINER}[picture 10x12]@0 | {NON_BREAKING_SPACE}b@3 <end>"
+        )]
+    );
+}
+
+#[test]
+fn picture_larger_than_its_room_shrinks_to_it_and_keeps_its_shape() {
+    let room = PictureRoom {
+        width: Pixels(40.0),
+        height: Pixels(100.0),
+    };
+    assert_eq!(
+        lines_in_room(
+            &[plain("a "), sign(80, 20), plain(" b")],
+            every_line(200.0),
+            no_language(),
+            room
+        ),
+        ["a@0 [picture 40x10]@2 b@4 <end>"]
+    );
 }

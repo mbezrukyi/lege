@@ -1,6 +1,8 @@
-use crate::{Measurer, Pixels, TextSizes, TextStyle};
+use crate::{FontMetrics, Measurer, Pixels, TextSizes, TextStyle};
 
 const CHARACTER_WIDTH: TextSizes = TextSizes(0.5);
+const ASCENT: TextSizes = TextSizes(0.8);
+const DESCENT: TextSizes = TextSizes(0.2);
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FixedWidthMeasurer;
@@ -8,5 +10,12 @@ pub struct FixedWidthMeasurer;
 impl Measurer for FixedWidthMeasurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
         style.size * CHARACTER_WIDTH * text.chars().count() as f32
+    }
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics {
+        FontMetrics {
+            ascent: style.size * ASCENT,
+            descent: style.size * DESCENT,
+        }
     }
 }

@@ -26,10 +26,12 @@ fn line(words: &[&[&str]], is_last_in_block: bool) -> BrokenLine {
                         text: text.to_string(),
                         style: STYLE,
                         width: Pixels(text.chars().count() as f32 * CHARACTER_WIDTH),
-                        characters_in_chapter: CharacterCount(0)..CharacterCount(0),
+                        characters_in_chapter: Some(CharacterCount(0)..CharacterCount(0)),
+                        picture: None,
                     })
                     .collect(),
                 start: CharacterCount(0),
+                is_after_space: true,
             })
             .collect(),
         is_last_in_block,
@@ -42,6 +44,7 @@ fn positioned(line: BrokenLine, alignment: LineAlignment) -> String {
 
 fn positioned_in_block(line: BrokenLine, alignment: LineAlignment, direction: Direction) -> String {
     let words: Vec<String> = position_words(line, FRAME, alignment, SPACE_WIDTH, direction)
+        .words
         .iter()
         .map(|word| {
             format!(
