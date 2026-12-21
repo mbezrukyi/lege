@@ -167,8 +167,7 @@ pub struct TableRow {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TableCell {
-    pub alignment: Alignment,
-    pub spans: Vec<Span>,
+    pub blocks: Vec<Block>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -379,16 +378,10 @@ impl Block {
                 .rows
                 .iter()
                 .flat_map(|row| &row.cells)
-                .map(TableCell::length)
+                .map(|cell| blocks_length(&cell.blocks))
                 .sum(),
             Inside::Picture(picture) => picture.length(),
         }
-    }
-}
-
-impl TableCell {
-    pub fn length(&self) -> CharacterCount {
-        self.spans.iter().map(Span::length).sum()
     }
 }
 
@@ -534,15 +527,7 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
             Inside::ListItem(item) => add_block_texts(&item.blocks, characters, texts),
             Inside::Table(table) => {
                 for cell in table.rows.iter().flat_map(|row| &row.cells) {
-                    let mut text = BlockText {
-                        start: *characters,
-                        pieces: Vec::new(),
-                    };
-                    for span in &cell.spans {
-                        text.add_letters(&span.text);
-                    }
-                    texts.push(text);
-                    *characters += cell.length();
+                    add_block_texts(&cell.blocks, characters, texts);
                 }
             }
             Inside::Picture(picture) => {

@@ -4,7 +4,23 @@ expression: "outline_of(\"<table><caption>Ships</caption><thead><tr><th>Ship</th
 ---
 lines (Centred): Ships
 table
-  row [Centred: Ship] [Centred: Day]
-  row [Start: The Arrow of the north] [Centred: Thursday]
-  row [Start: Gull Tern] [Start: ]
+  row
+    cell
+      lines (Centred): Ship
+    cell
+      lines (Centred): Day
+  row
+    cell
+      lines (margin 1em 0 1em 0): The Arrow
+      lines (margin 1em 0 1em 0): of the north
+    cell
+      lines (Centred): Thursday
+  row
+    cell
+      block (margin 1em 0 1em 0, padding 0 0 0 40px)
+        item «• »
+          lines: Gull
+        item «• »
+          lines: Tern
+    cell
 lines (margin 1em 0 1em 0): After.

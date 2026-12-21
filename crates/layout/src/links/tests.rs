@@ -1,7 +1,7 @@
 use content::{
-    Alignment, Block, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside,
-    LinkIndex, LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize,
-    PictureStyle, Size, Span, Table, TableCell, TableRow,
+    Block, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside, LinkIndex,
+    LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle, Size,
+    Span, Table, TableCell, TableRow,
 };
 
 use super::{LinkEnd, end_of, link_at, underlines_of};
@@ -171,21 +171,34 @@ fn link_in_table_cell_is_on_page() {
     let pages = pages_of(vec![Block {
         inside: Inside::Table(Table {
             rows: vec![TableRow {
-                cells: vec![
-                    TableCell {
-                        alignment: Alignment::Start,
-                        spans: vec![span("Port", None)],
-                    },
-                    TableCell {
-                        alignment: Alignment::Start,
-                        spans: vec![span("Cray", Some(COAST_LINK))],
-                    },
-                ],
+                cells: [span("Port", None), span("Cray", Some(COAST_LINK))]
+                    .map(|span| TableCell {
+                        blocks: vec![paragraph(vec![span])],
+                    })
+                    .to_vec(),
             }],
         }),
         ..Block::default()
     }]);
     assert_eq!(links_of(&pages[0]), [(4, 8, &TO_COAST)]);
+}
+
+#[test]
+fn link_in_cut_row_is_only_on_page_that_shows_it() {
+    let long_cell = vec![paragraph(vec![span(&"Port ".repeat(80), None)])];
+    let cell_with_link = vec![paragraph(vec![span("Cray", Some(COAST_LINK))])];
+    let pages = pages_of(vec![Block {
+        inside: Inside::Table(Table {
+            rows: vec![TableRow {
+                cells: [long_cell, cell_with_link]
+                    .map(|blocks| TableCell { blocks })
+                    .to_vec(),
+            }],
+        }),
+        ..Block::default()
+    }]);
+    let links_on_pages: Vec<usize> = pages.iter().map(|page| page.links.len()).collect();
+    assert_eq!(links_on_pages, [1, 0]);
 }
 
 #[test]

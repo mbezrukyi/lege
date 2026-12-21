@@ -5,7 +5,7 @@ use content::{
 };
 
 use super::{
-    Column, Dimensions, Drawing, Flow, Geometry, Line, Page, Word, lay_out, lay_out_notice,
+    Column, Dimensions, Drawing, Flow, Geometry, Lane, Line, Page, Word, lay_out, lay_out_notice,
     page_holding, window_column,
 };
 use crate::{
@@ -219,24 +219,29 @@ fn code(text_in_block: &str) -> Block {
     )
 }
 
-fn table(rows: &[&[&str]]) -> Block {
+fn table_of(rows: Vec<Vec<Vec<Block>>>) -> Block {
     Block {
         style: BlockStyle::default(),
         inside: Inside::Table(Table {
             rows: rows
-                .iter()
+                .into_iter()
                 .map(|cells| TableRow {
                     cells: cells
-                        .iter()
-                        .map(|text| TableCell {
-                            alignment: Alignment::Start,
-                            spans: vec![span(text)],
-                        })
+                        .into_iter()
+                        .map(|blocks| TableCell { blocks })
                         .collect(),
                 })
                 .collect(),
         }),
     }
+}
+
+fn table(rows: &[&[&str]]) -> Block {
+    table_of(
+        rows.iter()
+            .map(|cells| cells.iter().map(|text| vec![plain(text)]).collect())
+            .collect(),
+    )
 }
 
 fn picture_of(width: u32, height: u32) -> Picture {
@@ -1123,6 +1128,11 @@ fn word(left: f32, text: &str, first_character: usize) -> Word {
     }
 }
 
+const LANE: Lane = Lane {
+    left: Pixels(100.0),
+    right: Pixels(200.0),
+};
+
 fn page_with_two_lines() -> Page {
     Page {
         lines: vec![
@@ -1134,6 +1144,7 @@ fn page_with_two_lines() -> Page {
                 text_height: Pixels(20.0),
                 start: CharacterCount(0),
                 starts_block: true,
+                lane: LANE,
                 words: vec![word(100.0, "The", 0), word(120.0, "gulls", 4)],
                 pictures: Vec::new(),
             },
@@ -1145,6 +1156,7 @@ fn page_with_two_lines() -> Page {
                 text_height: Pixels(20.0),
                 start: CharacterCount(10),
                 starts_block: false,
+                lane: LANE,
                 words: vec![word(100.0, "walked", 10)],
                 pictures: Vec::new(),
             },
@@ -1261,3 +1273,5 @@ fn line_with_picture_taller_than_text_grows_to_hold_it_on_baseline() {
     assert_eq!(line.text_top + line.text_height, line.top + line.height);
     assert_eq!(pages[0].lines[1].top, line.top + line.height);
 }
+
+mod table_cells;

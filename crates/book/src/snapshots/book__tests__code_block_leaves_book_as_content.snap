@@ -1,0 +1,111 @@
+---
+source: crates/book/src/tests.rs
+expression: code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE))
+---
+[
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            alignment: Start,
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            width: Auto,
+            height: Auto,
+            white_space: Kept,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
+                Text(
+                    Span {
+                        text: "fn evening(lamp: &mut Lamp) {\n    lamp.trim_the_wick();\n    if lamp.is_lit() && lamp.flame().has_steadied() { lamp.close_the_lantern_door(); }\n}",
+                        is_italic: false,
+                        is_bold: false,
+                        is_monospace: true,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
+                        link: None,
+                    },
+                ),
+            ],
+        ),
+    },
+]

@@ -26,6 +26,11 @@ fn wide_table_shrinks_each_column_towards_longest_word() {
 }
 
 #[test]
+fn table_column_that_can_shrink_to_nothing_has_no_width_when_there_is_no_room() {
+    assert_eq!(widths(&[10.0, 20.0], &[0.0, 0.0], 0.0), vec![0.0, 0.0]);
+}
+
+#[test]
 fn table_with_long_words_shares_column_by_those_words() {
     assert_eq!(
         widths(&[300.0, 300.0], &[100.0, 300.0], 200.0),

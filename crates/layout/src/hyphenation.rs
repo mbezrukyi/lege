@@ -90,6 +90,16 @@ impl Hyphenator {
     }
 }
 
+pub(crate) fn first_compound_part_end(word: &str) -> Option<usize> {
+    let characters = word.char_indices();
+    characters
+        .clone()
+        .zip(characters.skip(1))
+        .skip(1)
+        .find(|((_, character), (_, next))| ends_compound_part(*character, *next))
+        .map(|(_, (end, _))| end)
+}
+
 fn ends_compound_part(character: char, next: char) -> bool {
     let is_kept_before_next = character == SLASH && (next == SLASH || is_digit(next));
     CHARACTERS_THAT_END_COMPOUND_PART.contains(&character) && !is_kept_before_next

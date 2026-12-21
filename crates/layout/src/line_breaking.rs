@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ops::Range;
 
@@ -7,8 +8,9 @@ use content::{
 };
 use unicode_linebreak::{BreakClass, break_property};
 
+use crate::content_width::ContentWidth;
 use crate::direction::{Direction, block_direction};
-use crate::hyphenation::{BreakOpportunity, HyphenAtBreak, Hyphenator};
+use crate::hyphenation::{BreakOpportunity, HyphenAtBreak, Hyphenator, first_compound_part_end};
 use crate::line_box::{PlacedPicture, Strut, VerticalPlace, room_for_picture};
 use crate::pages::{Drawing, marker_extent};
 use crate::picture_size::{self, Extent, Lengths};
@@ -22,6 +24,7 @@ const SUBSCRIPT_DROP: TextSizes = TextSizes(1.0 / 5.0);
 const SUPERSCRIPT_RISE: TextSizes = TextSizes(1.0 / 3.0);
 const NO_LIMIT: Pixels = Pixels(f32::INFINITY);
 const RECTANGLE_WIDTH: TextSizes = TextSizes(0.5);
+const WIDTH_LOST_TO_ROUNDING: Pixels = Pixels(0.01);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Counting {
@@ -81,7 +84,8 @@ pub(crate) struct PictureRoom {
     pub(crate) widths: LineWidths,
     pub(crate) page_height: Pixels,
     pub(crate) strut: Strut,
-    pub(crate) percent_base: Pixels,
+    pub(crate) percent_base: Option<Pixels>,
+    pub(crate) content_width: ContentWidth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -111,6 +115,15 @@ pub(crate) struct BrokenLine {
 pub(crate) struct LineWidths {
     pub(crate) first: Pixels,
     pub(crate) rest: Pixels,
+}
+
+impl LineWidths {
+    pub(crate) fn all(width: Pixels) -> LineWidths {
+        LineWidths {
+            first: width,
+            rest: width,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -382,7 +395,54 @@ impl LineBreaker<'_> {
         }
     }
 
-    pub(crate) fn rectangle_of(&self, picture: &Picture, block_style: TextStyle) -> Extent {
+    pub(crate) fn space_of(
+        &self,
+        picture: &Picture,
+        block_style: TextStyle,
+        percent_base: Option<Pixels>,
+    ) -> Option<Extent> {
+        let lengths = Lengths {
+            text_size: self.text_size,
+            percent_base,
+        };
+        let sides = picture_size::given_sides(&picture.style, lengths);
+        let when_not_given = match picture.shown() {
+            Shown::File(file) => {
+                return Some(picture_size::extent_of(file.size, &picture.style, lengths));
+            }
+            Shown::Words(_) => return None,
+            Shown::Space if sides.width.is_none() && sides.height.is_none() => return None,
+            Shown::Frame | Shown::Space => Extent::EMPTY,
+            Shown::Rectangle => self.rectangle_of(picture, block_style),
+        };
+        Some(Extent {
+            width: sides.width.unwrap_or(when_not_given.width),
+            height: sides.height.unwrap_or(when_not_given.height),
+        })
+    }
+
+    pub(crate) fn drawn_in(
+        &self,
+        space: Extent,
+        picture: &Picture,
+        block_style: TextStyle,
+    ) -> Option<(Drawing, Extent)> {
+        match picture.shown() {
+            Shown::File(file) => Some((Drawing::File(file.href.clone()), space)),
+            Shown::Frame => Some((Drawing::Frame, space)),
+            Shown::Rectangle => {
+                let rectangle = self.rectangle_of(picture, block_style);
+                let rectangle_in_space = Extent {
+                    width: rectangle.width.min(space.width),
+                    height: rectangle.height.min(space.height),
+                };
+                Some((Drawing::Frame, rectangle_in_space))
+            }
+            Shown::Space | Shown::Words(_) => None,
+        }
+    }
+
+    fn rectangle_of(&self, picture: &Picture, block_style: TextStyle) -> Extent {
         let size = self.pixels_of(picture.style.font_size);
         let metrics = self.measurer.font_metrics(TextStyle {
             size,
@@ -421,21 +481,21 @@ impl LineBreaker<'_> {
         );
         let words = words.words;
         let space_width = self.measurer.width_of(" ", style);
-        let natural_width = words.iter().fold(
-            space_width * words.len().saturating_sub(1) as f32,
-            |width, word| width + word.width(),
+        let words_width = self.width_of_words(
+            &words,
+            Pixels::ZERO,
+            space_width,
+            WhiteSpace::Collapsed,
+            room.content_width,
         );
         let width = sides
             .width
-            .unwrap_or(natural_width)
+            .unwrap_or(words_width)
             .min(room_width)
             .max(Pixels::ZERO);
         let lines = self.break_into_lines(
             words,
-            LineWidths {
-                first: width,
-                rest: width,
-            },
+            LineWidths::all(width),
             space_width,
             WhiteSpace::Collapsed,
         );
@@ -470,83 +530,36 @@ impl LineBreaker<'_> {
         room_width: Pixels,
         room: PictureRoom,
     ) -> Option<MeasuredPiece> {
-        let lengths = Lengths {
-            text_size: self.text_size,
-            percent_base: room.percent_base,
-        };
-        let sides = picture_size::given_sides(&picture.style, lengths);
-        let fitted = |extent: Extent| self.fitted(extent, picture, block_style, room_width, room);
-        let drawn = |drawing: Drawing, extent: Extent| DrawnPicture {
-            drawing,
-            width: extent.width,
-            height: extent.height,
-            character_in_chapter: Some(start),
-        };
-        let piece = match picture.shown() {
-            Shown::File(file) => {
-                let extent = fitted(picture_size::extent_of(file.size, &picture.style, lengths));
-                let file_drawn = drawn(Drawing::File(file.href.clone()), extent);
-                self.piece_in(extent, picture, block_style, Some(file_drawn))
-            }
-            Shown::Frame => {
-                let extent = fitted(Extent {
-                    width: sides.width.unwrap_or(Pixels::ZERO),
-                    height: sides.height.unwrap_or(Pixels::ZERO),
+        let Shown::Words(description) = picture.shown() else {
+            let percent_base = room
+                .content_width
+                .percent_base_for_picture(room.percent_base);
+            let space = self.space_of(picture, block_style, percent_base)?;
+            let space = self.fitted(space, picture, block_style, room_width, room);
+            let drawn = self
+                .drawn_in(space, picture, block_style)
+                .map(|(drawing, extent)| DrawnPicture {
+                    drawing,
+                    width: extent.width,
+                    height: extent.height,
+                    character_in_chapter: Some(start),
                 });
-                self.piece_in(
-                    extent,
-                    picture,
-                    block_style,
-                    Some(drawn(Drawing::Frame, extent)),
-                )
-            }
-            Shown::Rectangle => {
-                let rectangle = self.rectangle_of(picture, block_style);
-                let space = fitted(Extent {
-                    width: sides.width.unwrap_or(rectangle.width),
-                    height: sides.height.unwrap_or(rectangle.height),
-                });
-                let rectangle_in_space = Extent {
-                    width: rectangle.width.min(space.width),
-                    height: rectangle.height.min(space.height),
-                };
-                let rectangle_drawn = drawn(Drawing::Frame, rectangle_in_space);
-                self.piece_in(space, picture, block_style, Some(rectangle_drawn))
-            }
-            Shown::Space => {
-                if sides.width.is_none() && sides.height.is_none() {
-                    return None;
-                }
-                let space = fitted(Extent {
-                    width: sides.width.unwrap_or(Pixels::ZERO),
-                    height: sides.height.unwrap_or(Pixels::ZERO),
-                });
-                self.piece_in(space, picture, block_style, None)
-            }
-            Shown::Words(description) => {
-                let described = self.description_box(
-                    picture,
-                    description,
-                    block_style,
-                    start,
-                    room_width,
-                    room,
-                );
-                MeasuredPiece {
-                    text: String::new(),
-                    style: block_style,
-                    width: described.width,
-                    characters_in_chapter: None,
-                    picture: Some(InlinePicture {
-                        height: described.height,
-                        place: self.placed(picture, described.height, block_style).place,
-                        drawn: None,
-                        description: Some(described.lines),
-                    }),
-                }
-            }
+            return Some(self.piece_in(space, picture, block_style, drawn));
         };
-        Some(piece)
+        let described =
+            self.description_box(picture, description, block_style, start, room_width, room);
+        Some(MeasuredPiece {
+            text: String::new(),
+            style: block_style,
+            width: described.width,
+            characters_in_chapter: None,
+            picture: Some(InlinePicture {
+                height: described.height,
+                place: self.placed(picture, described.height, block_style).place,
+                drawn: None,
+                description: Some(described.lines),
+            }),
+        })
     }
 
     fn fitted(
@@ -622,6 +635,40 @@ impl LineBreaker<'_> {
         PlacedPicture { height, place }
     }
 
+    pub(crate) fn width_of_words(
+        &self,
+        words: &[UnbrokenWord],
+        first_line_indent: Pixels,
+        space_width: Pixels,
+        white_space: WhiteSpace,
+        content_width: ContentWidth,
+    ) -> Pixels {
+        match content_width {
+            ContentWidth::Natural => {
+                let mut line_width = Pixels::ZERO;
+                let mut width_before_next = Pixels::ZERO;
+                for (index, word) in words.iter().enumerate() {
+                    let space_before = match index > 0 && word.is_after_space {
+                        true => space_width,
+                        false => Pixels::ZERO,
+                    };
+                    let width_before_word = width_before_next + space_before;
+                    line_width = width_before_word + self.fitting_width_of(word, white_space);
+                    width_before_next = width_before_word + word.width();
+                }
+                first_line_indent + line_width
+            }
+            ContentWidth::Narrowest => {
+                let mut indent = first_line_indent;
+                words
+                    .iter()
+                    .flat_map(|word| self.part_widths_of(word, white_space))
+                    .map(|width| std::mem::take(&mut indent) + width)
+                    .fold(Pixels::ZERO, Pixels::max)
+            }
+        }
+    }
+
     pub(crate) fn break_into_lines(
         &self,
         words: Vec<UnbrokenWord>,
@@ -644,14 +691,9 @@ impl LineBreaker<'_> {
                 false if word.is_after_space => open_width + space_width,
                 false => open_width,
             };
-            let room = line_width - width_before_word;
-            let word_width = word.width();
-            let fitting_width = match white_space {
-                WhiteSpace::Collapsed => word_width,
-                WhiteSpace::Kept => self.width_without_trailing_spaces(&word),
-            };
-            if fitting_width <= room {
-                open_width = width_before_word + word_width;
+            let room = line_width - width_before_word + WIDTH_LOST_TO_ROUNDING;
+            if self.fitting_width_of(&word, white_space) <= room {
+                open_width = width_before_word + word.width();
                 open_words.push(word);
                 continue;
             }
@@ -700,6 +742,31 @@ impl LineBreaker<'_> {
                 let head = self.head_of(word, opportunity);
                 (head.width() <= room).then(|| (head, self.tail_of(word, opportunity)))
             })
+    }
+
+    fn part_widths_of(&self, word: &UnbrokenWord, white_space: WhiteSpace) -> Vec<Pixels> {
+        if white_space == WhiteSpace::Kept {
+            return vec![self.width_without_trailing_spaces(word)];
+        }
+        let mut widths = Vec::new();
+        let mut rest = Cow::Borrowed(word);
+        while let Some(offset_in_word) = first_compound_part_end(&rest.text()) {
+            let part_end = BreakOpportunity {
+                offset_in_word,
+                hyphen: HyphenAtBreak::AlreadyThere,
+            };
+            widths.push(self.head_of(&rest, part_end).width());
+            rest = Cow::Owned(self.tail_of(&rest, part_end));
+        }
+        widths.push(rest.width());
+        widths
+    }
+
+    fn fitting_width_of(&self, word: &UnbrokenWord, white_space: WhiteSpace) -> Pixels {
+        match white_space {
+            WhiteSpace::Collapsed => word.width(),
+            WhiteSpace::Kept => self.width_without_trailing_spaces(word),
+        }
     }
 
     fn width_without_trailing_spaces(&self, word: &UnbrokenWord) -> Pixels {

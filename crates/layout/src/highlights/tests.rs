@@ -1,6 +1,6 @@
 use content::{
     Block, BlockStyle, Chapter, CharacterCount, Description, Inline, Inside, LanguageTag, Picture,
-    PictureFile, PictureHref, PictureSize, PictureStyle, Size, Span,
+    PictureFile, PictureHref, PictureSize, PictureStyle, Size, Span, Table, TableCell, TableRow,
 };
 
 use super::{Height, Highlight, highlights_of};
@@ -240,6 +240,32 @@ fn highlight_of_line_height_fills_line_that_picture_made_taller() {
     let beside_picture = highlights_of_characters(&page, 7..13, Height::Line)[0];
     assert_eq!(beside_picture.top, line_with_picture.top);
     assert_eq!(beside_picture.height, line_with_picture.height);
+}
+
+#[test]
+fn cells_side_by_side_have_highlight_each_and_none_over_gap() {
+    let cells = ["Rope", "Sail"].map(|text| TableCell {
+        blocks: vec![lines(vec![span(text, false)])],
+    });
+    let chapter = Chapter {
+        blocks: vec![Block {
+            inside: Inside::Table(Table {
+                rows: vec![TableRow {
+                    cells: cells.to_vec(),
+                }],
+            }),
+            ..Block::default()
+        }],
+        ..Chapter::default()
+    };
+    let page = pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0);
+    for height in [Height::Letters, Height::Line] {
+        let edges: Vec<(f32, f32)> = highlights_of_characters(&page, 0..8, height)
+            .iter()
+            .map(|highlight| (highlight.left.0, (highlight.left + highlight.width).0))
+            .collect();
+        assert_eq!(edges, [(125.0, 145.0), (155.0, 175.0)]);
+    }
 }
 
 #[test]

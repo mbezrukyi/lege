@@ -231,16 +231,16 @@ pub(crate) fn text_baseline(
     highlight: &Highlight,
     characters: &Range<CharacterCount>,
 ) -> Option<Baseline> {
-    let line = page.lines.iter().find(|line| holds(line, highlight))?;
-    let style = line
-        .words
+    page.lines
         .iter()
-        .find(|word| overlaps(word, characters))?
-        .style;
-    Some(Baseline {
-        top: line.baseline,
-        letter_size: style.size,
-    })
+        .filter(|line| holds(line, highlight))
+        .find_map(|line| {
+            let word = line.words.iter().find(|word| overlaps(word, characters))?;
+            Some(Baseline {
+                top: line.baseline,
+                letter_size: word.style.size,
+            })
+        })
 }
 
 fn paint_link_underlines(

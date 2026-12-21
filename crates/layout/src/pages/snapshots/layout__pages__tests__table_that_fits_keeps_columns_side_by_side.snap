@@ -3,7 +3,10 @@ source: crates/layout/src/pages/tests.rs
 expression: "drawn_with_word_positions(vec![paragraph(\"Before.\"),\ntable(&[&[\"Ship\", \"Day\"], &[\"Arrow\", \"Thursday\"], &[\"Gull\", \"Monday\"]]),\nparagraph(\"After.\"),])"
 ---
 top    30  Before.@125
-top    60  Ship@125 Day@160
-top    80  Arrow@125 Thursday@160
-top   100  Gull@125 Monday@160
+top    60  Ship@125
+top    60  Day@160
+top    80  Arrow@125
+top    80  Thursday@160
+top   100  Gull@125
+top   100  Monday@160
 top   130  After.@125

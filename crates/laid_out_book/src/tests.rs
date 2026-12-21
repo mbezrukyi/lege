@@ -7,6 +7,7 @@ mod inline_pictures;
 mod list_markers;
 mod picture_sizes;
 mod pictures_that_cannot_be_shown;
+mod table_cells;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

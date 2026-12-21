@@ -9,7 +9,7 @@ const OWN_SIZE: PictureSize = PictureSize {
 };
 const LENGTHS: Lengths = Lengths {
     text_size: Pixels(20.0),
-    percent_base: Pixels(400.0),
+    percent_base: Some(Pixels(400.0)),
 };
 
 fn pixels(length: f32) -> Length {

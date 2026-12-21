@@ -5,7 +5,7 @@ mod test_folder;
 
 use content::{
     Alignment, AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Inline, Inside, LinkTarget,
-    Picture, PictureHref, Span, WebAddress, WhiteSpace,
+    Picture, PictureHref, Span, TableCell, WebAddress, WhiteSpace,
 };
 
 use crate::{Book, ContentsTarget, TableOfContents, open_error, scheme_of};
@@ -37,7 +37,13 @@ fn every_block_in(blocks: Vec<Block>) -> Vec<Block> {
         let inner = match &block.inside {
             Inside::Blocks(blocks) => blocks.clone(),
             Inside::ListItem(item) => item.blocks.clone(),
-            Inside::Lines(_) | Inside::Table(_) | Inside::Picture(_) => Vec::new(),
+            Inside::Table(table) => table
+                .rows
+                .iter()
+                .flat_map(|row| &row.cells)
+                .flat_map(|cell| cell.blocks.clone())
+                .collect(),
+            Inside::Lines(_) | Inside::Picture(_) => Vec::new(),
         };
         every_block.push(block);
         every_block.extend(every_block_in(inner));
@@ -431,14 +437,31 @@ fn chapter_blocks(chapter: ChapterIndex) -> Vec<Block> {
         .blocks
 }
 
-fn code_and_tables_in(blocks: Vec<Block>) -> Vec<Block> {
+fn code_in(blocks: Vec<Block>) -> Vec<Block> {
     every_block_in(blocks)
         .into_iter()
-        .filter(|block| match &block.inside {
-            Inside::Lines(_) => block.style.white_space == WhiteSpace::Kept,
-            Inside::Table(_) => true,
-            Inside::Blocks(_) | Inside::ListItem(_) | Inside::Picture(_) => false,
+        .filter(|block| {
+            matches!(block.inside, Inside::Lines(_)) && block.style.white_space == WhiteSpace::Kept
         })
+        .collect()
+}
+
+fn table_texts_in(blocks: Vec<Block>) -> Vec<Vec<String>> {
+    let text_of = |cell: TableCell| -> String {
+        paragraphs_in(cell.blocks)
+            .into_iter()
+            .flat_map(|paragraph| spans_in(paragraph.inlines))
+            .map(|span| span.text)
+            .collect()
+    };
+    every_block_in(blocks)
+        .into_iter()
+        .filter_map(|block| match block.inside {
+            Inside::Table(table) => Some(table.rows),
+            _ => None,
+        })
+        .flatten()
+        .map(|row| row.cells.into_iter().map(text_of).collect())
         .collect()
 }
 
@@ -448,10 +471,24 @@ fn picture_leaves_book_with_its_size_when_it_can_be_read_and_with_its_descriptio
 }
 
 #[test]
-fn code_block_and_table_leave_book_as_content() {
-    insta::assert_debug_snapshot!(code_and_tables_in(chapter_blocks(
-        CHAPTER_WITH_CODE_AND_TABLE
-    )));
+fn code_block_leaves_book_as_content() {
+    insta::assert_debug_snapshot!(code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE)));
+}
+
+#[test]
+fn table_leaves_book_with_text_of_each_cell() {
+    assert_eq!(
+        table_texts_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE)),
+        [
+            ["Ship", "Day", "What the keeper wrote about it"],
+            [
+                "Arrow",
+                "Thursday",
+                "Its captain always signalled the same three words, and never waited for an answer.",
+            ],
+            ["Gull", "Monday", "Late."],
+        ]
+    );
 }
 
 #[test]

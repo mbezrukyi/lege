@@ -28,8 +28,14 @@ top  262 from  123 to  707      if  lamp.is_lit()  &&  lamp.flame().has_steadied
 top  290 from  123 to  469  lamp.close_the_lantern_door();  }
 top  317 from  123 to  134  }
 top  363 from  123 to  454  The ships that passed went into a table.
-top  407 from  130 to  677  Ship Day What the keeper wrote about it
-top  433 from  123 to  756  Arrow Thursday Its captain always signalled the same three words, and
+top  407 from  130 to  172  Ship
+top  407 from  220 to  254  Day
+top  407 from  394 to  677  What the keeper wrote about it
+top  433 from  123 to  179  Arrow
+top  433 from  197 to  277  Thursday
+top  433 from  295 to  756  Its captain always signalled the same three words, and
 top  459 from  295 to  531  never waited for an answer.
-top  485 from  123 to  338  Gull Monday Late.
+top  485 from  123 to  160  Gull
+top  485 from  197 to  267  Monday
+top  485 from  295 to  338  Late.
 top  529 from  123 to  381  Nothing else was worth a line.

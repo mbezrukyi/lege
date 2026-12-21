@@ -1,6 +1,8 @@
-use content::CharacterCount;
-use layout::pages::{Line, Page, Word};
-use layout::{Pixels, TextStyle};
+use content::{
+    Block, Chapter, CharacterCount, Inline, Inside, Size, Span, Table, TableCell, TableRow,
+};
+use layout::pages::{Column, Dimensions, Lane, Line, Page, Word, lay_out};
+use layout::{FixedWidthMeasurer, LineHeights, Pixels, TextStyle};
 
 use super::{CursorToLandOn, Motion, Moved, PageCursor, ShownText};
 
@@ -8,6 +10,10 @@ const BLOCK_START_SIGN: char = '>';
 const HYPHEN_THAT_LAYOUT_ADDED: char = '-';
 const CHARACTER_WIDTH: Pixels = Pixels(5.0);
 const COLUMN_LEFT: Pixels = Pixels(100.0);
+const COLUMN: Lane = Lane {
+    left: COLUMN_LEFT,
+    right: Pixels(300.0),
+};
 const LINE_HEIGHT: Pixels = Pixels(20.0);
 const BASELINE_IN_LINE: Pixels = Pixels(13.0);
 
@@ -64,6 +70,7 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
                 text_height: LINE_HEIGHT,
                 start,
                 starts_block,
+                lane: COLUMN,
                 words,
                 pictures: Vec::new(),
             });
@@ -299,5 +306,84 @@ fn line_and_word_give_their_characters() {
         text.first_on_page(page_start(1))
             .map(|cursor| cursor.character),
         Some(character_of("Nobody"))
+    );
+}
+
+const LINES_IN_CELL: usize = 3;
+const LETTERS_ON_LINE: usize = 2;
+
+fn cell(name: char) -> TableCell {
+    let line = |number: usize| Block {
+        inside: Inside::Lines(vec![Inline::Text(Span {
+            text: format!("{name}{number}"),
+            is_italic: false,
+            is_bold: false,
+            is_monospace: false,
+            size: Size::TEXT_SIZE,
+            link: None,
+        })]),
+        ..Block::default()
+    };
+    TableCell {
+        blocks: (0..LINES_IN_CELL).map(line).collect(),
+    }
+}
+
+fn pages_with_row_cut_after_two_lines() -> Vec<Page> {
+    let row = TableRow {
+        cells: vec![cell('a'), cell('b')],
+    };
+    let chapter = Chapter {
+        blocks: vec![Block {
+            inside: Inside::Table(Table { rows: vec![row] }),
+            ..Block::default()
+        }],
+        ..Chapter::default()
+    };
+    let column = Column {
+        width: Pixels(300.0),
+        text_size: Pixels(10.0),
+    };
+    let dimensions = Dimensions {
+        window_width: Pixels(400.0),
+        window_height: Pixels(60.0),
+        line_spacing: 2.0,
+        vertical_margin: LineHeights(0.5),
+    };
+    lay_out(&chapter, column, &dimensions, &FixedWidthMeasurer)
+}
+
+#[test]
+fn motions_follow_each_cell_of_cut_row_to_next_page_and_back() {
+    let pages = pages_with_row_cut_after_two_lines();
+    assert_eq!(pages.len(), 2);
+    let text = ShownText::of(&pages);
+    let line_start =
+        |cell: usize, line: usize| CharacterCount((cell * LINES_IN_CELL + line) * LETTERS_ON_LINE);
+    let on_page = |character: CharacterCount, page: usize| {
+        Moved::To(PageCursor {
+            character,
+            page_start: pages[page].start,
+        })
+    };
+    for cell in 0..2 {
+        let (last_on_first_page, first_on_next_page) = (line_start(cell, 1), line_start(cell, 2));
+        assert_eq!(
+            text.moved(last_on_first_page, Motion::NextLine, 1),
+            on_page(first_on_next_page, 1)
+        );
+        assert_eq!(
+            text.moved(first_on_next_page, Motion::PreviousLine, 1),
+            on_page(last_on_first_page, 0)
+        );
+    }
+    let (first_cell_end, second_cell_start) = (line_start(0, 2), line_start(1, 0));
+    assert_eq!(
+        text.moved(first_cell_end, Motion::NextWord, 1),
+        on_page(second_cell_start, 0)
+    );
+    assert_eq!(
+        text.moved(second_cell_start, Motion::PreviousWord, 1),
+        on_page(first_cell_end, 1)
     );
 }

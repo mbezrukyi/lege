@@ -791,66 +791,49 @@ impl ContentBuilder<'_> {
 
     fn collect_rows(&mut self, id: NodeId, rows: &mut Vec<TableRow>) {
         for child in &self.tree.node(id).children {
-            if self.tree.name(*child).is_some() && !self.style_of(*child).is_displayed {
+            let Some(name) = self.tree.name(*child) else {
+                continue;
+            };
+            if name == "caption" {
+                self.visit(*child);
                 continue;
             }
-            let counters_outside = match self.tree.name(*child) {
-                Some("caption") | None => None,
-                Some(_) => {
-                    let style = self.style_of(*child);
-                    Some(self.enter_counter_scope(*child, &style))
-                }
-            };
-            match self.tree.name(*child) {
-                Some("tr") => {
-                    let shown_cells: Vec<NodeId> = self
-                        .tree
-                        .node(*child)
-                        .children
-                        .iter()
-                        .copied()
-                        .filter(|cell| {
-                            self.tree
-                                .name(*cell)
-                                .is_some_and(|name| TABLE_CELL_ELEMENTS.contains(&name))
-                                && self.style_of(*cell).is_displayed
-                        })
-                        .collect();
-                    let cells: Vec<TableCell> = shown_cells
-                        .iter()
-                        .map(|cell| self.flattened_cell(*cell))
-                        .collect();
-                    if !cells.is_empty() {
-                        rows.push(TableRow { cells });
-                    }
-                }
-                Some("caption") => self.visit(*child),
-                Some(_) => self.collect_rows(*child, rows),
-                None => {}
+            let style = self.style_of(*child);
+            if !style.is_displayed {
+                continue;
             }
-            if let Some(counters_outside) = counters_outside {
-                self.counters.truncate(counters_outside);
+            let counters_outside = self.enter_counter_scope(*child, &style);
+            if name == "tr" {
+                let cells = self.visited_cells(*child);
+                if !cells.is_empty() {
+                    rows.push(TableRow { cells });
+                }
+            } else {
+                self.collect_rows(*child, rows);
             }
+            self.counters.truncate(counters_outside);
         }
     }
 
-    fn flattened_cell(&mut self, cell: NodeId) -> TableCell {
-        let characters_before_cell = self.characters;
-        let anchor_count_before_cell = self.anchors.len();
-        let style = self.style_of(cell);
-        let name = self.tree.name(cell).unwrap_or_default().to_string();
-        let mut flattened = TableCell::default();
-        let counters_outside = self.enter_counter_scope(cell, &style);
-        flatten_into_cell(
-            self.visited_block(cell, &style, &name).into_blocks(),
-            &mut flattened,
-        );
-        self.counters.truncate(counters_outside);
-        for anchor in &mut self.anchors[anchor_count_before_cell..] {
-            anchor.distance_from_chapter_start = characters_before_cell;
+    fn visited_cells(&mut self, row: NodeId) -> Vec<TableCell> {
+        let mut cells = Vec::new();
+        for child in &self.tree.node(row).children {
+            let Some(name) = self.tree.name(*child) else {
+                continue;
+            };
+            if !TABLE_CELL_ELEMENTS.contains(&name) {
+                continue;
+            }
+            let style = self.style_of(*child);
+            if !style.is_displayed {
+                continue;
+            }
+            let counters_outside = self.enter_counter_scope(*child, &style);
+            let blocks = self.visited_block(*child, &style, name).into_blocks();
+            self.counters.truncate(counters_outside);
+            cells.push(TableCell { blocks });
         }
-        self.characters = characters_before_cell + flattened.length();
-        flattened
+        cells
     }
 
     fn style_of_text(&mut self, text_id: NodeId) -> Rc<Style> {
@@ -1180,64 +1163,6 @@ fn integer_in(text: &str) -> Option<i64> {
                 .checked_add(i64::from(digit.to_digit(DECIMAL_RADIX)?))
         })
         .map(|number| number * sign)
-}
-
-fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
-    for block in blocks {
-        match block.inside {
-            Inside::Lines(inlines) => {
-                let mut spans: Vec<Span> = Vec::new();
-                for inline in inlines {
-                    match inline {
-                        Inline::Text(mut span) => {
-                            if block.style.white_space == WhiteSpace::Kept {
-                                span.text = span
-                                    .text
-                                    .split_whitespace()
-                                    .collect::<Vec<&str>>()
-                                    .join(" ");
-                            }
-                            spans.push(span);
-                        }
-                        Inline::LineBreak => {
-                            if let Some(last) = spans.last_mut() {
-                                last.text.push(SPACE);
-                            }
-                        }
-                        Inline::Picture(_) | Inline::Marker(_) | Inline::AddedText(_) => {}
-                    }
-                }
-                spans.retain(|span| !span.text.is_empty());
-                if spans.is_empty() {
-                    continue;
-                }
-                match cell.spans.last_mut() {
-                    Some(last) => last.text.push(SPACE),
-                    None => cell.alignment = block.style.alignment,
-                }
-                cell.spans.extend(spans);
-            }
-            Inside::Blocks(blocks) => flatten_into_cell(blocks, cell),
-            Inside::ListItem(item) => flatten_into_cell(item.blocks, cell),
-            Inside::Table(table) => {
-                for inner_cell in table.rows.into_iter().flat_map(|row| row.cells) {
-                    flatten_into_cell(
-                        vec![Block {
-                            style: BlockStyle {
-                                alignment: inner_cell.alignment,
-                                ..BlockStyle::default()
-                            },
-                            inside: Inside::Lines(
-                                inner_cell.spans.into_iter().map(Inline::Text).collect(),
-                            ),
-                        }],
-                        cell,
-                    );
-                }
-            }
-            Inside::Picture(_) => {}
-        }
-    }
 }
 
 #[cfg(test)]

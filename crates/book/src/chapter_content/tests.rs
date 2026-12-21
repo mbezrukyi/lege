@@ -122,16 +122,11 @@ fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
             Inside::Table(table) => {
                 outline.push_str(&format!("{indent}table{style}\n"));
                 for row in &table.rows {
-                    let cells: Vec<String> = row
-                        .cells
-                        .iter()
-                        .map(|cell| {
-                            let text: String =
-                                cell.spans.iter().map(|span| span.text.as_str()).collect();
-                            format!("{:?}: {text}", cell.alignment)
-                        })
-                        .collect();
-                    outline.push_str(&format!("{indent}  row [{}]\n", cells.join("] [")));
+                    outline.push_str(&format!("{indent}  row\n"));
+                    for cell in &row.cells {
+                        outline.push_str(&format!("{indent}    cell\n"));
+                        write_outline(&cell.blocks, depth + 3, outline);
+                    }
                 }
             }
             Inside::Picture(picture) => outline.push_str(&format!(
@@ -426,11 +421,22 @@ fn pre_keeps_line_breaks_and_indent_in_code_font() {
 }
 
 #[test]
-fn table_keeps_rows_and_cell_text() {
+fn table_keeps_rows_and_blocks_in_each_cell() {
     insta::assert_snapshot!(outline_of(
         "<table><caption>Ships</caption><thead><tr><th>Ship</th><th>Day</th></tr></thead>\
          <tbody><tr><td><p>The <em>Arrow</em></p><p>of the north</p></td><td class=\"verse\">Thursday</td></tr>\
          <tr><td><ul><li>Gull</li><li>Tern</li></ul></td><td></td></tr></tbody></table><p>After.</p>"
+    ));
+}
+
+#[test]
+fn picture_in_table_cell_stays_as_anywhere_else() {
+    insta::assert_snapshot!(outline_of(
+        "<table><tr><td><img src=\"lighthouse.png\"/></td>\
+         <td>Fog <img src=\"lighthouse.png\"/><br/>Gale<hr/></td></tr>\
+         <tr><td><figure><img style=\"display: block\" src=\"lighthouse.png\"/>\
+         <figcaption>The lamp.</figcaption></figure></td>\
+         <td><table><tr><td>Rope</td></tr></table></td></tr></table>"
     ));
 }
 
@@ -582,14 +588,10 @@ fn horizontal_rule_not_displayed_shows_nothing_and_hidden_one_keeps_its_space() 
 }
 
 #[test]
-fn horizontal_rule_holds_no_characters_and_none_stays_in_table_cell() {
+fn horizontal_rule_holds_no_characters() {
     assert_eq!(
         anchors_of("<p>One.</p><hr/><p id=\"after\">Two.</p>"),
         [("after".to_string(), 4)]
-    );
-    assert_eq!(
-        outline_of("<table><tr><td><p>ab</p><hr/><p>cd</p></td></tr></table>"),
-        "table\n  row [Start: ab cd]\n"
     );
 }
 
@@ -754,8 +756,8 @@ fn anchor_counts_code_pictures_and_table_cells() {
         [
             ("after-code".to_string(), 7),
             ("after-picture".to_string(), 9),
-            ("in-cell".to_string(), 15),
-            ("after-table".to_string(), 19),
+            ("in-cell".to_string(), 14),
+            ("after-table".to_string(), 18),
         ]
     );
 }

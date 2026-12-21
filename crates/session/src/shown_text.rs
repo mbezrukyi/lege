@@ -1,8 +1,9 @@
+use std::cmp::Ordering;
 use std::ops::Range;
 
 use content::{CharacterCount, PICTURE_LENGTH};
 use layout::Pixels;
-use layout::pages::Page;
+use layout::pages::{Lane, Line, Page};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Motion {
@@ -50,7 +51,11 @@ struct ShownWord {
 }
 
 struct ShownLine {
+    page: usize,
     page_start: CharacterCount,
+    top: Pixels,
+    height: Pixels,
+    lane: Lane,
     words: Range<usize>,
     starts_block: bool,
 }
@@ -110,6 +115,32 @@ impl ShownWord {
     fn character_count(&self) -> usize {
         self.characters.end.0 - self.characters.start.0
     }
+
+    fn distance_to(&self, left: Pixels) -> Pixels {
+        if left < self.left {
+            self.left - left
+        } else {
+            (left - self.left - self.width).max(Pixels::ZERO)
+        }
+    }
+}
+
+impl ShownLine {
+    fn middle(&self) -> Pixels {
+        self.top + self.height / 2.0
+    }
+
+    fn bottom(&self) -> Pixels {
+        self.top + self.height
+    }
+
+    fn is_above(&self, other: &ShownLine) -> bool {
+        match self.page.cmp(&other.page) {
+            Ordering::Less => true,
+            Ordering::Equal => self.bottom() <= other.middle() && self.middle() <= other.top,
+            Ordering::Greater => false,
+        }
+    }
 }
 
 impl ShownText {
@@ -119,46 +150,24 @@ impl ShownText {
             lines: Vec::new(),
         };
         let mut does_block_start = false;
-        for page in pages {
-            for line in &page.lines {
-                does_block_start |= line.starts_block;
-                let line_index = text.lines.len();
-                let pictures = line.pictures.iter().filter_map(|picture| {
-                    let character = picture.character_in_chapter?;
-                    Some(ShownWord {
-                        line: line_index,
-                        characters: character..character + PICTURE_LENGTH,
-                        left: picture.left,
-                        width: picture.width,
-                    })
-                });
-                let mut words: Vec<ShownWord> = line
-                    .words
-                    .iter()
-                    .filter_map(|word| {
-                        let word_characters = word.characters_in_chapter.as_ref()?;
-                        (word_characters.start < word_characters.end).then_some(ShownWord {
-                            line: line_index,
-                            characters: word_characters.clone(),
-                            left: word.left,
-                            width: word.width,
-                        })
-                    })
-                    .chain(pictures)
-                    .collect();
-                if words.is_empty() {
-                    continue;
-                }
-                words.sort_by_key(|word| word.characters.start);
-                let first_word = text.words.len();
-                text.words.extend(words);
-                text.lines.push(ShownLine {
-                    page_start: page.start,
-                    words: first_word..text.words.len(),
-                    starts_block: does_block_start,
-                });
-                does_block_start = false;
+        for (page_index, line) in lines_in_text_order(pages) {
+            does_block_start |= line.starts_block;
+            let words = words_on(line, text.lines.len());
+            if words.is_empty() {
+                continue;
             }
+            let first_word = text.words.len();
+            text.words.extend(words);
+            text.lines.push(ShownLine {
+                page: page_index,
+                page_start: pages[page_index].start,
+                top: line.top,
+                height: line.height,
+                lane: line.lane,
+                words: first_word..text.words.len(),
+                starts_block: does_block_start,
+            });
+            does_block_start = false;
         }
         text
     }
@@ -294,13 +303,16 @@ impl ShownText {
                     .get(end.word + 1)
                     .map(|_| self.end_of(self.last_piece_of(end.word + 1)))
             }
-            Motion::NextLine => self
-                .lines
-                .get(line + 1)
-                .map(|_| self.nearest_on_line(line + 1, self.middle_of(cursor))),
-            Motion::PreviousLine => line
-                .checked_sub(1)
-                .map(|line_above| self.nearest_on_line(line_above, self.middle_of(cursor))),
+            Motion::NextLine => {
+                let left = self.middle_of(cursor);
+                self.line_below(line, left)
+                    .map(|line_below| self.nearest_on_line(line_below, left))
+            }
+            Motion::PreviousLine => {
+                let left = self.middle_of(cursor);
+                self.line_above(line, left)
+                    .map(|line_above| self.nearest_on_line(line_above, left))
+            }
             Motion::LineStart => Some(self.start_of(self.lines[line].words.start)),
             Motion::LineEnd => Some(self.end_of(self.lines[line].words.end - 1)),
             Motion::NextParagraph => (line + 1..self.lines.len())
@@ -391,23 +403,61 @@ impl ShownText {
         word.left + word.width * word_share
     }
 
-    fn nearest_on_line(&self, line: usize, left: Pixels) -> Cursor {
-        let words = self.lines[line].words.clone();
-        let distance_to = |word: &ShownWord| {
-            if left < word.left {
-                word.left - left
-            } else {
-                (left - word.left - word.width).max(Pixels::ZERO)
-            }
+    fn line_below(&self, line: usize, left: Pixels) -> Option<usize> {
+        let from = &self.lines[line];
+        self.nearest_line(left, |other| {
+            from.is_above(other)
+                .then(|| (other.page - from.page, other.top - from.bottom()))
+        })
+    }
+
+    fn line_above(&self, line: usize, left: Pixels) -> Option<usize> {
+        let from = &self.lines[line];
+        self.nearest_line(left, |other| {
+            other
+                .is_above(from)
+                .then(|| (from.page - other.page, from.top - other.bottom()))
+        })
+    }
+
+    fn nearest_line(
+        &self,
+        left: Pixels,
+        pages_and_height_between: impl Fn(&ShownLine) -> Option<(usize, Pixels)>,
+    ) -> Option<usize> {
+        let distance_to_words = |line: usize| {
+            let word = &self.words[self.nearest_word_on(line, left)];
+            word.distance_to(left).0
         };
-        let nearest = words
-            .clone()
-            .min_by(|one, other| {
-                distance_to(&self.words[*one])
-                    .0
-                    .total_cmp(&distance_to(&self.words[*other]).0)
+        self.lines
+            .iter()
+            .enumerate()
+            .filter_map(|(index, line)| {
+                let between = pages_and_height_between(line)?;
+                Some((index, (!line.lane.holds(left), between)))
             })
-            .unwrap_or(words.start);
+            .min_by(|(one, distance), (other, other_distance)| {
+                distance
+                    .partial_cmp(other_distance)
+                    .unwrap_or(Ordering::Equal)
+                    .then_with(|| distance_to_words(*one).total_cmp(&distance_to_words(*other)))
+            })
+            .map(|(index, _)| index)
+    }
+
+    fn nearest_word_on(&self, line: usize, left: Pixels) -> usize {
+        let words = self.lines[line].words.clone();
+        let first = words.start;
+        words
+            .min_by(|one, other| {
+                let distance_to = |word: usize| self.words[word].distance_to(left).0;
+                distance_to(*one).total_cmp(&distance_to(*other))
+            })
+            .unwrap_or(first)
+    }
+
+    fn nearest_on_line(&self, line: usize, left: Pixels) -> Cursor {
+        let nearest = self.nearest_word_on(line, left);
         let word = &self.words[nearest];
         let character_count = word.character_count();
         let word_share =
@@ -419,6 +469,44 @@ impl ShownText {
             character: word.characters.start + CharacterCount(index_in_word),
         }
     }
+}
+
+fn lines_in_text_order(pages: &[Page]) -> Vec<(usize, &Line)> {
+    let mut lines: Vec<(usize, &Line)> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(page_index, page)| page.lines.iter().map(move |line| (page_index, line)))
+        .collect();
+    lines.sort_by_key(|(_, line)| line.start);
+    lines
+}
+
+fn words_on(line: &Line, line_index: usize) -> Vec<ShownWord> {
+    let pictures = line.pictures.iter().filter_map(|picture| {
+        let character = picture.character_in_chapter?;
+        Some(ShownWord {
+            line: line_index,
+            characters: character..character + PICTURE_LENGTH,
+            left: picture.left,
+            width: picture.width,
+        })
+    });
+    let mut words: Vec<ShownWord> = line
+        .words
+        .iter()
+        .filter_map(|word| {
+            let word_characters = word.characters_in_chapter.as_ref()?;
+            (word_characters.start < word_characters.end).then_some(ShownWord {
+                line: line_index,
+                characters: word_characters.clone(),
+                left: word.left,
+                width: word.width,
+            })
+        })
+        .chain(pictures)
+        .collect();
+    words.sort_by_key(|word| word.characters.start);
+    words
 }
 
 #[cfg(test)]

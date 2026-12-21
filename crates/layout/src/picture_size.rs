@@ -13,7 +13,7 @@ pub(crate) struct Extent {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Lengths {
     pub(crate) text_size: Pixels,
-    pub(crate) percent_base: Pixels,
+    pub(crate) percent_base: Option<Pixels>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,6 +70,11 @@ pub(crate) fn given_sides(style: &PictureStyle, lengths: Lengths) -> GivenSides 
 }
 
 impl Extent {
+    pub(crate) const EMPTY: Extent = Extent {
+        width: Pixels::ZERO,
+        height: Pixels::ZERO,
+    };
+
     pub(crate) fn shrunk_to(self, room_width: Pixels, room_height: Pixels) -> Extent {
         let share_of = |length: Pixels, room: Pixels| {
             let room = room.max(Pixels::ZERO);
@@ -88,7 +93,7 @@ impl Lengths {
         match length {
             Length::Pixels(pixels) => Some(pixels),
             Length::TextSizes(text_sizes) => Some(self.text_size * text_sizes),
-            Length::Percent(share) => Some(self.percent_base * share),
+            Length::Percent(share) => self.percent_base.map(|base| base * share),
             Length::Auto => None,
         }
     }

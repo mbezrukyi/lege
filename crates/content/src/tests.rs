@@ -1,6 +1,7 @@
 use crate::{
     Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside, Length,
-    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels, Place, Size, Span,
+    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels, Place, Size, Span, Table,
+    TableCell, TableRow,
 };
 
 const SIGN_SIZE: PictureSize = PictureSize {
@@ -195,6 +196,41 @@ fn picture_that_book_makes_block_gives_block_text_of_its_own() {
         .map(|block_text| block_text.start.0)
         .collect();
     assert_eq!(starts, [0, 4, 5]);
+}
+
+#[test]
+fn each_block_in_table_cell_gives_block_text_of_its_own() {
+    let cell = |blocks: Vec<Block>| TableCell { blocks };
+    let picture_block = Block {
+        style: BlockStyle::default(),
+        inside: Inside::Picture(picture(words("A coil of rope"))),
+    };
+    let chapter = Chapter {
+        blocks: vec![Block {
+            style: BlockStyle::default(),
+            inside: Inside::Table(Table {
+                rows: vec![TableRow {
+                    cells: vec![
+                        cell(vec![lines(vec![text("Rope")]), lines(vec![text("Sail")])]),
+                        cell(vec![picture_block]),
+                        cell(vec![lines(vec![text("Quay")])]),
+                    ],
+                }],
+            }),
+        }],
+        ..Chapter::default()
+    };
+    assert_eq!(
+        whole_copy(&chapter),
+        ["Rope", "Sail", "A coil of rope", "Quay"]
+    );
+    let starts: Vec<usize> = chapter
+        .block_texts()
+        .iter()
+        .map(|block_text| block_text.start.0)
+        .collect();
+    assert_eq!(starts, [0, 4, 8, 9]);
+    assert_eq!(chapter.length(), CharacterCount(13));
 }
 
 #[test]

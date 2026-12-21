@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use content::{CharacterCount, Inline, LinkIndex, LinkTarget};
+use content::{CharacterCount, Inline, LinkIndex, LinkTarget, PICTURE_LENGTH};
 
 use crate::highlights::{Highlight, letters_highlight_in};
 use crate::pages::{Line, Page, Word};
@@ -217,33 +217,42 @@ impl<'a> ChapterLinks<'a> {
 
     pub(crate) fn put_on_their_pages(&self, pages: &mut [Page]) {
         for page in pages {
-            let word_characters = page
-                .lines
-                .iter()
-                .flat_map(|line| &line.words)
-                .filter_map(|word| word.characters_in_chapter.clone());
-            let picture_characters = page
-                .pictures()
-                .filter_map(|picture| picture.character_in_chapter)
-                .map(|character| character..CharacterCount(character.0 + 1));
-            let Some(page_characters) =
-                word_characters
-                    .chain(picture_characters)
-                    .reduce(|characters, more_characters| {
-                        characters.start.min(more_characters.start)
-                            ..characters.end.max(more_characters.end)
-                    })
-            else {
-                continue;
-            };
+            let mut page_characters = characters_on(page);
+            page_characters.sort_by_key(|characters| characters.start);
             page.links = self
                 .links
                 .iter()
-                .filter(|link| intersect(&link.characters, &page_characters))
+                .filter(|link| holds_any_of(&page_characters, &link.characters))
                 .cloned()
                 .collect();
         }
     }
+}
+
+fn characters_on(page: &Page) -> Vec<Range<CharacterCount>> {
+    let word_characters = page
+        .lines
+        .iter()
+        .flat_map(|line| &line.words)
+        .filter_map(|word| word.characters_in_chapter.clone());
+    let picture_characters = page
+        .pictures()
+        .filter_map(|picture| picture.character_in_chapter)
+        .map(|character| character..character + PICTURE_LENGTH);
+    word_characters
+        .chain(picture_characters)
+        .filter(|characters| !characters.is_empty())
+        .collect()
+}
+
+fn holds_any_of(
+    sorted_characters: &[Range<CharacterCount>],
+    characters: &Range<CharacterCount>,
+) -> bool {
+    let first_after = sorted_characters.partition_point(|shown| shown.end <= characters.start);
+    sorted_characters
+        .get(first_after)
+        .is_some_and(|shown| intersect(shown, characters))
 }
 
 fn intersect(one: &Range<CharacterCount>, other: &Range<CharacterCount>) -> bool {

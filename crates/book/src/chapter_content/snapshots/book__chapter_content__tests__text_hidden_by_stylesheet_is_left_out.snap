@@ -11,5 +11,7 @@ block (margin 1em 0 1em 0, padding 0 0 0 40px)
   item «• »
     lines: Rope
 table
-  row [Start: Gull]
+  row
+    cell
+      lines: Gull
 lines (margin 1em 0 1em 0, white space Kept): ‹shown›

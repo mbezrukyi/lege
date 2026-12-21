@@ -4,6 +4,7 @@ use content::{
 };
 
 use super::{LineBreaker, LineWidths, PictureRoom, Segment, segments_of};
+use crate::content_width::ContentWidth;
 use crate::hyphenation::Hyphenator;
 use crate::line_box::Strut;
 use crate::{FixedWidthMeasurer, Pixels, TextStyle};
@@ -17,7 +18,8 @@ const WIDE_ROOM: PictureRoom = PictureRoom {
     },
     page_height: Pixels(1000.0),
     strut: NO_STRUT,
-    percent_base: Pixels(1000.0),
+    percent_base: Some(Pixels(1000.0)),
+    content_width: ContentWidth::Natural,
 };
 const NO_STRUT: Strut = Strut {
     above_baseline: Pixels::ZERO,
@@ -274,8 +276,8 @@ fn picture_larger_than_its_room_shrinks_to_it_and_keeps_its_shape() {
     let room = PictureRoom {
         widths: every_line(40.0),
         page_height: Pixels(100.0),
-        strut: NO_STRUT,
-        percent_base: Pixels(40.0),
+        percent_base: Some(Pixels(40.0)),
+        ..WIDE_ROOM
     };
     assert_eq!(
         lines_in_room(
@@ -297,8 +299,8 @@ fn picture_that_opens_block_shrinks_to_first_line_and_later_one_to_other_lines()
     let room = PictureRoom {
         widths,
         page_height: Pixels(100.0),
-        strut: NO_STRUT,
-        percent_base: Pixels(40.0),
+        percent_base: Some(Pixels(40.0)),
+        ..WIDE_ROOM
     };
     assert_eq!(
         lines_in_room(

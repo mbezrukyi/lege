@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 mod character_widths;
+mod content_width;
 mod direction;
 mod fixed_width_measurer;
 pub mod highlights;
