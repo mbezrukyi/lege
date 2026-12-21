@@ -12,7 +12,7 @@ use std::path::Path;
 
 use content::{
     AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Inside, LanguageTag, Length, LinkTarget,
-    Picture, PictureFile, PictureHref, PictureSize, Sides, WebAddress,
+    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Sides, WebAddress,
 };
 use css::Stylesheet;
 use imagesize::ImageType;
@@ -274,6 +274,7 @@ impl Book {
                     inside: Inside::Picture(Picture {
                         file: Some(file),
                         description: None,
+                        style: PictureStyle::default(),
                     }),
                 }],
                 anchors: Vec::new(),

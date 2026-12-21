@@ -1,7 +1,7 @@
 use content::{
     Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Inline, Inside, LanguageTag,
-    Length, LineHeight, ListItem, Marker, Picture, PictureFile, PictureHref, PictureSize, Sides,
-    Size, Span, Table, TableCell, TableRow, WhiteSpace,
+    Length, LineHeight, ListItem, Marker, Picture, PictureFile, PictureHref, PictureSize,
+    PictureStyle, Sides, Size, Span, Table, TableCell, TableRow, WhiteSpace,
 };
 
 use super::{
@@ -246,6 +246,7 @@ fn picture_of(width: u32, height: u32) -> Picture {
             size: PictureSize { width, height },
         }),
         description: Some("A lighthouse".to_string()),
+        style: PictureStyle::default(),
     }
 }
 
@@ -276,6 +277,7 @@ fn missing_picture(description: Option<&str>) -> Block {
         inside: Inside::Picture(Picture {
             file: None,
             description: description.map(str::to_string),
+            style: PictureStyle::default(),
         }),
     }
 }

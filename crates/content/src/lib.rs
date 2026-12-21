@@ -72,6 +72,7 @@ pub struct BlockStyle {
     pub alignment: Alignment,
     pub font_size: Size,
     pub line_height: LineHeight,
+    pub width: Length,
     pub height: Length,
     pub white_space: WhiteSpace,
     pub break_before: Break,
@@ -158,10 +159,38 @@ pub struct TableCell {
     pub spans: Vec<Span>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Picture {
     pub file: Option<PictureFile>,
     pub description: Option<String>,
+    pub style: PictureStyle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PictureStyle {
+    pub width: Length,
+    pub height: Length,
+    pub min_width: Length,
+    pub min_height: Length,
+    pub max_width: Option<Length>,
+    pub max_height: Option<Length>,
+    pub vertical_align: VerticalAlign,
+    pub font_size: Size,
+    pub line_height: LineHeight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum VerticalAlign {
+    #[default]
+    Baseline,
+    Sub,
+    Super,
+    TextTop,
+    TextBottom,
+    Middle,
+    Top,
+    Bottom,
+    Raised(Length),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,10 +279,27 @@ impl Default for BlockStyle {
             alignment: Alignment::Start,
             font_size: Size::TEXT_SIZE,
             line_height: LineHeight::Normal,
+            width: Length::Auto,
             height: Length::Auto,
             white_space: WhiteSpace::Collapsed,
             break_before: Break::Auto,
             break_after: Break::Auto,
+        }
+    }
+}
+
+impl Default for PictureStyle {
+    fn default() -> Self {
+        PictureStyle {
+            width: Length::Auto,
+            height: Length::Auto,
+            min_width: Length::ZERO,
+            min_height: Length::ZERO,
+            max_width: None,
+            max_height: None,
+            vertical_align: VerticalAlign::Baseline,
+            font_size: Size::TEXT_SIZE,
+            line_height: LineHeight::Normal,
         }
     }
 }

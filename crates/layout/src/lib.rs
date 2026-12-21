@@ -6,10 +6,12 @@ mod fixed_width_measurer;
 pub mod highlights;
 mod hyphenation;
 mod justification;
+mod line_box;
 mod line_breaking;
 mod line_heights;
 pub mod links;
 pub mod pages;
+mod picture_size;
 mod table;
 
 pub use character_widths::CharacterWidths;
@@ -56,6 +58,7 @@ impl TextStyle {
 pub struct FontMetrics {
     pub ascent: Pixels,
     pub descent: Pixels,
+    pub x_height: Pixels,
 }
 
 pub trait Measurer {

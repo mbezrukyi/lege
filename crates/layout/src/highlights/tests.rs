@@ -1,6 +1,6 @@
 use content::{
     Block, BlockStyle, Chapter, CharacterCount, Inline, Inside, LanguageTag, Picture, PictureFile,
-    PictureHref, PictureSize, Size, Span,
+    PictureHref, PictureSize, PictureStyle, Size, Span,
 };
 
 use super::highlights_of;
@@ -173,6 +173,7 @@ fn highlight_is_as_tall_as_text_of_its_line_and_not_picture_beside_it() {
             },
         }),
         description: None,
+        style: PictureStyle::default(),
     });
     let chapter = Chapter {
         anchors: Vec::new(),

@@ -1,7 +1,8 @@
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Break, Chapter, CharacterCount, Inline,
     Inside, LanguageTag, Length, LineHeight, LinkTarget, ListItem, Marker, Picture, PictureFile,
-    Pixels, Sides, Size, Span, Table, TableCell, TableRow, TextSizes, WhiteSpace,
+    PictureStyle, Pixels, Sides, Size, Span, Table, TableCell, TableRow, TextSizes, VerticalAlign,
+    WhiteSpace,
 };
 use std::collections::HashMap;
 
@@ -559,7 +560,11 @@ impl ContentBuilder<'_> {
         if file.is_none() && description.is_none() {
             return;
         }
-        let picture = Picture { file, description };
+        let picture = Picture {
+            file,
+            description,
+            style: picture_style_of(style),
+        };
         if style.display == Display::Block {
             self.close_lines();
         }
@@ -567,7 +572,11 @@ impl ContentBuilder<'_> {
         self.characters += picture.length();
         if style.display == Display::Block {
             self.open_block().blocks.push(Block {
-                style: block_style_of(style, name),
+                style: BlockStyle {
+                    width: Length::Auto,
+                    height: Length::Auto,
+                    ..block_style_of(style, name)
+                },
                 inside: Inside::Picture(picture),
             });
         } else {
@@ -688,10 +697,11 @@ fn block_style_of(style: &Style, element_name: &str) -> BlockStyle {
         margin: lengths(style.margin),
         padding: lengths(style.padding),
         border,
-        height: match length_from(style.height) {
-            Length::Percent(_) => Length::Auto,
-            height => height,
+        width: match column_takes_space {
+            true => Length::Auto,
+            false => length_from(style.width),
         },
+        height: height_from(style.height, Length::Auto),
         break_before: if style.starts_new_page {
             Break::Page
         } else {
@@ -711,11 +721,7 @@ fn lines_style_of(style: &Style) -> BlockStyle {
         text_indent: length_from(style.text_indent),
         alignment: alignment_from(style.text_align),
         font_size: size_from(style.font_size),
-        line_height: match style.line_height {
-            cascade::LineHeight::Normal => LineHeight::Normal,
-            cascade::LineHeight::Factor(factor) => LineHeight::Factor(factor),
-            cascade::LineHeight::Size(size) => LineHeight::Size(size_from(size)),
-        },
+        line_height: line_height_from(style.line_height),
         white_space: match style.white_space {
             cascade::WhiteSpace::Kept => WhiteSpace::Kept,
             cascade::WhiteSpace::Collapsed | cascade::WhiteSpace::LineBreaksKept => {
@@ -723,6 +729,48 @@ fn lines_style_of(style: &Style) -> BlockStyle {
             }
         },
         ..BlockStyle::default()
+    }
+}
+
+fn picture_style_of(style: &Style) -> PictureStyle {
+    PictureStyle {
+        width: length_from(style.width),
+        height: height_from(style.height, Length::Auto),
+        min_width: length_from(style.min_width),
+        min_height: height_from(style.min_height, Length::ZERO),
+        max_width: style.max_width.map(length_from),
+        max_height: style
+            .max_height
+            .map(length_from)
+            .filter(|height| !matches!(height, Length::Percent(_))),
+        vertical_align: match style.vertical_align {
+            cascade::VerticalAlign::Baseline => VerticalAlign::Baseline,
+            cascade::VerticalAlign::Sub => VerticalAlign::Sub,
+            cascade::VerticalAlign::Super => VerticalAlign::Super,
+            cascade::VerticalAlign::TextTop => VerticalAlign::TextTop,
+            cascade::VerticalAlign::TextBottom => VerticalAlign::TextBottom,
+            cascade::VerticalAlign::Middle => VerticalAlign::Middle,
+            cascade::VerticalAlign::Top => VerticalAlign::Top,
+            cascade::VerticalAlign::Bottom => VerticalAlign::Bottom,
+            cascade::VerticalAlign::Raised(length) => VerticalAlign::Raised(length_from(length)),
+        },
+        font_size: size_from(style.font_size),
+        line_height: line_height_from(style.line_height),
+    }
+}
+
+fn height_from(height: cascade::Length, in_place_of_percent: Length) -> Length {
+    match length_from(height) {
+        Length::Percent(_) => in_place_of_percent,
+        height => height,
+    }
+}
+
+fn line_height_from(line_height: cascade::LineHeight) -> LineHeight {
+    match line_height {
+        cascade::LineHeight::Normal => LineHeight::Normal,
+        cascade::LineHeight::Factor(factor) => LineHeight::Factor(factor),
+        cascade::LineHeight::Size(size) => LineHeight::Size(size_from(size)),
     }
 }
 

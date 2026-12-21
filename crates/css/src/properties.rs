@@ -1,4 +1,4 @@
-use crate::cascade::{Display, TextAlign, WhiteSpace};
+use crate::cascade::{Display, TextAlign, VerticalAlign, WhiteSpace};
 use crate::scanner::{COMMENT_END, COMMENT_START, Scanner};
 
 pub(crate) const NORMAL_WEIGHT: u16 = 400;
@@ -8,6 +8,8 @@ const HEAVIEST_WEIGHT: f32 = 1000.0;
 const IMPORTANT_SIGN: char = '!';
 const IMPORTANT_WORD: &str = "important";
 const PERCENT_UNIT: &str = "%";
+const DECIMAL_POINT: char = '.';
+const HTML_WHITE_SPACE: [char; 5] = [' ', '\t', '\n', '\u{c}', '\r'];
 const PIXELS_PER_INCH: f32 = 96.0;
 const POINTS_PER_INCH: f32 = 72.0;
 const PICAS_PER_INCH: f32 = 6.0;
@@ -22,7 +24,7 @@ const MONOSPACE_FAMILY: &str = "monospace";
 const LINE_HEIGHT_SIGN: char = '/';
 const FAMILY_SEPARATOR: char = ',';
 
-pub(crate) const PROPERTY_COUNT: usize = 29;
+pub(crate) const PROPERTY_COUNT: usize = 35;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Property {
@@ -55,6 +57,12 @@ pub(crate) enum Property {
     BorderRightStyle,
     BorderBottomStyle,
     BorderLeftStyle,
+    Width,
+    MinWidth,
+    MaxWidth,
+    MinHeight,
+    MaxHeight,
+    VerticalAlign,
 }
 
 const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
@@ -87,6 +95,12 @@ const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
     Property::BorderRightStyle,
     Property::BorderBottomStyle,
     Property::BorderLeftStyle,
+    Property::Width,
+    Property::MinWidth,
+    Property::MaxWidth,
+    Property::MinHeight,
+    Property::MaxHeight,
+    Property::VerticalAlign,
 ];
 
 const MARGINS: Sides = Sides {
@@ -114,7 +128,7 @@ const BORDER_STYLES: Sides = Sides {
     left: Property::BorderLeftStyle,
 };
 
-const NAMES_ON_SHORT_LIST: [&str; 60] = [
+const NAMES_ON_SHORT_LIST: [&str; 72] = [
     "font-style",
     "font-weight",
     "font-size",
@@ -131,6 +145,18 @@ const NAMES_ON_SHORT_LIST: [&str; 60] = [
     "page-break-after",
     "break-after",
     "height",
+    "width",
+    "min-width",
+    "max-width",
+    "min-height",
+    "max-height",
+    "inline-size",
+    "block-size",
+    "min-inline-size",
+    "max-inline-size",
+    "min-block-size",
+    "max-block-size",
+    "vertical-align",
     "margin",
     "margin-top",
     "margin-right",
@@ -219,6 +245,8 @@ pub(crate) enum Specified {
     Monospace(bool),
     WhiteSpace(WhiteSpace),
     BorderDrawn(bool),
+    NoLimit,
+    VerticalAlign(VerticalAlign),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -425,9 +453,13 @@ fn specified_by(name: &str, value: &str) -> Vec<(Property, Specified)> {
         "break-before" => one(Property::BreakBefore, fragment_break),
         "page-break-after" => one(Property::BreakAfter, page_break),
         "break-after" => one(Property::BreakAfter, fragment_break),
-        "height" => one(Property::Height, |value| {
-            dimension(value, Signs::NotNegative, AutoValue::Allowed).map(Specified::Dimension)
-        }),
+        "height" | "block-size" => one(Property::Height, size),
+        "width" | "inline-size" => one(Property::Width, size),
+        "min-width" | "min-inline-size" => one(Property::MinWidth, size),
+        "min-height" | "min-block-size" => one(Property::MinHeight, size),
+        "max-width" | "max-inline-size" => one(Property::MaxWidth, maximum_size),
+        "max-height" | "max-block-size" => one(Property::MaxHeight, maximum_size),
+        "vertical-align" => one(Property::VerticalAlign, vertical_align),
         "margin" => four_sides(MARGINS, value, margin),
         "margin-top" => side(MARGINS.top, value, margin),
         "margin-right" => side(MARGINS.right, value, margin),
@@ -558,6 +590,59 @@ fn four_sides(
         (sides.bottom, bottom),
         (sides.left, left),
     ]
+}
+
+fn size(value: &str) -> Option<Specified> {
+    dimension(value, Signs::NotNegative, AutoValue::Allowed).map(Specified::Dimension)
+}
+
+fn maximum_size(value: &str) -> Option<Specified> {
+    if value == "none" {
+        return Some(Specified::NoLimit);
+    }
+    dimension(value, Signs::NotNegative, AutoValue::Refused).map(Specified::Dimension)
+}
+
+fn vertical_align(value: &str) -> Option<Specified> {
+    let vertical_align = match value {
+        "baseline" => VerticalAlign::Baseline,
+        "sub" => VerticalAlign::Sub,
+        "super" => VerticalAlign::Super,
+        "text-top" => VerticalAlign::TextTop,
+        "text-bottom" => VerticalAlign::TextBottom,
+        "middle" => VerticalAlign::Middle,
+        "top" => VerticalAlign::Top,
+        "bottom" => VerticalAlign::Bottom,
+        _ => {
+            return dimension(value, Signs::Any, AutoValue::Refused).map(Specified::Dimension);
+        }
+    };
+    Some(Specified::VerticalAlign(vertical_align))
+}
+
+pub(crate) fn dimension_of_attribute(value: &str) -> Option<Dimension> {
+    let value = value.trim_start_matches(HTML_WHITE_SPACE);
+    let digit_count = |text: &str| {
+        text.find(|character: char| !character.is_ascii_digit())
+            .unwrap_or(text.len())
+    };
+    let integer_length = digit_count(value);
+    if integer_length == 0 {
+        return None;
+    }
+    let mut number = value[..integer_length].to_string();
+    let mut rest = &value[integer_length..];
+    if let Some(after_point) = rest.strip_prefix(DECIMAL_POINT) {
+        let fraction_length = digit_count(after_point);
+        number.push(DECIMAL_POINT);
+        number.push_str(&after_point[..fraction_length]);
+        rest = &after_point[fraction_length..];
+    }
+    let number: f32 = number.parse().ok()?;
+    Some(match rest.starts_with(PERCENT_UNIT) {
+        true => Dimension::Percent(number),
+        false => Dimension::Pixels(number),
+    })
 }
 
 fn margin(value: &str) -> Option<Specified> {

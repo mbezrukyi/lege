@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use crate::Element;
 use crate::properties::{
     BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
-    PROPERTY_COUNT, Property, Specified, declarations_of,
+    PROPERTY_COUNT, Property, Specified, declarations_of, dimension_of_attribute,
 };
 use crate::selector::Specificity;
 use crate::stylesheet::{Imports, NoImports, Rule, Stylesheet, read_stylesheet};
@@ -58,6 +58,9 @@ const HTML_DEFAULT_STYLES: &str = "
     input[type=hidden], audio:not([controls]), dialog:not([open]) { display: none }
 ";
 const ELEMENTS_WITH_ALIGN_ATTRIBUTE: [&str; 6] = ["td", "th", "tr", "thead", "tbody", "tfoot"];
+const ELEMENTS_WITH_SIZE_ATTRIBUTES: [&str; 1] = ["img"];
+const SIZE_ATTRIBUTES: [(&str, Property); 2] =
+    [("width", Property::Width), ("height", Property::Height)];
 const LEAST_BOLD_WEIGHT: u16 = 600;
 const LIGHTEST_NAMED_WEIGHT: u16 = 100;
 const HEAVIEST_NAMED_WEIGHT: u16 = 900;
@@ -106,6 +109,20 @@ pub enum WhiteSpace {
     Kept,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum VerticalAlign {
+    #[default]
+    Baseline,
+    Sub,
+    Super,
+    TextTop,
+    TextBottom,
+    Middle,
+    Top,
+    Bottom,
+    Raised(Length),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Size {
     Pixels(f32),
@@ -147,6 +164,12 @@ pub struct Style {
     pub starts_new_page: bool,
     pub ends_its_page: bool,
     pub height: Length,
+    pub width: Length,
+    pub min_width: Length,
+    pub max_width: Option<Length>,
+    pub min_height: Length,
+    pub max_height: Option<Length>,
+    pub vertical_align: VerticalAlign,
     pub font_size: Size,
     pub line_height: LineHeight,
     pub is_monospace: bool,
@@ -178,9 +201,16 @@ enum Strength {
 
 type Precedence = (bool, Origin, Strength, usize);
 
-#[derive(Default)]
 struct Winners {
     by_property: [Option<(Precedence, Specified)>; PROPERTY_COUNT],
+}
+
+impl Default for Winners {
+    fn default() -> Self {
+        Winners {
+            by_property: [None; PROPERTY_COUNT],
+        }
+    }
 }
 
 impl Mul<f32> for Size {
@@ -233,6 +263,12 @@ impl Default for Style {
             starts_new_page: false,
             ends_its_page: false,
             height: Length::Auto,
+            width: Length::Auto,
+            min_width: Length::ZERO,
+            max_width: None,
+            min_height: Length::ZERO,
+            max_height: None,
+            vertical_align: VerticalAlign::Baseline,
             font_size: ROOT_FONT_SIZE,
             line_height: LineHeight::Normal,
             is_monospace: false,
@@ -309,6 +345,30 @@ impl Computing<'_> {
             Some(Specified::Dimension(dimension)) => self.length(dimension),
             Some(Specified::Inherit) => inherited,
             _ => initial,
+        }
+    }
+
+    fn least_length(&self, property: Property, inherited: Length) -> Length {
+        match self.not_inherited_length(property, Length::ZERO, inherited) {
+            Length::Auto => Length::ZERO,
+            length => length,
+        }
+    }
+
+    fn largest_length(&self, property: Property, inherited: Option<Length>) -> Option<Length> {
+        match self.winners.of(property) {
+            Some(Specified::Dimension(dimension)) => Some(self.length(dimension)),
+            Some(Specified::Inherit) => inherited,
+            _ => None,
+        }
+    }
+
+    fn vertical_align(&self, inherited: VerticalAlign) -> VerticalAlign {
+        match self.winners.of(Property::VerticalAlign) {
+            Some(Specified::VerticalAlign(vertical_align)) => vertical_align,
+            Some(Specified::Dimension(dimension)) => VerticalAlign::Raised(self.length(dimension)),
+            Some(Specified::Inherit) => inherited,
+            _ => VerticalAlign::Baseline,
         }
     }
 
@@ -427,6 +487,12 @@ impl Styles {
                 _ => false,
             },
             height: computing.not_inherited_length(Property::Height, Length::Auto, parent.height),
+            width: computing.not_inherited_length(Property::Width, Length::Auto, parent.width),
+            min_width: computing.least_length(Property::MinWidth, parent.min_width),
+            max_width: computing.largest_length(Property::MaxWidth, parent.max_width),
+            min_height: computing.least_length(Property::MinHeight, parent.min_height),
+            max_height: computing.largest_length(Property::MaxHeight, parent.max_height),
+            vertical_align: computing.vertical_align(parent.vertical_align),
             font_size,
             line_height: match winners.of(Property::LineHeight) {
                 Some(Specified::LineHeight(LineHeightValue::Normal)) => LineHeight::Normal,
@@ -520,13 +586,13 @@ impl Styles {
                 }
             }
         }
-        if let Some(declaration) = align_attribute_declaration(element) {
-            let weakest_book_precedence = (
-                false,
-                Origin::Book,
-                Strength::Selector(Specificity::ZERO),
-                0,
-            );
+        let weakest_book_precedence = (
+            false,
+            Origin::Book,
+            Strength::Selector(Specificity::ZERO),
+            0,
+        );
+        for declaration in presentational_hints(element) {
             winners.offer(weakest_book_precedence, &declaration);
         }
         if let Some(style_attribute) = element.attribute("style") {
@@ -537,6 +603,25 @@ impl Styles {
         }
         winners
     }
+}
+
+fn presentational_hints(element: &impl Element) -> Vec<Declaration> {
+    let mut hints: Vec<Declaration> = align_attribute_declaration(element).into_iter().collect();
+    if ELEMENTS_WITH_SIZE_ATTRIBUTES.contains(&element.name()) {
+        for (attribute, property) in SIZE_ATTRIBUTES {
+            if let Some(dimension) = element
+                .attribute(attribute)
+                .and_then(dimension_of_attribute)
+            {
+                hints.push(Declaration {
+                    property,
+                    specified: Specified::Dimension(dimension),
+                    is_important: false,
+                });
+            }
+        }
+    }
+    hints
 }
 
 fn align_attribute_declaration(element: &impl Element) -> Option<Declaration> {

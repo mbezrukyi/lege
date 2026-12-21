@@ -1,5 +1,6 @@
 use crate::Pixels;
 use crate::direction::{Direction, order_from_left, word_direction};
+use crate::line_box::{PlacedPicture, VerticalPlace};
 use crate::line_breaking::{BrokenLine, UnbrokenWord};
 use crate::pages::{Picture, Word};
 
@@ -22,7 +23,13 @@ pub(crate) struct LineFrame {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct PositionedLine {
     pub(crate) words: Vec<Word>,
-    pub(crate) pictures: Vec<Picture>,
+    pub(crate) pictures: Vec<LinePicture>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LinePicture {
+    pub(crate) picture: Picture,
+    pub(crate) place: VerticalPlace,
 }
 
 pub(crate) fn position_words(
@@ -88,13 +95,16 @@ pub(crate) fn position_words(
         }
         for piece in word.pieces {
             match piece.picture {
-                Some(picture) => positioned.pictures.push(Picture {
-                    left: pen,
-                    top: Pixels::ZERO,
-                    width: piece.width,
-                    height: picture.height,
-                    href: picture.href,
-                    description_if_it_cannot_be_shown: None,
+                Some(picture) => positioned.pictures.push(LinePicture {
+                    picture: Picture {
+                        left: pen,
+                        top: Pixels::ZERO,
+                        width: piece.width,
+                        height: picture.height,
+                        href: picture.href,
+                        description_if_it_cannot_be_shown: None,
+                    },
+                    place: picture.place,
                 }),
                 None => positioned.words.push(Word {
                     left: pen,
@@ -108,6 +118,15 @@ pub(crate) fn position_words(
         }
     }
     positioned
+}
+
+impl LinePicture {
+    pub(crate) fn placed(&self) -> PlacedPicture {
+        PlacedPicture {
+            height: self.picture.height,
+            place: self.place,
+        }
+    }
 }
 
 #[cfg(test)]

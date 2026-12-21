@@ -95,9 +95,15 @@ impl Measurer for GpuiMeasurer {
             return *metrics;
         }
         let shaped = self.shaped(LETTER_THAT_MEASURES_FONT, style);
+        let font_id = self
+            .text_system
+            .resolve_font(&font_of(style, &self.font_families));
         let metrics = FontMetrics {
             ascent: Pixels(f32::from(shaped.ascent)),
             descent: Pixels(f32::from(shaped.descent)),
+            x_height: Pixels(f32::from(
+                self.text_system.x_height(font_id, px(style.size.0)),
+            )),
         };
         self.font_metrics.borrow_mut().insert(look, metrics);
         metrics

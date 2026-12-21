@@ -1,6 +1,6 @@
 use crate::{
-    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Inline, Inside, Picture, Place, Size,
-    Span,
+    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Inline, Inside, Picture,
+    PictureStyle, Place, Size, Span,
 };
 
 #[test]
@@ -40,6 +40,7 @@ fn chapter_with_nothing_to_read_has_no_length() {
                 inside: Inside::Picture(Picture {
                     file: None,
                     description: None,
+                    style: PictureStyle::default(),
                 }),
             },
             lines(vec![Inline::LineBreak]),

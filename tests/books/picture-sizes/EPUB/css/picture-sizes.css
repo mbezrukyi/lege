@@ -1,0 +1,22 @@
+.pixels { width: 27px }
+.ems { height: 2em }
+.large { font-size: 2em }
+.rems { height: 1rem }
+.half { width: 50% }
+.limited { max-width: 25% }
+.stretched { width: 40px; height: 20px }
+.narrow { width: 200px }
+.whole { width: 100% }
+.tall { height: 400px }
+img.block { display: block }
+.baseline { vertical-align: baseline }
+.sub { vertical-align: sub }
+.super { vertical-align: super }
+.text-top { vertical-align: text-top }
+.text-bottom { vertical-align: text-bottom }
+.middle { vertical-align: middle }
+.top { vertical-align: top }
+.bottom { vertical-align: bottom }
+.raised { vertical-align: 5px }
+.lowered { vertical-align: -0.5em }
+.half-line { vertical-align: 50% }

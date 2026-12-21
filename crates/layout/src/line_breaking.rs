@@ -2,19 +2,24 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use content::{
-    CharacterCount, Inline, OBJECT_REPLACEMENT_CHARACTER, Picture, PictureHref, Size, Span,
-    WhiteSpace,
+    CharacterCount, Inline, Length, LineHeight, OBJECT_REPLACEMENT_CHARACTER, Picture, PictureHref,
+    Size, Span, VerticalAlign, WhiteSpace,
 };
 use unicode_linebreak::{BreakClass, break_property};
 
 use crate::hyphenation::{BreakOpportunity, HyphenAtBreak, Hyphenator};
-use crate::{Measurer, Pixels, TextStyle, Tone, Typeface};
+use crate::line_box::{PlacedPicture, Strut, VerticalPlace, room_for_picture};
+use crate::picture_size::{self, Lengths};
+use crate::{Measurer, Pixels, TextSizes, TextStyle, Tone, Typeface};
 
 const HYPHEN: char = '-';
 const NON_BREAKING_SPACE: char = '\u{a0}';
 const DESCRIPTION_WORD_SEPARATOR: char = ' ';
 const SPACE: char = ' ';
 const LINE_BREAK: char = '\n';
+const SUBSCRIPT_DROP: TextSizes = TextSizes(1.0 / 5.0);
+const SUPERSCRIPT_RISE: TextSizes = TextSizes(1.0 / 3.0);
+const NO_LIMIT: Pixels = Pixels(f32::INFINITY);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MeasuredPiece {
@@ -29,6 +34,7 @@ pub(crate) struct MeasuredPiece {
 pub(crate) struct InlinePicture {
     pub(crate) href: PictureHref,
     pub(crate) height: Pixels,
+    pub(crate) place: VerticalPlace,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,7 +47,9 @@ pub(crate) struct UnbrokenWord {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PictureRoom {
     pub(crate) widths: LineWidths,
-    pub(crate) height: Pixels,
+    pub(crate) page_height: Pixels,
+    pub(crate) strut: Strut,
+    pub(crate) percent_base: Pixels,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -78,6 +86,7 @@ pub(crate) struct LineBreaker<'a> {
     pub(crate) measurer: &'a dyn Measurer,
     pub(crate) hyphenator: Hyphenator,
     pub(crate) text_size: Pixels,
+    pub(crate) line_spacing: f32,
 }
 
 impl MeasuredPiece {
@@ -207,13 +216,7 @@ impl LineBreaker<'_> {
                         false => picture_room.widths.rest,
                     };
                     for (index, piece) in self
-                        .picture_pieces(
-                            picture,
-                            block_style,
-                            start,
-                            room_width,
-                            picture_room.height,
-                        )
+                        .picture_pieces(picture, block_style, start, room_width, picture_room)
                         .into_iter()
                         .enumerate()
                     {
@@ -233,10 +236,7 @@ impl LineBreaker<'_> {
         TextStyle {
             is_italic: span.is_italic,
             is_bold: span.is_bold,
-            size: match span.size {
-                Size::Pixels(pixels) => pixels,
-                Size::TextSizes(text_sizes) => self.text_size * text_sizes,
-            },
+            size: self.pixels_of(span.size),
             typeface: if span.is_monospace {
                 Typeface::Code
             } else {
@@ -246,29 +246,52 @@ impl LineBreaker<'_> {
         }
     }
 
+    pub(crate) fn pixels_of(&self, size: Size) -> Pixels {
+        match size {
+            Size::Pixels(pixels) => pixels,
+            Size::TextSizes(text_sizes) => self.text_size * text_sizes,
+        }
+    }
+
+    pub(crate) fn line_height_of(&self, size: Pixels, line_height: LineHeight) -> Pixels {
+        match line_height {
+            LineHeight::Normal => size * self.line_spacing,
+            LineHeight::Factor(factor) => size * factor,
+            LineHeight::Size(height) => self.pixels_of(height),
+        }
+    }
+
     fn picture_pieces(
         &self,
         picture: &Picture,
         block_style: TextStyle,
         start: CharacterCount,
         room_width: Pixels,
-        room_height: Pixels,
+        room: PictureRoom,
     ) -> Vec<MeasuredPiece> {
         match (&picture.file, &picture.description) {
             (Some(file), _) => {
-                let own_width = Pixels(file.size.width.max(1) as f32);
-                let own_height = Pixels(file.size.height.max(1) as f32);
-                let scale = (room_width / own_width)
-                    .min(room_height / own_height)
-                    .clamp(0.0, 1.0);
+                let lengths = Lengths {
+                    text_size: self.text_size,
+                    percent_base: room.percent_base,
+                };
+                let narrowed = picture_size::extent_of(file.size, &picture.style, lengths)
+                    .shrunk_to(room_width, NO_LIMIT);
+                let room_height = room_for_picture(
+                    room.page_height,
+                    room.strut,
+                    self.placed(picture, narrowed.height, block_style),
+                );
+                let extent = narrowed.shrunk_to(room_width, room_height);
                 vec![MeasuredPiece {
                     text: OBJECT_REPLACEMENT_CHARACTER.to_string(),
                     style: block_style,
-                    width: own_width * scale,
+                    width: extent.width,
                     characters_in_chapter: Some(start..CharacterCount(start.0 + 1)),
                     picture: Some(InlinePicture {
                         href: file.href.clone(),
-                        height: own_height * scale,
+                        height: extent.height,
+                        place: self.placed(picture, extent.height, block_style).place,
                     }),
                 }]
             }
@@ -287,6 +310,33 @@ impl LineBreaker<'_> {
             }
             (None, None) => Vec::new(),
         }
+    }
+
+    fn placed(&self, picture: &Picture, height: Pixels, block_style: TextStyle) -> PlacedPicture {
+        let size = self.pixels_of(picture.style.font_size);
+        let metrics = self.measurer.font_metrics(TextStyle {
+            size,
+            ..block_style
+        });
+        let place = match picture.style.vertical_align {
+            VerticalAlign::Baseline => VerticalPlace::Raised(Pixels::ZERO),
+            VerticalAlign::Sub => VerticalPlace::Raised(-(size * SUBSCRIPT_DROP)),
+            VerticalAlign::Super => VerticalPlace::Raised(size * SUPERSCRIPT_RISE),
+            VerticalAlign::TextTop => VerticalPlace::Raised(metrics.ascent - height),
+            VerticalAlign::TextBottom => VerticalPlace::Raised(-metrics.descent),
+            VerticalAlign::Middle => VerticalPlace::Raised((metrics.x_height - height) / 2.0),
+            VerticalAlign::Top => VerticalPlace::LineTop,
+            VerticalAlign::Bottom => VerticalPlace::LineBottom,
+            VerticalAlign::Raised(length) => VerticalPlace::Raised(match length {
+                Length::Pixels(pixels) => pixels,
+                Length::TextSizes(text_sizes) => self.text_size * text_sizes,
+                Length::Percent(share) => {
+                    self.line_height_of(size, picture.style.line_height) * share
+                }
+                Length::Auto => Pixels::ZERO,
+            }),
+        };
+        PlacedPicture { height, place }
     }
 
     pub(crate) fn break_into_lines(

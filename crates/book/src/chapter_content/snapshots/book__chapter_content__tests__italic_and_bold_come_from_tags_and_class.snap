@@ -83,6 +83,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 ),
             ),
             line_height: Normal,
+            width: Auto,
             height: Auto,
             white_space: Collapsed,
             break_before: Auto,

@@ -18,18 +18,87 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
         description: Some(
             "The lighthouse, drawn by its keeper",
         ),
+        style: PictureStyle {
+            width: Auto,
+            height: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            min_height: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            max_height: None,
+            vertical_align: Baseline,
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+        },
     },
     Picture {
         file: None,
         description: Some(
             "The lost chart of the harbour",
         ),
+        style: PictureStyle {
+            width: Auto,
+            height: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            min_height: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            max_height: None,
+            vertical_align: Baseline,
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+        },
     },
     Picture {
         file: None,
         description: Some(
             "The torn chart",
         ),
+        style: PictureStyle {
+            width: Auto,
+            height: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            min_height: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            max_height: None,
+            vertical_align: Baseline,
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+        },
     },
     Picture {
         file: Some(
@@ -46,5 +115,28 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
         description: Some(
             "The evening sky over the harbour",
         ),
+        style: PictureStyle {
+            width: Auto,
+            height: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            min_height: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            max_height: None,
+            vertical_align: Baseline,
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+        },
     },
 ]

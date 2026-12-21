@@ -1,4 +1,7 @@
-use super::{Display, Length, LineHeight, Sides, Size, Style, Styles, TextAlign, WhiteSpace};
+use super::{
+    Display, Length, LineHeight, Sides, Size, Style, Styles, TextAlign, VerticalAlign, WhiteSpace,
+};
+use crate::properties::{Dimension, dimension_of_attribute};
 use crate::stylesheet::{Imports, NoImports};
 use crate::test_tree::{TestElement, TestTree};
 use crate::{Element, Stylesheet};
@@ -828,4 +831,122 @@ fn escapes_comments_and_upper_case_are_read() {
         "<!-- p { font-style: italic } -->",
         "<p ask></p>"
     ));
+}
+
+#[test]
+fn width_and_height_have_limits_that_are_not_inherited() {
+    let picture = "<p><img class=\"chart\" ask/></p>";
+    let style = style_of(
+        ".chart { width: 2em; min-width: 10%; max-width: 300px; min-height: auto; max-height: 4rem }",
+        picture,
+    );
+    assert_eq!(style.width, Length::TextSizes(2.0));
+    assert_eq!(style.min_width, Length::Percent(10.0));
+    assert_eq!(style.max_width, Some(Length::Pixels(300.0)));
+    assert_eq!(style.min_height, Length::ZERO);
+    assert_eq!(style.max_height, Some(Length::TextSizes(4.0)));
+    let unlimited = style_of(".chart { max-width: 50%; max-width: none }", picture);
+    assert_eq!(unlimited.max_width, None);
+    let logical = style_of(
+        ".chart { inline-size: 40px; max-block-size: 20px }",
+        picture,
+    );
+    assert_eq!(logical.width, Length::Pixels(40.0));
+    assert_eq!(logical.max_height, Some(Length::Pixels(20.0)));
+    let inside = style_of("p { width: 50%; max-width: 10px }", "<p><img ask/></p>");
+    assert_eq!((inside.width, inside.max_width), (Length::Auto, None));
+    let refused = style_of(".chart { width: -2px; max-width: auto }", picture);
+    assert_eq!((refused.width, refused.max_width), (Length::Auto, None));
+}
+
+#[test]
+fn em_of_picture_counts_from_letters_around_it() {
+    let style = style_of("img { height: 2em }", "<h1><img ask/></h1>");
+    assert_eq!(style.height, Length::TextSizes(4.0));
+}
+
+#[test]
+fn vertical_align_takes_every_keyword_length_and_percent_and_is_not_inherited() {
+    let vertical_align =
+        |css_text: &str| style_of(css_text, "<p><img class=\"sign\" ask/></p>").vertical_align;
+    let keywords = [
+        ("baseline", VerticalAlign::Baseline),
+        ("sub", VerticalAlign::Sub),
+        ("super", VerticalAlign::Super),
+        ("text-top", VerticalAlign::TextTop),
+        ("text-bottom", VerticalAlign::TextBottom),
+        ("middle", VerticalAlign::Middle),
+        ("top", VerticalAlign::Top),
+        ("bottom", VerticalAlign::Bottom),
+    ];
+    for (keyword, expected) in keywords {
+        let css_text = format!(".sign {{ vertical-align: {keyword} }}");
+        assert_eq!(vertical_align(&css_text), expected, "{keyword}");
+    }
+    assert_eq!(
+        vertical_align(".sign { vertical-align: -0.5em }"),
+        VerticalAlign::Raised(Length::TextSizes(-0.5))
+    );
+    assert_eq!(
+        vertical_align(".sign { vertical-align: 25% }"),
+        VerticalAlign::Raised(Length::Percent(25.0))
+    );
+    assert_eq!(
+        vertical_align(".sign { vertical-align: middle; vertical-align: centre }"),
+        VerticalAlign::Middle
+    );
+    assert_eq!(
+        vertical_align("p { vertical-align: top }"),
+        VerticalAlign::Baseline
+    );
+}
+
+#[test]
+fn width_and_height_of_img_in_html_count_below_every_rule_of_book() {
+    let size = |css_text: &str, markup: &str| {
+        let style = style_of(css_text, markup);
+        (style.width, style.height)
+    };
+    assert_eq!(
+        size("", "<img width=\"50\" height=\"25%\" ask/>"),
+        (Length::Pixels(50.0), Length::Percent(25.0))
+    );
+    assert_eq!(
+        size(
+            "img { width: 2em }",
+            "<img width=\"50\" height=\"70\" ask/>"
+        ),
+        (Length::TextSizes(2.0), Length::Pixels(70.0))
+    );
+    assert_eq!(
+        size("", "<img width=\"wide\" ask/>"),
+        (Length::Auto, Length::Auto)
+    );
+    assert_eq!(
+        size("", "<div width=\"50\" ask></div>"),
+        (Length::Auto, Length::Auto)
+    );
+}
+
+#[test]
+fn dimension_in_html_attribute_is_number_with_optional_percent() {
+    assert_eq!(dimension_of_attribute("50"), Some(Dimension::Pixels(50.0)));
+    assert_eq!(
+        dimension_of_attribute(" 7.5px"),
+        Some(Dimension::Pixels(7.5))
+    );
+    assert_eq!(
+        dimension_of_attribute("12.%"),
+        Some(Dimension::Percent(12.0))
+    );
+    assert_eq!(
+        dimension_of_attribute("12.px"),
+        Some(Dimension::Pixels(12.0))
+    );
+    assert_eq!(
+        dimension_of_attribute("33.3%"),
+        Some(Dimension::Percent(33.3))
+    );
+    assert_eq!(dimension_of_attribute("-4"), None);
+    assert_eq!(dimension_of_attribute(""), None);
 }

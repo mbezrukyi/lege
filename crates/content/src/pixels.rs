@@ -1,4 +1,4 @@
-use std::ops::{Add, AddAssign, Div, Mul, Sub};
+use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub};
 
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Default)]
 #[cfg_attr(
@@ -39,6 +39,14 @@ impl Sub for Pixels {
 
     fn sub(self, other: Pixels) -> Pixels {
         Pixels(self.0 - other.0)
+    }
+}
+
+impl Neg for Pixels {
+    type Output = Pixels;
+
+    fn neg(self) -> Pixels {
+        Pixels(-self.0)
     }
 }
 

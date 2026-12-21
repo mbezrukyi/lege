@@ -3,6 +3,7 @@ mod test_book;
 
 mod block_styles;
 mod inline_pictures;
+mod picture_sizes;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

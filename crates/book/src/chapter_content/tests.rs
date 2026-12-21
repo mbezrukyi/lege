@@ -1,7 +1,7 @@
 use content::{
     AnchorName, Block, BlockStyle, Break, Chapter, ChapterIndex, Inline, Inside, LanguageTag,
-    Length, LineHeight, LinkTarget, PictureFile, PictureHref, PictureSize, Pixels, Sides, Size,
-    WebAddress,
+    Length, LineHeight, LinkTarget, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels,
+    Sides, Size, TextSizes, VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 
@@ -178,6 +178,9 @@ fn described(style: &BlockStyle) -> String {
         LineHeight::Normal => {}
         LineHeight::Factor(factor) => parts.push(format!("line height {factor}")),
         LineHeight::Size(size) => parts.push(format!("line height {}", size_of(size))),
+    }
+    if style.width != default.width {
+        parts.push(format!("width {}", length_of(style.width)));
     }
     if style.height != default.height {
         parts.push(format!("height {}", length_of(style.height)));
@@ -597,5 +600,93 @@ fn anchor_counts_code_pictures_and_table_cells() {
             ("in-cell".to_string(), 15),
             ("after-table".to_string(), 19),
         ]
+    );
+}
+
+fn picture_styles_of(body: &str) -> Vec<PictureStyle> {
+    fn add_styles(blocks: &[Block], styles: &mut Vec<PictureStyle>) {
+        for block in blocks {
+            match &block.inside {
+                Inside::Blocks(blocks) => add_styles(blocks, styles),
+                Inside::ListItem(item) => add_styles(&item.blocks, styles),
+                Inside::Lines(inlines) => {
+                    styles.extend(inlines.iter().filter_map(|inline| match inline {
+                        Inline::Picture(picture) => Some(picture.style),
+                        Inline::Text(_) | Inline::LineBreak => None,
+                    }));
+                }
+                Inside::Picture(picture) => styles.push(picture.style),
+                Inside::Table(_) => {}
+            }
+        }
+    }
+    let mut styles = Vec::new();
+    add_styles(&chapter_of("", body).blocks, &mut styles);
+    styles
+}
+
+#[test]
+fn picture_takes_its_size_limits_and_place_in_line_from_its_book() {
+    let styles = picture_styles_of(
+        "<h1>Lamp <img src=\"lighthouse.png\" alt=\"\" style=\"width: 2em; max-width: 50%; \
+         min-height: 10%; max-height: 50%; vertical-align: -0.25em\"/></h1>\
+         <p><img src=\"lighthouse.png\" alt=\"\" width=\"120\" height=\"50%\"/></p>",
+    );
+    let in_title = PictureStyle {
+        width: Length::TextSizes(TextSizes(4.0)),
+        max_width: Some(Length::Percent(0.5)),
+        vertical_align: VerticalAlign::Raised(Length::TextSizes(TextSizes(-0.5))),
+        font_size: Size::TextSizes(TextSizes(2.0)),
+        ..PictureStyle::default()
+    };
+    let with_html_size = PictureStyle {
+        width: Length::Pixels(Pixels(120.0)),
+        ..PictureStyle::default()
+    };
+    assert_eq!(styles, [in_title, with_html_size]);
+}
+
+#[test]
+fn block_picture_keeps_its_size_in_picture_and_block_around_keeps_its_width() {
+    let chapter = chapter_of(
+        "",
+        "<div style=\"width: 60%\"><img src=\"lighthouse.png\" alt=\"\" \
+         style=\"display: block; width: 50%; height: 80px\"/></div>",
+    );
+    let [around] = chapter.blocks.as_slice() else {
+        panic!("the chapter holds no one block");
+    };
+    assert_eq!(around.style.width, Length::Percent(0.6));
+    let Inside::Blocks(inner) = &around.inside else {
+        panic!("the block holds no blocks");
+    };
+    let [
+        Block {
+            style,
+            inside: Inside::Picture(picture),
+        },
+    ] = inner.as_slice()
+    else {
+        panic!("the block holds no one block picture");
+    };
+    assert_eq!((style.width, style.height), (Length::Auto, Length::Auto));
+    assert_eq!(
+        (picture.style.width, picture.style.height),
+        (Length::Percent(0.5), Length::Pixels(Pixels(80.0)))
+    );
+}
+
+#[test]
+fn width_of_html_and_body_does_not_count() {
+    let chapter = chapter_of(
+        " style=\"width: 50%\"",
+        "<style>body { width: 80% }</style><p>Tide</p>",
+    );
+    assert_eq!(chapter.blocks.len(), 1);
+    assert!(
+        chapter
+            .blocks
+            .iter()
+            .all(|block| block.style.width == Length::Auto)
     );
 }

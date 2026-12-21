@@ -9,10 +9,12 @@ use content::{
 use crate::direction::{Direction, block_direction, word_direction};
 use crate::hyphenation::Hyphenator;
 use crate::justification::{LineAlignment, LineFrame, PositionedLine, position_words};
+use crate::line_box::{LineBox, Strut};
 use crate::line_breaking::{
     BrokenLine, LineBreaker, LineWidths, PictureRoom, Segment, segments_of,
 };
 use crate::links::{Link, add_links_of, put_links_on_their_pages};
+use crate::picture_size::{self, Lengths};
 use crate::table::column_widths;
 use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle, Tone};
 
@@ -115,12 +117,7 @@ struct Geometry {
 struct Frame {
     left: Pixels,
     width: Pixels,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Strut {
-    above_baseline: Pixels,
-    below_baseline: Pixels,
+    percent_base: Pixels,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -138,7 +135,6 @@ struct LinesStyle {
 }
 
 struct Flow<'a> {
-    dimensions: &'a Dimensions,
     geometry: &'a Geometry,
     line_breaker: LineBreaker<'a>,
     items: Vec<Item>,
@@ -328,6 +324,7 @@ impl Geometry {
         Frame {
             left: self.column_left,
             width: self.column_width,
+            percent_base: self.column_width,
         }
     }
 
@@ -357,13 +354,8 @@ impl Frame {
         Frame {
             left: self.left + left,
             width: (self.width - left - right).max(Pixels::ZERO),
+            percent_base: (self.percent_base - left - right).max(Pixels::ZERO),
         }
-    }
-}
-
-impl Strut {
-    fn line_height(self) -> Pixels {
-        self.above_baseline + self.below_baseline
     }
 }
 
@@ -422,18 +414,18 @@ fn texts_of(inlines: &[Inline]) -> impl Iterator<Item = &str> {
 
 impl<'a> Flow<'a> {
     fn new(
-        dimensions: &'a Dimensions,
+        dimensions: &Dimensions,
         geometry: &'a Geometry,
         measurer: &'a dyn Measurer,
         language: Option<&LanguageTag>,
     ) -> Flow<'a> {
         Flow {
-            dimensions,
             geometry,
             line_breaker: LineBreaker {
                 measurer,
                 hyphenator: Hyphenator::for_language(language),
                 text_size: geometry.text_size,
+                line_spacing: dimensions.line_spacing,
             },
             items: Vec::new(),
             links: Vec::new(),
@@ -513,10 +505,13 @@ impl<'a> Flow<'a> {
                 self.push_space(box_height);
             }
         } else {
-            let frame = containing.inset_by(
+            let mut frame = containing.inset_by(
                 margin.left + border.left + padding.left,
                 margin.right + border.right + padding.right,
             );
+            if style.width != Length::Auto {
+                frame.percent_base = self.geometry.resolved(style.width, containing.percent_base);
+            }
             if space_above > Pixels::ZERO {
                 self.commit_margin();
                 self.push_space(space_above);
@@ -531,7 +526,17 @@ impl<'a> Flow<'a> {
                 Inside::Lines(inlines) => self.add_lines(inlines, style, frame),
                 Inside::ListItem(item) => self.add_list_item(item, style, frame),
                 Inside::Table(table) => self.add_table(table, style, frame),
-                Inside::Picture(picture) => self.add_block_picture(picture, style, frame),
+                Inside::Picture(picture) => {
+                    let percent_base = containing.percent_base;
+                    self.add_block_picture(
+                        picture,
+                        style,
+                        Frame {
+                            percent_base,
+                            ..frame
+                        },
+                    );
+                }
             }
             if let Some(height) = height {
                 let content_height = self.stacked_height - height_before_content;
@@ -561,17 +566,9 @@ impl<'a> Flow<'a> {
         }
     }
 
-    fn line_height_of(&self, size: Pixels, line_height: LineHeight) -> Pixels {
-        match line_height {
-            LineHeight::Normal => size * self.dimensions.line_spacing,
-            LineHeight::Factor(factor) => size * factor,
-            LineHeight::Size(height) => self.geometry.pixels_of(height),
-        }
-    }
-
     fn strut_of(&self, style: TextStyle, line_height: LineHeight) -> Strut {
         let metrics = self.line_breaker.measurer.font_metrics(style);
-        let height = self.line_height_of(style.size, line_height);
+        let height = self.line_breaker.line_height_of(style.size, line_height);
         let half_leading = (height - metrics.ascent - metrics.descent) / 2.0;
         Strut {
             above_baseline: metrics.ascent + half_leading,
@@ -612,7 +609,9 @@ impl<'a> Flow<'a> {
         };
         let picture_room = PictureRoom {
             widths: line_widths,
-            height: (self.geometry.page_height() - strut.below_baseline).max(Pixels::ZERO),
+            page_height: self.geometry.page_height(),
+            strut,
+            percent_base: frame.percent_base,
         };
         let words = self.line_breaker.words_of(
             &segment.inlines,
@@ -672,26 +671,26 @@ impl<'a> Flow<'a> {
         start: CharacterCount,
         starts_block: bool,
     ) {
-        let mut above_baseline = strut.above_baseline;
-        let mut below_baseline = strut.below_baseline;
+        let mut line_box = LineBox::of(strut);
         let mut style_measured: Option<TextStyle> = None;
         for word in &positioned.words {
             if style_measured == Some(word.style) {
                 continue;
             }
             style_measured = Some(word.style);
-            let word_strut = self.strut_of(word.style, line_height);
-            above_baseline = above_baseline.max(word_strut.above_baseline);
-            below_baseline = below_baseline.max(word_strut.below_baseline);
+            line_box.hold_letters(self.strut_of(word.style, line_height));
         }
-        for picture in &positioned.pictures {
-            above_baseline = above_baseline.max(picture.height);
-        }
-        let baseline = above_baseline;
+        let placed_pictures: Vec<_> = positioned
+            .pictures
+            .iter()
+            .map(|picture| picture.placed())
+            .collect();
+        line_box.hold_pictures(&placed_pictures);
+        let baseline = line_box.above_baseline;
         self.push(Item::Line {
             line: Line {
                 top: Pixels::ZERO,
-                height: above_baseline + below_baseline,
+                height: line_box.height(),
                 baseline,
                 text_top: baseline - strut.above_baseline,
                 text_height: strut.line_height(),
@@ -702,9 +701,9 @@ impl<'a> Flow<'a> {
             pictures: positioned
                 .pictures
                 .into_iter()
-                .map(|picture| Picture {
-                    top: baseline - picture.height,
-                    ..picture
+                .map(|line_picture| Picture {
+                    top: line_box.top_of(line_picture.placed()),
+                    ..line_picture.picture
                 })
                 .collect(),
         });
@@ -762,7 +761,9 @@ impl<'a> Flow<'a> {
                 first: frame.width,
                 rest: frame.width,
             },
-            height: self.geometry.page_height(),
+            page_height: self.geometry.page_height(),
+            strut,
+            percent_base: frame.percent_base,
         };
         let mut natural_widths = vec![Pixels::ZERO; column_count];
         let mut narrowest_widths = vec![Pixels::ZERO; column_count];
@@ -849,13 +850,14 @@ impl<'a> Flow<'a> {
         let start = self.characters;
         match (&picture.file, &picture.description) {
             (Some(file), _) => {
-                let own_width = Pixels(file.size.width.max(1) as f32);
-                let own_height = Pixels(file.size.height.max(1) as f32);
-                let scale = (frame.width / own_width)
-                    .min(self.geometry.page_height() / own_height)
-                    .min(1.0);
-                let width = own_width * scale;
-                let height = own_height * scale;
+                let lengths = Lengths {
+                    text_size: self.geometry.text_size,
+                    percent_base: frame.percent_base,
+                };
+                let extent = picture_size::extent_of(file.size, &picture.style, lengths)
+                    .shrunk_to(frame.width, self.geometry.page_height());
+                let width = extent.width;
+                let height = extent.height;
                 let room_beside = (frame.width - width).max(Pixels::ZERO);
                 let left = frame.left
                     + match (style.margin.left, style.margin.right) {
@@ -901,12 +903,15 @@ impl<'a> Flow<'a> {
     ) -> Line {
         let style = self.grey_style();
         let inlines = [grey_text(text, style)];
+        let strut = self.strut_of(style, LineHeight::Normal);
         let picture_room = PictureRoom {
             widths: LineWidths {
                 first: frame.width,
                 rest: frame.width,
             },
-            height: self.geometry.page_height(),
+            page_height: self.geometry.page_height(),
+            strut,
+            percent_base: frame.percent_base,
         };
         let line = BrokenLine {
             words: self.line_breaker.words_of(
@@ -933,7 +938,6 @@ impl<'a> Flow<'a> {
         )
         .words;
         hold_no_chapter_characters(&mut words);
-        let strut = self.strut_of(style, LineHeight::Normal);
         let top = (room_height - strut.line_height()) / 2.0;
         Line {
             top,
