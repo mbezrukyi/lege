@@ -80,10 +80,14 @@ impl MarkList {
             .get(first_shown_row..end)
             .unwrap_or_default()
             .iter()
-            .map(|(letter, place)| Row {
-                letter: letter.character(),
-                chapter_name: open_book.entry_name_or_title(open_book.entry_holding(*place)),
-                percent: chapter_lengths.percent_at(*place),
+            .map(|(letter, place)| {
+                let page_end = open_book.page_end_at(*place);
+                Row {
+                    letter: letter.character(),
+                    chapter_name: open_book
+                        .entry_name_or_title(open_book.entry_holding_page(*place, page_end)),
+                    percent: chapter_lengths.percent_at(page_end),
+                }
             })
             .collect();
         View {

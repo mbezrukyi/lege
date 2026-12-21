@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 
 use book::{ContentsEntry, ContentsLevel, ContentsTarget};
-use content::{ChapterIndex, CharacterCount, Place};
+use content::{CharacterCount, Place};
 
 use crate::book_edge::BookEdge;
 use crate::list_box::{ListBox, Motion, RowCounts};
@@ -102,14 +102,7 @@ impl OpenBook {
     }
 
     pub(crate) fn entry_holding_shown_page(&self) -> Option<usize> {
-        let page_end = self.shown_page_end();
-        self.last_entry_started(page_end.chapter, |start| {
-            start <= self.place || start < page_end
-        })
-    }
-
-    pub(crate) fn entry_holding(&self, place: Place) -> Option<usize> {
-        self.last_entry_started(place.chapter, |start| start <= place)
+        self.entry_holding_page(self.place, self.shown_page_end())
     }
 
     pub(crate) fn entry_name_or_title(&self, entry: Option<usize>) -> String {
@@ -119,18 +112,14 @@ impl OpenBook {
             .clone()
     }
 
-    fn last_entry_started(
-        &self,
-        last_chapter: ChapterIndex,
-        is_started: impl Fn(Place) -> bool,
-    ) -> Option<usize> {
+    pub(crate) fn entry_holding_page(&self, place: Place, page_end: Place) -> Option<usize> {
         let mut targets_latest_chapter_first: Vec<(usize, &ContentsTarget)> = self
             .table_of_contents
             .entries()
             .iter()
             .enumerate()
             .filter_map(|(index, entry)| Some((index, entry.target.as_ref()?)))
-            .filter(|(_, target)| target.chapter <= last_chapter)
+            .filter(|(_, target)| target.chapter <= page_end.chapter)
             .collect();
         targets_latest_chapter_first.sort_by_key(|(_, target)| Reverse(target.chapter));
         targets_latest_chapter_first
@@ -139,7 +128,7 @@ impl OpenBook {
                 chapter_targets
                     .iter()
                     .map(|(index, target)| (*index, self.contents_target_place(target)))
-                    .filter(|(_, start)| is_started(*start))
+                    .filter(|(_, start)| *start <= place || *start < page_end)
                     .max_by_key(|(_, start)| *start)
                     .map(|(index, _)| index)
             })

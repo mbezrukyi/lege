@@ -203,6 +203,16 @@ impl OpenBook {
         }
     }
 
+    pub(crate) fn page_end_at(&self, place: Place) -> Place {
+        match self.laid_out_book.page_holding(place) {
+            Ok(page) => Place {
+                chapter: page.chapter,
+                distance_from_chapter_start: page.characters.end,
+            },
+            Err(EveryChapterIsEmpty) => place,
+        }
+    }
+
     pub(crate) fn to_save(&self) -> Option<CurrentBook<'_>> {
         self.shown.as_ref()?;
         Some(CurrentBook {

@@ -225,7 +225,7 @@ fn quote_lists_marks_and_sets_their_letters_on_book_edge() {
     assert_eq!(
         window.words(),
         "a page\nposition box with marks\n\
-         a The Harbour, 1%\nb Part Two: Summer, 72%\n\
+         a The Harbour, 10%\nb Part Two: Summer, 73%\n\
          book edge: 1% read 52% | 45% | 0% | 27% | 1% | 26% | 1%\n\
          mark a in piece 2 at 0%\nmark b in piece 5 at 0%\npending key: '\n"
     );

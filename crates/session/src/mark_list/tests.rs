@@ -1,8 +1,8 @@
 use layout::Pixels;
 
 use crate::position_box::Inside;
-use crate::test_session::TestSession;
-use crate::{Event, HeldKey, Key, WheelDirection, WindowSize, boxes, mark_list};
+use crate::test_session::{MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES, TestSession};
+use crate::{Event, HeldKey, Key, Percent, WheelDirection, WindowSize, boxes, mark_list};
 
 const BOOK: &str = "nested-contents";
 const EVERY_LETTER: &str = "abcdefghijklmnopqrstuvwxyz";
@@ -24,6 +24,20 @@ struct ShownMarks {
     letters: String,
     hides_rows_above: bool,
     hides_rows_below: bool,
+}
+
+fn shown_place(session: &TestSession) -> (String, Percent) {
+    let Some(boxes::View::Position(position_box)) = session.view().shown_box else {
+        panic!("the position box does not show");
+    };
+    let Inside::Place {
+        percent,
+        chapter_name,
+    } = position_box.inside
+    else {
+        panic!("the position box lists marks");
+    };
+    (chapter_name, percent)
 }
 
 fn mark_list_of(session: &TestSession) -> Option<mark_list::View> {
@@ -85,10 +99,34 @@ fn list_holds_marks_in_order_of_book_with_chapter_and_percent() {
         rows,
         [
             "q A Year at the Harbour, 0%",
-            "z The Harbour, 1%",
-            "a The Island, 73%"
+            "z The Harbour, 8%",
+            "a The Island, 80%"
         ]
     );
+}
+
+#[test]
+fn row_of_mark_shows_chapter_and_percent_that_ctrl_g_shows_on_its_page() {
+    for book in [BOOK, "entries-inside-chapters"] {
+        let mut session = TestSession::open_book(book);
+        for _ in 0..MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES {
+            session.press_control('g');
+            let shown_by_ctrl_g = shown_place(&session);
+            session.press("ma'");
+            let row = mark_list_of(&session)
+                .expect("the position box lists no marks")
+                .shown_rows
+                .remove(0);
+            assert_eq!(
+                (row.chapter_name, row.percent),
+                shown_by_ctrl_g,
+                "{book} on the page that starts with {}",
+                session.first_line()
+            );
+            session.press_key(Key::Escape);
+            session.press("j");
+        }
+    }
 }
 
 #[test]
