@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use book::{Book, ContentsEntry, ContentsLevel, open_error};
+use book::{Book, ContentsLevel, TableOfContents, open_error};
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{BookPage, EveryChapterIsEmpty, LaidOutBook};
 use layout::pages::Page;
@@ -30,7 +30,7 @@ pub(crate) struct OpenBook {
     pub(crate) book: Arc<Book>,
     pub(crate) laid_out_book: LaidOutBook,
     pub(crate) title: String,
-    pub(crate) contents: Vec<ContentsEntry>,
+    pub(crate) table_of_contents: TableOfContents,
     pub(crate) pieces: Pieces,
     pub(crate) shown: Option<BookPage>,
     pub(crate) place: Place,
@@ -89,8 +89,9 @@ impl OpenBook {
             Some(moved_book) => moved_book.found_at(&real_path, book.fingerprint(), &title),
             None => saved_state.book(&real_path, book.fingerprint(), &title),
         };
-        let contents = book.table_of_contents();
-        let top_level_chapters: Vec<ChapterIndex> = contents
+        let table_of_contents = book.table_of_contents();
+        let top_level_chapters: Vec<ChapterIndex> = table_of_contents
+            .entries()
             .iter()
             .filter(|entry| entry.level == ContentsLevel::TOP)
             .map(|entry| entry.target.chapter)
@@ -103,7 +104,7 @@ impl OpenBook {
         let book = Arc::new(book);
         Opening::Book(Box::new(OpenBook {
             title,
-            contents,
+            table_of_contents,
             pieces,
             laid_out_book: LaidOutBook::of(book.clone(), laid_out_book_resources),
             book,

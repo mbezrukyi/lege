@@ -25,7 +25,7 @@ impl OpenBook {
         View {
             chapter_name: self
                 .entry_holding_shown_page()
-                .and_then(|index| self.contents.get(index))
+                .and_then(|index| self.table_of_contents.entries().get(index))
                 .map_or(&self.title, |entry| &entry.name)
                 .clone(),
             book_strip: self.pieces.strip(

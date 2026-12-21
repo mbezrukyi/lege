@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use book::ContentsTarget;
+use book::{ContentsTarget, TableOfContents};
 
 use crate::boxes::Request;
 use crate::command::listed_normal_mode_bindings;
@@ -10,6 +10,7 @@ use crate::{Key, Session, WindowRequests, boxes, pending_keys, visual_mode};
 
 const NO_RECENT_BOOKS: &str = "there are no recent books";
 const NO_TABLE_OF_CONTENTS: &str = "this book has no table of contents";
+const DAMAGED_TABLE_OF_CONTENTS: &str = "the table of contents is damaged";
 const LAST_BOOK_ROW: usize = 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,12 +130,20 @@ impl Session {
         let Some(open_book) = &self.open_book else {
             return;
         };
-        if open_book.contents.is_empty() {
-            self.command_box.show_message(NO_TABLE_OF_CONTENTS);
-            return;
+        match &open_book.table_of_contents {
+            TableOfContents::Entries(entries) => {
+                let selected = open_book.entry_holding_shown_page().unwrap_or(0);
+                self.boxes.open_contents_box(entries, selected);
+            }
+            TableOfContents::Damaged { reason } => {
+                eprintln!(
+                    "lege: {}: the table of contents is damaged: {reason}",
+                    open_book.saved_book.path.display()
+                );
+                self.command_box.show_error(DAMAGED_TABLE_OF_CONTENTS, None);
+            }
+            TableOfContents::Absent => self.command_box.show_message(NO_TABLE_OF_CONTENTS),
         }
-        let selected = open_book.entry_holding_shown_page().unwrap_or(0);
-        self.boxes.open_contents_box(&open_book.contents, selected);
     }
 
     pub(crate) fn open_recent_books(&mut self) {

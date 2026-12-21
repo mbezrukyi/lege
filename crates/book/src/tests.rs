@@ -8,7 +8,7 @@ use content::{
     PictureHref, Span, WebAddress, WhiteSpace,
 };
 
-use crate::{Book, open_error, scheme_of};
+use crate::{Book, TableOfContents, open_error, scheme_of};
 
 struct Paragraph {
     style: BlockStyle,
@@ -78,6 +78,7 @@ fn table_of_contents_keeps_every_level_with_chapter_for_each_entry() {
     let book = Book::open(&test_book::zipped("nested-contents")).unwrap();
     let entries: Vec<String> = book
         .table_of_contents()
+        .entries()
         .iter()
         .map(|entry| {
             format!(
@@ -107,8 +108,9 @@ fn contents_entry_keeps_anchor_it_points_at() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_LINKS)).unwrap();
     let entry_anchors: Vec<Option<AnchorName>> = book
         .table_of_contents()
-        .into_iter()
-        .map(|entry| entry.target.anchor)
+        .entries()
+        .iter()
+        .map(|entry| entry.target.anchor.clone())
         .collect();
     assert_eq!(
         entry_anchors,
@@ -123,9 +125,47 @@ fn contents_entry_keeps_anchor_it_points_at() {
 }
 
 #[test]
-fn book_with_no_table_of_contents_gives_no_entries() {
+fn book_that_names_no_file_for_table_of_contents_has_absent_one() {
     let book = Book::open(&test_book::zipped("no-contents")).unwrap();
-    assert_eq!(book.table_of_contents(), []);
+    assert_eq!(book.table_of_contents(), TableOfContents::Absent);
+}
+
+fn damage_reason_of(book_name: &str) -> String {
+    let book = Book::open(&test_book::zipped(book_name)).unwrap();
+    match book.table_of_contents() {
+        TableOfContents::Damaged { reason } => reason,
+        table_of_contents => panic!("{book_name} has {table_of_contents:?}"),
+    }
+}
+
+#[test]
+fn book_whose_table_of_contents_has_entry_never_closed_opens_with_damaged_one() {
+    let book = Book::open(&test_book::zipped("contents-entry-never-closed")).unwrap();
+    assert_eq!(book.chapter_count(), 2);
+    assert!(
+        damage_reason_of("contents-entry-never-closed")
+            .starts_with("/EPUB/toc.ncx: ill-formed document: expected `</navPoint>`")
+    );
+}
+
+#[test]
+fn book_whose_table_of_contents_file_is_empty_has_damaged_one() {
+    assert_eq!(
+        damage_reason_of("empty-contents-file"),
+        "/EPUB/nav.xhtml gives no entry"
+    );
+}
+
+#[test]
+fn contents_entry_name_with_unknown_entity_shows_it_as_written() {
+    let book = Book::open(&test_book::zipped("unknown-entity-in-contents")).unwrap();
+    let names: Vec<String> = book
+        .table_of_contents()
+        .entries()
+        .iter()
+        .map(|entry| entry.name.clone())
+        .collect();
+    assert_eq!(names, ["The Harbour &nosuch; Gate"]);
 }
 
 #[test]
@@ -242,6 +282,7 @@ fn table_of_contents_and_link_count_only_entries_that_name_file() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
     let entry_chapters: Vec<ChapterIndex> = book
         .table_of_contents()
+        .entries()
         .iter()
         .map(|entry| entry.target.chapter)
         .collect();
@@ -574,6 +615,7 @@ fn table_of_contents_finds_chapter_by_raw_or_encoded_name() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES)).unwrap();
     let entry_chapters: Vec<ChapterIndex> = book
         .table_of_contents()
+        .entries()
         .iter()
         .map(|entry| entry.target.chapter)
         .collect();

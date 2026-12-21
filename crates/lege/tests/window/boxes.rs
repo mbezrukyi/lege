@@ -3,6 +3,7 @@ use crate::test_window::TestWindow;
 
 const BOOK: &str = "nested-contents";
 const BOOK_WITH_NO_TABLE_OF_CONTENTS: &str = "no-contents";
+const BOOK_WITH_DAMAGED_TABLE_OF_CONTENTS: &str = "contents-entry-never-closed";
 
 fn first_line(window: &mut TestWindow) -> String {
     let lines = window.page_lines();
@@ -110,6 +111,19 @@ fn book_with_no_table_of_contents_shows_message_that_next_key_removes() {
 }
 
 #[test]
+fn book_with_damaged_table_of_contents_opens_and_shows_error_only_when_t_is_pressed() {
+    let mut window = TestWindow::open(BOOK_WITH_DAMAGED_TABLE_OF_CONTENTS);
+    assert_eq!(window.words(), "a page\n");
+    window.press("t");
+    assert_eq!(
+        window.words(),
+        "a page\ncommand box, error: the table of contents is damaged\n"
+    );
+    window.press("j");
+    assert_eq!(window.words(), "a page\n");
+}
+
+#[test]
 fn ctrl_g_shows_position_box_until_next_key_which_also_does_its_action() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]]]");
@@ -173,6 +187,17 @@ fn book_with_no_table_of_contents_has_piece_for_each_chapter() {
     assert_eq!(
         window.words(),
         "a page\nposition box: No Contents, 100%\nbook strip: 95% | 5% place\n"
+    );
+}
+
+#[test]
+fn book_with_damaged_table_of_contents_has_piece_for_each_chapter() {
+    let mut window = TestWindow::open(BOOK_WITH_DAMAGED_TABLE_OF_CONTENTS);
+    window.type_keys("]]");
+    window.press("ctrl-g");
+    assert_eq!(
+        window.words(),
+        "a page\nposition box: Entry Never Closed, 100%\nbook strip: 95% | 5% place\n"
     );
 }
 

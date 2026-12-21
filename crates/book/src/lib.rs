@@ -34,6 +34,8 @@ const PICTURE_TYPES_THAT_CAN_BE_SHOWN: [ImageType; 5] = [
 
 const CHARACTER_THAT_NO_TEXT_HOLDS: char = '\0';
 const PICTURE_MEDIA_TYPE_START: &str = "image/";
+const NAVIGATION_DOCUMENT_PROPERTY: &str = "nav";
+const NCX_MEDIA_TYPE: &str = "application/x-dtbncx+xml";
 const ARCHIVE_ROOT: &str = "/";
 const ENCRYPTION_FILE: &str = "/META-INF/encryption.xml";
 const TOP_LEVEL_DEPTH: usize = 1;
@@ -64,6 +66,14 @@ pub struct Book {
     epub: Epub,
     fingerprint: Fingerprint,
     reading_order_indexes: Vec<ReadingOrderIndex>,
+    table_of_contents_refusal: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TableOfContents {
+    Entries(Vec<ContentsEntry>),
+    Damaged { reason: String },
+    Absent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,8 +104,16 @@ pub struct ChapterError {
 impl Book {
     pub fn open(path: &Path) -> Result<Book, OpenError> {
         open_error::check_readable(path)?;
-        let epub = Epub::open(path)
-            .map_err(|error| OpenError::for_refused_file(path, error.to_string()))?;
+        let (epub, table_of_contents_refusal) = match Epub::open(path) {
+            Ok(epub) => (epub, None),
+            Err(refusal) => {
+                let epub = Epub::options()
+                    .skip_toc(true)
+                    .open(path)
+                    .map_err(|error| OpenError::for_refused_file(path, error.to_string()))?;
+                (epub, Some(refusal.to_string()))
+            }
+        };
         let fingerprint = Fingerprint::of(path)
             .map_err(|error| OpenError::new(open_error::Failure::FileCannotBeRead, error))?;
         let reading_order_indexes = (0..epub.spine().len())
@@ -106,6 +124,7 @@ impl Book {
             epub,
             fingerprint,
             reading_order_indexes,
+            table_of_contents_refusal,
         };
         if let Some(href) = book.chapter_locked_by_drm() {
             return Err(OpenError::new(
@@ -170,7 +189,40 @@ impl Book {
         }
     }
 
-    pub fn table_of_contents(&self) -> Vec<ContentsEntry> {
+    pub fn table_of_contents(&self) -> TableOfContents {
+        let file = self
+            .table_of_contents_file()
+            .map(|file| file.href().decode().into_owned());
+        if let Some(refusal) = &self.table_of_contents_refusal {
+            let reason = match file {
+                Some(file) => format!("{file}: {refusal}"),
+                None => refusal.clone(),
+            };
+            return TableOfContents::Damaged { reason };
+        }
+        let entries = self.contents_entries();
+        match file {
+            _ if !entries.is_empty() => TableOfContents::Entries(entries),
+            Some(file) => TableOfContents::Damaged {
+                reason: format!("{file} gives no entry"),
+            },
+            None => TableOfContents::Absent,
+        }
+    }
+
+    fn table_of_contents_file(&self) -> Option<EpubManifestEntry<'_>> {
+        let manifest = self.epub.manifest();
+        manifest
+            .by_property(NAVIGATION_DOCUMENT_PROPERTY)
+            .next()
+            .or_else(|| {
+                manifest
+                    .iter()
+                    .find(|file| file.media_type().eq_ignore_ascii_case(NCX_MEDIA_TYPE))
+            })
+    }
+
+    fn contents_entries(&self) -> Vec<ContentsEntry> {
         let Some(root) = self.epub.toc().contents() else {
             return Vec::new();
         };
@@ -277,6 +329,15 @@ impl Book {
 
     pub fn picture(&self, href: &PictureHref) -> Option<Vec<u8>> {
         self.epub.manifest().by_href(&href.0)?.read_bytes().ok()
+    }
+}
+
+impl TableOfContents {
+    pub fn entries(&self) -> &[ContentsEntry] {
+        match self {
+            TableOfContents::Entries(entries) => entries,
+            TableOfContents::Damaged { .. } | TableOfContents::Absent => &[],
+        }
     }
 }
 

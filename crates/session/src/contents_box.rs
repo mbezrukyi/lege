@@ -63,7 +63,8 @@ impl ContentsBox {
     pub(crate) fn view(&self, open_book: &OpenBook, rows_that_fit: usize) -> View {
         let selected = self.list_box.selected();
         let top_level_entries_up_to_selected = open_book
-            .contents
+            .table_of_contents
+            .entries()
             .iter()
             .take(selected + 1)
             .filter(|entry| entry.level == ContentsLevel::TOP)
@@ -73,7 +74,7 @@ impl ContentsBox {
             .list_box
             .shown_rows(row_counts(&self.targets, rows_that_fit))
             .filter_map(|index| {
-                let entry = open_book.contents.get(index)?;
+                let entry = open_book.table_of_contents.entries().get(index)?;
                 Some(Row {
                     name: entry.name.clone(),
                     level: entry.level,
@@ -108,7 +109,8 @@ impl OpenBook {
     pub(crate) fn entry_holding_shown_page(&self) -> Option<usize> {
         let page_end = self.shown_page_end();
         let mut targets_latest_chapter_first: Vec<(usize, &ContentsTarget)> = self
-            .contents
+            .table_of_contents
+            .entries()
             .iter()
             .map(|entry| &entry.target)
             .enumerate()
