@@ -263,22 +263,40 @@ fn first_text_of(book: &Book, chapter: ChapterIndex) -> String {
     spans_in(first.inlines).map(|span| span.text).collect()
 }
 
-#[test]
-fn first_reading_order_entry_that_names_no_file_is_no_chapter() {
-    let book = Book::open(&test_book::zipped(BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
-    assert_eq!(first_text_of(&book, ChapterIndex(0)), "The Harbour");
+fn reason_why_chapter_cannot_be_read(book: &Book, chapter: ChapterIndex) -> String {
+    match book.chapter(chapter) {
+        Ok(_) => panic!("chapter {} can be read", chapter.0),
+        Err(error) => error.to_string(),
+    }
 }
 
 #[test]
-fn middle_reading_order_entry_that_names_no_file_is_no_chapter() {
+fn first_reading_order_entry_that_names_no_file_is_chapter_that_cannot_be_read() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
-    assert_eq!(book.chapter_count(), 2);
-    assert_eq!(first_text_of(&book, ChapterIndex(1)), "The Crossing");
-    assert!(book.chapter(ChapterIndex(2)).is_err());
+    assert_eq!(
+        reason_why_chapter_cannot_be_read(&book, ChapterIndex(0)),
+        "the reading order names cover, which is no file of the book"
+    );
+    assert_eq!(first_text_of(&book, ChapterIndex(1)), "The Harbour");
 }
 
 #[test]
-fn table_of_contents_and_link_count_only_entries_that_name_file() {
+fn middle_reading_order_entry_that_names_no_file_is_chapter_that_cannot_be_read() {
+    let book = Book::open(&test_book::zipped(BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
+    assert_eq!(book.chapter_count(), 4);
+    assert_eq!(
+        reason_why_chapter_cannot_be_read(&book, ChapterIndex(2)),
+        "the reading order names watermark, which is no file of the book"
+    );
+    assert_eq!(first_text_of(&book, ChapterIndex(3)), "The Crossing");
+    assert_eq!(
+        reason_why_chapter_cannot_be_read(&book, ChapterIndex(4)),
+        "the book has no chapter 4"
+    );
+}
+
+#[test]
+fn table_of_contents_and_link_count_entries_that_name_no_file() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
     let entry_chapters: Vec<ChapterIndex> = book
         .table_of_contents()
@@ -286,9 +304,9 @@ fn table_of_contents_and_link_count_only_entries_that_name_file() {
         .iter()
         .map(|entry| entry.target.chapter)
         .collect();
-    assert_eq!(entry_chapters, [ChapterIndex(0), ChapterIndex(1)]);
+    assert_eq!(entry_chapters, [ChapterIndex(1), ChapterIndex(3)]);
     let link_targets: Vec<LinkTarget> =
-        paragraphs_in(book.chapter(ChapterIndex(0)).unwrap().blocks)
+        paragraphs_in(book.chapter(ChapterIndex(1)).unwrap().blocks)
             .into_iter()
             .flat_map(|paragraph| spans_in(paragraph.inlines))
             .filter_map(|span| span.link)
@@ -296,9 +314,28 @@ fn table_of_contents_and_link_count_only_entries_that_name_file() {
     assert_eq!(
         link_targets,
         [LinkTarget::InBook {
-            chapter: ChapterIndex(1),
+            chapter: ChapterIndex(3),
             anchor: None
         }]
+    );
+}
+
+#[test]
+fn chapter_with_mistake_in_xml_cannot_be_read_and_reason_names_file_and_line() {
+    let book = Book::open(&test_book::zipped("mistake-in-xml")).unwrap();
+    assert_eq!(first_text_of(&book, ChapterIndex(0)), "The Harbour");
+    assert_eq!(
+        reason_why_chapter_cannot_be_read(&book, ChapterIndex(1)),
+        "/EPUB/text/crossing.xhtml, line 10: ill-formed document: \
+         expected `</div>`, but `</body>` was found"
+    );
+}
+
+#[test]
+fn epub_where_every_chapter_has_mistake_in_xml_is_damaged() {
+    assert_eq!(
+        failure_of(&test_book::zipped("every-chapter-has-mistake-in-xml")),
+        open_error::Failure::Damaged
     );
 }
 

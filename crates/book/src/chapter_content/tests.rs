@@ -6,6 +6,7 @@ use content::{
 use css::Stylesheet;
 
 use super::{BookFiles, read_chapter};
+use crate::tree::Tree;
 
 struct TestFiles;
 
@@ -71,7 +72,11 @@ fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
          <link rel=\"alternate stylesheet\" href=\"print.css\"/></head>\
          <body>{body}</body></html>"
     );
-    read_chapter(&markup, Some(LanguageTag("en".to_string())), &TestFiles)
+    read_chapter(
+        &Tree::parse(&markup).unwrap(),
+        Some(LanguageTag("en".to_string())),
+        &TestFiles,
+    )
 }
 
 fn content_of(body: &str) -> String {
@@ -281,7 +286,7 @@ fn html_and_body_space_does_not_count_but_their_indent_does() {
     let markup = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
          <style>html, body { margin: 3em; padding: 2em; text-indent: 1em }</style></head>\
          <body><p>Indented.</p></body></html>";
-    let chapter = read_chapter(markup, None, &TestFiles);
+    let chapter = read_chapter(&Tree::parse(markup).unwrap(), None, &TestFiles);
     let mut outline = String::new();
     write_outline(&chapter.blocks, 0, &mut outline);
     assert_eq!(
@@ -538,6 +543,17 @@ fn link_is_span_with_its_target() {
             ("the lost chart".to_string(), LinkTarget::Missing),
         ]
     );
+}
+
+#[test]
+fn names_in_capitals_mean_nothing_and_words_inside_them_show() {
+    let body = "<P>One</P><H2>Two</H2><p><A href=\"crossing.xhtml\">three</A> \
+         <IMG src=\"lighthouse.png\" alt=\"lamp\"/><img SRC=\"lighthouse.png\" alt=\"lamp\"/>four</p>";
+    assert_eq!(
+        outline_of(body),
+        "lines: OneTwo\nlines (margin 1em 0 1em 0): three [picture Some(\"lamp\")]four\n"
+    );
+    assert_eq!(links_of(body), []);
 }
 
 #[test]

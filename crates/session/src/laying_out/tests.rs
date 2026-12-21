@@ -55,6 +55,26 @@ fn chapter_that_cannot_be_read_is_one_page_that_says_so() {
     assert_ne!(session.first_line(), "this chapter cannot be read");
 }
 
+#[test]
+fn book_whose_first_reading_order_entry_names_no_file_opens_on_page_that_says_so() {
+    let mut session = TestSession::open_book("entries-that-name-no-file");
+    assert_eq!(session.lines(), ["this chapter cannot be read"]);
+    session.press("j");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("j");
+    assert_eq!(session.lines(), ["this chapter cannot be read"]);
+    session.press("j");
+    assert_eq!(session.first_line(), "The Crossing");
+}
+
+#[test]
+fn chapter_with_mistake_in_xml_is_one_page_that_says_so() {
+    let mut session = TestSession::open_book("mistake-in-xml");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("j");
+    assert_eq!(session.lines(), ["this chapter cannot be read"]);
+}
+
 fn every_page_text(session: &mut TestSession) -> String {
     let mut text = session.lines().join(" ");
     loop {

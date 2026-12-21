@@ -162,8 +162,12 @@ impl Shared {
         let content = self.chapters().content_of(chapter)?;
         content
             .get_or_init(|| {
-                catch_unwind(AssertUnwindSafe(|| {
-                    self.book.chapter(chapter).ok().map(Arc::new)
+                catch_unwind(AssertUnwindSafe(|| match self.book.chapter(chapter) {
+                    Ok(content) => Some(Arc::new(content)),
+                    Err(error) => {
+                        eprintln!("lege: chapter {} cannot be read: {error}", chapter.0);
+                        None
+                    }
                 }))
                 .ok()
                 .flatten()

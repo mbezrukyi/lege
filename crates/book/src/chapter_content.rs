@@ -122,15 +122,14 @@ struct ContentBuilder<'a> {
 }
 
 pub(crate) fn read_chapter(
-    markup: &str,
+    tree: &Tree,
     book_language: Option<LanguageTag>,
     files: &dyn BookFiles,
 ) -> Chapter {
-    let tree = Tree::parse(markup);
     let mut styles = Styles::default();
-    add_stylesheets(&tree, tree.root(), &mut styles, files);
+    add_stylesheets(tree, tree.root(), &mut styles, files);
     let mut builder = ContentBuilder {
-        tree: &tree,
+        tree,
         files,
         styles,
         element_styles: HashMap::new(),
@@ -146,7 +145,7 @@ pub(crate) fn read_chapter(
     let chapter_block = builder.closed_open_block();
     builder.add_waiting_anchors_at(builder.characters);
     Chapter {
-        language: chapter_language(&tree).or(book_language),
+        language: chapter_language(tree).or(book_language),
         blocks: chapter_block.into_blocks(),
         anchors: builder.anchors,
     }

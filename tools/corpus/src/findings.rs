@@ -15,8 +15,23 @@ pub const EXPECTED: &[Expectation] = &[
     },
     Expectation {
         book: "other-makers/pirate-cinema.epub",
+        part: Part::UnreadableChapter(ChapterIndex(1)),
+        reason: "a div is never closed",
+    },
+    Expectation {
+        book: "other-makers/pirate-cinema.epub",
+        part: Part::UnreadableChapter(ChapterIndex(48)),
+        reason: "a div is never closed",
+    },
+    Expectation {
+        book: "other-makers/pirate-cinema.epub",
         part: Part::TableOfContentsWithNoEntry,
         reason: "the first navPoint is never closed",
+    },
+    Expectation {
+        book: "other-tools/everything-curl.epub",
+        part: Part::UnreadableChapter(ChapterIndex(305)),
+        reason: "a bare <data> among the words is never closed",
     },
     Expectation {
         book: "pandoc/critical-meme-reader-3.epub",
