@@ -2,15 +2,15 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use content::{
-    CharacterCount, Inline, Length, LineHeight, OBJECT_REPLACEMENT_CHARACTER, PICTURE_LENGTH,
-    Picture, PictureDisplay, Shown, Size, Span, VerticalAlign, WhiteSpace,
+    CharacterCount, Inline, Length, LineHeight, Marker, OBJECT_REPLACEMENT_CHARACTER,
+    PICTURE_LENGTH, Picture, PictureDisplay, Shown, Size, Span, VerticalAlign, WhiteSpace,
 };
 use unicode_linebreak::{BreakClass, break_property};
 
 use crate::direction::{Direction, block_direction};
 use crate::hyphenation::{BreakOpportunity, HyphenAtBreak, Hyphenator};
 use crate::line_box::{PlacedPicture, Strut, VerticalPlace, room_for_picture};
-use crate::pages::Drawing;
+use crate::pages::{Drawing, marker_extent};
 use crate::picture_size::{self, Extent, Lengths};
 use crate::{Measurer, Pixels, TextSizes, TextStyle, Tone, Typeface};
 
@@ -45,7 +45,7 @@ pub(crate) struct DrawnPicture {
     pub(crate) drawing: Drawing,
     pub(crate) width: Pixels,
     pub(crate) height: Pixels,
-    pub(crate) character_in_chapter: CharacterCount,
+    pub(crate) character_in_chapter: Option<CharacterCount>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -189,6 +189,9 @@ impl LineBreaker<'_> {
             words.has_piece_of_this_inline = false;
             match inline {
                 Inline::LineBreak => {}
+                Inline::Marker(marker) => {
+                    self.add_marker(&mut words, marker, block_style, CharacterCount(characters));
+                }
                 Inline::Text(span) => {
                     let style = self.style_of(span, block_style);
                     self.add_text(&mut words, &span.text, style, &mut characters, white_space);
@@ -277,7 +280,51 @@ impl LineBreaker<'_> {
         }
     }
 
-    fn style_of(&self, span: &Span, block_style: TextStyle) -> TextStyle {
+    fn add_marker(
+        &self,
+        words: &mut WordsInWork,
+        marker: &Marker,
+        block_style: TextStyle,
+        start: CharacterCount,
+    ) {
+        match marker {
+            Marker::Text(span) => {
+                let style = self.style_of(span, block_style);
+                let sign = span.text.trim_end().to_string();
+                words.add_letters(
+                    MeasuredPiece::measured(sign, style, None, self.measurer),
+                    start,
+                );
+            }
+            Marker::Picture(file) => {
+                let extent = marker_extent(file);
+                let drawn = DrawnPicture {
+                    drawing: Drawing::File(file.href.clone()),
+                    width: extent.width,
+                    height: extent.height,
+                    character_in_chapter: None,
+                };
+                words.add_picture(
+                    MeasuredPiece {
+                        text: String::new(),
+                        style: block_style,
+                        width: extent.width,
+                        characters_in_chapter: None,
+                        picture: Some(InlinePicture {
+                            height: extent.height,
+                            place: VerticalPlace::Raised(Pixels::ZERO),
+                            drawn: Some(drawn),
+                            description: None,
+                        }),
+                    },
+                    start,
+                );
+            }
+        }
+        words.add_space();
+    }
+
+    pub(crate) fn style_of(&self, span: &Span, block_style: TextStyle) -> TextStyle {
         TextStyle {
             is_italic: span.is_italic,
             is_bold: span.is_bold,
@@ -413,7 +460,7 @@ impl LineBreaker<'_> {
             drawing,
             width: extent.width,
             height: extent.height,
-            character_in_chapter: start,
+            character_in_chapter: Some(start),
         };
         let piece = match picture.shown() {
             Shown::File(file) => {
@@ -506,10 +553,11 @@ impl LineBreaker<'_> {
         block_style: TextStyle,
         drawn: Option<DrawnPicture>,
     ) -> MeasuredPiece {
-        let (text, characters_in_chapter) = match &drawn {
-            Some(drawn) => (
+        let character_in_chapter = drawn.as_ref().and_then(|drawn| drawn.character_in_chapter);
+        let (text, characters_in_chapter) = match character_in_chapter {
+            Some(character) => (
                 OBJECT_REPLACEMENT_CHARACTER.to_string(),
-                Some(drawn.character_in_chapter..drawn.character_in_chapter + PICTURE_LENGTH),
+                Some(character..character + PICTURE_LENGTH),
             ),
             None => (String::new(), None),
         };

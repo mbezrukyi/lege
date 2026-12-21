@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use content::{
     Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Inline, Inside, LanguageTag,
-    Length, LineHeight, LinkTarget, ListItem, Marker, PictureDisplay, PictureHref, Shown, Sides,
-    Size, Span, Table, WhiteSpace, length_of,
+    Length, LineHeight, LinkTarget, ListItem, Marker, PictureDisplay, PictureFile, PictureHref,
+    Shown, Sides, Size, Span, Table, WhiteSpace, length_of,
 };
 
 use crate::direction::{Direction, block_direction, word_direction};
@@ -20,8 +20,6 @@ use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle
 
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);
-const GAP_AFTER_MARKER: TextSizes = TextSizes(0.4);
-const BULLET: &str = "\u{2022}";
 const GAP_BETWEEN_COLUMNS: TextSizes = TextSizes(1.0);
 const NON_BREAKING_SPACE: char = '\u{a0}';
 const SPACE: char = ' ';
@@ -69,7 +67,7 @@ pub struct Picture {
     pub width: Pixels,
     pub height: Pixels,
     pub drawing: Drawing,
-    pub character_in_chapter: CharacterCount,
+    pub character_in_chapter: Option<CharacterCount>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,6 +278,11 @@ impl Picture {
         self.top += distance;
     }
 
+    pub fn is_among(&self, characters: &Range<CharacterCount>) -> bool {
+        self.character_in_chapter
+            .is_some_and(|character| characters.contains(&character))
+    }
+
     pub fn href(&self) -> Option<&PictureHref> {
         match &self.drawing {
             Drawing::File(href) => Some(href),
@@ -442,7 +445,7 @@ fn is_missing_picture_alone(inlines: &[Inline]) -> bool {
             .text
             .chars()
             .all(|character| character == SPACE || character == NON_BREAKING_SPACE),
-        Inline::Picture(_) | Inline::LineBreak => true,
+        Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) => true,
     });
     match (shown.next(), shown.next()) {
         (Some(Inline::Picture(picture)), None) => matches!(
@@ -450,6 +453,13 @@ fn is_missing_picture_alone(inlines: &[Inline]) -> bool {
             (Shown::Words(_), PictureDisplay::Inline) | (Shown::Rectangle, _)
         ),
         _ => false,
+    }
+}
+
+pub(crate) fn marker_extent(file: &PictureFile) -> Extent {
+    Extent {
+        width: Pixels(file.size.width as f32),
+        height: Pixels(file.size.height as f32),
     }
 }
 
@@ -493,7 +503,7 @@ fn lines_of_description(description: PositionedDescription, top: Pixels) -> Vec<
 fn texts_of(inlines: &[Inline]) -> impl Iterator<Item = &str> {
     inlines.iter().filter_map(|inline| match inline {
         Inline::Text(span) => Some(span.text.as_str()),
-        Inline::Picture(_) | Inline::LineBreak => None,
+        Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) => None,
     })
 }
 
@@ -808,32 +818,62 @@ impl<'a> Flow<'a> {
         for block in &item.blocks {
             self.add_block(block, frame);
         }
-        let marker = match item.marker {
-            Marker::Bullet => BULLET.to_string(),
-            Marker::Number(number) => format!("{number}."),
+        let Some(marker) = &item.outside_marker else {
+            return;
         };
-        let font_size = self.geometry.pixels_of(style.font_size);
-        let marker_style = TextStyle::reading(font_size);
-        let width = self.line_breaker.measurer.width_of(&marker, marker_style);
-        let gap_after_marker = font_size * GAP_AFTER_MARKER;
-        let item_first_line =
-            self.items[item_count_before..]
-                .iter_mut()
-                .find_map(|item| match item {
-                    Item::Line(line) => Some(line),
-                    Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Rule { .. } => None,
-                });
-        if let Some(line) = item_first_line {
-            line.words.insert(
-                0,
-                Word {
-                    left: frame.left - gap_after_marker - width,
-                    width,
-                    text: marker,
+        let lines_style = self.lines_style_of(style, frame);
+        let has_line = self.items[item_count_before..]
+            .iter()
+            .any(|item| matches!(item, Item::Line(_)));
+        if !has_line {
+            let strut = self.strut_of(lines_style.text_style, lines_style.line_height);
+            self.push_line(
+                PositionedLine::default(),
+                strut,
+                lines_style.line_height,
+                self.characters,
+                true,
+            );
+        }
+        let measurer = self.line_breaker.measurer;
+        let space_width = measurer.width_of(" ", lines_style.text_style);
+        let marker_word = match marker {
+            Marker::Text(span) => {
+                let marker_style = self.line_breaker.style_of(span, lines_style.text_style);
+                let sign = span.text.trim_end();
+                Some(Word {
+                    left: frame.left - measurer.width_of(&span.text, marker_style),
+                    width: measurer.width_of(sign, marker_style),
+                    text: sign.to_string(),
                     style: marker_style,
                     characters_in_chapter: None,
-                },
-            );
+                })
+            }
+            Marker::Picture(_) => None,
+        };
+        let Some(line) = self.items[item_count_before..]
+            .iter_mut()
+            .find_map(|item| match item {
+                Item::Line(line) => Some(line),
+                Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Rule { .. } => None,
+            })
+        else {
+            return;
+        };
+        match (marker, marker_word) {
+            (_, Some(word)) => line.words.insert(0, word),
+            (Marker::Picture(file), None) => {
+                let extent = marker_extent(file);
+                line.pictures.push(Picture {
+                    left: frame.left - space_width - extent.width,
+                    top: line.baseline - extent.height,
+                    width: extent.width,
+                    height: extent.height,
+                    drawing: Drawing::File(file.href.clone()),
+                    character_in_chapter: None,
+                });
+            }
+            (Marker::Text(_), None) => {}
         }
     }
 
@@ -1020,7 +1060,7 @@ impl<'a> Flow<'a> {
                 width: drawn.width,
                 height: drawn.height,
                 drawing,
-                character_in_chapter: start,
+                character_in_chapter: Some(start),
             }],
         }));
     }

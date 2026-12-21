@@ -30,7 +30,7 @@ pub fn highlights_of(
         let pictures = line
             .pictures
             .iter()
-            .filter(|picture| characters.contains(&picture.character_in_chapter));
+            .filter(|picture| picture.is_among(characters));
         match height {
             Height::Letters => {
                 highlights.extend(letters_highlight_in(line, characters, measurer));

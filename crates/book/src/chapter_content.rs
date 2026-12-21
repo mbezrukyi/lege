@@ -6,7 +6,9 @@ use content::{
 };
 use std::collections::HashMap;
 
-use css::cascade::{self, Display, Style, Styles, TextAlign};
+use css::cascade::{
+    self, DefaultStyle, Display, ListStylePosition, Referrer, Style, Styles, TextAlign,
+};
 use css::{Element, Stylesheet, stylesheet};
 
 use crate::tree::{NodeId, NodeKind, Tree};
@@ -26,6 +28,16 @@ const ANCHOR_NAME_ATTRIBUTE: &str = "id";
 const OLD_ANCHOR_NAME_ATTRIBUTE: &str = "name";
 const LINE_BREAK_ELEMENT: &str = "br";
 const DESCRIPTION_ATTRIBUTE: &str = "alt";
+const LIST_OWNERS: &[&str] = &["ol", "ul", "menu"];
+const NUMBERED_LIST: &str = "ol";
+const LIST_ITEM: &str = "li";
+const START_ATTRIBUTE: &str = "start";
+const REVERSED_ATTRIBUTE: &str = "reversed";
+const VALUE_ATTRIBUTE: &str = "value";
+const COUNTING_UP: i64 = 1;
+const COUNTING_DOWN: i64 = -1;
+const FIRST_NUMBER: i64 = 1;
+const DECIMAL_RADIX: u32 = 10;
 const PERCENT: f32 = 100.0;
 
 const STYLESHEET_RELATION: &str = "stylesheet";
@@ -34,7 +46,7 @@ const ALTERNATE_RELATION: &str = "alternate";
 pub(crate) trait BookFiles {
     fn chapter_href(&self) -> &str;
     fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet>;
-    fn picture(&self, href: &str) -> Option<PictureFile>;
+    fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile>;
     fn link_target(&self, href: &str) -> LinkTarget;
 }
 
@@ -90,15 +102,9 @@ impl<'a> TreeElement<'a> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ListKind {
-    Bulleted,
-    Numbered,
-}
-
-struct OpenList {
-    kind: ListKind,
-    item_count: usize,
+struct ListNumbering {
+    next: i64,
+    step: i64,
 }
 
 struct OpenBlock {
@@ -116,7 +122,7 @@ struct ContentBuilder<'a> {
     element_styles: HashMap<NodeId, Style>,
     chapter: OpenBlock,
     open_blocks: Vec<OpenBlock>,
-    open_list: Option<OpenList>,
+    list_numberings: HashMap<NodeId, ListNumbering>,
     open_link: Option<LinkIndex>,
     links: Vec<LinkTarget>,
     characters: CharacterCount,
@@ -128,8 +134,9 @@ pub(crate) fn read_chapter(
     tree: &Tree,
     book_language: Option<LanguageTag>,
     files: &dyn BookFiles,
+    default_style: DefaultStyle,
 ) -> Chapter {
-    let mut styles = Styles::default();
+    let mut styles = Styles::with(default_style);
     add_stylesheets(tree, tree.root(), &mut styles, files);
     let mut builder = ContentBuilder {
         tree,
@@ -138,7 +145,7 @@ pub(crate) fn read_chapter(
         element_styles: HashMap::new(),
         chapter: OpenBlock::with(BlockStyle::default(), BlockStyle::default()),
         open_blocks: Vec::new(),
-        open_list: None,
+        list_numberings: HashMap::new(),
         open_link: None,
         links: Vec::new(),
         characters: CharacterCount(0),
@@ -258,20 +265,7 @@ impl ContentBuilder<'_> {
                     ("image", _) => self.visit_picture(id, "href", &style, name),
                     (LINE_BREAK_ELEMENT, _) => self.visit_line_break(),
                     ("table", Display::Block) => self.visit_table(id, &style, name),
-                    ("ul", Display::Block) => {
-                        self.visit_list(id, ListKind::Bulleted, &style, name);
-                    }
-                    ("ol", Display::Block) => {
-                        self.visit_list(id, ListKind::Numbered, &style, name);
-                    }
-                    ("li", Display::Block) if self.open_list.is_some() => {
-                        self.visit_list_item(id, &style, name);
-                    }
-                    ("blockquote", Display::Block) => {
-                        let list_outside = self.open_list.take();
-                        self.visit_block(id, &style, name);
-                        self.open_list = list_outside;
-                    }
+                    (_, Display::ListItem) => self.visit_list_item(id, &style, name),
                     (_, Display::Block) => self.visit_block(id, &style, name),
                     (_, Display::Inline | Display::InlineBlock | Display::Contents) => {
                         self.visit_children(id);
@@ -286,7 +280,7 @@ impl ContentBuilder<'_> {
 
     fn style_of(&mut self, id: NodeId) -> Style {
         if let Some(style) = self.element_styles.get(&id) {
-            return *style;
+            return style.clone();
         }
         let element = TreeElement {
             tree: self.tree,
@@ -297,7 +291,7 @@ impl ContentBuilder<'_> {
             .map(|parent| self.style_of(parent.id))
             .unwrap_or_default();
         let style = self.styles.style_of(&element, &parent_style);
-        self.element_styles.insert(id, style);
+        self.element_styles.insert(id, style.clone());
         style
     }
 
@@ -445,41 +439,145 @@ impl ContentBuilder<'_> {
         self.open_block().inlines.push(Inline::LineBreak);
     }
 
-    fn visit_list(&mut self, id: NodeId, kind: ListKind, style: &Style, name: &str) {
-        let list_outside = self.open_list.replace(OpenList {
-            kind,
-            item_count: 0,
-        });
-        self.visit_block(id, style, name);
-        self.open_list = list_outside;
-    }
-
     fn visit_list_item(&mut self, id: NodeId, style: &Style, name: &str) {
-        let Some(list) = self.open_list.as_mut() else {
-            return;
+        let number = self.ordinal_value_of(id, name);
+        let marker = self.marker_of(style, number);
+        let (outside_marker, inside_marker) = match style.list_style_position {
+            ListStylePosition::Outside => (marker, None),
+            ListStylePosition::Inside => (None, marker),
         };
-        list.item_count += 1;
-        let marker = match list.kind {
-            ListKind::Bulleted => Marker::Bullet,
-            ListKind::Numbered => Marker::Number(list.item_count),
-        };
-        let visited = self.visited_block(id, style, name);
+        self.close_lines();
+        let mut open = OpenBlock::with(block_style_of(style, name), lines_style_of(style));
+        open.inlines.extend(inside_marker.map(Inline::Marker));
+        self.open_blocks.push(open);
+        self.visit_children(id);
+        let visited = self.closed_open_block();
         let block = Block {
             style: visited.style,
             inside: Inside::ListItem(ListItem {
-                marker,
+                outside_marker,
                 blocks: visited.into_blocks(),
             }),
         };
         self.add_block(block);
     }
 
+    fn ordinal_value_of(&mut self, item: NodeId, name: &str) -> i64 {
+        let owner = self.list_owner_of(item);
+        if !self.list_numberings.contains_key(&owner) {
+            let numbering = self.numbering_of(owner);
+            self.list_numberings.insert(owner, numbering);
+        }
+        let value = match name {
+            LIST_ITEM => self
+                .tree
+                .attribute(item, VALUE_ATTRIBUTE)
+                .and_then(integer_in),
+            _ => None,
+        };
+        let Some(numbering) = self.list_numberings.get_mut(&owner) else {
+            return FIRST_NUMBER;
+        };
+        let number = value.unwrap_or(numbering.next);
+        numbering.next = number.saturating_add(numbering.step);
+        number
+    }
+
+    fn list_owner_of(&self, item: NodeId) -> NodeId {
+        let tree = self.tree;
+        let parent = tree.node(item).parent;
+        let mut ancestor = parent;
+        while let Some(id) = ancestor {
+            if tree
+                .name(id)
+                .is_some_and(|name| LIST_OWNERS.contains(&name))
+            {
+                return id;
+            }
+            ancestor = tree.node(id).parent;
+        }
+        parent.unwrap_or(item)
+    }
+
+    fn numbering_of(&mut self, owner: NodeId) -> ListNumbering {
+        let tree = self.tree;
+        if tree.name(owner) != Some(NUMBERED_LIST) {
+            return ListNumbering {
+                next: FIRST_NUMBER,
+                step: COUNTING_UP,
+            };
+        }
+        let start = tree.attribute(owner, START_ATTRIBUTE).and_then(integer_in);
+        let is_reversed = tree.attribute(owner, REVERSED_ATTRIBUTE).is_some();
+        let next = match (start, is_reversed) {
+            (Some(start), _) => start,
+            (None, true) => self.owned_item_count(owner),
+            (None, false) => FIRST_NUMBER,
+        };
+        ListNumbering {
+            next,
+            step: if is_reversed {
+                COUNTING_DOWN
+            } else {
+                COUNTING_UP
+            },
+        }
+    }
+
+    fn owned_item_count(&mut self, owner: NodeId) -> i64 {
+        let tree = self.tree;
+        let mut count = 0;
+        let mut waiting = tree.node(owner).children.clone();
+        while let Some(id) = waiting.pop() {
+            let Some(name) = tree.name(id) else {
+                continue;
+            };
+            if ELEMENTS_WITH_NO_CONTENT.contains(&name) {
+                continue;
+            }
+            let style = self.style_of(id);
+            if !style.is_displayed {
+                continue;
+            }
+            if style.display == Display::ListItem {
+                count += 1;
+            }
+            if !LIST_OWNERS.contains(&name) {
+                waiting.extend(tree.node(id).children.iter().copied());
+            }
+        }
+        count
+    }
+
+    fn marker_of(&self, style: &Style, number: i64) -> Option<Marker> {
+        if !style.is_visible {
+            return None;
+        }
+        let picture = style.list_style_image.as_ref().and_then(|url| {
+            let referrer_href = match &url.referrer {
+                Referrer::Document => self.files.chapter_href(),
+                Referrer::Stylesheet(href) => href,
+            };
+            self.files.picture(referrer_href, &url.href)
+        });
+        if let Some(file) = picture {
+            return Some(Marker::Picture(file));
+        }
+        let counter_style = style.list_style_type?;
+        Some(Marker::Text(Span {
+            text: counter_style.marker_text(number),
+            is_italic: style.is_italic,
+            is_bold: style.is_bold(),
+            is_monospace: style.is_monospace,
+            size: size_from(style.font_size),
+            link: None,
+        }))
+    }
+
     fn visit_table(&mut self, id: NodeId, style: &Style, name: &str) {
         self.close_lines();
-        let list_outside = self.open_list.take();
         let mut rows = Vec::new();
         self.collect_rows(id, &mut rows);
-        self.open_list = list_outside;
         if !rows.is_empty() {
             self.add_block(Block {
                 style: block_style_of(style, name),
@@ -554,7 +652,7 @@ impl ContentBuilder<'_> {
         let file = self
             .tree
             .attribute(id, attribute_with_href)
-            .and_then(|href| self.files.picture(href));
+            .and_then(|href| self.files.picture(self.files.chapter_href(), href));
         let description = match self.tree.attribute(id, DESCRIPTION_ATTRIBUTE) {
             None => Description::Absent,
             Some(description) => {
@@ -574,12 +672,13 @@ impl ContentBuilder<'_> {
             style: picture_style_of(style),
             link: self.open_link,
         };
-        if style.display == Display::Block {
+        let is_block = picture.style.display == PictureDisplay::Block;
+        if is_block {
             self.close_lines();
         }
         self.add_waiting_anchors_at(self.characters);
         self.characters += picture.length();
-        if style.display == Display::Block {
+        if is_block {
             self.open_block().blocks.push(Block {
                 style: BlockStyle {
                     width: Length::Auto,
@@ -629,7 +728,7 @@ impl ContentBuilder<'_> {
 
     fn collapsed(&mut self, text: &str) -> String {
         let mut follows_space = match self.open_block().inlines.last() {
-            None | Some(Inline::LineBreak) => true,
+            None | Some(Inline::LineBreak | Inline::Marker(_)) => true,
             Some(Inline::Text(span)) => span.text.ends_with([SPACE, LINE_BREAK]),
             Some(Inline::Picture(_)) => false,
         };
@@ -766,7 +865,7 @@ fn picture_style_of(style: &Style) -> PictureStyle {
         font_size: size_from(style.font_size),
         line_height: line_height_from(style.line_height),
         display: match style.display {
-            Display::Block => PictureDisplay::Block,
+            Display::Block | Display::ListItem => PictureDisplay::Block,
             Display::InlineBlock => PictureDisplay::InlineBlock,
             Display::Inline | Display::Contents => PictureDisplay::Inline,
         },
@@ -815,6 +914,28 @@ fn alignment_from(text_align: TextAlign) -> Alignment {
     }
 }
 
+fn integer_in(text: &str) -> Option<i64> {
+    let text = text.trim_start_matches(|character: char| character.is_ascii_whitespace());
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(rest) => (-1, rest),
+        None => (1, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let digit_count = digits
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(digits.len());
+    if digit_count == 0 {
+        return None;
+    }
+    digits[..digit_count]
+        .chars()
+        .try_fold(0_i64, |number, digit| {
+            number
+                .checked_mul(i64::from(DECIMAL_RADIX))?
+                .checked_add(i64::from(digit.to_digit(DECIMAL_RADIX)?))
+        })
+        .map(|number| number * sign)
+}
+
 fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
     for block in blocks {
         match block.inside {
@@ -837,7 +958,7 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
                                 last.text.push(SPACE);
                             }
                         }
-                        Inline::Picture(_) => {}
+                        Inline::Picture(_) | Inline::Marker(_) => {}
                     }
                 }
                 spans.retain(|span| !span.text.is_empty());

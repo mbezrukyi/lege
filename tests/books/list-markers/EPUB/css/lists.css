@@ -1,0 +1,8 @@
+.roman { list-style-type: lower-roman }
+.bare { list-style: none }
+.heavy { font-weight: bold }
+.indented { text-indent: 2em }
+.inside { list-style-position: inside }
+.shown-as-block { display: block }
+.list-item { display: list-item }
+.leaf { list-style-image: url("../pictures/leaf.png") }

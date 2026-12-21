@@ -153,7 +153,7 @@ fn list(markers: impl Fn(usize) -> Marker, items: Vec<Vec<Block>>) -> Block {
             .map(|(index, blocks)| Block {
                 style: BlockStyle::default(),
                 inside: Inside::ListItem(ListItem {
-                    marker: markers(index + 1),
+                    outside_marker: Some(markers(index + 1)),
                     blocks,
                 }),
             })
@@ -162,11 +162,11 @@ fn list(markers: impl Fn(usize) -> Marker, items: Vec<Vec<Block>>) -> Block {
 }
 
 fn bulleted(items: Vec<Vec<Block>>) -> Block {
-    list(|_| Marker::Bullet, items)
+    list(|_| Marker::Text(span("\u{2022} ")), items)
 }
 
 fn numbered(items: Vec<Vec<Block>>) -> Block {
-    list(Marker::Number, items)
+    list(|number| Marker::Text(span(&format!("{number}. "))), items)
 }
 
 fn horizontal_rule() -> Block {

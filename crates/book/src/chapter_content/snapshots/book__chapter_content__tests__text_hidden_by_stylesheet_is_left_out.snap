@@ -8,7 +8,7 @@ block
   lines (margin 1.245em 0 1.245em 0, size 1.5em): Kept heading
 lines (margin 1em 0 1em 0): Seenseen again.
 block (margin 1em 0 1em 0, padding 0 0 0 40px)
-  item Bullet
+  item «• »
     lines: Rope
 table
   row [Start: Gull]

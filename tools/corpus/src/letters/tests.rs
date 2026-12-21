@@ -60,7 +60,14 @@ fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
             Block {
                 inside: Inside::Blocks(vec![Block {
                     inside: Inside::ListItem(ListItem {
-                        marker: Marker::Number(1),
+                        outside_marker: Some(Marker::Text(Span {
+                            text: "1. ".to_string(),
+                            is_italic: false,
+                            is_bold: false,
+                            is_monospace: false,
+                            size: Size::TEXT_SIZE,
+                            link: None,
+                        })),
                         blocks: vec![paragraph("The first of 2 tides.")],
                     }),
                     ..Block::default()

@@ -54,11 +54,9 @@ pub(crate) fn paint_with_links(
         });
     }
     let link_pictures = page.pictures().filter(|picture| {
-        link_labels.iter().any(|link_label| {
-            link_label
-                .characters
-                .contains(&picture.character_in_chapter)
-        })
+        link_labels
+            .iter()
+            .any(|link_label| picture.is_among(&link_label.characters))
     });
     for picture in link_pictures {
         page::paint_picture(picture, pictures, colours, window);

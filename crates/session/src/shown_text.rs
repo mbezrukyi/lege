@@ -123,12 +123,14 @@ impl ShownText {
             for line in &page.lines {
                 does_block_start |= line.starts_block;
                 let line_index = text.lines.len();
-                let pictures = line.pictures.iter().map(|picture| ShownWord {
-                    line: line_index,
-                    characters: picture.character_in_chapter
-                        ..picture.character_in_chapter + PICTURE_LENGTH,
-                    left: picture.left,
-                    width: picture.width,
+                let pictures = line.pictures.iter().filter_map(|picture| {
+                    let character = picture.character_in_chapter?;
+                    Some(ShownWord {
+                        line: line_index,
+                        characters: character..character + PICTURE_LENGTH,
+                        left: picture.left,
+                        width: picture.width,
+                    })
                 });
                 let mut words: Vec<ShownWord> = line
                     .words

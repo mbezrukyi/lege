@@ -16,6 +16,7 @@ use content::{
     Sides, WebAddress,
 };
 use css::Stylesheet;
+use css::cascade::DefaultStyle;
 use imagesize::ImageType;
 use percent_encoding::percent_decode_str;
 use rbook::Epub;
@@ -48,7 +49,10 @@ const SIGN_AFTER_SCHEME: char = ':';
 
 enum ChapterSource {
     Picture(PictureFile),
-    Markup(Tree),
+    Markup {
+        tree: Tree,
+        default_style: DefaultStyle,
+    },
 }
 
 struct Chapters<'a> {
@@ -285,9 +289,10 @@ impl Book {
                 anchors: Vec::new(),
                 links: Vec::new(),
             },
-            ChapterSource::Markup(tree) => {
-                chapter_content::read_chapter(&tree, self.language(), &files)
-            }
+            ChapterSource::Markup {
+                tree,
+                default_style,
+            } => chapter_content::read_chapter(&tree, self.language(), &files, default_style),
         })
     }
 
@@ -311,7 +316,7 @@ impl Book {
             chapter_href: entry.href().as_str().to_string(),
         };
         let is_picture = entry.media_type().starts_with(PICTURE_MEDIA_TYPE_START);
-        if is_picture && let Some(file) = files.picture(&files.chapter_href) {
+        if is_picture && let Some(file) = files.picture(&files.chapter_href, &files.chapter_href) {
             return Ok((files, ChapterSource::Picture(file)));
         }
         let file_name = entry.href().decode().into_owned();
@@ -326,7 +331,20 @@ impl Book {
         let tree = Tree::parse(&markup).map_err(|mistake| ChapterError {
             reason: format!("{file_name}, {mistake}"),
         })?;
-        Ok((files, ChapterSource::Markup(tree)))
+        let default_style = match entry
+            .properties()
+            .has_property(NAVIGATION_DOCUMENT_PROPERTY)
+        {
+            true => DefaultStyle::NavigationDocument,
+            false => DefaultStyle::Html,
+        };
+        Ok((
+            files,
+            ChapterSource::Markup {
+                tree,
+                default_style,
+            },
+        ))
     }
 
     pub fn picture(&self, href: &PictureHref) -> Option<Vec<u8>> {
@@ -357,8 +375,8 @@ impl BookFiles for FilesBesideChapter<'_> {
         })
     }
 
-    fn picture(&self, href: &str) -> Option<PictureFile> {
-        let file = file_lookup::find(self.epub(), &self.chapter_href, href)?;
+    fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile> {
+        let file = file_lookup::find(self.epub(), referrer_href, href)?;
         let bytes = file.read_bytes().ok()?;
         let size = match imagesize::image_type(&bytes) {
             Ok(picture_type) => pixel_picture_size(picture_type, &bytes),

@@ -156,6 +156,18 @@ fn capital_v_selects_whole_lines_and_copies_them_as_running_text() {
 }
 
 #[test]
+fn marker_is_no_part_of_text_that_cursor_copy_and_search_meet() {
+    let mut session = TestSession::open_book("list-markers");
+    session.search("Buoy");
+    session.press("v0");
+    assert_eq!(session.word_under_cursor().as_deref(), Some("Buoy"));
+    session.press("kVj");
+    assert_eq!(session.copy().as_deref(), Some("Anchor\nBuoy"));
+    session.search("2. Buoy");
+    assert_eq!(session.command_box(), "/2. Buoy, error: not found");
+}
+
+#[test]
 fn two_copied_blocks_are_set_apart_by_line_break() {
     let mut session = TestSession::open();
     session.press("vVj");

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use content::{Block, Chapter, Inline, Inside, Picture, Shown, Span};
+use content::{Block, Chapter, Inline, Inside, Marker, Picture, Shown, Span};
 use layout::pages::Page;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -64,8 +64,16 @@ impl Letters {
             match inline {
                 Inline::Text(span) => self.add_text(&span.text),
                 Inline::Picture(picture) => self.add_shown_description(picture),
+                Inline::Marker(marker) => self.add_marker(marker),
                 Inline::LineBreak => {}
             }
+        }
+    }
+
+    fn add_marker(&mut self, marker: &Marker) {
+        match marker {
+            Marker::Text(span) => self.add_text(&span.text),
+            Marker::Picture(_) => {}
         }
     }
 
@@ -80,7 +88,12 @@ impl Letters {
             match &block.inside {
                 Inside::Blocks(blocks) => self.add_blocks(blocks),
                 Inside::Lines(inlines) => self.add_inlines(inlines),
-                Inside::ListItem(item) => self.add_blocks(&item.blocks),
+                Inside::ListItem(item) => {
+                    if let Some(marker) = &item.outside_marker {
+                        self.add_marker(marker);
+                    }
+                    self.add_blocks(&item.blocks);
+                }
                 Inside::Table(table) => {
                     for cell in table.rows.iter().flat_map(|row| &row.cells) {
                         self.add_spans(&cell.spans);

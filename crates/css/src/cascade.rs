@@ -2,6 +2,7 @@ use std::ops::Mul;
 use std::sync::LazyLock;
 
 use crate::Element;
+use crate::counter_style::CounterStyle;
 use crate::properties::{
     BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
     PROPERTY_COUNT, Property, Specified, declarations_of, dimension_of_attribute,
@@ -40,6 +41,8 @@ const HTML_DEFAULT_STYLES: &str = "
     ul dir, ul dl, ul menu, ul ol, ul ul { margin-top: 0; margin-bottom: 0 }
     dd { margin-left: 40px }
     dir, menu, ol, ul { padding-left: 40px }
+    ol { list-style-type: decimal }
+    dir, menu, ul { list-style-type: disc }
     h1 { margin-top: 0.67em; margin-bottom: 0.67em; font-size: 2em }
     h2 { margin-top: 0.83em; margin-bottom: 0.83em; font-size: 1.5em }
     h3 { margin-top: 1em; margin-bottom: 1em; font-size: 1.17em }
@@ -57,6 +60,22 @@ const HTML_DEFAULT_STYLES: &str = "
     head, link, meta, script, style, title, area, base, datalist, param, rp, template, [hidden],
     input[type=hidden], audio:not([controls]), dialog:not([open]) { display: none }
 ";
+const NAVIGATION_DOCUMENT_STYLES: &str = "nav li { list-style-type: none }";
+const LISTS: [&str; 4] = ["dir", "menu", "ol", "ul"];
+const BULLETED_LISTS: [&str; 3] = ["dir", "menu", "ul"];
+const NUMBERED_LIST_TYPES: [(&str, CounterStyle); 5] = [
+    ("1", CounterStyle::Decimal),
+    ("a", CounterStyle::LowerLatin),
+    ("A", CounterStyle::UpperLatin),
+    ("i", CounterStyle::LowerRoman),
+    ("I", CounterStyle::UpperRoman),
+];
+const BULLETED_LIST_TYPES: [(&str, Option<CounterStyle>); 4] = [
+    ("none", None),
+    ("disc", Some(CounterStyle::Disc)),
+    ("circle", Some(CounterStyle::Circle)),
+    ("square", Some(CounterStyle::Square)),
+];
 const ELEMENTS_WITH_ALIGN_ATTRIBUTE: [&str; 6] = ["td", "th", "tr", "thead", "tbody", "tfoot"];
 const ELEMENTS_WITH_SIZE_ATTRIBUTES: [&str; 1] = ["img"];
 const SIZE_ATTRIBUTES: [(&str, Property); 2] =
@@ -69,18 +88,49 @@ const PERCENT: f32 = 100.0;
 const ROOT_FONT_SIZE: Size = Size::TextSizes(1.0);
 const MEDIUM_BORDER: f32 = 3.0;
 
-static DEFAULT_RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
+static DEFAULT_RULES: LazyLock<Vec<Rule>> =
+    LazyLock::new(|| rules_of(&format!("{HTML_DEFAULT_STYLES} {}", nested_list_rules())));
+static NAVIGATION_DOCUMENT_RULES: LazyLock<Vec<Rule>> =
+    LazyLock::new(|| rules_of(NAVIGATION_DOCUMENT_STYLES));
+
+fn rules_of(css_text: &str) -> Vec<Rule> {
     let mut rules = Vec::new();
     read_stylesheet(
         &Stylesheet {
-            css_text: HTML_DEFAULT_STYLES.to_string(),
+            css_text: css_text.to_string(),
             ..Stylesheet::default()
         },
         &NoImports,
         &mut rules,
     );
     rules
-});
+}
+
+fn nested_list_rules() -> String {
+    let lists_in_list = |depth: usize| {
+        let mut selectors = vec![String::new()];
+        for _ in 0..depth {
+            selectors = selectors
+                .iter()
+                .flat_map(|outer| LISTS.iter().map(move |list| format!("{outer}{list} ")))
+                .collect();
+        }
+        selectors
+            .iter()
+            .flat_map(|outer| {
+                BULLETED_LISTS
+                    .iter()
+                    .map(move |list| format!("{outer}{list}"))
+            })
+            .collect::<Vec<String>>()
+            .join(", ")
+    };
+    format!(
+        "{} {{ list-style-type: circle }} {} {{ list-style-type: square }}",
+        lists_in_list(1),
+        lists_in_list(2)
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TextAlign {
@@ -99,7 +149,34 @@ pub enum Display {
     Inline,
     InlineBlock,
     Block,
+    ListItem,
     Contents,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ListStylePosition {
+    #[default]
+    Outside,
+    Inside,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Referrer {
+    Document,
+    Stylesheet(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Url {
+    pub referrer: Referrer,
+    pub href: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DefaultStyle {
+    #[default]
+    Html,
+    NavigationDocument,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -155,7 +232,7 @@ pub struct Sides<T> {
     pub left: T,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Style {
     pub is_italic: bool,
     pub text_align: TextAlign,
@@ -179,12 +256,16 @@ pub struct Style {
     pub margin: Sides<Length>,
     pub padding: Sides<Length>,
     pub border: Sides<Size>,
+    pub list_style_type: Option<CounterStyle>,
+    pub list_style_position: ListStylePosition,
+    pub list_style_image: Option<Url>,
     weight: u16,
     root_font_size: Size,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Styles {
+    default_style: DefaultStyle,
     book_rules: Vec<Rule>,
 }
 
@@ -209,7 +290,7 @@ struct Winners {
 impl Default for Winners {
     fn default() -> Self {
         Winners {
-            by_property: [None; PROPERTY_COUNT],
+            by_property: std::array::from_fn(|_| None),
         }
     }
 }
@@ -278,6 +359,9 @@ impl Default for Style {
             margin: Sides::all(Length::ZERO),
             padding: Sides::all(Length::ZERO),
             border: Sides::all(Size::ZERO),
+            list_style_type: Some(CounterStyle::Disc),
+            list_style_position: ListStylePosition::Outside,
+            list_style_image: None,
             weight: NORMAL_WEIGHT,
             root_font_size: ROOT_FONT_SIZE,
         }
@@ -299,13 +383,18 @@ impl Winners {
             precedence.2,
             precedence.3,
         );
-        if winner.is_none_or(|(current, _)| precedence >= current) {
-            *winner = Some((precedence, declaration.specified));
+        if winner
+            .as_ref()
+            .is_none_or(|(current, _)| precedence >= *current)
+        {
+            *winner = Some((precedence, declaration.specified.clone()));
         }
     }
 
     fn of(&self, property: Property) -> Option<Specified> {
-        self.by_property[property.index()].map(|(_, specified)| specified)
+        self.by_property[property.index()]
+            .as_ref()
+            .map(|(_, specified)| specified.clone())
     }
 }
 
@@ -402,6 +491,13 @@ impl Computing<'_> {
 }
 
 impl Styles {
+    pub fn with(default_style: DefaultStyle) -> Styles {
+        Styles {
+            default_style,
+            book_rules: Vec::new(),
+        }
+    }
+
     pub fn add_stylesheet(&mut self, stylesheet: &Stylesheet, imports: &dyn Imports) {
         read_stylesheet(stylesheet, imports, &mut self.book_rules);
     }
@@ -561,17 +657,37 @@ impl Styles {
                     parent.border.left,
                 ),
             },
+            list_style_type: match winners.of(Property::ListStyleType) {
+                Some(Specified::ListStyleType(counter_style)) => counter_style,
+                Some(Specified::Initial) => Some(CounterStyle::Disc),
+                _ => parent.list_style_type,
+            },
+            list_style_position: match winners.of(Property::ListStylePosition) {
+                Some(Specified::ListStylePosition(position)) => position,
+                Some(Specified::Initial) => ListStylePosition::Outside,
+                _ => parent.list_style_position,
+            },
+            list_style_image: match winners.of(Property::ListStyleImage) {
+                Some(Specified::ListStyleImage(image)) => image,
+                Some(Specified::Initial) => None,
+                _ => parent.list_style_image.clone(),
+            },
             root_font_size,
         }
     }
 
     fn winners_on<E: Element>(&self, element: &E) -> Winners {
         let mut winners = Winners::default();
-        for (origin, rules) in [
-            (Origin::Default, DEFAULT_RULES.as_slice()),
-            (Origin::Book, self.book_rules.as_slice()),
-        ] {
-            for (position, rule) in rules.iter().enumerate() {
+        let document_rules: &[Rule] = match self.default_style {
+            DefaultStyle::Html => &[],
+            DefaultStyle::NavigationDocument => NAVIGATION_DOCUMENT_RULES.as_slice(),
+        };
+        let rule_lists: [(Origin, &[Rule], &[Rule]); 2] = [
+            (Origin::Default, DEFAULT_RULES.as_slice(), document_rules),
+            (Origin::Book, self.book_rules.as_slice(), &[]),
+        ];
+        for (origin, rules, rules_after) in rule_lists {
+            for (position, rule) in rules.iter().chain(rules_after).enumerate() {
                 let Some(specificity) = rule
                     .selectors
                     .iter()
@@ -597,7 +713,8 @@ impl Styles {
             winners.offer(weakest_book_precedence, &declaration);
         }
         if let Some(style_attribute) = element.attribute("style") {
-            for (position, declaration) in declarations_of(style_attribute).iter().enumerate() {
+            let declarations = declarations_of(style_attribute, &Referrer::Document);
+            for (position, declaration) in declarations.iter().enumerate() {
                 let precedence = (false, Origin::Book, Strength::StyleAttribute, position);
                 winners.offer(precedence, declaration);
             }
@@ -607,7 +724,10 @@ impl Styles {
 }
 
 fn presentational_hints(element: &impl Element) -> Vec<Declaration> {
-    let mut hints: Vec<Declaration> = align_attribute_declaration(element).into_iter().collect();
+    let mut hints: Vec<Declaration> = align_attribute_declaration(element)
+        .into_iter()
+        .chain(type_attribute_declaration(element))
+        .collect();
     if ELEMENTS_WITH_SIZE_ATTRIBUTES.contains(&element.name()) {
         for (attribute, property) in SIZE_ATTRIBUTES {
             if let Some(dimension) = element
@@ -639,6 +759,33 @@ fn align_attribute_declaration(element: &impl Element) -> Option<Declaration> {
     Some(Declaration {
         property: Property::TextAlign,
         specified: Specified::TextAlign(text_align),
+        is_important: false,
+    })
+}
+
+fn type_attribute_declaration(element: &impl Element) -> Option<Declaration> {
+    let list_type = element.attribute("type")?;
+    let numbered = || {
+        NUMBERED_LIST_TYPES
+            .iter()
+            .find(|(name, _)| *name == list_type)
+            .map(|(_, counter_style)| Some(*counter_style))
+    };
+    let bulleted = || {
+        BULLETED_LIST_TYPES
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(list_type))
+            .map(|(_, counter_style)| *counter_style)
+    };
+    let counter_style = match element.name() {
+        "ol" => numbered(),
+        "ul" => bulleted(),
+        "li" => numbered().or_else(bulleted),
+        _ => None,
+    }?;
+    Some(Declaration {
+        property: Property::ListStyleType,
+        specified: Specified::ListStyleType(counter_style),
         is_important: false,
     })
 }

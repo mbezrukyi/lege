@@ -1,6 +1,8 @@
 use super::{
-    Display, Length, LineHeight, Sides, Size, Style, Styles, TextAlign, VerticalAlign, WhiteSpace,
+    DefaultStyle, Display, Length, LineHeight, ListStylePosition, Referrer, Sides, Size, Style,
+    Styles, TextAlign, Url, VerticalAlign, WhiteSpace,
 };
+use crate::counter_style::CounterStyle;
 use crate::properties::{Dimension, dimension_of_attribute};
 use crate::stylesheet::{Imports, NoImports};
 use crate::test_tree::{TestElement, TestTree};
@@ -624,7 +626,11 @@ fn display_says_which_elements_are_blocks() {
     let display = |css_text, markup| style_of(css_text, markup).display;
     assert_eq!(display("", "<p ask></p>"), Display::Block);
     assert_eq!(display("", "<p><span ask></span></p>"), Display::Inline);
-    assert_eq!(display("", "<ul><li ask></li></ul>"), Display::Block);
+    assert_eq!(display("", "<ul><li ask></li></ul>"), Display::ListItem);
+    assert_eq!(
+        display("div { display: list-item }", "<div ask></div>"),
+        Display::ListItem
+    );
     assert_eq!(
         display("img { display: block }", "<img ask/>"),
         Display::Block
@@ -636,6 +642,208 @@ fn display_says_which_elements_are_blocks() {
     assert_eq!(
         display("div { display: contents }", "<div ask></div>"),
         Display::Contents
+    );
+}
+
+fn list_style_type(css_text: &str, markup: &str) -> Option<CounterStyle> {
+    style_of(css_text, markup).list_style_type
+}
+
+#[test]
+fn lists_count_and_bullet_as_html_says_with_no_stylesheet() {
+    assert_eq!(
+        list_style_type("", "<ol><li ask></li></ol>"),
+        Some(CounterStyle::Decimal)
+    );
+    assert_eq!(
+        list_style_type("", "<ul><li ask></li></ul>"),
+        Some(CounterStyle::Disc)
+    );
+    assert_eq!(
+        list_style_type("", "<li ask></li>"),
+        Some(CounterStyle::Disc)
+    );
+    assert_eq!(
+        list_style_type("", "<ol><li><ul><li ask></li></ul></li></ol>"),
+        Some(CounterStyle::Circle)
+    );
+    assert_eq!(
+        list_style_type(
+            "",
+            "<ul><li><ul><li><menu><li ask></li></menu></li></ul></li></ul>"
+        ),
+        Some(CounterStyle::Square)
+    );
+    assert_eq!(
+        list_style_type("", "<ul><li><ol><li ask></li></ol></li></ul>"),
+        Some(CounterStyle::Decimal)
+    );
+}
+
+#[test]
+fn type_attribute_picks_marker_and_stylesheet_goes_before_it() {
+    assert_eq!(
+        list_style_type("", "<ol type=\"a\"><li ask></li></ol>"),
+        Some(CounterStyle::LowerLatin)
+    );
+    assert_eq!(
+        list_style_type("", "<ol type=\"A\"><li ask></li></ol>"),
+        Some(CounterStyle::UpperLatin)
+    );
+    assert_eq!(
+        list_style_type("", "<ol><li type=\"I\" ask></li></ol>"),
+        Some(CounterStyle::UpperRoman)
+    );
+    assert_eq!(
+        list_style_type("", "<ul type=\"SQUARE\"><li ask></li></ul>"),
+        Some(CounterStyle::Square)
+    );
+    assert_eq!(
+        list_style_type("", "<ul type=\"none\"><li ask></li></ul>"),
+        None
+    );
+    assert_eq!(
+        list_style_type("", "<ul type=\"I\"><li ask></li></ul>"),
+        Some(CounterStyle::Disc)
+    );
+    assert_eq!(
+        list_style_type(
+            "ol { list-style-type: decimal }",
+            "<ol type=\"i\"><li ask></li></ol>"
+        ),
+        Some(CounterStyle::Decimal)
+    );
+}
+
+#[test]
+fn list_style_type_reads_every_counter_style_name_and_none() {
+    assert_eq!(
+        list_style_type("li { list-style-type: none }", "<ul><li ask></li></ul>"),
+        None
+    );
+    assert_eq!(
+        list_style_type(
+            "li { list-style-type: lower-roman }",
+            "<ul><li ask></li></ul>"
+        ),
+        Some(CounterStyle::LowerRoman)
+    );
+    assert_eq!(
+        list_style_type(
+            "li { list-style-type: Lower-Greek }",
+            "<ul><li ask></li></ul>"
+        ),
+        Some(CounterStyle::LowerGreek)
+    );
+    assert_eq!(
+        list_style_type("li { list-style-type: hiragana }", "<ul><li ask></li></ul>"),
+        Some(CounterStyle::Decimal)
+    );
+    assert_eq!(
+        list_style_type("li { list-style-type: 3 }", "<ul><li ask></li></ul>"),
+        Some(CounterStyle::Disc)
+    );
+}
+
+#[test]
+fn list_style_sets_type_position_and_picture_in_any_order() {
+    let style = style_of(
+        "li { list-style: url(\"../Pictures/Leaf.png\") inside square }",
+        "<ul><li ask></li></ul>",
+    );
+    assert_eq!(style.list_style_type, Some(CounterStyle::Square));
+    assert_eq!(style.list_style_position, ListStylePosition::Inside);
+    assert_eq!(
+        style.list_style_image,
+        Some(Url {
+            referrer: Referrer::Stylesheet("css/main.css".to_string()),
+            href: "../Pictures/Leaf.png".to_string(),
+        })
+    );
+    let style = style_of(
+        "ul { list-style: square inside url(leaf.png) } li { list-style: lower-roman }",
+        "<ul><li ask></li></ul>",
+    );
+    assert_eq!(style.list_style_type, Some(CounterStyle::LowerRoman));
+    assert_eq!(style.list_style_position, ListStylePosition::Outside);
+    assert_eq!(style.list_style_image, None);
+}
+
+#[test]
+fn none_in_list_style_goes_to_type_or_picture_that_it_does_not_name() {
+    let style_with = |value: &str| {
+        style_of(
+            &format!("ol {{ list-style-position: inside }} li {{ list-style: {value} }}"),
+            "<ol><li ask></li></ol>",
+        )
+    };
+    let style = style_with("none");
+    assert_eq!(
+        (style.list_style_type, style.list_style_image),
+        (None, None)
+    );
+    let style = style_with("none url(leaf.png)");
+    assert_eq!(style.list_style_type, None);
+    assert_eq!(
+        style.list_style_image.map(|url| url.href),
+        Some("leaf.png".to_string())
+    );
+    let style = style_with("circle none");
+    assert_eq!(
+        (style.list_style_type, style.list_style_image),
+        (Some(CounterStyle::Circle), None)
+    );
+    for faulty in [
+        "square square",
+        "none none square",
+        "inside outside",
+        "circle 3px",
+    ] {
+        let style = style_with(faulty);
+        assert_eq!(
+            style.list_style_type,
+            Some(CounterStyle::Decimal),
+            "{faulty}"
+        );
+        assert_eq!(
+            style.list_style_position,
+            ListStylePosition::Inside,
+            "{faulty}"
+        );
+    }
+}
+
+#[test]
+fn picture_in_style_attribute_counts_from_document() {
+    let style = style_of(
+        "",
+        "<ul><li style=\"list-style-image: URL( 'Leaf.png' )\" ask></li></ul>",
+    );
+    assert_eq!(
+        style.list_style_image,
+        Some(Url {
+            referrer: Referrer::Document,
+            href: "Leaf.png".to_string(),
+        })
+    );
+}
+
+#[test]
+fn items_in_navigation_document_have_no_marker_unless_book_gives_one() {
+    let in_navigation_document = |css_text: &str| {
+        let mut styles = Styles::with(DefaultStyle::NavigationDocument);
+        styles.add_stylesheet(&sheet(css_text), &NoImports);
+        let tree = TestTree::parse("<nav><ol><li ask></li></ol></nav>");
+        style_through(&styles, &tree.asked_element()).list_style_type
+    };
+    assert_eq!(in_navigation_document(""), None);
+    assert_eq!(
+        in_navigation_document("nav li { list-style-type: upper-alpha }"),
+        Some(CounterStyle::UpperLatin)
+    );
+    assert_eq!(
+        list_style_type("", "<nav><ol><li ask></li></ol></nav>"),
+        Some(CounterStyle::Decimal)
     );
 }
 

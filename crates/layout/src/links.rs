@@ -42,7 +42,7 @@ pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
         .find_map(|picture| {
             page.links
                 .iter()
-                .find(|link| link.characters.contains(&picture.character_in_chapter))
+                .find(|link| picture.is_among(&link.characters))
         });
     if picture_link.is_some() {
         return picture_link;
@@ -94,16 +94,17 @@ pub fn end_of(
         let last_picture = line
             .pictures
             .iter()
-            .filter(|picture| characters.contains(&picture.character_in_chapter))
-            .max_by_key(|picture| picture.character_in_chapter);
-        if let Some(picture) = last_picture
-            && end.is_none_or(|(last, _)| last < picture.character_in_chapter)
+            .filter_map(|picture| Some((picture.character_in_chapter?, picture)))
+            .filter(|(character, _)| characters.contains(character))
+            .max_by_key(|(character, _)| *character);
+        if let Some((character, picture)) = last_picture
+            && end.is_none_or(|(last, _)| last < character)
         {
             let picture_end = LinkEnd::Picture {
                 picture: Highlight::over(picture),
                 line_height: line.text_height,
             };
-            end = Some((picture.character_in_chapter, picture_end));
+            end = Some((character, picture_end));
         }
     }
     end.map(|(_, end)| end)
@@ -126,7 +127,7 @@ fn underlined_characters(line: &Line, link: &Link) -> Vec<Range<CharacterCount>>
     let mut pictures: Vec<CharacterCount> = line
         .pictures
         .iter()
-        .map(|picture| picture.character_in_chapter)
+        .filter_map(|picture| picture.character_in_chapter)
         .filter(|character| underlined.contains(character))
         .collect();
     pictures.sort();
@@ -181,7 +182,7 @@ impl<'a> ChapterLinks<'a> {
             let link = match inline {
                 Inline::Text(span) => span.link,
                 Inline::Picture(picture) => picture.link,
-                Inline::LineBreak => None,
+                Inline::LineBreak | Inline::Marker(_) => None,
             };
             self.add(link, characters_before..characters_after);
             characters_before = characters_after;
@@ -221,9 +222,10 @@ impl<'a> ChapterLinks<'a> {
                 .iter()
                 .flat_map(|line| &line.words)
                 .filter_map(|word| word.characters_in_chapter.clone());
-            let picture_characters = page.pictures().map(|picture| {
-                picture.character_in_chapter..CharacterCount(picture.character_in_chapter.0 + 1)
-            });
+            let picture_characters = page
+                .pictures()
+                .filter_map(|picture| picture.character_in_chapter)
+                .map(|character| character..CharacterCount(character.0 + 1));
             let Some(page_characters) =
                 word_characters
                     .chain(picture_characters)

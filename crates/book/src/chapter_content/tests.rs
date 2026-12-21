@@ -1,9 +1,11 @@
 use content::{
-    AnchorName, Block, BlockStyle, Break, Chapter, ChapterIndex, Inline, Inside, LanguageTag,
-    Length, LineHeight, LinkIndex, LinkTarget, PictureDisplay, PictureFile, PictureHref,
-    PictureSize, PictureStyle, Pixels, Sides, Size, TextSizes, VerticalAlign, WebAddress,
+    AnchorName, Block, BlockStyle, Break, Chapter, ChapterIndex, CharacterCount, Inline, Inside,
+    LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile,
+    PictureHref, PictureSize, PictureStyle, Pixels, Sides, Size, TextSizes, VerticalAlign,
+    WebAddress,
 };
 use css::Stylesheet;
+use css::cascade::DefaultStyle;
 
 use super::{BookFiles, read_chapter};
 use crate::tree::Tree;
@@ -19,6 +21,7 @@ impl BookFiles for TestFiles {
         let css_text = match (referrer_href, url) {
             (CHAPTER_HREF, "style.css") => STYLESHEET,
             (CHAPTER_HREF, "print.css") => STYLESHEET_FOR_PRINT,
+            (CHAPTER_HREF, "lists.css") => STYLESHEET_WITH_LIST_PICTURE,
             ("style.css", "verse.css") => IMPORTED_STYLESHEET,
             _ => return None,
         };
@@ -44,8 +47,12 @@ impl BookFiles for TestFiles {
         }
     }
 
-    fn picture(&self, href: &str) -> Option<PictureFile> {
-        (href == "lighthouse.png").then(|| PictureFile {
+    fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile> {
+        let is_known = matches!(
+            (referrer_href, href),
+            (CHAPTER_HREF, "lighthouse.png") | ("lists.css", "lighthouse.png")
+        );
+        is_known.then(|| PictureFile {
             href: PictureHref(href.to_string()),
             size: PictureSize {
                 width: 240,
@@ -63,12 +70,14 @@ const STYLESHEET: &str = "@import 'verse.css'; .ship { font-style: italic }
     @media (max-width: 600px) { .hidden-under-600 { display: none } }
     @media (max-width: 500px) { .hidden-under-500 { display: none } }";
 const IMPORTED_STYLESHEET: &str = ".verse { text-align: center }";
+const STYLESHEET_WITH_LIST_PICTURE: &str = ".beacon { list-style-image: url(lighthouse.png) }";
 const STYLESHEET_FOR_PRINT: &str = "p { font-weight: bold }";
 fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
     let markup = format!(
         "<html xmlns=\"http://www.w3.org/1999/xhtml\"{html_attributes}><head><title>Hidden</title>\
          <link rel=\"stylesheet\" href=\"style.css\"/>\
          <link rel=\"stylesheet\" href=\"print.css\" media=\"print\"/>\
+         <link rel=\"stylesheet\" href=\"lists.css\"/>\
          <link rel=\"alternate stylesheet\" href=\"print.css\"/></head>\
          <body>{body}</body></html>"
     );
@@ -76,6 +85,7 @@ fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
         &Tree::parse(&markup).unwrap(),
         Some(LanguageTag("en".to_string())),
         &TestFiles,
+        DefaultStyle::Html,
     )
 }
 
@@ -102,7 +112,11 @@ fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
                 outline.push_str(&format!("{indent}lines{style}: {}\n", line_of(inlines)));
             }
             Inside::ListItem(item) => {
-                outline.push_str(&format!("{indent}item {:?}{style}\n", item.marker));
+                let marker = item
+                    .outside_marker
+                    .as_ref()
+                    .map_or("none".to_string(), marker_of);
+                outline.push_str(&format!("{indent}item «{marker}»{style}\n"));
                 write_outline(&item.blocks, depth + 1, outline);
             }
             Inside::Table(table) => {
@@ -144,8 +158,19 @@ fn line_of(inlines: &[Inline]) -> String {
                 None => format!("[picture {:?}]", picture.description),
             },
             Inline::LineBreak => "⏎".to_string(),
+            Inline::Marker(marker) => format!("«{}»", marker_of(marker)),
         })
         .collect()
+}
+
+fn marker_of(marker: &Marker) -> String {
+    match marker {
+        Marker::Text(span) => {
+            let bold = if span.is_bold { ", bold" } else { "" };
+            format!("{}{bold}", span.text)
+        }
+        Marker::Picture(file) => format!("picture {}", file.href.0),
+    }
 }
 
 fn described(style: &BlockStyle) -> String {
@@ -255,6 +280,79 @@ fn lists_keep_kind_items_and_nesting() {
 }
 
 #[test]
+fn items_count_from_start_value_and_reversed_in_type_of_list() {
+    insta::assert_snapshot!(outline_of(
+        "<ol type=\"a\"><li>Anchor</li><li>Buoy</li></ol>\
+         <ol start=\"501\"><li>Bay</li><li value=\"9\">Cape</li><li>Dune</li></ol>\
+         <ol reversed=\"reversed\"><li>Three</li><li>Two</li><li><ul><li>Inner</li></ul></li></ol>\
+         <ol reversed=\"reversed\" start=\" +10x\"><li>Ten</li><li>Nine</li></ol>\
+         <ol style=\"list-style-type: upper-roman\" start=\"3998\"><li>Late</li><li>Last</li><li>Past</li></ol>\
+         <ol style=\"list-style-type: lower-alpha\" start=\"-1\"><li>Below</li><li>Zero</li><li>First</li></ol>\
+         <ul style=\"list-style: none\"><li>Plain</li></ul>"
+    ));
+}
+
+#[test]
+fn every_element_shown_as_list_item_is_item_and_no_other() {
+    insta::assert_snapshot!(outline_of(
+        "<ul><li style=\"display: block\">Block</li><li>Kept</li>\
+         <div style=\"display: list-item\">Division</div><li></li></ul>\
+         <ol><li style=\"display: block\">Block</li><li>Counted</li></ol>\
+         <ol><li style=\"font-weight: bold; font-style: italic\">Bold</li></ol>\
+         <li>Alone</li>"
+    ));
+}
+
+#[test]
+fn inside_marker_is_first_inline_of_item() {
+    insta::assert_snapshot!(outline_of(
+        "<ol style=\"list-style-position: inside\"><li> Rope</li><li><p>Sail</p></li><li></li></ol>"
+    ));
+}
+
+#[test]
+fn picture_marker_shows_its_file_or_marker_of_its_type() {
+    insta::assert_snapshot!(outline_of(
+        "<ul class=\"beacon\"><li>From stylesheet</li></ul>\
+         <ul style=\"list-style-image: url(lighthouse.png)\"><li>From style attribute</li></ul>\
+         <ol style=\"list-style-image: url(missing.png)\"><li>Missing</li></ol>\
+         <ol style=\"list-style: none url(missing.png)\"><li>Missing with no type</li></ol>"
+    ));
+}
+
+#[test]
+fn items_of_navigation_document_have_no_marker_unless_book_gives_one() {
+    let markup = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
+         <style>.numbered li { list-style-type: decimal }</style></head><body>\
+         <nav><ol><li>Part</li></ol></nav><nav class=\"numbered\"><ol><li>Page</li></ol></nav>\
+         <ol><li>Outside</li></ol></body></html>";
+    let chapter = read_chapter(
+        &Tree::parse(markup).unwrap(),
+        None,
+        &TestFiles,
+        DefaultStyle::NavigationDocument,
+    );
+    let mut outline = String::new();
+    write_outline(&chapter.blocks, 0, &mut outline);
+    insta::assert_snapshot!(outline);
+}
+
+#[test]
+fn markers_are_no_part_of_text() {
+    let chapter = chapter_of(
+        "",
+        "<ol><li>Rope</li></ol><ol style=\"list-style-position: inside\"><li>Sail</li></ol>",
+    );
+    let texts: Vec<String> = chapter
+        .block_texts()
+        .iter()
+        .map(|text| text.searched())
+        .collect();
+    assert_eq!(texts, ["Rope", "Sail"]);
+    assert_eq!(chapter.length(), CharacterCount(8));
+}
+
+#[test]
 fn centred_line_comes_from_stylesheet_and_not_from_center_tag() {
     insta::assert_snapshot!(outline_of(
         "<p class=\"verse\">O Captain!</p><div class=\"verse\"><h2>Part <em>Two</em></h2></div>\
@@ -284,7 +382,12 @@ fn html_and_body_space_does_not_count_but_their_indent_does() {
     let markup = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
          <style>html, body { margin: 3em; padding: 2em; text-indent: 1em }</style></head>\
          <body><p>Indented.</p></body></html>";
-    let chapter = read_chapter(&Tree::parse(markup).unwrap(), None, &TestFiles);
+    let chapter = read_chapter(
+        &Tree::parse(markup).unwrap(),
+        None,
+        &TestFiles,
+        DefaultStyle::Html,
+    );
     let mut outline = String::new();
     write_outline(&chapter.blocks, 0, &mut outline);
     assert_eq!(
@@ -520,7 +623,7 @@ fn links_of(body: &str) -> Vec<(String, LinkTarget)> {
         };
         links.extend(inlines.into_iter().filter_map(|inline| match inline {
             Inline::Text(span) => Some((span.text, chapter.links.get(span.link?.0)?.clone())),
-            Inline::Picture(_) | Inline::LineBreak => None,
+            Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) => None,
         }));
     }
     links
@@ -604,7 +707,7 @@ fn picture_in_link_and_each_of_two_links_that_touch_with_one_target_name_their_o
         .map(|inline| match inline {
             Inline::Text(span) => span.link,
             Inline::Picture(picture) => picture.link,
-            Inline::LineBreak => None,
+            Inline::LineBreak | Inline::Marker(_) => None,
         })
         .collect();
     assert_eq!(links, [Some(LinkIndex(0)), Some(LinkIndex(1))]);
@@ -663,7 +766,7 @@ fn picture_styles_of(body: &str) -> Vec<PictureStyle> {
                 Inside::Lines(inlines) => {
                     styles.extend(inlines.iter().filter_map(|inline| match inline {
                         Inline::Picture(picture) => Some(picture.style),
-                        Inline::Text(_) | Inline::LineBreak => None,
+                        Inline::Text(_) | Inline::LineBreak | Inline::Marker(_) => None,
                     }));
                 }
                 Inside::Picture(picture) => styles.push(picture.style),

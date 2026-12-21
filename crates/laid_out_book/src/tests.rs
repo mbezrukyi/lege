@@ -3,6 +3,7 @@ mod test_book;
 
 mod block_styles;
 mod inline_pictures;
+mod list_markers;
 mod picture_sizes;
 mod pictures_that_cannot_be_shown;
 

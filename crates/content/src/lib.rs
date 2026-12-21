@@ -139,18 +139,19 @@ pub enum Inline {
     Text(Span),
     Picture(Picture),
     LineBreak,
+    Marker(Marker),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListItem {
-    pub marker: Marker,
+    pub outside_marker: Option<Marker>,
     pub blocks: Vec<Block>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Marker {
-    Bullet,
-    Number(usize),
+    Text(Span),
+    Picture(PictureFile),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -401,7 +402,7 @@ impl Inline {
         match self {
             Inline::Text(span) => span.length(),
             Inline::Picture(picture) => picture.length(),
-            Inline::LineBreak => CharacterCount(0),
+            Inline::LineBreak | Inline::Marker(_) => CharacterCount(0),
         }
     }
 }
@@ -573,6 +574,7 @@ fn add_inlines_text(
                     text.add_piece(piece);
                 }
             }
+            Inline::Marker(_) => {}
             Inline::LineBreak => {
                 let next = BlockText {
                     start: *characters,

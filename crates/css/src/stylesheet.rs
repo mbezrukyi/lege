@@ -1,3 +1,4 @@
+use crate::cascade::Referrer;
 use crate::conditions::{media_hold, supports_holds};
 use crate::properties::{Declaration, declarations_of};
 use crate::scanner::Scanner;
@@ -167,7 +168,7 @@ impl Reader<'_> {
                 None => return,
             }
         }
-        let declarations = declarations_of(block);
+        let declarations = declarations_of(block, &Referrer::Stylesheet(self.href.to_string()));
         if !selectors.is_empty() && !declarations.is_empty() {
             self.rules.push(Rule {
                 selectors,

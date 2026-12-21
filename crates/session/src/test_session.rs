@@ -312,13 +312,13 @@ impl TestSession {
             .collect();
         shown.extend(
             page.pictures()
-                .filter(|picture| characters.contains(&picture.character_in_chapter))
-                .map(|picture| {
+                .filter(|picture| picture.is_among(characters))
+                .filter_map(|picture| {
                     let name = picture
                         .href()
                         .and_then(|href| href.0.rsplit('/').next())
                         .unwrap_or("frame");
-                    (picture.character_in_chapter, format!("[{name}]"))
+                    Some((picture.character_in_chapter?, format!("[{name}]")))
                 }),
         );
         shown.sort();
@@ -466,7 +466,7 @@ impl TestSession {
         let cursor = self.view().cursor?;
         let page = self.view().page.unwrap();
         page.pictures()
-            .find(|picture| picture.character_in_chapter == cursor.start)
+            .find(|picture| picture.character_in_chapter == Some(cursor.start))
             .map(|picture| {
                 picture
                     .href()

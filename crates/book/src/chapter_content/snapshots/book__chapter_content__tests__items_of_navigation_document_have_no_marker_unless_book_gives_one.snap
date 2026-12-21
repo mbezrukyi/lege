@@ -1,0 +1,15 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: outline
+---
+block
+  block (margin 1em 0 1em 0, padding 0 0 0 40px)
+    item «none»
+      lines: Part
+block
+  block (margin 1em 0 1em 0, padding 0 0 0 40px)
+    item «1. »
+      lines: Page
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «1. »
+    lines: Outside
