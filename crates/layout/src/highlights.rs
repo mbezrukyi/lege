@@ -69,7 +69,7 @@ pub(crate) fn letters_highlight_in(
 }
 
 impl Highlight {
-    fn over(picture: &Picture) -> Highlight {
+    pub(crate) fn over(picture: &Picture) -> Highlight {
         Highlight {
             left: picture.left,
             top: picture.top,

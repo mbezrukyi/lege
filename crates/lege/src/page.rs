@@ -16,6 +16,7 @@ use crate::fonts::Fonts;
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
 use crate::pictures::{LoadedPicture, PagePictures, unread_grey};
 use crate::shaped_words::ShapedWords;
+use crate::theme::Colours;
 use crate::window::Look;
 
 const FIRST_FRAME: usize = 0;
@@ -157,41 +158,7 @@ pub(crate) fn paint(
         window.paint_quad(fill(bounds, colours.grey_text));
     }
     for picture in page.pictures() {
-        let bounds = Bounds::new(
-            point(px(picture.left.0), px(picture.top.0)),
-            size(px(picture.width.0), px(picture.height.0)),
-        );
-        match &picture.drawing {
-            Drawing::File(href) => {
-                window.paint_quad(fill(bounds, colours.ground));
-                match pictures.get(href) {
-                    Some(LoadedPicture::Ready(decoded)) => {
-                        let painted = window.paint_image(
-                            bounds,
-                            bounds,
-                            Corners::default(),
-                            decoded.clone(),
-                            FIRST_FRAME,
-                            false,
-                        );
-                        if let Err(error) = painted {
-                            eprintln!("lege: a picture was not painted: {error}");
-                        }
-                        window.paint_quad(fill(bounds, colours.picture_dimming()));
-                    }
-                    Some(LoadedPicture::Failed) => {
-                        window.paint_quad(fill(bounds, unread_grey()));
-                        window.paint_quad(fill(bounds, colours.picture_dimming()));
-                    }
-                    Some(LoadedPicture::Loading) | None => {}
-                }
-            }
-            Drawing::Frame => window.paint_quad(outline(
-                frame_bounds_of(picture),
-                colours.grey_text,
-                BorderStyle::Solid,
-            )),
-        }
+        let bounds = paint_picture(picture, pictures, colours, window);
         for (same_colour_highlights, colour) in highlights_over_text {
             for highlight in same_colour_highlights {
                 let covered = bounds.intersect(&bounds_of(highlight));
@@ -202,6 +169,50 @@ pub(crate) fn paint(
             }
         }
     }
+}
+
+pub(crate) fn paint_picture(
+    picture: &Picture,
+    pictures: &PagePictures,
+    colours: &Colours,
+    window: &mut gpui::Window,
+) -> Bounds<gpui::Pixels> {
+    let bounds = Bounds::new(
+        point(px(picture.left.0), px(picture.top.0)),
+        size(px(picture.width.0), px(picture.height.0)),
+    );
+    match &picture.drawing {
+        Drawing::File(href) => {
+            window.paint_quad(fill(bounds, colours.ground));
+            match pictures.get(href) {
+                Some(LoadedPicture::Ready(decoded)) => {
+                    let painted = window.paint_image(
+                        bounds,
+                        bounds,
+                        Corners::default(),
+                        decoded.clone(),
+                        FIRST_FRAME,
+                        false,
+                    );
+                    if let Err(error) = painted {
+                        eprintln!("lege: a picture was not painted: {error}");
+                    }
+                    window.paint_quad(fill(bounds, colours.picture_dimming()));
+                }
+                Some(LoadedPicture::Failed) => {
+                    window.paint_quad(fill(bounds, unread_grey()));
+                    window.paint_quad(fill(bounds, colours.picture_dimming()));
+                }
+                Some(LoadedPicture::Loading) | None => {}
+            }
+        }
+        Drawing::Frame => window.paint_quad(outline(
+            frame_bounds_of(picture),
+            colours.grey_text,
+            BorderStyle::Solid,
+        )),
+    }
+    bounds
 }
 
 fn frame_bounds_of(picture: &Picture) -> Bounds<gpui::Pixels> {

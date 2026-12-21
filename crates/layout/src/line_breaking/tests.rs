@@ -54,6 +54,7 @@ fn sign(width: u32, height: u32) -> Inline {
         }),
         description: Description::Absent,
         style: PictureStyle::default(),
+        link: None,
     })
 }
 

@@ -15,6 +15,7 @@ pub struct Chapter {
     pub language: Option<LanguageTag>,
     pub blocks: Vec<Block>,
     pub anchors: Vec<Anchor>,
+    pub links: Vec<LinkTarget>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +51,9 @@ pub enum LinkTarget {
     },
     Missing,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkIndex(pub usize);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageTag(pub String);
@@ -170,6 +174,7 @@ pub struct Picture {
     pub file: Option<PictureFile>,
     pub description: Description,
     pub style: PictureStyle,
+    pub link: Option<LinkIndex>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -258,7 +263,7 @@ pub struct Span {
     pub is_bold: bool,
     pub is_monospace: bool,
     pub size: Size,
-    pub link: Option<LinkTarget>,
+    pub link: Option<LinkIndex>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]

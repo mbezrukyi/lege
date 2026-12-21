@@ -275,3 +275,62 @@ fn link_labels_go_away_when_page_is_laid_out_again() {
     session.send(Event::Resized(NARROW_WINDOW));
     assert_eq!(session.link_labels(), None);
 }
+
+const BOOK_WITH_LINKED_PICTURES: &str = "pictures-that-are-links";
+const HARBOUR_BOARD_CHAPTER: usize = 1;
+const HARBOUR_BOARD_PICTURE: usize = 0;
+const SIGN_PICTURE: usize = 1;
+const TRUST_LINK_LABELS: [&str; 3] = ["d", "e", "f"];
+
+fn web_address(address: &str) -> Option<WebAddress> {
+    Some(WebAddress(address.to_string()))
+}
+
+#[test]
+fn f_gives_every_picture_in_link_its_own_link_label() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKED_PICTURES);
+    session.press("f");
+    assert_eq!(
+        session.link_labels().unwrap(),
+        [
+            "a [harbour-board.png]",
+            "b [sign.png]",
+            "c the [beacon.png] keeper",
+            "d 12 Quay Street",
+            "e [lighthouse-trust.png]",
+            "f [harbour-board.png]",
+            "g the lost chart",
+            "h [beacon.png]",
+        ]
+    );
+}
+
+#[test]
+fn link_label_of_picture_alone_in_link_follows_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKED_PICTURES);
+    session.follow("a");
+    assert_eq!(session.chapter(), HARBOUR_BOARD_CHAPTER);
+    assert_eq!(session.first_line(), "The Harbour Board");
+}
+
+#[test]
+fn links_with_one_target_that_touch_keep_link_label_each_that_follows_it() {
+    for label in TRUST_LINK_LABELS {
+        let mut session = TestSession::open_book(BOOK_WITH_LINKED_PICTURES);
+        assert_eq!(
+            session.follow(label).web_address_to_open,
+            web_address("https://example.org/trust")
+        );
+    }
+}
+
+#[test]
+fn click_anywhere_on_picture_in_link_follows_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKED_PICTURES);
+    assert_eq!(
+        session.click_on_picture(SIGN_PICTURE).web_address_to_open,
+        web_address("https://example.org/sign")
+    );
+    session.click_on_picture(HARBOUR_BOARD_PICTURE);
+    assert_eq!(session.chapter(), HARBOUR_BOARD_CHAPTER);
+}

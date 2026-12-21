@@ -46,6 +46,7 @@ fn chapter_with_nothing_to_read_has_no_length() {
                     file: None,
                     description: Description::Empty,
                     style: PictureStyle::default(),
+                    link: None,
                 }),
             },
             lines(vec![Inline::LineBreak]),
@@ -79,6 +80,7 @@ fn picture(description: Description) -> Picture {
         }),
         description,
         style: PictureStyle::default(),
+        link: None,
     }
 }
 
@@ -91,6 +93,7 @@ fn missing_picture(description: Description, style: PictureStyle) -> Picture {
         file: None,
         description,
         style,
+        link: None,
     }
 }
 

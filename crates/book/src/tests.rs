@@ -4,8 +4,8 @@ mod test_book;
 mod test_folder;
 
 use content::{
-    Alignment, AnchorName, Block, BlockStyle, ChapterIndex, Inline, Inside, LinkTarget, Picture,
-    PictureHref, Span, WebAddress, WhiteSpace,
+    Alignment, AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Inline, Inside, LinkTarget,
+    Picture, PictureHref, Span, WebAddress, WhiteSpace,
 };
 
 use crate::{Book, ContentsTarget, TableOfContents, open_error, scheme_of};
@@ -13,6 +13,15 @@ use crate::{Book, ContentsTarget, TableOfContents, open_error, scheme_of};
 struct Paragraph {
     style: BlockStyle,
     inlines: Vec<Inline>,
+}
+
+fn linked_spans_in(chapter: Chapter) -> Vec<(String, LinkTarget)> {
+    let targets = chapter.links;
+    paragraphs_in(chapter.blocks)
+        .into_iter()
+        .flat_map(|paragraph| spans_in(paragraph.inlines))
+        .filter_map(|span| Some((span.text, targets.get(span.link?.0)?.clone())))
+        .collect()
 }
 
 fn spans_in(inlines: Vec<Inline>) -> impl Iterator<Item = Span> {
@@ -338,12 +347,10 @@ fn table_of_contents_and_link_count_entries_that_name_no_file() {
         entry_chapters,
         [Some(ChapterIndex(1)), Some(ChapterIndex(3))]
     );
-    let link_targets: Vec<LinkTarget> =
-        paragraphs_in(book.chapter(ChapterIndex(1)).unwrap().blocks)
-            .into_iter()
-            .flat_map(|paragraph| spans_in(paragraph.inlines))
-            .filter_map(|span| span.link)
-            .collect();
+    let link_targets: Vec<LinkTarget> = linked_spans_in(book.chapter(ChapterIndex(1)).unwrap())
+        .into_iter()
+        .map(|(_, target)| target)
+        .collect();
     assert_eq!(
         link_targets,
         [LinkTarget::InBook {
@@ -501,11 +508,7 @@ const GAZETTEER_CHAPTER: ChapterIndex = ChapterIndex(2);
 fn link_leaves_book_with_chapter_or_web_address_it_leads_to() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_LINKS)).unwrap();
     let chapter = book.chapter(INDEX_CHAPTER).unwrap();
-    let links: Vec<(String, LinkTarget)> = paragraphs_in(chapter.blocks)
-        .into_iter()
-        .flat_map(|paragraph| spans_in(paragraph.inlines))
-        .filter_map(|span| Some((span.text, span.link?)))
-        .collect();
+    let links = linked_spans_in(chapter);
     let in_book = |chapter: ChapterIndex, anchor: Option<&str>| LinkTarget::InBook {
         chapter,
         anchor: anchor.map(|name| AnchorName(name.to_string())),
@@ -609,21 +612,25 @@ const HARBOUR_CHAPTER: ChapterIndex = ChapterIndex(0);
 const CRAB_COVE_CHAPTER: ChapterIndex = ChapterIndex(1);
 const GULL_ROCK_CHAPTER: ChapterIndex = ChapterIndex(2);
 
-fn harbour_paragraphs() -> Vec<Paragraph> {
-    let blocks = Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES))
+fn harbour_chapter() -> Chapter {
+    Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES))
         .unwrap()
         .chapter(HARBOUR_CHAPTER)
         .unwrap()
-        .blocks;
-    paragraphs_in(blocks)
+}
+
+fn harbour_link_targets() -> Vec<LinkTarget> {
+    linked_spans_in(harbour_chapter())
+        .into_iter()
+        .map(|(_, target)| target)
+        .collect()
 }
 
 #[test]
 fn link_finds_chapter_by_raw_or_encoded_name() {
-    let chapters: Vec<ChapterIndex> = harbour_paragraphs()
+    let chapters: Vec<ChapterIndex> = harbour_link_targets()
         .into_iter()
-        .flat_map(|paragraph| spans_in(paragraph.inlines))
-        .filter_map(|span| match span.link? {
+        .filter_map(|target| match target {
             LinkTarget::InBook {
                 chapter,
                 anchor: None,
@@ -644,16 +651,10 @@ fn link_finds_chapter_by_raw_or_encoded_name() {
 
 #[test]
 fn anchor_keeps_percent_sign_that_encodes_nothing() {
-    let has_anchor = harbour_paragraphs()
-        .into_iter()
-        .flat_map(|paragraph| spans_in(paragraph.inlines))
-        .any(|span| {
-            span.link
-                == Some(LinkTarget::InBook {
-                    chapter: HARBOUR_CHAPTER,
-                    anchor: Some(AnchorName("100%+a note".to_string())),
-                })
-        });
+    let has_anchor = harbour_link_targets().contains(&LinkTarget::InBook {
+        chapter: HARBOUR_CHAPTER,
+        anchor: Some(AnchorName("100%+a note".to_string())),
+    });
     assert!(has_anchor);
 }
 
@@ -672,7 +673,7 @@ fn picture_is_found_by_raw_or_encoded_name() {
 
 #[test]
 fn stylesheet_and_its_import_are_found_by_raw_or_encoded_name() {
-    let paragraphs = harbour_paragraphs();
+    let paragraphs = paragraphs_in(harbour_chapter().blocks);
     let [_, ship, verse, ..] = paragraphs.as_slice() else {
         panic!("the harbour chapter holds fewer than three paragraphs");
     };

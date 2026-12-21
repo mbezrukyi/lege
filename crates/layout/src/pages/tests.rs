@@ -247,6 +247,7 @@ fn picture_of(width: u32, height: u32) -> Picture {
         }),
         description: Description::Words("A lighthouse".to_string()),
         style: PictureStyle::default(),
+        link: None,
     }
 }
 
@@ -278,6 +279,7 @@ fn missing_picture(description: Description) -> Block {
             file: None,
             description,
             style: PictureStyle::default(),
+            link: None,
         }),
     }
 }
@@ -294,6 +296,7 @@ fn english(blocks: Vec<Block>) -> Chapter {
         anchors: Vec::new(),
         language: Some(LanguageTag("en".to_string())),
         blocks,
+        links: Vec::new(),
     }
 }
 
@@ -436,6 +439,7 @@ fn chapter_with_no_language_is_justified_without_hyphens() {
         anchors: Vec::new(),
         language: None,
         blocks: vec![justified(SENTENCE_WITH_LONG_WORDS)],
+        links: Vec::new(),
     };
     insta::assert_snapshot!(drawn(&lay_out(
         &chapter,
@@ -1082,7 +1086,7 @@ fn chapter_length_is_count_that_pages_are_laid_out_by() {
         paragraph(SENTENCE),
     ]);
     let geometry = Geometry::new(COLUMN, &DIMENSIONS);
-    let mut flow = Flow::new(&DIMENSIONS, &geometry, &FixedWidthMeasurer, None);
+    let mut flow = Flow::new(&DIMENSIONS, &geometry, &FixedWidthMeasurer, None, &[]);
     for block in &chapter.blocks {
         flow.add_block(block, geometry.column());
     }

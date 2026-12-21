@@ -279,9 +279,11 @@ impl Book {
                             display: PictureDisplay::Block,
                             ..PictureStyle::default()
                         },
+                        link: None,
                     }),
                 }],
                 anchors: Vec::new(),
+                links: Vec::new(),
             },
             ChapterSource::Markup(tree) => {
                 chapter_content::read_chapter(&tree, self.language(), &files)

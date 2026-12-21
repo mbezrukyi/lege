@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use content::{CharacterCount, Inline, LinkTarget};
+use content::{CharacterCount, Inline, LinkIndex, LinkTarget};
 
 use crate::highlights::{Highlight, letters_highlight_in};
 use crate::pages::{Line, Page, Word};
@@ -15,39 +15,136 @@ pub struct Link {
     pub target: LinkTarget,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LinkEnd {
+    Letters(Highlight),
+    Picture {
+        picture: Highlight,
+        line_height: Pixels,
+    },
+}
+
+pub(crate) struct ChapterLinks<'a> {
+    targets: &'a [LinkTarget],
+    links: Vec<Link>,
+    last_index: Option<LinkIndex>,
+}
+
 pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
-    let line = page
+    let picture_link = page
+        .pictures()
+        .filter(|picture| {
+            picture.left <= left
+                && left < picture.left + picture.width
+                && picture.top <= top
+                && top < picture.top + picture.height
+        })
+        .find_map(|picture| {
+            page.links
+                .iter()
+                .find(|link| link.characters.contains(&picture.character_in_chapter))
+        });
+    if picture_link.is_some() {
+        return picture_link;
+    }
+    let lines: Vec<&Line> = page
         .lines
         .iter()
-        .find(|line| line.top <= top && top < line.top + line.height)?;
+        .filter(|line| line.top <= top && top < line.top + line.height)
+        .collect();
     page.links.iter().find(|link| {
-        let mut edges: Option<(Pixels, Pixels)> = None;
-        for word in &line.words {
-            let is_in_link = word
-                .characters_in_chapter
-                .as_ref()
-                .is_some_and(|word_characters| intersect(word_characters, &link.characters));
-            if !is_in_link {
-                continue;
-            }
-            let right = word.left + word.width;
-            edges = Some(match edges {
-                None => (word.left, right),
-                Some((leftmost, rightmost)) => (leftmost.min(word.left), rightmost.max(right)),
-            });
-        }
-        edges.is_some_and(|(leftmost, rightmost)| leftmost <= left && left < rightmost)
+        lines.iter().any(|line| {
+            words_edges(line, link)
+                .is_some_and(|(leftmost, rightmost)| leftmost <= left && left < rightmost)
+        })
     })
 }
 
 pub fn underlines_of(page: &Page, link: &Link, measurer: &dyn Measurer) -> Vec<Highlight> {
     page.lines
         .iter()
-        .filter_map(|line| letters_highlight_in(line, &underlined_characters(line, link), measurer))
+        .flat_map(|line| {
+            underlined_characters(line, link)
+                .into_iter()
+                .filter_map(move |characters| letters_highlight_in(line, &characters, measurer))
+        })
         .collect()
 }
 
-fn underlined_characters(line: &Line, link: &Link) -> Range<CharacterCount> {
+pub fn end_of(
+    page: &Page,
+    characters: &Range<CharacterCount>,
+    measurer: &dyn Measurer,
+) -> Option<LinkEnd> {
+    let mut end: Option<(CharacterCount, LinkEnd)> = None;
+    for line in &page.lines {
+        let last_letter = line
+            .words
+            .iter()
+            .flat_map(Word::chapter_characters)
+            .map(|(distance, _)| distance)
+            .filter(|distance| characters.contains(distance))
+            .max();
+        if let Some(last_letter) = last_letter
+            && end.is_none_or(|(last, _)| last < last_letter)
+            && let Some(highlight) = letters_highlight_in(line, characters, measurer)
+        {
+            end = Some((last_letter, LinkEnd::Letters(highlight)));
+        }
+        let last_picture = line
+            .pictures
+            .iter()
+            .filter(|picture| characters.contains(&picture.character_in_chapter))
+            .max_by_key(|picture| picture.character_in_chapter);
+        if let Some(picture) = last_picture
+            && end.is_none_or(|(last, _)| last < picture.character_in_chapter)
+        {
+            let picture_end = LinkEnd::Picture {
+                picture: Highlight::over(picture),
+                line_height: line.text_height,
+            };
+            end = Some((picture.character_in_chapter, picture_end));
+        }
+    }
+    end.map(|(_, end)| end)
+}
+
+fn words_edges(line: &Line, link: &Link) -> Option<(Pixels, Pixels)> {
+    line.words
+        .iter()
+        .filter(|word| {
+            word.characters_in_chapter
+                .as_ref()
+                .is_some_and(|word_characters| intersect(word_characters, &link.characters))
+        })
+        .map(|word| (word.left, word.left + word.width))
+        .reduce(|(leftmost, rightmost), (left, right)| (leftmost.min(left), rightmost.max(right)))
+}
+
+fn underlined_characters(line: &Line, link: &Link) -> Vec<Range<CharacterCount>> {
+    let underlined = characters_between_brackets(line, link);
+    let mut pictures: Vec<CharacterCount> = line
+        .pictures
+        .iter()
+        .map(|picture| picture.character_in_chapter)
+        .filter(|character| underlined.contains(character))
+        .collect();
+    pictures.sort();
+    let mut pieces = Vec::new();
+    let mut start = underlined.start;
+    for picture in pictures {
+        if start < picture {
+            pieces.push(start..picture);
+        }
+        start = CharacterCount(picture.0 + 1);
+    }
+    if start < underlined.end {
+        pieces.push(start..underlined.end);
+    }
+    pieces
+}
+
+fn characters_between_brackets(line: &Line, link: &Link) -> Range<CharacterCount> {
     let link_characters = || {
         line.words
             .iter()
@@ -68,62 +165,82 @@ fn underlined_characters(line: &Line, link: &Link) -> Range<CharacterCount> {
     }
 }
 
-pub(crate) fn add_links_of(
-    inlines: &[Inline],
-    start: CharacterCount,
-    chapter_links: &mut Vec<Link>,
-) {
-    let mut characters_before_span = start.0;
-    for inline in inlines {
-        let characters_after_span = characters_before_span + inline.length().0;
-        let Inline::Text(span) = inline else {
-            characters_before_span = characters_after_span;
-            continue;
+impl<'a> ChapterLinks<'a> {
+    pub(crate) fn of(targets: &'a [LinkTarget]) -> ChapterLinks<'a> {
+        ChapterLinks {
+            targets,
+            links: Vec::new(),
+            last_index: None,
+        }
+    }
+
+    pub(crate) fn add_inlines(&mut self, inlines: &[Inline], start: CharacterCount) {
+        let mut characters_before = start;
+        for inline in inlines {
+            let characters_after = characters_before + inline.length();
+            let link = match inline {
+                Inline::Text(span) => span.link,
+                Inline::Picture(picture) => picture.link,
+                Inline::LineBreak => None,
+            };
+            self.add(link, characters_before..characters_after);
+            characters_before = characters_after;
+        }
+    }
+
+    pub(crate) fn add(&mut self, link: Option<LinkIndex>, characters: Range<CharacterCount>) {
+        let Some(index) = link else {
+            return;
         };
-        if let Some(target) = &span.link {
-            match chapter_links.last_mut() {
-                Some(last)
-                    if last.characters.end.0 == characters_before_span
-                        && last.target == *target =>
-                {
-                    last.characters.end = CharacterCount(characters_after_span);
-                }
-                _ => chapter_links.push(Link {
-                    characters: CharacterCount(characters_before_span)
-                        ..CharacterCount(characters_after_span),
+        let Some(target) = self.targets.get(index.0) else {
+            return;
+        };
+        if characters.is_empty() {
+            return;
+        }
+        match self.links.last_mut() {
+            Some(last)
+                if last.characters.end == characters.start && self.last_index == Some(index) =>
+            {
+                last.characters.end = characters.end;
+            }
+            _ => {
+                self.links.push(Link {
+                    characters,
                     target: target.clone(),
-                }),
+                });
+                self.last_index = Some(index);
             }
         }
-        characters_before_span = characters_after_span;
     }
-}
 
-pub(crate) fn put_links_on_their_pages(pages: &mut [Page], chapter_links: &[Link]) {
-    for page in pages {
-        let mut page_characters: Option<Range<CharacterCount>> = None;
-        let characters_by_word = page
-            .lines
-            .iter()
-            .flat_map(|line| &line.words)
-            .filter_map(|word| word.characters_in_chapter.as_ref());
-        for word_characters in characters_by_word {
-            page_characters = Some(match page_characters {
-                None => word_characters.clone(),
-                Some(characters) => {
-                    characters.start.min(word_characters.start)
-                        ..characters.end.max(word_characters.end)
-                }
+    pub(crate) fn put_on_their_pages(&self, pages: &mut [Page]) {
+        for page in pages {
+            let word_characters = page
+                .lines
+                .iter()
+                .flat_map(|line| &line.words)
+                .filter_map(|word| word.characters_in_chapter.clone());
+            let picture_characters = page.pictures().map(|picture| {
+                picture.character_in_chapter..CharacterCount(picture.character_in_chapter.0 + 1)
             });
+            let Some(page_characters) =
+                word_characters
+                    .chain(picture_characters)
+                    .reduce(|characters, more_characters| {
+                        characters.start.min(more_characters.start)
+                            ..characters.end.max(more_characters.end)
+                    })
+            else {
+                continue;
+            };
+            page.links = self
+                .links
+                .iter()
+                .filter(|link| intersect(&link.characters, &page_characters))
+                .cloned()
+                .collect();
         }
-        let Some(page_characters) = page_characters else {
-            continue;
-        };
-        page.links = chapter_links
-            .iter()
-            .filter(|link| intersect(&link.characters, &page_characters))
-            .cloned()
-            .collect();
     }
 }
 

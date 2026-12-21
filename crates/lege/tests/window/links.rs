@@ -8,6 +8,9 @@ const GAZETTEER_LINK_LABEL: &str = "e";
 const GAZETTEER_LINK_COUNT: usize = 27;
 const BOOK_WITH_NO_LINK: &str = "three-chapters";
 const LEAST_PIXELS_IN_SEVEN_LINK_UNDERLINES: usize = 1000;
+const BOOK_WITH_LINKED_PICTURES: &str = "pictures-that-are-links";
+const HARBOUR_BOARD_PICTURE: usize = 0;
+const HARBOUR_BOARD_TITLE: &str = "The Harbour Board\n";
 
 #[test]
 fn f_shows_one_letter_link_label_after_each_link() {
@@ -105,4 +108,19 @@ fn link_labels_are_drawn_as_their_reference_picture() {
     let mut window = TestWindow::open(BOOK);
     window.press("f");
     assert_matches_reference("link-labels", &window.picture());
+}
+
+#[test]
+fn click_on_picture_in_link_follows_it() {
+    let mut window = TestWindow::open(BOOK_WITH_LINKED_PICTURES);
+    assert!(!window.page_lines().contains(HARBOUR_BOARD_TITLE));
+    window.click_on_picture(HARBOUR_BOARD_PICTURE);
+    assert!(window.page_lines().contains(HARBOUR_BOARD_TITLE));
+}
+
+#[test]
+fn link_labels_of_pictures_are_drawn_as_their_reference_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_LINKED_PICTURES);
+    window.press("f");
+    assert_matches_reference("link-labels-of-pictures", &window.picture());
 }

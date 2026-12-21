@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use content::{
     Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Inline, Inside, LanguageTag,
-    Length, LineHeight, ListItem, Marker, PictureDisplay, PictureHref, Shown, Sides, Size, Span,
-    Table, WhiteSpace, length_of,
+    Length, LineHeight, LinkTarget, ListItem, Marker, PictureDisplay, PictureHref, Shown, Sides,
+    Size, Span, Table, WhiteSpace, length_of,
 };
 
 use crate::direction::{Direction, block_direction, word_direction};
@@ -13,7 +13,7 @@ use crate::justification::{
 };
 use crate::line_box::{LineBox, Strut};
 use crate::line_breaking::{LineBreaker, LineWidths, PictureRoom, Segment, segments_of};
-use crate::links::{Link, add_links_of, put_links_on_their_pages};
+use crate::links::{ChapterLinks, Link};
 use crate::picture_size::{self, Extent, Lengths};
 use crate::table::column_widths;
 use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle, Tone};
@@ -140,7 +140,7 @@ struct Flow<'a> {
     geometry: &'a Geometry,
     line_breaker: LineBreaker<'a>,
     items: Vec<Item>,
-    links: Vec<Link>,
+    links: ChapterLinks<'a>,
     characters: CharacterCount,
     margin: CollapsingMargin,
     stacked_height: Pixels,
@@ -153,12 +153,18 @@ pub fn lay_out(
     measurer: &dyn Measurer,
 ) -> Vec<Page> {
     let geometry = Geometry::new(column, dimensions);
-    let mut flow = Flow::new(dimensions, &geometry, measurer, chapter.language.as_ref());
+    let mut flow = Flow::new(
+        dimensions,
+        &geometry,
+        measurer,
+        chapter.language.as_ref(),
+        &chapter.links,
+    );
     for block in &chapter.blocks {
         flow.add_block(block, geometry.column());
     }
     let mut pages = pages_of(flow.items, &geometry);
-    put_links_on_their_pages(&mut pages, &flow.links);
+    flow.links.put_on_their_pages(&mut pages);
     pages
 }
 
@@ -186,7 +192,7 @@ pub fn lay_out_notice(
     measurer: &dyn Measurer,
 ) -> Vec<Page> {
     let geometry = Geometry::new(column, dimensions);
-    let mut flow = Flow::new(dimensions, &geometry, measurer, None);
+    let mut flow = Flow::new(dimensions, &geometry, measurer, None, &[]);
     flow.add_grey_centred_text(notice, geometry.column(), CharacterCount(0));
     let notice_height = flow.stacked_height.min(geometry.page_height());
     let mut pages = pages_of(flow.items, &geometry);
@@ -497,6 +503,7 @@ impl<'a> Flow<'a> {
         geometry: &'a Geometry,
         measurer: &'a dyn Measurer,
         language: Option<&LanguageTag>,
+        link_targets: &'a [LinkTarget],
     ) -> Flow<'a> {
         Flow {
             geometry,
@@ -507,7 +514,7 @@ impl<'a> Flow<'a> {
                 line_spacing: dimensions.line_spacing,
             },
             items: Vec::new(),
-            links: Vec::new(),
+            links: ChapterLinks::of(link_targets),
             characters: CharacterCount(0),
             margin: CollapsingMargin::default(),
             stacked_height: Pixels::ZERO,
@@ -663,7 +670,7 @@ impl<'a> Flow<'a> {
             };
             self.add_segment(segment, &lines_style, frame, indent, &mut starts_block);
         }
-        add_links_of(inlines, self.characters, &mut self.links);
+        self.links.add_inlines(inlines, self.characters);
         self.characters += length_of(inlines);
     }
 
@@ -864,7 +871,7 @@ impl<'a> Flow<'a> {
                     picture_room,
                     WhiteSpace::Collapsed,
                 );
-                add_links_of(&inlines, self.characters, &mut self.links);
+                self.links.add_inlines(&inlines, self.characters);
                 self.characters += cell.length();
                 let mut natural_width = space_width * words.len().saturating_sub(1) as f32;
                 for word in &words {
@@ -984,6 +991,7 @@ impl<'a> Flow<'a> {
             }
         }
         self.characters = start + picture.length();
+        self.links.add(picture.link, start..self.characters);
     }
 
     fn push_block_picture(
@@ -995,12 +1003,14 @@ impl<'a> Flow<'a> {
         frame: Frame,
         start: CharacterCount,
     ) {
+        let text_style = TextStyle::reading(self.geometry.pixels_of(style.font_size));
+        let strut = self.strut_of(text_style, style.line_height);
         self.push(Item::Line(Line {
             top: Pixels::ZERO,
             height: space.height,
             baseline: space.height,
-            text_top: Pixels::ZERO,
-            text_height: space.height,
+            text_top: space.height - strut.above_baseline,
+            text_height: strut.line_height(),
             start,
             starts_block: true,
             words: Vec::new(),

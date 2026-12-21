@@ -269,6 +269,7 @@ impl Render for Window {
                                 link_label::paint_with_links(
                                     page,
                                     link_labels,
+                                    &pictures,
                                     look,
                                     shaped_words,
                                     window,

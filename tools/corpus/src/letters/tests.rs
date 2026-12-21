@@ -45,6 +45,7 @@ fn picture_without_file(description: &str) -> Picture {
         file: None,
         description: Description::Words(description.to_string()),
         style: PictureStyle::default(),
+        link: None,
     }
 }
 
@@ -77,6 +78,7 @@ fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
             ]),
         ],
         anchors: Vec::new(),
+        links: Vec::new(),
     }
 }
 

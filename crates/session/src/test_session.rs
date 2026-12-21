@@ -298,6 +298,34 @@ impl TestSession {
         words.join(" ")
     }
 
+    fn words_and_pictures_holding_any_of(&self, characters: &Range<CharacterCount>) -> String {
+        let page = self.view().page.unwrap();
+        let mut shown: Vec<(CharacterCount, String)> = page
+            .lines
+            .iter()
+            .flat_map(|line| &line.words)
+            .filter_map(|word| {
+                let word_characters = word.characters_in_chapter.as_ref()?;
+                (word_characters.start < characters.end && characters.start < word_characters.end)
+                    .then(|| (word_characters.start, word.text.clone()))
+            })
+            .collect();
+        shown.extend(
+            page.pictures()
+                .filter(|picture| characters.contains(&picture.character_in_chapter))
+                .map(|picture| {
+                    let name = picture
+                        .href()
+                        .and_then(|href| href.0.rsplit('/').next())
+                        .unwrap_or("frame");
+                    (picture.character_in_chapter, format!("[{name}]"))
+                }),
+        );
+        shown.sort();
+        let shown: Vec<String> = shown.into_iter().map(|(_, text)| text).collect();
+        shown.join(" ")
+    }
+
     pub(crate) fn highlighted_matches(&self) -> Vec<String> {
         let view = self.view();
         view.matches_on_page
@@ -322,7 +350,7 @@ impl TestSession {
                     format!(
                         "{} {}",
                         label.letters,
-                        self.words_holding_any_of(&label.characters)
+                        self.words_and_pictures_holding_any_of(&label.characters)
                     )
                 })
                 .collect(),
@@ -345,6 +373,20 @@ impl TestSession {
 
     pub(crate) fn click_on_word(&mut self, text: &str) -> Response {
         let point = self.point_on_word(text);
+        self.send(Event::MousePressed {
+            point,
+            press_count: PressCount(1),
+        });
+        self.send(Event::MouseReleased(point))
+    }
+
+    pub(crate) fn click_on_picture(&mut self, number_on_page: usize) -> Response {
+        let page = self.view().page.unwrap();
+        let picture = page.pictures().nth(number_on_page).unwrap();
+        let point = WindowPoint {
+            left: picture.left + picture.width / 2.0,
+            top: picture.top + picture.height / 2.0,
+        };
         self.send(Event::MousePressed {
             point,
             press_count: PressCount(1),

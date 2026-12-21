@@ -190,6 +190,24 @@ impl TestWindow {
         ]);
     }
 
+    pub fn click_on_picture(&mut self, number_on_page: usize) {
+        let position = self
+            .cx
+            .read_window(&self.handle, |this, cx| {
+                let page = this.read(cx).view().page.unwrap();
+                let picture = page.pictures().nth(number_on_page).unwrap();
+                point(
+                    px((picture.left + picture.width / 2.0).0),
+                    px((picture.top + picture.height / 2.0).0),
+                )
+            })
+            .unwrap();
+        self.send_mouse_events(vec![
+            mouse_down(position, FIRST_PRESS),
+            mouse_up(position, FIRST_PRESS),
+        ]);
+    }
+
     pub fn double_click_on_word(&mut self, text: &str) {
         let position = self.point_on_word(text);
         self.send_mouse_events(vec![

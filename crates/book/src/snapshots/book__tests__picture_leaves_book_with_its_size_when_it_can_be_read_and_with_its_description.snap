@@ -42,6 +42,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             line_height: Normal,
             display: Inline,
         },
+        link: None,
     },
     Picture {
         file: None,
@@ -72,6 +73,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             line_height: Normal,
             display: Inline,
         },
+        link: None,
     },
     Picture {
         file: None,
@@ -102,6 +104,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             line_height: Normal,
             display: Inline,
         },
+        link: None,
     },
     Picture {
         file: None,
@@ -130,6 +133,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             line_height: Normal,
             display: Inline,
         },
+        link: None,
     },
     Picture {
         file: Some(
@@ -170,5 +174,6 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             line_height: Normal,
             display: Inline,
         },
+        link: None,
     },
 ]

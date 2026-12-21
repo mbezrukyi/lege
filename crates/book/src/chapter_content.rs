@@ -1,8 +1,8 @@
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Break, Chapter, CharacterCount, Description,
-    Inline, Inside, LanguageTag, Length, LineHeight, LinkTarget, ListItem, Marker, Picture,
-    PictureDisplay, PictureFile, PictureStyle, Pixels, Sides, Size, Span, Table, TableCell,
-    TableRow, TextSizes, VerticalAlign, WhiteSpace,
+    Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker,
+    Picture, PictureDisplay, PictureFile, PictureStyle, Pixels, Sides, Size, Span, Table,
+    TableCell, TableRow, TextSizes, VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 
@@ -117,7 +117,8 @@ struct ContentBuilder<'a> {
     chapter: OpenBlock,
     open_blocks: Vec<OpenBlock>,
     open_list: Option<OpenList>,
-    open_link: Option<LinkTarget>,
+    open_link: Option<LinkIndex>,
+    links: Vec<LinkTarget>,
     characters: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
@@ -139,6 +140,7 @@ pub(crate) fn read_chapter(
         open_blocks: Vec::new(),
         open_list: None,
         open_link: None,
+        links: Vec::new(),
         characters: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
@@ -150,6 +152,7 @@ pub(crate) fn read_chapter(
         language: chapter_language(tree).or(book_language),
         blocks: chapter_block.into_blocks(),
         anchors: builder.anchors,
+        links: builder.links,
     }
 }
 
@@ -321,7 +324,7 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn open_link_of(&mut self, id: NodeId, element_name: &str) -> Option<Option<LinkTarget>> {
+    fn open_link_of(&mut self, id: NodeId, element_name: &str) -> Option<Option<LinkIndex>> {
         if element_name != LINK_ELEMENT {
             return None;
         }
@@ -330,7 +333,9 @@ impl ContentBuilder<'_> {
             .tree
             .attribute(id, LINK_TARGET_ATTRIBUTE)
             .map(|href| files.link_target(href))?;
-        Some(self.open_link.replace(target))
+        let link = LinkIndex(self.links.len());
+        self.links.push(target);
+        Some(self.open_link.replace(link))
     }
 
     fn visit_children(&mut self, id: NodeId) {
@@ -567,6 +572,7 @@ impl ContentBuilder<'_> {
             file,
             description,
             style: picture_style_of(style),
+            link: self.open_link,
         };
         if style.display == Display::Block {
             self.close_lines();
@@ -658,7 +664,7 @@ impl ContentBuilder<'_> {
             is_bold: style.is_bold(),
             is_monospace: style.is_monospace,
             size: size_from(style.font_size),
-            link: self.open_link.clone(),
+            link: self.open_link,
         };
         let open = self.open_block();
         match open.inlines.last_mut() {

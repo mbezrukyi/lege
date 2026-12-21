@@ -24,6 +24,7 @@ const SENTENCE_WITH_LONG_WORDS: &str =
 fn page_of(text: &str) -> Page {
     let chapter = Chapter {
         anchors: Vec::new(),
+        links: Vec::new(),
         language: Some(LanguageTag("en".to_string())),
         blocks: vec![Block {
             inside: Inside::Lines(vec![Inline::Text(Span {
@@ -147,6 +148,7 @@ fn block_text_starts_where_layout_counts_it() {
             lines(vec![span("one ", false), span("two", true)]),
             lines(vec![span("three", false)]),
         ],
+        links: Vec::new(),
     };
     let texts: Vec<(usize, String)> = chapter
         .block_texts()
@@ -173,9 +175,11 @@ fn page_with_title_and_sign() -> Page {
         }),
         description: Description::Absent,
         style: PictureStyle::default(),
+        link: None,
     });
     let chapter = Chapter {
         anchors: Vec::new(),
+        links: Vec::new(),
         language: None,
         blocks: vec![
             Block {

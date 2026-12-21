@@ -1,10 +1,12 @@
 use content::{
-    Alignment, Block, Chapter, ChapterIndex, CharacterCount, Inline, Inside, LinkTarget, Size,
-    Span, Table, TableCell, TableRow,
+    Alignment, Block, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside,
+    LinkIndex, LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize,
+    PictureStyle, Size, Span, Table, TableCell, TableRow,
 };
 
-use super::{link_at, underlines_of};
-use crate::pages::{self, Column, Page};
+use super::{LinkEnd, end_of, link_at, underlines_of};
+use crate::highlights::Highlight;
+use crate::pages::{self, Column, Page, Word};
 use crate::{FixedWidthMeasurer, LineHeights, Pixels};
 
 const COLUMN: Column = Column {
@@ -25,8 +27,15 @@ const TO_ISLAND: LinkTarget = LinkTarget::InBook {
     chapter: ChapterIndex(2),
     anchor: None,
 };
+const COAST_LINK: LinkIndex = LinkIndex(0);
+const ISLAND_LINK: LinkIndex = LinkIndex(1);
+const OTHER_COAST_LINK: LinkIndex = LinkIndex(2);
+const LAST_COAST_LINK: LinkIndex = LinkIndex(3);
+const LINK_TARGETS: [LinkTarget; 4] = [TO_COAST, TO_ISLAND, TO_COAST, TO_COAST];
+const SIGN_WIDTH: u32 = 10;
+const SIGN_HEIGHT: u32 = 30;
 
-fn span(text: &str, link: Option<LinkTarget>) -> Span {
+fn span(text: &str, link: Option<LinkIndex>) -> Span {
     Span {
         text: text.to_string(),
         is_italic: false,
@@ -49,6 +58,7 @@ fn pages_of(blocks: Vec<Block>) -> Vec<Page> {
         language: None,
         blocks,
         anchors: Vec::new(),
+        links: LINK_TARGETS.to_vec(),
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer)
 }
@@ -76,7 +86,7 @@ fn underlines_of_first_link(page: &Page) -> Vec<String> {
 fn underlines_of_link_in_sentence(link_text: &str) -> Vec<String> {
     let pages = pages_of(vec![paragraph(vec![
         span("See ", None),
-        span(link_text, Some(TO_COAST)),
+        span(link_text, Some(COAST_LINK)),
         span(" today.", None),
     ])]);
     underlines_of_first_link(&pages[0])
@@ -98,13 +108,13 @@ fn word_middle(page: &Page, word_text: &str) -> (Pixels, Pixels) {
 fn page_holds_links_with_their_characters() {
     let pages = pages_of(vec![paragraph(vec![
         span("See ", None),
-        span("the ", Some(TO_COAST)),
+        span("the ", Some(COAST_LINK)),
         Span {
             is_italic: true,
-            ..span("coast", Some(TO_COAST))
+            ..span("coast", Some(COAST_LINK))
         },
         span(" and ", None),
-        span("the island", Some(TO_ISLAND)),
+        span("the island", Some(ISLAND_LINK)),
         span(".", None),
     ])]);
     assert_eq!(
@@ -116,9 +126,9 @@ fn page_holds_links_with_their_characters() {
 #[test]
 fn two_links_to_one_target_with_text_between_them_stay_two_links() {
     let pages = pages_of(vec![paragraph(vec![
-        span("north", Some(TO_COAST)),
+        span("north", Some(COAST_LINK)),
         span(" or ", None),
-        span("south", Some(TO_COAST)),
+        span("south", Some(OTHER_COAST_LINK)),
     ])]);
     assert_eq!(links_of(&pages[0]), [(0, 5, &TO_COAST), (9, 14, &TO_COAST)]);
 }
@@ -129,7 +139,7 @@ fn link_is_only_on_pages_that_show_it() {
     let pages = pages_of(vec![
         paragraph(vec![
             span(&filler, None),
-            span("the island far away", Some(TO_ISLAND)),
+            span("the island far away", Some(ISLAND_LINK)),
         ]),
         paragraph(vec![span(&filler, None)]),
     ]);
@@ -168,7 +178,7 @@ fn link_in_table_cell_is_on_page() {
                     },
                     TableCell {
                         alignment: Alignment::Start,
-                        spans: vec![span("Cray", Some(TO_COAST))],
+                        spans: vec![span("Cray", Some(COAST_LINK))],
                     },
                 ],
             }],
@@ -182,7 +192,7 @@ fn link_in_table_cell_is_on_page() {
 fn point_on_link_word_or_between_two_link_words_finds_link() {
     let pages = pages_of(vec![paragraph(vec![
         span("See ", None),
-        span("the coast", Some(TO_COAST)),
+        span("the coast", Some(COAST_LINK)),
         span(" today.", None),
     ])]);
     let page = &pages[0];
@@ -245,7 +255,7 @@ fn link_of_brackets_alone_is_underlined_whole() {
 fn link_over_several_lines_leaves_out_bracket_only_where_it_shows() {
     let pages = pages_of(vec![paragraph(vec![span(
         "(the gulls walked along the harbour wall as if they owned it)",
-        Some(TO_ISLAND),
+        Some(ISLAND_LINK),
     )])]);
     let page = &pages[0];
     let last_line = page.lines.len() - 1;
@@ -270,7 +280,7 @@ fn bracket_of_link_from_right_to_left_is_left_out_at_its_own_side() {
     let hebrew_word = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
     let pages = pages_of(vec![paragraph(vec![
         span(&format!("{hebrew_word} "), None),
-        span(&format!("({hebrew_word}"), Some(TO_COAST)),
+        span(&format!("({hebrew_word}"), Some(COAST_LINK)),
         span(&format!(" {hebrew_word}"), None),
     ])]);
     let page = &pages[0];
@@ -284,4 +294,218 @@ fn bracket_of_link_from_right_to_left_is_left_out_at_its_own_side() {
         underlines_of_first_link(page),
         [format!("from {} to {}", link_word.left.0, right - 5.0)]
     );
+}
+
+fn sign(link: Option<LinkIndex>) -> Inline {
+    Inline::Picture(Picture {
+        file: Some(PictureFile {
+            href: PictureHref("sign.png".to_string()),
+            size: PictureSize {
+                width: SIGN_WIDTH,
+                height: SIGN_HEIGHT,
+            },
+        }),
+        description: Description::Words("sign".to_string()),
+        style: PictureStyle::default(),
+        link,
+    })
+}
+
+fn text(text: &str, link: Option<LinkIndex>) -> Inline {
+    Inline::Text(span(text, link))
+}
+
+fn lines(inlines: Vec<Inline>) -> Block {
+    Block {
+        inside: Inside::Lines(inlines),
+        ..Block::default()
+    }
+}
+
+fn only_picture(page: &Page) -> &pages::Picture {
+    let mut pictures = page.pictures();
+    let picture = pictures.next().unwrap();
+    assert!(pictures.next().is_none());
+    picture
+}
+
+fn target_at(page: &Page, left: Pixels, top: Pixels) -> Option<&LinkTarget> {
+    link_at(page, left, top).map(|link| &link.target)
+}
+
+fn word_of<'a>(page: &'a Page, word_text: &str) -> &'a Word {
+    page.lines
+        .iter()
+        .flat_map(|line| &line.words)
+        .find(|word| word.text == word_text)
+        .unwrap()
+}
+
+fn word_edges(page: &Page, word_text: &str) -> String {
+    let word = word_of(page, word_text);
+    format!("from {} to {}", word.left.0, (word.left + word.width).0)
+}
+
+#[test]
+fn picture_alone_in_link_is_followed_anywhere_on_it_and_ends_its_link() {
+    let pages = pages_of(vec![lines(vec![sign(Some(COAST_LINK))])]);
+    let page = &pages[0];
+    let picture = only_picture(page);
+    let right = picture.left + picture.width;
+    let bottom = picture.top + picture.height;
+    let just_inside = Pixels(0.5);
+    assert_eq!(links_of(page), [(0, 1, &TO_COAST)]);
+    assert_eq!(target_at(page, picture.left, picture.top), Some(&TO_COAST));
+    assert_eq!(
+        target_at(page, right - just_inside, bottom - just_inside),
+        Some(&TO_COAST)
+    );
+    assert_eq!(target_at(page, right + just_inside, picture.top), None);
+    assert!(underlines_of(page, &page.links[0], &FixedWidthMeasurer).is_empty());
+    assert_eq!(
+        end_of(page, &page.links[0].characters, &FixedWidthMeasurer),
+        Some(LinkEnd::Picture {
+            picture: Highlight {
+                left: picture.left,
+                top: picture.top,
+                width: picture.width,
+                height: picture.height,
+            },
+            line_height: Pixels(20.0),
+        })
+    );
+}
+
+#[test]
+fn picture_in_sentence_is_link_with_no_underline_and_words_beside_it_are_no_link() {
+    let pages = pages_of(vec![lines(vec![
+        text("See ", None),
+        sign(Some(COAST_LINK)),
+        text(" today.", None),
+    ])]);
+    let page = &pages[0];
+    let picture = only_picture(page);
+    let (word_before_left, top) = word_middle(page, "See");
+    assert_eq!(links_of(page), [(4, 5, &TO_COAST)]);
+    assert!(underlines_of(page, &page.links[0], &FixedWidthMeasurer).is_empty());
+    assert_eq!(
+        target_at(
+            page,
+            picture.left + picture.width / 2.0,
+            picture.top + picture.height / 2.0
+        ),
+        Some(&TO_COAST)
+    );
+    assert_eq!(target_at(page, word_before_left, top), None);
+    assert!(matches!(
+        end_of(page, &page.links[0].characters, &FixedWidthMeasurer),
+        Some(LinkEnd::Picture { .. })
+    ));
+}
+
+#[test]
+fn words_and_picture_in_one_link_are_one_link_underlined_beside_picture_only() {
+    let pages = pages_of(vec![lines(vec![
+        text("Ask at ", None),
+        text("the ", Some(COAST_LINK)),
+        sign(Some(COAST_LINK)),
+        text(" beacon", Some(COAST_LINK)),
+        text(" tonight.", None),
+    ])]);
+    let page = &pages[0];
+    let picture = only_picture(page);
+    assert_eq!(links_of(page), [(7, 19, &TO_COAST)]);
+    assert_eq!(
+        underlines_of_first_link(page),
+        [word_edges(page, "the"), word_edges(page, "beacon")]
+    );
+    for underline in underlines_of(page, &page.links[0], &FixedWidthMeasurer) {
+        let underline_right = underline.left + underline.width;
+        assert!(underline_right <= picture.left || picture.left + picture.width <= underline.left);
+    }
+    let Some(LinkEnd::Letters(end)) = end_of(page, &page.links[0].characters, &FixedWidthMeasurer)
+    else {
+        panic!("the link ends in letters");
+    };
+    let beacon = word_of(page, "beacon");
+    assert_eq!(end.left, word_of(page, "the").left);
+    assert_eq!(end.left + end.width, beacon.left + beacon.width);
+}
+
+#[test]
+fn links_with_one_target_that_touch_stay_apart_also_over_end_of_paragraph() {
+    let pages = pages_of(vec![
+        lines(vec![text("12 Quay Street", Some(COAST_LINK))]),
+        lines(vec![
+            sign(Some(OTHER_COAST_LINK)),
+            sign(Some(LAST_COAST_LINK)),
+        ]),
+    ]);
+    assert_eq!(
+        links_of(&pages[0]),
+        [(0, 14, &TO_COAST), (14, 15, &TO_COAST), (15, 16, &TO_COAST)]
+    );
+}
+
+#[test]
+fn spans_of_one_link_over_end_of_paragraph_are_one_link() {
+    let pages = pages_of(vec![
+        lines(vec![text("the coast", Some(COAST_LINK))]),
+        lines(vec![sign(Some(COAST_LINK))]),
+    ]);
+    assert_eq!(links_of(&pages[0]), [(0, 10, &TO_COAST)]);
+}
+
+#[test]
+fn block_picture_in_link_puts_link_on_page_that_shows_only_it() {
+    let block_picture = Picture {
+        style: PictureStyle {
+            display: PictureDisplay::Block,
+            ..PictureStyle::default()
+        },
+        ..match sign(Some(ISLAND_LINK)) {
+            Inline::Picture(picture) => picture,
+            Inline::Text(_) | Inline::LineBreak => unreachable!(),
+        }
+    };
+    let pages = pages_of(vec![Block {
+        inside: Inside::Picture(block_picture),
+        ..Block::default()
+    }]);
+    let page = &pages[0];
+    let picture = only_picture(page);
+    assert_eq!(links_of(page), [(0, 1, &TO_ISLAND)]);
+    assert_eq!(
+        target_at(
+            page,
+            picture.left + picture.width / 2.0,
+            picture.top + picture.height / 2.0
+        ),
+        Some(&TO_ISLAND)
+    );
+    assert!(matches!(
+        end_of(page, &page.links[0].characters, &FixedWidthMeasurer),
+        Some(LinkEnd::Picture {
+            line_height: Pixels(20.0),
+            ..
+        })
+    ));
+}
+
+#[test]
+fn words_of_picture_that_cannot_be_shown_are_underlined_and_end_link() {
+    let lost_chart = Inline::Picture(Picture {
+        file: None,
+        description: Description::Words("the lost chart".to_string()),
+        style: PictureStyle::default(),
+        link: Some(COAST_LINK),
+    });
+    let pages = pages_of(vec![lines(vec![text("See ", None), lost_chart])]);
+    let page = &pages[0];
+    assert_eq!(links_of(page), [(4, 18, &TO_COAST)]);
+    assert_eq!(underlines_of_first_link(page), ["from 145 to 215"]);
+    assert!(matches!(
+        end_of(page, &page.links[0].characters, &FixedWidthMeasurer),
+        Some(LinkEnd::Letters(_))
+    ));
 }

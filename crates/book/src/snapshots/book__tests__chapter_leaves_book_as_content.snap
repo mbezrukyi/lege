@@ -515,4 +515,5 @@ Chapter {
         },
     ],
     anchors: [],
+    links: [],
 }

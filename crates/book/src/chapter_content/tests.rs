@@ -1,7 +1,7 @@
 use content::{
     AnchorName, Block, BlockStyle, Break, Chapter, ChapterIndex, Inline, Inside, LanguageTag,
-    Length, LineHeight, LinkTarget, PictureDisplay, PictureFile, PictureHref, PictureSize,
-    PictureStyle, Pixels, Sides, Size, TextSizes, VerticalAlign, WebAddress,
+    Length, LineHeight, LinkIndex, LinkTarget, PictureDisplay, PictureFile, PictureHref,
+    PictureSize, PictureStyle, Pixels, Sides, Size, TextSizes, VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 
@@ -512,13 +512,14 @@ fn width_rule_under_600_pixels_holds_and_one_under_500_pixels_does_not() {
 }
 
 fn links_of(body: &str) -> Vec<(String, LinkTarget)> {
+    let chapter = chapter_of("", body);
     let mut links = Vec::new();
-    for block in chapter_of("", body).blocks {
+    for block in chapter.blocks {
         let Inside::Lines(inlines) = block.inside else {
             continue;
         };
         links.extend(inlines.into_iter().filter_map(|inline| match inline {
-            Inline::Text(span) => Some((span.text, span.link?)),
+            Inline::Text(span) => Some((span.text, chapter.links.get(span.link?.0)?.clone())),
             Inline::Picture(_) | Inline::LineBreak => None,
         }));
     }
@@ -581,6 +582,32 @@ fn names_in_capitals_mean_nothing_and_words_inside_them_show() {
         "lines: OneTwo\nlines (margin 1em 0 1em 0): three [picture Words(\"lamp\")]four\n"
     );
     assert_eq!(links_of(body), []);
+}
+
+#[test]
+fn picture_in_link_and_each_of_two_links_that_touch_with_one_target_name_their_own_link() {
+    let chapter = chapter_of(
+        "",
+        "<p><a href=\"crossing.xhtml\">the crossing</a><a href=\"crossing.xhtml\">\
+         <img src=\"lighthouse.png\" alt=\"lamp\"/></a></p>",
+    );
+    let crossing = LinkTarget::InBook {
+        chapter: ChapterIndex(1),
+        anchor: None,
+    };
+    assert_eq!(chapter.links, [crossing.clone(), crossing]);
+    let Inside::Lines(inlines) = &chapter.blocks[0].inside else {
+        panic!("the paragraph holds no lines");
+    };
+    let links: Vec<Option<LinkIndex>> = inlines
+        .iter()
+        .map(|inline| match inline {
+            Inline::Text(span) => span.link,
+            Inline::Picture(picture) => picture.link,
+            Inline::LineBreak => None,
+        })
+        .collect();
+    assert_eq!(links, [Some(LinkIndex(0)), Some(LinkIndex(1))]);
 }
 
 #[test]
