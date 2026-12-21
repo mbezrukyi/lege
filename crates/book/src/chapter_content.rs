@@ -131,6 +131,7 @@ struct OpenBlock {
     blocks: Vec<Block>,
     inlines: Vec<Inline>,
     drops_first_line_break: bool,
+    inline_block_width: Length,
 }
 
 struct ContentBuilder<'a> {
@@ -246,6 +247,7 @@ impl OpenBlock {
             blocks: Vec::new(),
             inlines: Vec::new(),
             drops_first_line_break: false,
+            inline_block_width: Length::Auto,
         }
     }
 
@@ -290,9 +292,8 @@ impl ContentBuilder<'_> {
                     ("table", Display::Block) => self.visit_table(id, &style, name),
                     (_, Display::ListItem) => self.visit_list_item(id, &style, name),
                     (_, Display::Block) => self.visit_block(id, &style, name),
-                    (_, Display::Inline | Display::InlineBlock | Display::Contents) => {
-                        self.visit_inside(id, &style);
-                    }
+                    (_, Display::InlineBlock) => self.visit_inline_block(id, &style),
+                    (_, Display::Inline | Display::Contents) => self.visit_inside(id, &style),
                 }
                 self.counters.truncate(counters_outside);
                 if let Some(link_outside) = link_outside {
@@ -368,6 +369,14 @@ impl ContentBuilder<'_> {
         self.add_pseudo_element(id, style, PseudoElement::After);
     }
 
+    fn visit_inline_block(&mut self, id: NodeId, style: &Style) {
+        let open = self.open_block();
+        let width_outside = open.inline_block_width;
+        open.inline_block_width = block_width_from(style.width, width_outside);
+        self.visit_inside(id, style);
+        self.open_block().inline_block_width = width_outside;
+    }
+
     fn add_pseudo_element(&mut self, id: NodeId, style: &Style, pseudo_element: PseudoElement) {
         let element = TreeElement {
             tree: self.tree,
@@ -384,10 +393,8 @@ impl ContentBuilder<'_> {
         match added_style.display {
             Display::Block | Display::ListItem => {
                 self.close_lines();
-                self.open_blocks.push(OpenBlock::with(
-                    block_style_of(&added_style, PSEUDO_ELEMENT_NAME),
-                    lines_style_of(&added_style),
-                ));
+                let open = self.new_block(&added_style, PSEUDO_ELEMENT_NAME);
+                self.open_blocks.push(open);
                 self.add_added_text(&text, &added_style);
                 let visited = self.closed_open_block();
                 self.add_block(Block {
@@ -554,6 +561,13 @@ impl ContentBuilder<'_> {
         self.open_blocks.last_mut().unwrap_or(&mut self.chapter)
     }
 
+    fn new_block(&mut self, style: &Style, name: &str) -> OpenBlock {
+        OpenBlock::with(
+            block_style_of(style, name, self.open_block().inline_block_width),
+            lines_style_of(style),
+        )
+    }
+
     fn add_block(&mut self, block: Block) {
         self.close_lines();
         self.open_block().blocks.push(block);
@@ -615,7 +629,7 @@ impl ContentBuilder<'_> {
 
     fn visited_block(&mut self, id: NodeId, style: &Style, name: &str) -> OpenBlock {
         self.close_lines();
-        let mut open = OpenBlock::with(block_style_of(style, name), lines_style_of(style));
+        let mut open = self.new_block(style, name);
         open.drops_first_line_break = ELEMENTS_THAT_DROP_FIRST_LINE_BREAK.contains(&name);
         self.open_blocks.push(open);
         self.visit_inside(id, style);
@@ -653,7 +667,7 @@ impl ContentBuilder<'_> {
             ListStylePosition::Inside => (None, marker),
         };
         self.close_lines();
-        let mut open = OpenBlock::with(block_style_of(style, name), lines_style_of(style));
+        let mut open = self.new_block(style, name);
         open.inlines.extend(inside_marker.map(Inline::Marker));
         self.open_blocks.push(open);
         self.visit_inside(id, style);
@@ -782,8 +796,9 @@ impl ContentBuilder<'_> {
         let mut rows = Vec::new();
         self.collect_rows(id, &mut rows);
         if !rows.is_empty() {
+            let style = block_style_of(style, name, self.open_block().inline_block_width);
             self.add_block(Block {
-                style: block_style_of(style, name),
+                style,
                 inside: Inside::Table(Table { rows }),
             });
         }
@@ -866,10 +881,11 @@ impl ContentBuilder<'_> {
                 }
             }
         };
+        let inline_block_width = self.open_block().inline_block_width;
         let picture = Picture {
             file,
             description,
-            style: picture_style_of(style),
+            style: picture_style_of(style, inline_block_width),
             link: self.open_link,
         };
         let is_block = picture.style.display == PictureDisplay::Block;
@@ -883,7 +899,7 @@ impl ContentBuilder<'_> {
                 style: BlockStyle {
                     width: Length::Auto,
                     height: Length::Auto,
-                    ..block_style_of(style, name)
+                    ..block_style_of(style, name, inline_block_width)
                 },
                 inside: Inside::Picture(picture),
             });
@@ -1012,7 +1028,7 @@ fn quote_pair_at(quotes: &[QuotePair], depth: usize) -> Option<&QuotePair> {
     quotes.get(depth).or_else(|| quotes.last())
 }
 
-fn block_style_of(style: &Style, element_name: &str) -> BlockStyle {
+fn block_style_of(style: &Style, element_name: &str, inline_block_width: Length) -> BlockStyle {
     let column_takes_space = ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES.contains(&element_name);
     let lengths = |sides: cascade::Sides<cascade::Length>| match column_takes_space {
         true => Sides::all(Length::ZERO),
@@ -1038,7 +1054,7 @@ fn block_style_of(style: &Style, element_name: &str) -> BlockStyle {
         border,
         width: match column_takes_space {
             true => Length::Auto,
-            false => length_from(style.width),
+            false => block_width_from(style.width, inline_block_width),
         },
         height: height_from(style.height, Length::Auto),
         break_before: if style.starts_new_page {
@@ -1071,13 +1087,15 @@ fn lines_style_of(style: &Style) -> BlockStyle {
     }
 }
 
-fn picture_style_of(style: &Style) -> PictureStyle {
+fn picture_style_of(style: &Style, inline_block_width: Length) -> PictureStyle {
     PictureStyle {
-        width: length_from(style.width),
+        width: width_from(style.width, inline_block_width),
         height: height_from(style.height, Length::Auto),
-        min_width: length_from(style.min_width),
+        min_width: width_from(style.min_width, inline_block_width),
         min_height: height_from(style.min_height, Length::ZERO),
-        max_width: style.max_width.map(length_from),
+        max_width: style
+            .max_width
+            .map(|width| width_from(width, inline_block_width)),
         max_height: style
             .max_height
             .map(length_from)
@@ -1100,6 +1118,24 @@ fn picture_style_of(style: &Style) -> PictureStyle {
             Display::InlineBlock => PictureDisplay::InlineBlock,
             Display::Inline | Display::Contents => PictureDisplay::Inline,
         },
+    }
+}
+
+fn block_width_from(width: cascade::Length, width_around: Length) -> Length {
+    match width_from(width, width_around) {
+        Length::Auto => width_around,
+        width => width,
+    }
+}
+
+fn width_from(width: cascade::Length, width_around: Length) -> Length {
+    match (length_from(width), width_around) {
+        (Length::Percent(share), Length::Pixels(around)) => Length::Pixels(around * share),
+        (Length::Percent(share), Length::TextSizes(TextSizes(around))) => {
+            Length::TextSizes(TextSizes(around * share))
+        }
+        (Length::Percent(share), Length::Percent(around)) => Length::Percent(around * share),
+        (width, _) => width,
     }
 }
 

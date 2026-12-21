@@ -1,3 +1,4 @@
 .whole { width: 100% }
 .letter { height: 1em }
 .fixed { width: 90px }
+.in-line { display: inline-block }

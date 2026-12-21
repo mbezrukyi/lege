@@ -804,7 +804,11 @@ fn picture_styles_of(body: &str) -> Vec<PictureStyle> {
                     }));
                 }
                 Inside::Picture(picture) => styles.push(picture.style),
-                Inside::Table(_) => {}
+                Inside::Table(table) => {
+                    for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                        add_styles(&cell.blocks, styles);
+                    }
+                }
             }
         }
     }
@@ -862,6 +866,110 @@ fn block_picture_keeps_its_size_in_picture_and_block_around_keeps_its_width() {
         (picture.style.width, picture.style.height),
         (Length::Percent(0.5), Length::Pixels(Pixels(80.0)))
     );
+}
+
+fn inline_block(width: &str, inside: &str) -> String {
+    format!("<div style=\"display: inline-block; width: {width}\">{inside}</div>")
+}
+
+#[test]
+fn percent_of_picture_counts_from_width_of_inline_block_around_it() {
+    let picture = "<i><img src=\"lighthouse.png\" style=\"width: 50%\"/></i>";
+    let width_in = |body: String| picture_styles_of(&body)[0].width;
+    assert_eq!(
+        width_in(inline_block("28px", picture)),
+        Length::Pixels(Pixels(14.0))
+    );
+    assert_eq!(
+        width_in(inline_block("4em", picture)),
+        Length::TextSizes(TextSizes(2.0))
+    );
+    assert_eq!(
+        width_in(inline_block("50%", picture)),
+        Length::Percent(0.25)
+    );
+    assert_eq!(
+        width_in(inline_block("80px", &inline_block("50%", picture))),
+        Length::Pixels(Pixels(20.0))
+    );
+    assert_eq!(
+        width_in(inline_block("80px", &inline_block("auto", picture))),
+        Length::Pixels(Pixels(40.0))
+    );
+    assert_eq!(
+        width_in(inline_block("auto", picture)),
+        Length::Percent(0.5)
+    );
+    assert_eq!(
+        width_in(inline_block("28px", "Fog") + picture),
+        Length::Percent(0.5)
+    );
+}
+
+#[test]
+fn limits_of_picture_in_percent_count_from_inline_block_and_other_lengths_stay() {
+    let styles = picture_styles_of(&inline_block(
+        "200px",
+        "<img src=\"lighthouse.png\" style=\"width: auto; min-width: 10%; max-width: 50%\"/>\
+         <img src=\"lighthouse.png\" style=\"width: 30px\"/>",
+    ));
+    let widths: Vec<(Length, Length, Option<Length>)> = styles
+        .iter()
+        .map(|style| (style.min_width, style.width, style.max_width))
+        .collect();
+    assert_eq!(
+        widths,
+        [
+            (
+                Length::Pixels(Pixels(20.0)),
+                Length::Auto,
+                Some(Length::Pixels(Pixels(100.0)))
+            ),
+            (Length::ZERO, Length::Pixels(Pixels(30.0)), None),
+        ]
+    );
+}
+
+#[test]
+fn block_in_inline_block_takes_its_width_from_it_and_picture_counts_from_block() {
+    let picture = "<img src=\"lighthouse.png\" style=\"width: 50%\"/>";
+    let body = inline_block(
+        "80px",
+        &format!(
+            "<p>{picture}</p><div style=\"width: 25%\">{picture}</div>\
+             <div style=\"width: 30px\">{picture}</div>\
+             <ul><li>{picture}</li></ul>"
+        ),
+    ) + &format!("<p>{picture}</p>");
+    let block_widths: Vec<Length> = chapter_of("", &body)
+        .blocks
+        .iter()
+        .map(|block| block.style.width)
+        .collect();
+    assert_eq!(
+        block_widths,
+        [
+            Length::Pixels(Pixels(80.0)),
+            Length::Pixels(Pixels(20.0)),
+            Length::Pixels(Pixels(30.0)),
+            Length::Pixels(Pixels(80.0)),
+            Length::Auto,
+        ]
+    );
+    let picture_widths: Vec<Length> = picture_styles_of(&body)
+        .iter()
+        .map(|style| style.width)
+        .collect();
+    assert_eq!(picture_widths, [Length::Percent(0.5); 5]);
+}
+
+#[test]
+fn picture_in_cell_counts_from_cell_and_not_from_inline_block_around_table() {
+    let body = inline_block(
+        "80px",
+        "<table><tr><td><img src=\"lighthouse.png\" style=\"width: 50%\"/></td></tr></table>",
+    );
+    assert_eq!(picture_styles_of(&body)[0].width, Length::Percent(0.5));
 }
 
 #[test]

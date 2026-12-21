@@ -153,14 +153,16 @@ fn signs_in_em_keep_their_size_in_every_table_column() {
 }
 
 #[test]
-fn picture_in_block_of_fixed_width_has_that_width_whatever_stands_beside() {
+fn picture_in_block_or_inline_block_of_fixed_width_has_that_width_whatever_stands_beside() {
     let pages = pages_at(TEXT_SIZE, PICTURES);
-    let coast = pictures_named(&pages, COAST)[1];
-    assert_near(coast.width, FIXED_WIDTH);
-    assert_near(
-        left_of(&pages, "Fixed"),
-        coast.left + FIXED_WIDTH + GAP_BETWEEN_TABLE_COLUMNS,
-    );
+    let coasts = pictures_named(&pages, COAST);
+    for (coast, word_beside) in [(coasts[1], "Fixed"), (coasts[2], "Boxed")] {
+        assert_near(coast.width, FIXED_WIDTH);
+        assert_near(
+            left_of(&pages, word_beside),
+            coast.left + FIXED_WIDTH + GAP_BETWEEN_TABLE_COLUMNS,
+        );
+    }
 }
 
 #[test]
