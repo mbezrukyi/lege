@@ -1,31 +1,26 @@
 use std::ops::Range;
 
 use content::{
-    Alignment, Block, Chapter, CharacterCount, CodeBlock, HeadingLevel, Inline, LanguageTag,
-    ListItem, ListKind, PictureHref, Span, Table, length_of,
+    Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Inline, Inside, LanguageTag,
+    Length, LineHeight, ListItem, Marker, PictureHref, Sides, Size, Span, Table, WhiteSpace,
+    length_of,
 };
 
-use crate::code::wrapped_lines;
 use crate::direction::{Direction, block_direction, word_direction};
 use crate::hyphenation::Hyphenator;
-use crate::justification::{LineAlignment, LineFrame, position_words};
-use crate::line_breaking::{BrokenLine, LineBreaker, LineWidths, PictureRoom};
+use crate::justification::{LineAlignment, LineFrame, PositionedLine, position_words};
+use crate::line_breaking::{
+    BrokenLine, LineBreaker, LineWidths, PictureRoom, Segment, segments_of,
+};
 use crate::links::{Link, add_links_of, put_links_on_their_pages};
 use crate::table::column_widths;
-use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle, Tone, Typeface};
+use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle, Tone};
 
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);
-const FIRST_LINE_INDENT: TextSizes = TextSizes(1.2);
-const BLOCK_QUOTE_INSET: TextSizes = TextSizes(1.5);
-const LIST_INSET: TextSizes = TextSizes(2.0);
 const GAP_AFTER_MARKER: TextSizes = TextSizes(0.4);
-const LARGEST_INSET_FRAME_SHARE: f32 = 0.125;
 const BULLET: &str = "\u{2022}";
-const CODE_SIZE: TextSizes = TextSizes(0.9);
-const CHARACTER_THAT_MEASURES_CODE: &str = "m";
 const GAP_BETWEEN_COLUMNS: TextSizes = TextSizes(1.0);
-const HORIZONTAL_RULE_COLUMN_SHARE: f32 = 0.25;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Column {
@@ -54,6 +49,7 @@ pub struct Word {
 pub struct Line {
     pub top: Pixels,
     pub height: Pixels,
+    pub baseline: Pixels,
     pub text_top: Pixels,
     pub text_height: Pixels,
     pub start: CharacterCount,
@@ -87,40 +83,23 @@ pub struct Page {
     pub links: Vec<Link>,
 }
 
-enum Row {
-    Gap,
+enum Item {
+    Space(Pixels),
     PageBreak,
-    HorizontalRule {
-        start: CharacterCount,
-        left: Pixels,
-        width: Pixels,
-    },
-    Text {
-        height: Height,
-        text_top: Pixels,
-        text_height: Pixels,
-        start: CharacterCount,
-        starts_block: bool,
-        words: Vec<Word>,
+    Line {
+        line: Line,
         pictures: Vec<Picture>,
     },
     Picture {
-        row_count: usize,
         start: CharacterCount,
         picture: Picture,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Height {
-    rows: usize,
-    rest: Pixels,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LineHeight {
-    WholeRows,
-    Exact,
+    Rule {
+        start: CharacterCount,
+        left: Pixels,
+        width: Pixels,
+        height: Pixels,
+    },
 }
 
 struct Geometry {
@@ -132,6 +111,43 @@ struct Geometry {
     first_row_top: Pixels,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Frame {
+    left: Pixels,
+    width: Pixels,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Strut {
+    above_baseline: Pixels,
+    below_baseline: Pixels,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct CollapsingMargin {
+    largest: Pixels,
+    most_negative: Pixels,
+}
+
+struct LinesStyle {
+    text_style: TextStyle,
+    line_height: LineHeight,
+    alignment: LineAlignment,
+    white_space: WhiteSpace,
+    first_line_indent: Pixels,
+}
+
+struct Flow<'a> {
+    dimensions: &'a Dimensions,
+    geometry: &'a Geometry,
+    line_breaker: LineBreaker<'a>,
+    items: Vec<Item>,
+    links: Vec<Link>,
+    characters: CharacterCount,
+    margin: CollapsingMargin,
+    stacked_height: Pixels,
+}
+
 pub fn lay_out(
     chapter: &Chapter,
     column: Column,
@@ -140,9 +156,10 @@ pub fn lay_out(
 ) -> Vec<Page> {
     let geometry = Geometry::new(column, dimensions);
     let mut flow = Flow::new(dimensions, &geometry, measurer, chapter.language.as_ref());
-    flow.add_blocks(&chapter.blocks, geometry.column(), FirstParagraph::Indented);
-    flow.drop_horizontal_rule_at_end();
-    let mut pages = pages_of(flow.rows, &geometry);
+    for block in &chapter.blocks {
+        flow.add_block(block, geometry.column());
+    }
+    let mut pages = pages_of(flow.items, &geometry);
     put_links_on_their_pages(&mut pages, &flow.links);
     pages
 }
@@ -172,14 +189,15 @@ pub fn lay_out_notice(
 ) -> Vec<Page> {
     let geometry = Geometry::new(column, dimensions);
     let mut flow = Flow::new(dimensions, &geometry, measurer, None);
-    flow.add_grey_centred_text(notice, geometry.column());
-    let rows_above = geometry.rows_on_page.saturating_sub(flow.rows.len()) / 2;
-    let mut pages = pages_of(flow.rows, &geometry);
+    flow.add_grey_centred_text(notice, geometry.column(), CharacterCount(0));
+    let notice_height = flow.stacked_height.min(geometry.page_height());
+    let mut pages = pages_of(flow.items, &geometry);
     pages.truncate(1);
+    let shift = ((geometry.page_height() - notice_height) / 2.0).max(Pixels::ZERO);
     for line in pages.iter_mut().flat_map(|page| &mut page.lines) {
-        let shift = geometry.row_height * rows_above as f32;
         line.top += shift;
         line.text_top += shift;
+        line.baseline += shift;
     }
     if pages.is_empty() {
         pages.push(Page::default());
@@ -316,66 +334,90 @@ impl Geometry {
     fn page_height(&self) -> Pixels {
         self.row_height * self.rows_on_page as f32
     }
-}
 
-fn heading_size(level: HeadingLevel) -> TextSizes {
-    TextSizes(match level {
-        HeadingLevel::One => 1.6,
-        HeadingLevel::Two => 1.35,
-        HeadingLevel::Three => 1.15,
-        HeadingLevel::Four | HeadingLevel::Five | HeadingLevel::Six => 1.0,
-    })
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Frame {
-    left: Pixels,
-    width: Pixels,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FirstParagraph {
-    Indented,
-    BesideMarker,
-}
-
-struct TextBlock<'a> {
-    inlines: &'a [Inline],
-    size: Pixels,
-    is_bold: bool,
-    tone: Tone,
-    alignment: LineAlignment,
-    line_height: LineHeight,
-    first_line_indent: Pixels,
-}
-
-impl Height {
-    fn of_rows(rows: usize) -> Height {
-        Height {
-            rows,
-            rest: Pixels::ZERO,
+    fn pixels_of(&self, size: Size) -> Pixels {
+        match size {
+            Size::Pixels(pixels) => pixels,
+            Size::TextSizes(text_sizes) => self.text_size * text_sizes,
         }
     }
-}
 
-struct Flow<'a> {
-    dimensions: &'a Dimensions,
-    geometry: &'a Geometry,
-    line_breaker: LineBreaker<'a>,
-    rows: Vec<Row>,
-    links: Vec<Link>,
-    characters: CharacterCount,
-    open_lists: usize,
-    row_count_after_last_heading: Option<usize>,
+    fn resolved(&self, length: Length, containing_width: Pixels) -> Pixels {
+        match length {
+            Length::Pixels(pixels) => pixels,
+            Length::TextSizes(text_sizes) => self.text_size * text_sizes,
+            Length::Percent(share) => containing_width * share,
+            Length::Auto => Pixels::ZERO,
+        }
+    }
 }
 
 impl Frame {
     fn inset_by(self, left: Pixels, right: Pixels) -> Frame {
         Frame {
             left: self.left + left,
-            width: self.width - left - right,
+            width: (self.width - left - right).max(Pixels::ZERO),
         }
     }
+}
+
+impl Strut {
+    fn line_height(self) -> Pixels {
+        self.above_baseline + self.below_baseline
+    }
+}
+
+impl CollapsingMargin {
+    fn add(&mut self, margin: Pixels) {
+        if margin > Pixels::ZERO {
+            self.largest = self.largest.max(margin);
+        } else {
+            self.most_negative = self.most_negative.min(margin);
+        }
+    }
+
+    fn take(&mut self) -> Pixels {
+        let margin = self.largest + self.most_negative;
+        *self = CollapsingMargin::default();
+        margin
+    }
+}
+
+impl Item {
+    fn height(&self) -> Pixels {
+        match self {
+            Item::Space(height) | Item::Rule { height, .. } => *height,
+            Item::PageBreak => Pixels::ZERO,
+            Item::Line { line, .. } => line.height,
+            Item::Picture { picture, .. } => picture.height,
+        }
+    }
+}
+
+fn holds_nothing(inside: &Inside) -> bool {
+    match inside {
+        Inside::Blocks(blocks) => blocks.is_empty(),
+        Inside::Lines(inlines) => inlines.is_empty(),
+        Inside::ListItem(_) | Inside::Table(_) | Inside::Picture(_) => false,
+    }
+}
+
+fn line_alignment(alignment: Alignment) -> LineAlignment {
+    match alignment {
+        Alignment::Start => LineAlignment::Start,
+        Alignment::End => LineAlignment::End,
+        Alignment::Left => LineAlignment::Left,
+        Alignment::Right => LineAlignment::Right,
+        Alignment::Centred => LineAlignment::Centred,
+        Alignment::Justified => LineAlignment::Justified,
+    }
+}
+
+fn texts_of(inlines: &[Inline]) -> impl Iterator<Item = &str> {
+    inlines.iter().filter_map(|inline| match inline {
+        Inline::Text(span) => Some(span.text.as_str()),
+        Inline::Picture(_) | Inline::LineBreak => None,
+    })
 }
 
 impl<'a> Flow<'a> {
@@ -391,182 +433,324 @@ impl<'a> Flow<'a> {
             line_breaker: LineBreaker {
                 measurer,
                 hyphenator: Hyphenator::for_language(language),
+                text_size: geometry.text_size,
             },
-            rows: Vec::new(),
+            items: Vec::new(),
             links: Vec::new(),
             characters: CharacterCount(0),
-            open_lists: 0,
-            row_count_after_last_heading: None,
+            margin: CollapsingMargin::default(),
+            stacked_height: Pixels::ZERO,
         }
     }
 
-    fn add_blocks(&mut self, blocks: &[Block], frame: Frame, first_paragraph: FirstParagraph) {
-        let first_block_with_content = blocks
-            .iter()
-            .position(|block| !matches!(block, Block::BlankLine | Block::PageBreak));
-        for (index, block) in blocks.iter().enumerate() {
-            match block {
-                Block::Heading(heading) => {
-                    self.drop_horizontal_rule_at_end();
-                    self.add_gap();
-                    self.add_text(
-                        TextBlock {
-                            inlines: &heading.inlines,
-                            size: self.geometry.text_size * heading_size(heading.level),
-                            is_bold: true,
-                            tone: Tone::Text,
-                            alignment: match heading.alignment {
-                                Alignment::Start => LineAlignment::Start,
-                                Alignment::Centred => LineAlignment::Centred,
-                                Alignment::End => LineAlignment::End,
-                            },
-                            line_height: LineHeight::WholeRows,
-                            first_line_indent: Pixels::ZERO,
-                        },
-                        frame,
-                    );
-                    self.row_count_after_last_heading = Some(self.rows.len());
-                    self.add_gap();
-                }
-                Block::Paragraph(paragraph) => {
-                    let sits_beside_marker = Some(index) == first_block_with_content
-                        && first_paragraph == FirstParagraph::BesideMarker;
-                    let is_indented =
-                        paragraph.alignment == Alignment::Start && !sits_beside_marker;
-                    self.add_text(
-                        TextBlock {
-                            inlines: &paragraph.inlines,
-                            size: self.geometry.text_size,
-                            is_bold: false,
-                            tone: Tone::Text,
-                            alignment: match paragraph.alignment {
-                                Alignment::Start => LineAlignment::Justified,
-                                Alignment::Centred => LineAlignment::Centred,
-                                Alignment::End => LineAlignment::End,
-                            },
-                            line_height: LineHeight::Exact,
-                            first_line_indent: if is_indented {
-                                self.geometry.text_size * FIRST_LINE_INDENT
-                            } else {
-                                Pixels::ZERO
-                            },
-                        },
-                        frame,
-                    );
-                }
-                Block::BlockQuote(quote) => {
-                    let inset = self.inset_of(frame, BLOCK_QUOTE_INSET);
-                    self.add_gap();
-                    self.add_blocks(
-                        &quote.blocks,
-                        frame.inset_by(inset, inset),
-                        FirstParagraph::Indented,
-                    );
-                    self.add_gap();
-                }
-                Block::List(list) => {
-                    let is_outermost = self.open_lists == 0;
-                    if is_outermost {
-                        self.add_gap();
+    fn push(&mut self, item: Item) {
+        if !matches!(item, Item::Space(_)) {
+            self.commit_margin();
+        }
+        self.stacked_height += item.height();
+        self.items.push(item);
+    }
+
+    fn push_space(&mut self, height: Pixels) {
+        if height != Pixels::ZERO {
+            self.push(Item::Space(height));
+        }
+    }
+
+    fn commit_margin(&mut self) {
+        let margin = self.margin.take();
+        if margin != Pixels::ZERO {
+            self.stacked_height += margin;
+            self.items.push(Item::Space(margin));
+        }
+    }
+
+    fn break_page(&mut self) {
+        self.margin = CollapsingMargin::default();
+        self.items.push(Item::PageBreak);
+    }
+
+    fn sides_of(&self, sides: Sides<Length>, containing_width: Pixels) -> Sides<Pixels> {
+        Sides {
+            top: self.geometry.resolved(sides.top, containing_width),
+            right: self.geometry.resolved(sides.right, containing_width),
+            bottom: self.geometry.resolved(sides.bottom, containing_width),
+            left: self.geometry.resolved(sides.left, containing_width),
+        }
+    }
+
+    fn add_block(&mut self, block: &Block, containing: Frame) {
+        let style = &block.style;
+        if style.break_before == Break::Page {
+            self.break_page();
+        }
+        let margin = self.sides_of(style.margin, containing.width);
+        let padding = self.sides_of(style.padding, containing.width);
+        let border = Sides {
+            top: self.geometry.pixels_of(style.border.top),
+            right: self.geometry.pixels_of(style.border.right),
+            bottom: self.geometry.pixels_of(style.border.bottom),
+            left: self.geometry.pixels_of(style.border.left),
+        };
+        let height = match style.height {
+            Length::Auto | Length::Percent(_) => None,
+            height => Some(self.geometry.resolved(height, containing.width)),
+        };
+        let space_above = border.top + padding.top;
+        let space_below = padding.bottom + border.bottom;
+        self.margin.add(margin.top);
+        if holds_nothing(&block.inside) {
+            let box_height = space_above + height.unwrap_or(Pixels::ZERO) + space_below;
+            if border.top > Pixels::ZERO || border.bottom > Pixels::ZERO {
+                self.push(Item::Rule {
+                    start: self.characters,
+                    left: containing.left + margin.left,
+                    width: (containing.width - margin.left - margin.right).max(Pixels::ZERO),
+                    height: box_height,
+                });
+            } else if box_height > Pixels::ZERO {
+                self.commit_margin();
+                self.push_space(box_height);
+            }
+        } else {
+            let frame = containing.inset_by(
+                margin.left + border.left + padding.left,
+                margin.right + border.right + padding.right,
+            );
+            if space_above > Pixels::ZERO {
+                self.commit_margin();
+                self.push_space(space_above);
+            }
+            let height_before_content = self.stacked_height;
+            match &block.inside {
+                Inside::Blocks(blocks) => {
+                    for inner in blocks {
+                        self.add_block(inner, frame);
                     }
-                    self.open_lists += 1;
-                    for (index, item) in list.items.iter().enumerate() {
-                        let marker = match list.kind {
-                            ListKind::Bulleted => BULLET.to_string(),
-                            ListKind::Numbered => format!("{}.", index + 1),
-                        };
-                        self.add_list_item(item, &marker, frame);
-                    }
-                    self.open_lists -= 1;
-                    if is_outermost {
-                        self.add_gap();
-                    }
                 }
-                Block::CodeBlock(code) => self.add_code(code, frame),
-                Block::Table(table) => self.add_table(table, frame),
-                Block::Picture(picture) => self.add_picture(picture, frame),
-                Block::BlankLine => self.add_gap(),
-                Block::HorizontalRule => self.add_horizontal_rule(frame),
-                Block::PageBreak => {
-                    self.drop_horizontal_rule_at_end();
-                    self.rows.push(Row::PageBreak);
+                Inside::Lines(inlines) => self.add_lines(inlines, style, frame),
+                Inside::ListItem(item) => self.add_list_item(item, style, frame),
+                Inside::Table(table) => self.add_table(table, style, frame),
+                Inside::Picture(picture) => self.add_block_picture(picture, style, frame),
+            }
+            if let Some(height) = height {
+                let content_height = self.stacked_height - height_before_content;
+                if content_height < height {
+                    self.commit_margin();
+                    self.push_space(height - content_height);
                 }
             }
+            if space_below > Pixels::ZERO {
+                self.commit_margin();
+                self.push_space(space_below);
+            }
+        }
+        self.margin.add(margin.bottom);
+        if style.break_after == Break::Page {
+            self.break_page();
         }
     }
 
-    fn add_horizontal_rule(&mut self, frame: Frame) {
-        let row_count_before_gap = match self.rows.last() {
-            Some(Row::Gap) => self.rows.len() - 1,
-            _ => self.rows.len(),
+    fn lines_style_of(&self, style: &BlockStyle, frame: Frame) -> LinesStyle {
+        LinesStyle {
+            text_style: TextStyle::reading(self.geometry.pixels_of(style.font_size)),
+            line_height: style.line_height,
+            alignment: line_alignment(style.alignment),
+            white_space: style.white_space,
+            first_line_indent: self.geometry.resolved(style.text_indent, frame.width),
+        }
+    }
+
+    fn line_height_of(&self, size: Pixels, line_height: LineHeight) -> Pixels {
+        match line_height {
+            LineHeight::Normal => size * self.dimensions.line_spacing,
+            LineHeight::Factor(factor) => size * factor,
+            LineHeight::Size(height) => self.geometry.pixels_of(height),
+        }
+    }
+
+    fn strut_of(&self, style: TextStyle, line_height: LineHeight) -> Strut {
+        let metrics = self.line_breaker.measurer.font_metrics(style);
+        let height = self.line_height_of(style.size, line_height);
+        let half_leading = (height - metrics.ascent - metrics.descent) / 2.0;
+        Strut {
+            above_baseline: metrics.ascent + half_leading,
+            below_baseline: metrics.descent + half_leading,
+        }
+    }
+
+    fn add_lines(&mut self, inlines: &[Inline], style: &BlockStyle, frame: Frame) {
+        let lines_style = self.lines_style_of(style, frame);
+        let mut starts_block = true;
+        for (index, segment) in segments_of(inlines, self.characters).iter().enumerate() {
+            let indent = if index == 0 {
+                lines_style.first_line_indent
+            } else {
+                Pixels::ZERO
+            };
+            self.add_segment(segment, &lines_style, frame, indent, &mut starts_block);
+        }
+        add_links_of(inlines, self.characters, &mut self.links);
+        self.characters += length_of(inlines);
+    }
+
+    fn add_segment(
+        &mut self,
+        segment: &Segment,
+        style: &LinesStyle,
+        frame: Frame,
+        first_line_indent: Pixels,
+        starts_block: &mut bool,
+    ) {
+        let measurer = self.line_breaker.measurer;
+        let space_width = measurer.width_of(" ", style.text_style);
+        let direction = block_direction(texts_of(&segment.inlines));
+        let strut = self.strut_of(style.text_style, style.line_height);
+        let line_widths = LineWidths {
+            first: frame.width - first_line_indent,
+            rest: frame.width,
         };
-        let follows_heading = self.row_count_after_last_heading == Some(row_count_before_gap);
-        let follows_what_takes_it_in = matches!(
-            self.rows[..row_count_before_gap].last(),
-            None | Some(Row::PageBreak | Row::HorizontalRule { .. })
+        let picture_room = PictureRoom {
+            widths: line_widths,
+            height: (self.geometry.page_height() - strut.below_baseline).max(Pixels::ZERO),
+        };
+        let words = self.line_breaker.words_of(
+            &segment.inlines,
+            style.text_style,
+            segment.start,
+            picture_room,
+            style.white_space,
         );
-        if follows_heading || follows_what_takes_it_in {
+        if words.is_empty() {
+            if segment.ends_in_line_break {
+                self.push_line(
+                    PositionedLine::default(),
+                    strut,
+                    style.line_height,
+                    segment.start,
+                    std::mem::take(starts_block),
+                );
+            }
             return;
         }
-        self.rows.truncate(row_count_before_gap);
-        let width = (self.geometry.column_width * HORIZONTAL_RULE_COLUMN_SHARE).min(frame.width);
-        self.rows.push(Row::HorizontalRule {
-            start: self.characters,
-            left: frame.left + (frame.width - width) / 2.0,
-            width,
+        let lines =
+            self.line_breaker
+                .break_into_lines(words, line_widths, space_width, style.white_space);
+        for (index, line) in lines.into_iter().enumerate() {
+            let indent = if index == 0 {
+                first_line_indent
+            } else {
+                Pixels::ZERO
+            };
+            let Some(start) = line.words.first().map(|word| word.start) else {
+                continue;
+            };
+            let line_frame = LineFrame {
+                left: match direction {
+                    Direction::LeftToRight => frame.left + indent,
+                    Direction::RightToLeft => frame.left,
+                },
+                width: frame.width - indent,
+            };
+            let positioned =
+                position_words(line, line_frame, style.alignment, space_width, direction);
+            self.push_line(
+                positioned,
+                strut,
+                style.line_height,
+                start,
+                std::mem::take(starts_block),
+            );
+        }
+    }
+
+    fn push_line(
+        &mut self,
+        positioned: PositionedLine,
+        strut: Strut,
+        line_height: LineHeight,
+        start: CharacterCount,
+        starts_block: bool,
+    ) {
+        let mut above_baseline = strut.above_baseline;
+        let mut below_baseline = strut.below_baseline;
+        let mut style_measured: Option<TextStyle> = None;
+        for word in &positioned.words {
+            if style_measured == Some(word.style) {
+                continue;
+            }
+            style_measured = Some(word.style);
+            let word_strut = self.strut_of(word.style, line_height);
+            above_baseline = above_baseline.max(word_strut.above_baseline);
+            below_baseline = below_baseline.max(word_strut.below_baseline);
+        }
+        for picture in &positioned.pictures {
+            above_baseline = above_baseline.max(picture.height);
+        }
+        let baseline = above_baseline;
+        self.push(Item::Line {
+            line: Line {
+                top: Pixels::ZERO,
+                height: above_baseline + below_baseline,
+                baseline,
+                text_top: baseline - strut.above_baseline,
+                text_height: strut.line_height(),
+                start,
+                starts_block,
+                words: positioned.words,
+            },
+            pictures: positioned
+                .pictures
+                .into_iter()
+                .map(|picture| Picture {
+                    top: baseline - picture.height,
+                    ..picture
+                })
+                .collect(),
         });
     }
 
-    fn drop_horizontal_rule_at_end(&mut self) {
-        if matches!(self.rows.last(), Some(Row::HorizontalRule { .. })) {
-            self.rows.pop();
+    fn add_list_item(&mut self, item: &ListItem, style: &BlockStyle, frame: Frame) {
+        let item_count_before = self.items.len();
+        for block in &item.blocks {
+            self.add_block(block, frame);
         }
-    }
-
-    fn add_code(&mut self, code: &CodeBlock, frame: Frame) {
-        let style = TextStyle {
-            typeface: Typeface::Code,
-            ..TextStyle::reading(self.geometry.text_size * CODE_SIZE)
+        let marker = match item.marker {
+            Marker::Bullet => BULLET.to_string(),
+            Marker::Number(number) => format!("{number}."),
         };
-        let measurer = self.line_breaker.measurer;
-        let character_width = measurer.width_of(CHARACTER_THAT_MEASURES_CODE, style);
-        let characters_per_line = (frame.width / character_width).floor() as usize;
-        self.add_gap();
-        for (index, line) in wrapped_lines(&code.text, characters_per_line)
-            .into_iter()
-            .enumerate()
-        {
-            let start = CharacterCount(self.characters.0 + line.characters_before);
-            let words = if line.text.is_empty() {
-                Vec::new()
-            } else {
-                vec![Word {
-                    left: frame.left,
-                    width: measurer.width_of(&line.text, style),
-                    characters_in_chapter: Some(
-                        start..CharacterCount(start.0 + line.text.chars().count()),
-                    ),
-                    text: line.text,
-                    style,
-                }]
-            };
-            self.rows.push(Row::Text {
-                height: Height::of_rows(1),
-                text_top: Pixels::ZERO,
-                text_height: self.geometry.row_height,
-                start,
-                starts_block: index == 0,
-                words,
-                pictures: Vec::new(),
-            });
+        let font_size = self.geometry.pixels_of(style.font_size);
+        let marker_style = TextStyle::reading(font_size);
+        let width = self.line_breaker.measurer.width_of(&marker, marker_style);
+        let gap_after_marker = font_size * GAP_AFTER_MARKER;
+        let item_first_line =
+            self.items[item_count_before..]
+                .iter_mut()
+                .find_map(|item| match item {
+                    Item::Line { line, .. } => Some(line),
+                    Item::Space(_) | Item::PageBreak | Item::Picture { .. } | Item::Rule { .. } => {
+                        None
+                    }
+                });
+        if let Some(line) = item_first_line {
+            line.words.insert(
+                0,
+                Word {
+                    left: frame.left - gap_after_marker - width,
+                    width,
+                    text: marker,
+                    style: marker_style,
+                    characters_in_chapter: None,
+                },
+            );
         }
-        self.add_gap();
-        self.characters += code.length();
     }
 
-    fn add_table(&mut self, table: &Table, frame: Frame) {
-        let style = TextStyle::reading(self.geometry.text_size);
-        let space_width = self.line_breaker.measurer.width_of(" ", style);
+    fn add_table(&mut self, table: &Table, style: &BlockStyle, frame: Frame) {
+        let lines_style = self.lines_style_of(style, frame);
+        let text_style = lines_style.text_style;
+        let space_width = self.line_breaker.measurer.width_of(" ", text_style);
+        let strut = self.strut_of(text_style, lines_style.line_height);
         let column_count = table
             .rows
             .iter()
@@ -587,9 +771,13 @@ impl<'a> Flow<'a> {
             let mut cell_words = Vec::new();
             for (column, cell) in row.cells.iter().enumerate() {
                 let inlines: Vec<Inline> = cell.spans.iter().cloned().map(Inline::Text).collect();
-                let words =
-                    self.line_breaker
-                        .words_of(&inlines, style, self.characters, picture_room);
+                let words = self.line_breaker.words_of(
+                    &inlines,
+                    text_style,
+                    self.characters,
+                    picture_room,
+                    WhiteSpace::Collapsed,
+                );
                 add_links_of(&inlines, self.characters, &mut self.links);
                 self.characters += cell.length();
                 let mut natural_width = space_width * words.len().saturating_sub(1) as f32;
@@ -605,9 +793,8 @@ impl<'a> Flow<'a> {
         let gap_between_columns = self.geometry.text_size * GAP_BETWEEN_COLUMNS;
         let room = frame.width - gap_between_columns * column_count.saturating_sub(1) as f32;
         let widths = column_widths(&natural_widths, &narrowest_widths, room);
-        self.add_gap();
         for (row, cell_words) in table.rows.iter().zip(row_words) {
-            let mut row_lines: Vec<(CharacterCount, Vec<Word>)> = Vec::new();
+            let mut row_lines: Vec<(CharacterCount, PositionedLine)> = Vec::new();
             let mut left = frame.left;
             for ((cell, words), width) in row.cells.iter().zip(cell_words).zip(&widths) {
                 let direction = block_direction(cell.spans.iter().map(|span| span.text.as_str()));
@@ -615,9 +802,12 @@ impl<'a> Flow<'a> {
                     first: *width,
                     rest: *width,
                 };
-                let lines = self
-                    .line_breaker
-                    .break_into_lines(words, line_widths, space_width);
+                let lines = self.line_breaker.break_into_lines(
+                    words,
+                    line_widths,
+                    space_width,
+                    WhiteSpace::Collapsed,
+                );
                 for (index, line) in lines.into_iter().enumerate() {
                     let Some(start) = line.words.first().map(|word| word.start) else {
                         continue;
@@ -626,36 +816,36 @@ impl<'a> Flow<'a> {
                         left,
                         width: *width,
                     };
-                    let alignment = match cell.alignment {
-                        Alignment::Start => LineAlignment::Start,
-                        Alignment::Centred => LineAlignment::Centred,
-                        Alignment::End => LineAlignment::End,
-                    };
-                    let words =
-                        position_words(line, line_frame, alignment, space_width, direction).words;
+                    let positioned = position_words(
+                        line,
+                        line_frame,
+                        line_alignment(cell.alignment),
+                        space_width,
+                        direction,
+                    );
                     match row_lines.get_mut(index) {
-                        Some((_, line_words)) => line_words.extend(words),
-                        None => row_lines.push((start, words)),
+                        Some((_, row_line)) => {
+                            row_line.words.extend(positioned.words);
+                            row_line.pictures.extend(positioned.pictures);
+                        }
+                        None => row_lines.push((start, positioned)),
                     }
                 }
                 left += *width + gap_between_columns;
             }
-            for (index, (start, words)) in row_lines.into_iter().enumerate() {
-                self.rows.push(Row::Text {
-                    height: Height::of_rows(1),
-                    text_top: Pixels::ZERO,
-                    text_height: self.geometry.row_height,
+            for (index, (start, positioned)) in row_lines.into_iter().enumerate() {
+                self.push_line(
+                    positioned,
+                    strut,
+                    lines_style.line_height,
                     start,
-                    starts_block: index == 0,
-                    words,
-                    pictures: Vec::new(),
-                });
+                    index == 0,
+                );
             }
         }
-        self.add_gap();
     }
 
-    fn add_picture(&mut self, picture: &content::Picture, frame: Frame) {
+    fn add_block_picture(&mut self, picture: &content::Picture, style: &BlockStyle, frame: Frame) {
         let start = self.characters;
         match (&picture.file, &picture.description) {
             (Some(file), _) => {
@@ -666,18 +856,21 @@ impl<'a> Flow<'a> {
                     .min(1.0);
                 let width = own_width * scale;
                 let height = own_height * scale;
-                let row_count = ((height / self.geometry.row_height).ceil() as usize)
-                    .clamp(1, self.geometry.rows_on_page);
-                let description_if_it_cannot_be_shown = picture
-                    .description
-                    .as_deref()
-                    .map(|description| self.one_grey_centred_line(description, frame, start));
-                self.add_gap();
-                self.rows.push(Row::Picture {
-                    row_count,
+                let room_beside = (frame.width - width).max(Pixels::ZERO);
+                let left = frame.left
+                    + match (style.margin.left, style.margin.right) {
+                        (Length::Auto, Length::Auto) => room_beside / 2.0,
+                        (Length::Auto, _) => room_beside,
+                        _ => Pixels::ZERO,
+                    };
+                let description_if_it_cannot_be_shown =
+                    picture.description.as_deref().map(|description| {
+                        self.one_grey_centred_line(description, frame, start, height)
+                    });
+                self.push(Item::Picture {
                     start,
                     picture: Picture {
-                        left: frame.left + (frame.width - width) / 2.0,
+                        left,
                         top: Pixels::ZERO,
                         width,
                         height,
@@ -685,38 +878,29 @@ impl<'a> Flow<'a> {
                         description_if_it_cannot_be_shown,
                     },
                 });
-                self.add_gap();
             }
-            (None, Some(description)) => {
-                let row_count_before = self.rows.len();
-                self.add_gap();
-                self.add_grey_centred_text(description, frame);
-                self.add_gap();
-                for row in &mut self.rows[row_count_before..] {
-                    if let Row::Text {
-                        start: line_start, ..
-                    } = row
-                    {
-                        *line_start = start;
-                    }
-                }
-            }
+            (None, Some(description)) => self.add_grey_centred_text(description, frame, start),
             (None, None) => return,
         }
         self.characters = start + picture.length();
     }
 
-    fn one_grey_centred_line(&self, text: &str, frame: Frame, start: CharacterCount) -> Line {
-        let style = TextStyle {
+    fn grey_style(&self) -> TextStyle {
+        TextStyle {
             tone: Tone::Grey,
             ..TextStyle::reading(self.geometry.text_size)
-        };
-        let inlines = [Inline::Text(Span {
-            text: text.to_string(),
-            is_italic: false,
-            is_bold: false,
-            link: None,
-        })];
+        }
+    }
+
+    fn one_grey_centred_line(
+        &self,
+        text: &str,
+        frame: Frame,
+        start: CharacterCount,
+        room_height: Pixels,
+    ) -> Line {
+        let style = self.grey_style();
+        let inlines = [grey_text(text, style)];
         let picture_room = PictureRoom {
             widths: LineWidths {
                 first: frame.width,
@@ -725,9 +909,13 @@ impl<'a> Flow<'a> {
             height: self.geometry.page_height(),
         };
         let line = BrokenLine {
-            words: self
-                .line_breaker
-                .words_of(&inlines, style, start, picture_room),
+            words: self.line_breaker.words_of(
+                &inlines,
+                style,
+                start,
+                picture_room,
+                WhiteSpace::Collapsed,
+            ),
             is_last_in_block: true,
         };
         let line_frame = LineFrame {
@@ -745,189 +933,62 @@ impl<'a> Flow<'a> {
         )
         .words;
         hold_no_chapter_characters(&mut words);
+        let strut = self.strut_of(style, LineHeight::Normal);
+        let top = (room_height - strut.line_height()) / 2.0;
         Line {
-            top: Pixels::ZERO,
-            height: self.geometry.row_height,
-            text_top: Pixels::ZERO,
-            text_height: self.geometry.row_height,
+            top,
+            height: strut.line_height(),
+            baseline: top + strut.above_baseline,
+            text_top: top,
+            text_height: strut.line_height(),
             start,
             starts_block: true,
             words,
         }
     }
 
-    fn add_grey_centred_text(&mut self, text: &str, frame: Frame) {
-        let inlines = [Inline::Text(Span {
-            text: text.to_string(),
-            is_italic: false,
-            is_bold: false,
-            link: None,
-        })];
-        let row_count_before = self.rows.len();
-        self.add_text(
-            TextBlock {
-                inlines: &inlines,
-                size: self.geometry.text_size,
-                is_bold: false,
-                tone: Tone::Grey,
-                alignment: LineAlignment::Centred,
-                line_height: LineHeight::Exact,
-                first_line_indent: Pixels::ZERO,
-            },
-            frame,
-        );
-        for row in &mut self.rows[row_count_before..] {
-            if let Row::Text { words, .. } = row {
-                hold_no_chapter_characters(words);
+    fn add_grey_centred_text(&mut self, text: &str, frame: Frame, start: CharacterCount) {
+        let style = BlockStyle {
+            alignment: Alignment::Centred,
+            ..BlockStyle::default()
+        };
+        let lines_style = LinesStyle {
+            text_style: self.grey_style(),
+            ..self.lines_style_of(&style, frame)
+        };
+        let inlines = [grey_text(text, lines_style.text_style)];
+        let item_count_before = self.items.len();
+        let mut starts_block = true;
+        for segment in segments_of(&inlines, start) {
+            self.add_segment(
+                &segment,
+                &lines_style,
+                frame,
+                Pixels::ZERO,
+                &mut starts_block,
+            );
+        }
+        for item in &mut self.items[item_count_before..] {
+            if let Item::Line { line, .. } = item {
+                line.start = start;
+                hold_no_chapter_characters(&mut line.words);
+                for word in &mut line.words {
+                    word.style.tone = Tone::Grey;
+                }
             }
         }
     }
+}
 
-    fn add_list_item(&mut self, item: &ListItem, marker: &str, frame: Frame) {
-        let inset = self.inset_of(frame, LIST_INSET);
-        let item_frame = frame.inset_by(inset, Pixels::ZERO);
-        let row_count_before = self.rows.len();
-        self.add_blocks(&item.blocks, item_frame, FirstParagraph::BesideMarker);
-        let style = TextStyle::reading(self.geometry.text_size);
-        let width = self.line_breaker.measurer.width_of(marker, style);
-        let gap_after_marker = self.geometry.text_size * GAP_AFTER_MARKER;
-        let item_first_line = self.rows[row_count_before..]
-            .iter_mut()
-            .find_map(|row| match row {
-                Row::Text { words, .. } => Some(words),
-                Row::Gap | Row::PageBreak | Row::HorizontalRule { .. } | Row::Picture { .. } => {
-                    None
-                }
-            });
-        if let Some(words) = item_first_line {
-            words.insert(
-                0,
-                Word {
-                    left: item_frame.left - gap_after_marker - width,
-                    width,
-                    text: marker.to_string(),
-                    style,
-                    characters_in_chapter: None,
-                },
-            );
-        }
-    }
-
-    fn inset_of(&self, frame: Frame, inset: TextSizes) -> Pixels {
-        (self.geometry.text_size * inset).min(frame.width * LARGEST_INSET_FRAME_SHARE)
-    }
-
-    fn add_gap(&mut self) {
-        if !matches!(
-            self.rows.last(),
-            None | Some(Row::Gap | Row::PageBreak | Row::HorizontalRule { .. })
-        ) {
-            self.rows.push(Row::Gap);
-        }
-    }
-
-    fn add_text(&mut self, block: TextBlock<'_>, frame: Frame) {
-        let style = TextStyle {
-            tone: block.tone,
-            ..TextStyle::reading(block.size)
-        };
-        let block_style = TextStyle {
-            is_bold: block.is_bold,
-            ..style
-        };
-        let measurer = self.line_breaker.measurer;
-        let space_width = measurer.width_of(" ", block_style);
-        let direction = block_direction(block.inlines.iter().filter_map(|inline| match inline {
-            Inline::Text(span) => Some(span.text.as_str()),
-            Inline::Picture(_) => None,
-        }));
-        let row_height = self.geometry.row_height;
-        let line_height = block.size * self.dimensions.line_spacing;
-        let row_count = ((line_height / row_height).ceil() as usize).max(1);
-        let text_height = line_height
-            .max(row_height)
-            .min(row_height * row_count as f32);
-        let font_metrics = measurer.font_metrics(block_style);
-        let below_baseline =
-            (text_height - font_metrics.ascent - font_metrics.descent) / 2.0 + font_metrics.descent;
-        let above_baseline = text_height - below_baseline;
-        let line_widths = LineWidths {
-            first: frame.width - block.first_line_indent,
-            rest: frame.width,
-        };
-        let picture_room = PictureRoom {
-            widths: line_widths,
-            height: (self.geometry.page_height() - below_baseline).max(Pixels::ZERO),
-        };
-        let words = self
-            .line_breaker
-            .words_of(block.inlines, style, self.characters, picture_room);
-        let lines = self
-            .line_breaker
-            .break_into_lines(words, line_widths, space_width);
-        let mut starts_block = true;
-        for (index, line) in lines.into_iter().enumerate() {
-            let indent = if index == 0 {
-                block.first_line_indent
-            } else {
-                Pixels::ZERO
-            };
-            let Some(start) = line.words.first().map(|word| word.start) else {
-                continue;
-            };
-            let line_frame = LineFrame {
-                left: match direction {
-                    Direction::LeftToRight => frame.left + indent,
-                    Direction::RightToLeft => frame.left,
-                },
-                width: frame.width - indent,
-            };
-            let positioned =
-                position_words(line, line_frame, block.alignment, space_width, direction);
-            let rise = positioned
-                .pictures
-                .iter()
-                .map(|picture| picture.height - above_baseline)
-                .fold(Pixels::ZERO, Pixels::max);
-            let (height, text_top) = match block.line_height {
-                LineHeight::WholeRows => {
-                    let line_box_height = text_height + rise;
-                    let rows = ((line_box_height / row_height).ceil() as usize).max(row_count);
-                    (
-                        Height::of_rows(rows),
-                        (row_height * rows as f32 - line_box_height) / 2.0 + rise,
-                    )
-                }
-                LineHeight::Exact => (
-                    Height {
-                        rows: row_count,
-                        rest: rise,
-                    },
-                    rise + (row_height * row_count as f32 - text_height) / 2.0,
-                ),
-            };
-            let baseline = text_top + above_baseline;
-            self.rows.push(Row::Text {
-                height,
-                text_top,
-                text_height,
-                start,
-                starts_block,
-                words: positioned.words,
-                pictures: positioned
-                    .pictures
-                    .into_iter()
-                    .map(|picture| Picture {
-                        top: baseline - picture.height,
-                        ..picture
-                    })
-                    .collect(),
-            });
-            starts_block = false;
-        }
-        add_links_of(block.inlines, self.characters, &mut self.links);
-        self.characters += length_of(block.inlines);
-    }
+fn grey_text(text: &str, style: TextStyle) -> Inline {
+    Inline::Text(Span {
+        text: text.to_string(),
+        is_italic: style.is_italic,
+        is_bold: style.is_bold,
+        is_monospace: false,
+        size: Size::Pixels(style.size),
+        link: None,
+    })
 }
 
 fn hold_no_chapter_characters(words: &mut [Word]) {
@@ -936,66 +997,62 @@ fn hold_no_chapter_characters(words: &mut [Word]) {
     }
 }
 
-fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
+fn pages_of(items: Vec<Item>, geometry: &Geometry) -> Vec<Page> {
+    let page_height = geometry.page_height();
     let mut pages: Vec<Page> = Vec::new();
     let mut open_page: Option<Page> = None;
-    let mut used = Height::of_rows(0);
-    for row in rows {
-        let (row_height, start) = match &row {
-            Row::Gap => {
-                if open_page.is_some() {
-                    used.rows += 1;
-                }
+    let mut used = Pixels::ZERO;
+    let mut space_before = Pixels::ZERO;
+    let mut keeps_space_at_top = true;
+    for item in items {
+        let height = item.height();
+        let start = match &item {
+            Item::Space(space) => {
+                space_before += *space;
                 continue;
             }
-            Row::PageBreak => {
+            Item::PageBreak => {
                 pages.extend(open_page.take());
+                space_before = Pixels::ZERO;
+                keeps_space_at_top = true;
                 continue;
             }
-            Row::HorizontalRule { start, .. } => (Height::of_rows(1), *start),
-            Row::Text { height, start, .. } => (*height, *start),
-            Row::Picture {
-                row_count, start, ..
-            } => (Height::of_rows(*row_count), *start),
+            Item::Line { line, .. } => line.start,
+            Item::Picture { start, .. } | Item::Rule { start, .. } => *start,
         };
-        let bottom = geometry.row_height * (used.rows + row_height.rows) as f32
-            + used.rest
-            + row_height.rest;
-        if bottom > geometry.page_height() {
+        if open_page.is_some() && used + space_before + height > page_height {
             pages.extend(open_page.take());
+            keeps_space_at_top = false;
         }
-        let page = open_page.get_or_insert_with(|| {
-            used = Height::of_rows(0);
-            Page {
-                start,
-                ..Page::default()
+        let page = match &mut open_page {
+            Some(page) => page,
+            None => {
+                used = Pixels::ZERO;
+                if !keeps_space_at_top || space_before + height > page_height {
+                    space_before = Pixels::ZERO;
+                }
+                space_before = space_before.max(Pixels::ZERO);
+                keeps_space_at_top = false;
+                open_page.insert(Page {
+                    start,
+                    ..Page::default()
+                })
             }
-        });
-        let top = geometry.first_row_top + geometry.row_height * used.rows as f32 + used.rest;
-        let height = geometry.row_height * row_height.rows as f32 + row_height.rest;
-        match row {
-            Row::Gap | Row::PageBreak => {}
-            Row::HorizontalRule { left, width, .. } => page.horizontal_rules.push(HorizontalRule {
+        };
+        let top = geometry.first_row_top + (used + space_before).max(Pixels::ZERO);
+        match item {
+            Item::Space(_) | Item::PageBreak => {}
+            Item::Rule { left, width, .. } => page.horizontal_rules.push(HorizontalRule {
                 left,
                 vertical_centre: top + height / 2.0,
                 width,
             }),
-            Row::Text {
-                text_top,
-                text_height,
-                words,
-                pictures,
-                starts_block,
-                ..
-            } => {
+            Item::Line { line, pictures } => {
                 page.lines.push(Line {
                     top,
-                    height,
-                    text_top: top + text_top,
-                    text_height,
-                    start,
-                    starts_block,
-                    words,
+                    baseline: top + line.baseline,
+                    text_top: top + line.text_top,
+                    ..line
                 });
                 page.pictures
                     .extend(pictures.into_iter().map(|picture| Picture {
@@ -1003,22 +1060,34 @@ fn pages_of(rows: Vec<Row>, geometry: &Geometry) -> Vec<Page> {
                         ..picture
                     }));
             }
-            Row::Picture { picture, .. } => page.pictures.push(Picture {
-                top: top + (height - picture.height) / 2.0,
+            Item::Picture { picture, .. } => page.pictures.push(Picture {
+                top,
                 description_if_it_cannot_be_shown: picture.description_if_it_cannot_be_shown.map(
                     |description| Line {
-                        top: top + (height - description.height) / 2.0,
+                        top: top + description.top,
+                        baseline: top + description.baseline,
+                        text_top: top + description.text_top,
                         ..description
                     },
                 ),
                 ..picture
             }),
         }
-        used.rows += row_height.rows;
-        used.rest += row_height.rest;
+        used = (used + space_before).max(Pixels::ZERO) + height;
+        space_before = Pixels::ZERO;
     }
     pages.extend(open_page);
+    pages.retain(shows_something);
     pages
+}
+
+fn shows_something(page: &Page) -> bool {
+    !page.pictures.is_empty()
+        || page
+            .lines
+            .iter()
+            .flat_map(|line| &line.words)
+            .any(|word| !word.text.chars().all(char::is_whitespace))
 }
 
 #[cfg(test)]

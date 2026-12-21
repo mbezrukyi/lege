@@ -1,58 +1,50 @@
 ---
 source: crates/book/src/tests.rs
-expression: blocks_that_are_not_text(CHAPTER_OF_PICTURES)
+expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
 ---
 [
-    Picture(
-        Picture {
-            file: Some(
-                PictureFile {
-                    href: PictureHref(
-                        "/EPUB/pictures/lighthouse.png",
-                    ),
-                    size: PictureSize {
-                        width: 240,
-                        height: 160,
-                    },
+    Picture {
+        file: Some(
+            PictureFile {
+                href: PictureHref(
+                    "/EPUB/pictures/lighthouse.png",
+                ),
+                size: PictureSize {
+                    width: 240,
+                    height: 160,
                 },
-            ),
-            description: Some(
-                "The lighthouse, drawn by its keeper",
-            ),
-        },
-    ),
-    Picture(
-        Picture {
-            file: None,
-            description: Some(
-                "The lost chart of the harbour",
-            ),
-        },
-    ),
-    Picture(
-        Picture {
-            file: None,
-            description: Some(
-                "The torn chart",
-            ),
-        },
-    ),
-    Picture(
-        Picture {
-            file: Some(
-                PictureFile {
-                    href: PictureHref(
-                        "/EPUB/pictures/harbour.jpg",
-                    ),
-                    size: PictureSize {
-                        width: 1200,
-                        height: 900,
-                    },
+            },
+        ),
+        description: Some(
+            "The lighthouse, drawn by its keeper",
+        ),
+    },
+    Picture {
+        file: None,
+        description: Some(
+            "The lost chart of the harbour",
+        ),
+    },
+    Picture {
+        file: None,
+        description: Some(
+            "The torn chart",
+        ),
+    },
+    Picture {
+        file: Some(
+            PictureFile {
+                href: PictureHref(
+                    "/EPUB/pictures/harbour.jpg",
+                ),
+                size: PictureSize {
+                    width: 1200,
+                    height: 900,
                 },
-            ),
-            description: Some(
-                "The evening sky over the harbour",
-            ),
-        },
-    ),
+            },
+        ),
+        description: Some(
+            "The evening sky over the harbour",
+        ),
+    },
 ]

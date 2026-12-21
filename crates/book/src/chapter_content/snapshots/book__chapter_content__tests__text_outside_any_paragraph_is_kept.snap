@@ -3,49 +3,316 @@ source: crates/book/src/chapter_content/tests.rs
 expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
 ---
 [
-    Paragraph(
-        Paragraph {
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "loose text",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "a paragraph",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "more loose text",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
+        ),
+    },
 ]

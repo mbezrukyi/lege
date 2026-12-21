@@ -1,8 +1,0 @@
----
-source: crates/lege/tests/window/page.rs
-expression: page
----
-top   63 from  123 to  277  The Watch
-top  141 from  145 to  473  The lamp burned all night on the quay.
-top  193 from  145 to  454  In the morning the boats were gone.
-centre  180 from  368 to  532  horizontal rule

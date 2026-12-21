@@ -182,3 +182,37 @@ fn word_pieces_from_right_to_left_run_from_right() {
         format!("{ARABIC_WORD}@260..280 {HEBREW_WORD}@280..300")
     );
 }
+
+#[test]
+fn left_and_right_alignment_keep_their_side_in_either_direction() {
+    for direction in [Direction::LeftToRight, Direction::RightToLeft] {
+        assert_eq!(
+            positioned_in_block(
+                line(&[&["aaaa"], &["bbbb"]], INNER_LINE),
+                LineAlignment::Left,
+                direction
+            ),
+            "aaaa@100..120 bbbb@125..145"
+        );
+        assert_eq!(
+            positioned_in_block(
+                line(&[&["aaaa"], &["bbbb"]], INNER_LINE),
+                LineAlignment::Right,
+                direction
+            ),
+            "aaaa@255..275 bbbb@280..300"
+        );
+    }
+}
+
+#[test]
+fn line_from_right_to_left_aligned_to_end_stops_at_left_edge() {
+    assert_eq!(
+        positioned_in_block(
+            line(&[&[HEBREW_WORD], &[ARABIC_WORD]], INNER_LINE),
+            LineAlignment::End,
+            Direction::RightToLeft
+        ),
+        format!("{ARABIC_WORD}@100..120 {HEBREW_WORD}@125..145")
+    );
+}

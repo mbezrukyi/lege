@@ -3,15 +3,104 @@ source: crates/book/src/chapter_content/tests.rs
 expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>very</em> <b>fast</b>.</p>\")"
 ---
 [
-    Paragraph(
-        Paragraph {
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "The ",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
@@ -20,6 +109,12 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                         text: "Arrow",
                         is_italic: true,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
@@ -28,6 +123,12 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                         text: " was ",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
@@ -36,6 +137,12 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                         text: "very",
                         is_italic: true,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
@@ -44,6 +151,12 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                         text: " ",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
@@ -52,6 +165,12 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                         text: "fast",
                         is_italic: false,
                         is_bold: true,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
@@ -60,10 +179,16 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                         text: ".",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
+        ),
+    },
 ]

@@ -1,0 +1,16 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_with_word_positions(vec![paragraph(SENTENCE),\ncode(\"fn main() {\\n    let keeper = Keeper::of(lighthouse);\\n\\n    keeper.light();\\n}\"),\nparagraph(SENTENCE),])"
+---
+top    30  The@125 gulls@145 walked@175 along@210 the@240
+top    50  harbour@125 wall@165 as@190 if@205 they@220 owned@245
+top    70  it.@125
+top   100  fn @125 main() @140 {@175
+top   120      let @125 keeper @165 = @200
+top   140  Keeper::of(lighthouse);@125
+top   160  
+top   180      keeper.light();@125
+top   200  }@125
+top   230  The@125 gulls@145 walked@175 along@210 the@240
+top   250  harbour@125 wall@165 as@190 if@205 they@220 owned@245
+top   270  it.@125

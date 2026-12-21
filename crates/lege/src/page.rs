@@ -13,7 +13,7 @@ use layout::pages::{Line, Page, Word};
 use layout::{Pixels, TextSizes, Tone};
 
 use crate::fonts::Fonts;
-use crate::gpui_measurer::{GpuiMeasurer, LETTER_THAT_MEASURES_FONT, text_run};
+use crate::gpui_measurer::{GpuiMeasurer, text_run};
 use crate::pictures::{LoadedPicture, PagePictures};
 use crate::shaped_words::ShapedWords;
 use crate::window::Look;
@@ -187,8 +187,6 @@ pub(crate) fn text_baseline(
     page: &Page,
     highlight: &Highlight,
     characters: &Range<CharacterCount>,
-    fonts: &Fonts,
-    window: &gpui::Window,
 ) -> Option<Baseline> {
     let line = page.lines.iter().find(|line| holds(line, highlight))?;
     let style = line
@@ -196,21 +194,8 @@ pub(crate) fn text_baseline(
         .iter()
         .find(|word| overlaps(word, characters))?
         .style;
-    let shaped = window.text_system().shape_line(
-        SharedString::new(LETTER_THAT_MEASURES_FONT),
-        px(style.size.0),
-        &[text_run(
-            LETTER_THAT_MEASURES_FONT,
-            style,
-            Hsla::default(),
-            &fonts.page,
-        )],
-        None,
-    );
-    let ascent = Pixels(f32::from(shaped.ascent));
-    let descent = Pixels(f32::from(shaped.descent));
     Some(Baseline {
-        top: line.text_top + (line.text_height - ascent - descent) / 2.0 + ascent,
+        top: line.baseline,
         letter_size: style.size,
     })
 }
@@ -230,8 +215,7 @@ fn paint_link_underlines(
     let ground_colour = |_: Tone| Hsla::from(colours.ground);
     for link in &page.links {
         for underline in links::underlines_of(page, link, &measurer) {
-            let Some(baseline) = text_baseline(page, &underline, &link.characters, fonts, window)
-            else {
+            let Some(baseline) = text_baseline(page, &underline, &link.characters) else {
                 continue;
             };
             let top = (baseline.top + baseline.letter_size * UNDERLINE_DEPTH)
@@ -264,6 +248,7 @@ fn paint_link_underlines(
                             let shifted_line = Line {
                                 top: line.top - shift,
                                 text_top: line.text_top - shift,
+                                baseline: line.baseline - shift,
                                 words: shifted_words,
                                 ..line.clone()
                             };
@@ -308,10 +293,10 @@ pub(crate) fn paint_line(
             underline: None,
             strikethrough: None,
         };
-        let origin = point(px(word.left.0), px(line.text_top.0));
+        let origin = point(px(word.left.0), px(line.baseline.0) - shaped.ascent);
         let painted = shaped.paint(
             origin,
-            px(line.text_height.0),
+            shaped.ascent + shaped.descent,
             TextAlign::Left,
             None,
             &[word_colour],

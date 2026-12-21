@@ -1,7 +1,6 @@
 use std::ops::Range;
 
 mod character_widths;
-mod code;
 mod direction;
 mod fixed_width_measurer;
 pub mod highlights;
@@ -12,13 +11,11 @@ mod line_heights;
 pub mod links;
 pub mod pages;
 mod table;
-mod text_sizes;
 
 pub use character_widths::CharacterWidths;
-pub use content::Pixels;
+pub use content::{Pixels, TextSizes};
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use line_heights::LineHeights;
-pub use text_sizes::TextSizes;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {

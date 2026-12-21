@@ -17,7 +17,7 @@ const MOST_REMEMBERED_TEXTS: usize = 4096;
 const WINDOW_FALLBACK_FONT_FAMILY: &str = "IBM Plex Sans";
 const WORD_THAT_WARMS: &str = "harbour";
 const TEXT_SIZE_THAT_WARMS: Pixels = Pixels(18.0);
-pub(crate) const LETTER_THAT_MEASURES_FONT: &str = "x";
+const LETTER_THAT_MEASURES_FONT: &str = "x";
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct WordLook {

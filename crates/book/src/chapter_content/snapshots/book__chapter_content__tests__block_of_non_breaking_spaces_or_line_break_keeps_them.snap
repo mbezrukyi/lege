@@ -1,0 +1,15 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p>All men are mortal.</p><p>&#160;</p><p>Socrates is a man.</p><p><br/></p>\\\n         <p>Socrates is mortal.</p><p> \\u{a0} <span>\\u{a0}</span></p><p>So it follows.</p>\\\n         <blockquote><p>Quoted.</p><p>&#160;</p><p>Quoted again.</p></blockquote>\")"
+---
+lines (margin 1em 0 1em 0): All men are mortal.
+lines (margin 1em 0 1em 0):  
+lines (margin 1em 0 1em 0): Socrates is a man.
+lines (margin 1em 0 1em 0): ⏎
+lines (margin 1em 0 1em 0): Socrates is mortal.
+lines (margin 1em 0 1em 0):    
+lines (margin 1em 0 1em 0): So it follows.
+block (margin 1em 40px 1em 40px)
+  lines (margin 1em 0 1em 0): Quoted.
+  lines (margin 1em 0 1em 0):  
+  lines (margin 1em 0 1em 0): Quoted again.

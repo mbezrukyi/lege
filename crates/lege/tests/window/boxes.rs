@@ -117,7 +117,7 @@ fn ctrl_g_shows_position_box_until_next_key_which_also_does_its_action() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: The Tide, 55%\nbook strip: 73% place | 27% | 1%\n"
+        "a page\nposition box: The Tide, 53%\nbook strip: 73% place | 27% | 1%\n"
     );
     window.press("j");
     assert_eq!(window.words(), "a page\n");

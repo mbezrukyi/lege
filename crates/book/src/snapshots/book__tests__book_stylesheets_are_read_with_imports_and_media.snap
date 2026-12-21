@@ -3,76 +3,520 @@ source: crates/book/src/tests.rs
 expression: book.chapter(ChapterIndex(0)).unwrap().blocks
 ---
 [
-    Heading(
-        Heading {
-            level: One,
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.34,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.34,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    2.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "The Beacon Book",
                         is_italic: false,
                         is_bold: true,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                2.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "Every ship that passed the island was written down with its flags.",
                         is_italic: true,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "The chart of flags hangs beside the lamp.",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "A wide column shows the long table of signals.",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "The ",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
@@ -81,6 +525,12 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                         text: "blue flag",
                         is_italic: false,
                         is_bold: true,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
@@ -89,88 +539,626 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                         text: " means a pilot is wanted, they say.",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Centred,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "ALL IS WELL",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Page,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "Kept by the keeper.",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    PageBreak,
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "The second book of signals begins here.",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    PageBreak,
-    Heading(
-        Heading {
-            level: Two,
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
-                Text(
-                    Span {
-                        text: "Night Signals",
-                        is_italic: false,
-                        is_bold: true,
-                        link: None,
-                    },
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
                 ),
-            ],
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
         },
-    ),
-    Paragraph(
-        Paragraph {
-            alignment: Start,
-            inlines: [
-                Text(
-                    Span {
-                        text: "At night the lamp speaks in long and short flashes.",
-                        is_italic: false,
-                        is_bold: false,
-                        link: None,
+        inside: Blocks(
+            [
+                Block {
+                    style: BlockStyle {
+                        margin: Sides {
+                            top: TextSizes(
+                                TextSizes(
+                                    1.245,
+                                ),
+                            ),
+                            right: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            bottom: TextSizes(
+                                TextSizes(
+                                    1.245,
+                                ),
+                            ),
+                            left: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                        },
+                        padding: Sides {
+                            top: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            right: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            bottom: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            left: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                        },
+                        border: Sides {
+                            top: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            right: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            bottom: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            left: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                        },
+                        text_indent: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        alignment: Start,
+                        font_size: TextSizes(
+                            TextSizes(
+                                1.5,
+                            ),
+                        ),
+                        line_height: Normal,
+                        height: Auto,
+                        white_space: Collapsed,
+                        break_before: Page,
+                        break_after: Auto,
                     },
-                ),
+                    inside: Lines(
+                        [
+                            Text(
+                                Span {
+                                    text: "Night Signals",
+                                    is_italic: false,
+                                    is_bold: true,
+                                    is_monospace: false,
+                                    size: TextSizes(
+                                        TextSizes(
+                                            1.5,
+                                        ),
+                                    ),
+                                    link: None,
+                                },
+                            ),
+                        ],
+                    ),
+                },
+                Block {
+                    style: BlockStyle {
+                        margin: Sides {
+                            top: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
+                            right: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            bottom: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
+                            left: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                        },
+                        padding: Sides {
+                            top: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            right: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            bottom: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            left: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                        },
+                        border: Sides {
+                            top: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            right: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            bottom: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            left: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                        },
+                        text_indent: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        alignment: Start,
+                        font_size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
+                        line_height: Normal,
+                        height: Auto,
+                        white_space: Collapsed,
+                        break_before: Auto,
+                        break_after: Auto,
+                    },
+                    inside: Lines(
+                        [
+                            Text(
+                                Span {
+                                    text: "At night the lamp speaks in long and short flashes.",
+                                    is_italic: false,
+                                    is_bold: false,
+                                    is_monospace: false,
+                                    size: TextSizes(
+                                        TextSizes(
+                                            1.0,
+                                        ),
+                                    ),
+                                    link: None,
+                                },
+                            ),
+                        ],
+                    ),
+                },
             ],
-        },
-    ),
+        ),
+    },
 ]

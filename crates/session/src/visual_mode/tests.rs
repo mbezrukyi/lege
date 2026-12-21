@@ -5,13 +5,15 @@ use crate::test_session::{
 };
 use crate::{Event, HeldKey, Key, WheelDirection, WindowSize, boxes, keys_box};
 
+const PAGE_AFTER_FIRST: &str = "Paragraph 5 of the harbour. The harbour lay quiet under a grey";
+
 #[test]
 fn v_shows_cursor_on_first_word_on_page() {
     let mut session = TestSession::open();
     assert_eq!(session.word_under_cursor(), None);
     session.press("jv");
-    assert_eq!(session.word_under_cursor().as_deref(), Some("again,"));
-    assert_eq!(session.character_under_cursor().as_deref(), Some("a"));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("Paragraph"));
+    assert_eq!(session.character_under_cursor().as_deref(), Some("P"));
     assert_eq!(session.selected_on_page(), None);
 }
 
@@ -49,7 +51,7 @@ fn every_motion_moves_cursor() {
     assert_eq!(after("2l"), on("Harbour", "r"));
     assert_eq!(after("h"), on("Harbour", "a"));
     assert_eq!(after("0"), on("The", "T"));
-    assert_eq!(after("j"), on("Paragraph", "P"));
+    assert_eq!(after("j"), on("Paragraph", "a"));
     assert_eq!(after("$"), on("and", "d"));
     assert_eq!(after("3j"), on("it.", "."));
     assert_eq!(after("}"), on("Paragraph", "P"));
@@ -62,18 +64,15 @@ fn every_motion_moves_cursor() {
 #[test]
 fn motion_past_last_line_turns_page_and_lands_on_its_first_line() {
     let mut session = TestSession::open();
-    session.press("v19j");
+    session.press("v16j");
     assert_eq!(session.first_line(), "The Harbour");
-    assert_eq!(session.word_under_cursor().as_deref(), Some("it."));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("since"));
     session.press("j");
-    assert_eq!(
-        session.first_line(),
-        "again, though everyone had an opinion."
-    );
-    assert_eq!(session.word_under_cursor().as_deref(), Some("again,"));
+    assert_eq!(session.first_line(), PAGE_AFTER_FIRST);
+    assert_eq!(session.word_under_cursor().as_deref(), Some("Paragraph"));
     session.press("k");
     assert_eq!(session.first_line(), "The Harbour");
-    assert_eq!(session.word_under_cursor().as_deref(), Some("it."));
+    assert_eq!(session.word_under_cursor().as_deref(), Some("since"));
 }
 
 #[test]
@@ -124,10 +123,10 @@ fn y_with_no_selection_copies_nothing_and_leaves() {
 fn copied_lines_are_running_text_with_no_hyphen_that_layout_added() {
     let mut session = TestSession::open();
     session.search("west be");
-    session.press("n");
+    session.press("5n");
     assert!(
         session.lines().contains(
-            &"Paragraph 3 of the harbour. The wind came round to the west be-".to_string()
+            &"Paragraph 13 of the harbour. The wind came round to the west be-".to_string()
         )
     );
     session.press("vv2ew");
@@ -169,7 +168,7 @@ fn two_copied_blocks_are_set_apart_by_line_break() {
 #[test]
 fn key_that_started_selection_drops_it_and_other_key_switches_its_kind() {
     let mut session = TestSession::open();
-    session.press("vjvw");
+    session.press("vj0vw");
     assert_eq!(session.selected_on_page().as_deref(), Some("Paragraph 1"));
     session.press("V");
     assert_eq!(
@@ -232,10 +231,7 @@ fn escape_leaves_visual_mode_at_any_step() {
     assert_eq!(session.word_under_cursor(), None);
     assert_eq!(session.selected_on_page(), None);
     session.press("j");
-    assert_eq!(
-        session.first_line(),
-        "again, though everyone had an opinion."
-    );
+    assert_eq!(session.first_line(), PAGE_AFTER_FIRST);
 }
 
 #[test]
@@ -399,12 +395,9 @@ fn wheel_turns_page_and_puts_cursor_on_its_first_character() {
     let mut session = TestSession::open();
     session.press("vwv");
     session.turn_wheel(WheelDirection::TowardsUser, HeldKey::None);
-    assert_eq!(
-        session.first_line(),
-        "again, though everyone had an opinion."
-    );
-    assert_eq!(session.character_under_cursor().as_deref(), Some("a"));
-    assert_eq!(session.selected_on_page().as_deref(), Some("a"));
+    assert_eq!(session.first_line(), PAGE_AFTER_FIRST);
+    assert_eq!(session.character_under_cursor().as_deref(), Some("P"));
+    assert_eq!(session.selected_on_page().as_deref(), Some("P"));
     session.turn_wheel(WheelDirection::AwayFromUser, HeldKey::None);
     assert_eq!(session.first_line(), "The Harbour");
     assert_eq!(session.character_under_cursor().as_deref(), Some("T"));
@@ -412,10 +405,7 @@ fn wheel_turns_page_and_puts_cursor_on_its_first_character() {
     session.turn_wheel(WheelDirection::TowardsUser, HeldKey::None);
     session.press_key(Key::Escape);
     session.press_control('o');
-    assert_eq!(
-        session.first_line(),
-        "again, though everyone had an opinion."
-    );
+    assert_eq!(session.first_line(), PAGE_AFTER_FIRST);
 }
 
 #[test]

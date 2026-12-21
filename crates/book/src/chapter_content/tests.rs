@@ -1,6 +1,7 @@
 use content::{
-    AnchorName, Block, Chapter, ChapterIndex, LanguageTag, LinkTarget, PictureFile, PictureHref,
-    PictureSize, WebAddress,
+    AnchorName, Block, BlockStyle, Break, Chapter, ChapterIndex, Inline, Inside, LanguageTag,
+    Length, LineHeight, LinkTarget, PictureFile, PictureHref, PictureSize, Pixels, Sides, Size,
+    WebAddress,
 };
 use css::Stylesheet;
 
@@ -85,69 +86,37 @@ fn outline_of(body: &str) -> String {
 
 fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
     let indent = "  ".repeat(depth);
-    let text_of = |spans: &[content::Span]| -> String {
-        spans.iter().map(|span| span.text.as_str()).collect()
-    };
-    let line_of = |inlines: &[content::Inline]| -> String {
-        inlines
-            .iter()
-            .map(|inline| match inline {
-                content::Inline::Text(span) => span.text.clone(),
-                content::Inline::Picture(picture) => format!(
-                    "[picture {:?}]",
-                    picture
-                        .file
-                        .as_ref()
-                        .map_or(picture.description.as_deref(), |file| Some(
-                            file.href.0.as_str()
-                        ))
-                ),
-            })
-            .collect()
-    };
     for block in blocks {
-        match block {
-            Block::Heading(heading) => outline.push_str(&format!(
-                "{indent}heading {:?} {:?}: {}\n",
-                heading.level,
-                heading.alignment,
-                line_of(&heading.inlines)
-            )),
-            Block::Paragraph(paragraph) => outline.push_str(&format!(
-                "{indent}paragraph {:?}: {}\n",
-                paragraph.alignment,
-                line_of(&paragraph.inlines)
-            )),
-            Block::BlockQuote(quote) => {
-                outline.push_str(&format!("{indent}block quote\n"));
-                write_outline(&quote.blocks, depth + 1, outline);
+        let style = described(&block.style);
+        match &block.inside {
+            Inside::Blocks(blocks) => {
+                outline.push_str(&format!("{indent}block{style}\n"));
+                write_outline(blocks, depth + 1, outline);
             }
-            Block::List(list) => {
-                outline.push_str(&format!("{indent}list {:?}\n", list.kind));
-                for item in &list.items {
-                    outline.push_str(&format!("{indent}  item\n"));
-                    write_outline(&item.blocks, depth + 2, outline);
-                }
+            Inside::Lines(inlines) => {
+                outline.push_str(&format!("{indent}lines{style}: {}\n", line_of(inlines)));
             }
-            Block::CodeBlock(code) => {
-                outline.push_str(&format!("{indent}code block\n"));
-                for line in code.text.split('\n') {
-                    outline.push_str(&format!("{indent}  |{line}\n"));
-                }
+            Inside::ListItem(item) => {
+                outline.push_str(&format!("{indent}item {:?}{style}\n", item.marker));
+                write_outline(&item.blocks, depth + 1, outline);
             }
-            Block::Table(table) => {
-                outline.push_str(&format!("{indent}table\n"));
+            Inside::Table(table) => {
+                outline.push_str(&format!("{indent}table{style}\n"));
                 for row in &table.rows {
                     let cells: Vec<String> = row
                         .cells
                         .iter()
-                        .map(|cell| format!("{:?}: {}", cell.alignment, text_of(&cell.spans)))
+                        .map(|cell| {
+                            let text: String =
+                                cell.spans.iter().map(|span| span.text.as_str()).collect();
+                            format!("{:?}: {text}", cell.alignment)
+                        })
                         .collect();
                     outline.push_str(&format!("{indent}  row [{}]\n", cells.join("] [")));
                 }
             }
-            Block::Picture(picture) => outline.push_str(&format!(
-                "{indent}picture {:?}, described as {:?}\n",
+            Inside::Picture(picture) => outline.push_str(&format!(
+                "{indent}picture{style} {:?}, described as {:?}\n",
                 picture.file.as_ref().map(|file| (
                     file.href.0.as_str(),
                     file.size.width,
@@ -155,11 +124,97 @@ fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
                 )),
                 picture.description
             )),
-            Block::BlankLine => outline.push_str(&format!("{indent}blank line\n")),
-            Block::HorizontalRule => outline.push_str(&format!("{indent}horizontal rule\n")),
-            Block::PageBreak => outline.push_str(&format!("{indent}page break\n")),
         }
     }
+}
+
+fn line_of(inlines: &[Inline]) -> String {
+    inlines
+        .iter()
+        .map(|inline| match inline {
+            Inline::Text(span) if span.is_monospace => format!("‹{}›", span.text),
+            Inline::Text(span) => span.text.clone(),
+            Inline::Picture(picture) => format!(
+                "[picture {:?}]",
+                picture
+                    .file
+                    .as_ref()
+                    .map_or(picture.description.as_deref(), |file| Some(
+                        file.href.0.as_str()
+                    ))
+            ),
+            Inline::LineBreak => "⏎".to_string(),
+        })
+        .collect()
+}
+
+fn described(style: &BlockStyle) -> String {
+    let default = BlockStyle::default();
+    let mut parts = Vec::new();
+    if style.margin != default.margin {
+        parts.push(format!("margin {}", sides_of(style.margin, length_of)));
+    }
+    if style.padding != default.padding {
+        parts.push(format!("padding {}", sides_of(style.padding, length_of)));
+    }
+    if style.border != default.border {
+        parts.push(format!("border {}", sides_of(style.border, size_of)));
+    }
+    if style.text_indent != default.text_indent {
+        parts.push(format!("indent {}", length_of(style.text_indent)));
+    }
+    if style.alignment != default.alignment {
+        parts.push(format!("{:?}", style.alignment));
+    }
+    if style.font_size != default.font_size {
+        parts.push(format!("size {}", size_of(style.font_size)));
+    }
+    match style.line_height {
+        LineHeight::Normal => {}
+        LineHeight::Factor(factor) => parts.push(format!("line height {factor}")),
+        LineHeight::Size(size) => parts.push(format!("line height {}", size_of(size))),
+    }
+    if style.height != default.height {
+        parts.push(format!("height {}", length_of(style.height)));
+    }
+    if style.white_space != default.white_space {
+        parts.push(format!("white space {:?}", style.white_space));
+    }
+    if style.break_before == Break::Page {
+        parts.push("page break before".to_string());
+    }
+    if style.break_after == Break::Page {
+        parts.push("page break after".to_string());
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", parts.join(", "))
+    }
+}
+
+fn sides_of<T: Copy + PartialEq>(sides: Sides<T>, text_of: fn(T) -> String) -> String {
+    if sides == Sides::all(sides.top) {
+        text_of(sides.top)
+    } else {
+        [sides.top, sides.right, sides.bottom, sides.left]
+            .map(text_of)
+            .join(" ")
+    }
+}
+
+fn length_of(length: Length) -> String {
+    match length {
+        Length::Pixels(Pixels(0.0)) => "0".to_string(),
+        Length::Pixels(pixels) => format!("{}px", pixels.0),
+        Length::TextSizes(text_sizes) => format!("{}em", text_sizes.0),
+        Length::Percent(share) => format!("{}%", share * 100.0),
+        Length::Auto => "auto".to_string(),
+    }
+}
+
+fn size_of(size: Size) -> String {
+    length_of(Length::from(size))
 }
 
 #[test]
@@ -205,6 +260,44 @@ fn centred_line_comes_from_stylesheet_and_tag() {
 }
 
 #[test]
+fn block_takes_space_size_and_alignment_from_stylesheet() {
+    insta::assert_snapshot!(outline_of(
+        "<p style=\"margin: 2px 4px; padding: 1em 5%; text-indent: -1.5em\">Hanging.</p>\
+         <p style=\"font-size: 12px; line-height: 2\">Small.</p>\
+         <p style=\"font-size: 1.5em; line-height: 1.5em; text-align: justify\">Large.</p>\
+         <div style=\"text-align: right; border-bottom: 2px solid\"><p>Right.</p>Loose.</div>"
+    ));
+}
+
+#[test]
+fn titles_take_html_sizes_and_space_with_no_style() {
+    insta::assert_snapshot!(outline_of(
+        "<h1>One</h1><h2>Two</h2><h3>Three</h3><h4>Four</h4><h5>Five</h5><h6>Six</h6>"
+    ));
+}
+
+#[test]
+fn html_and_body_space_does_not_count_but_their_indent_does() {
+    let markup = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
+         <style>html, body { margin: 3em; padding: 2em; text-indent: 1em }</style></head>\
+         <body><p>Indented.</p></body></html>";
+    let chapter = read_chapter(markup, None, &TestFiles);
+    let mut outline = String::new();
+    write_outline(&chapter.blocks, 0, &mut outline);
+    assert_eq!(
+        outline,
+        "lines (margin 1em 0 1em 0, indent 1em): Indented.\n"
+    );
+}
+
+#[test]
+fn lists_take_their_space_from_html_default_style() {
+    insta::assert_snapshot!(outline_of(
+        "<ul><li>Rope</li><li>Sail<ul><li>Main</li></ul></li></ul><ol style=\"padding: 0\"><li>One</li></ol>"
+    ));
+}
+
+#[test]
 fn chapter_language_goes_before_book_language() {
     let language_of = |html_attributes| chapter_of(html_attributes, "").language;
     assert_eq!(language_of(""), Some(LanguageTag("en".to_string())));
@@ -219,7 +312,7 @@ fn chapter_language_goes_before_book_language() {
 }
 
 #[test]
-fn code_block_keeps_line_breaks_and_indent() {
+fn pre_keeps_line_breaks_and_indent_in_code_font() {
     insta::assert_snapshot!(outline_of(
         "<p>Before.</p><pre>\n<code>fn main() {\n\t<b>run</b>();<br/>}\n</code></pre><p>After.</p><pre>  \n </pre>"
     ));
@@ -235,12 +328,14 @@ fn table_keeps_rows_and_cell_text() {
 }
 
 #[test]
-fn picture_alone_on_its_line_is_block_with_file_and_description() {
+fn picture_alone_in_paragraph_stands_in_its_line_and_one_with_display_block_is_block() {
     insta::assert_snapshot!(outline_of(
         "<p><img src=\"lighthouse.png\" alt=\"A  lighthouse\n at dusk\"/></p>\
          <div><svg><image xlink:href=\"lighthouse.png\"/></svg> <p>Caption.</p></div>\
          <p>&#160;<img src=\"missing.png\" alt=\"A harbour\"/><br/>Below the line.</p>\
-         <img src=\"missing.png\" alt=\"\"/><img src=\"missing.png\"/>"
+         <img src=\"missing.png\" alt=\"\"/><img src=\"missing.png\"/>\
+         <img style=\"display: block\" src=\"lighthouse.png\" alt=\"A lighthouse\"/>\
+         <p><img style=\"display: block; margin: auto\" src=\"lighthouse.png\"/></p>"
     ));
 }
 
@@ -256,10 +351,10 @@ fn picture_beside_words_or_another_picture_is_inline_picture() {
 }
 
 #[test]
-fn anchor_beside_picture_alone_on_its_line_points_at_picture() {
+fn anchor_on_picture_counts_characters_before_it() {
     assert_eq!(
         anchors_of("<p>One.</p><p>&#160;<img id=\"lamp\" src=\"lighthouse.png\"/></p>"),
-        [("lamp".to_string(), "One.".len())]
+        [("lamp".to_string(), "One. ".chars().count())]
     );
     assert_eq!(
         anchors_of("<p>One <img id=\"lamp\" src=\"lighthouse.png\"/> two.</p>"),
@@ -286,7 +381,7 @@ fn text_hidden_by_stylesheet_is_left_out() {
 }
 
 #[test]
-fn element_that_starts_or_ends_page_leaves_page_break() {
+fn element_that_starts_or_ends_page_breaks_page_before_or_after_it() {
     insta::assert_snapshot!(outline_of(
         "<p>End of part one.</p><h2 class=\"part\">Part Two</h2><p>It began.</p>\
          <div class=\"colophon\"><p>Printed on the island.</p></div><p>After.</p>\
@@ -296,7 +391,7 @@ fn element_that_starts_or_ends_page_leaves_page_break() {
 }
 
 #[test]
-fn block_with_only_non_breaking_spaces_or_line_breaks_is_blank_line() {
+fn block_of_non_breaking_spaces_or_line_break_keeps_them() {
     insta::assert_snapshot!(outline_of(
         "<p>All men are mortal.</p><p>&#160;</p><p>Socrates is a man.</p><p><br/></p>\
          <p>Socrates is mortal.</p><p> \u{a0} <span>\u{a0}</span></p><p>So it follows.</p>\
@@ -305,7 +400,7 @@ fn block_with_only_non_breaking_spaces_or_line_breaks_is_blank_line() {
 }
 
 #[test]
-fn line_break_with_no_text_before_it_on_its_line_is_blank_line() {
+fn line_break_stays_where_it_stands() {
     insta::assert_snapshot!(outline_of(
         "<p>Between two blocks.</p><br/><p>A line,<br/>the next line.<br/> <br/>A line apart.<br/></p>\
          <p><br/>After its own blank line.</p>\
@@ -314,7 +409,7 @@ fn line_break_with_no_text_before_it_on_its_line_is_blank_line() {
 }
 
 #[test]
-fn empty_block_is_blank_line_only_with_height_above_zero() {
+fn empty_block_keeps_its_height_and_space() {
     insta::assert_snapshot!(outline_of(
         "<p>All men are mortal.</p><div class=\"empty-line\"></div><p>Socrates is a man.</p>\
          <div></div><p></p><div class=\"anchor\"></div><div style=\"height: 50%\"> </div>\
@@ -323,27 +418,30 @@ fn empty_block_is_blank_line_only_with_height_above_zero() {
 }
 
 #[test]
-fn horizontal_rule_is_its_own_block() {
+fn horizontal_rule_is_empty_block_with_border() {
     assert_eq!(
         outline_of(
             "<p>The first scene.</p><hr/><p>The second scene.</p>\
              <blockquote><p>Quoted.</p><hr style=\"height: 2px\"/><p>Quoted again.</p></blockquote>"
         ),
-        "paragraph Start: The first scene.\n\
-         horizontal rule\n\
-         paragraph Start: The second scene.\n\
-         block quote\n  paragraph Start: Quoted.\n  horizontal rule\n  paragraph Start: Quoted again.\n"
+        "lines (margin 1em 0 1em 0): The first scene.\n\
+         block (margin 0.5em auto 0.5em auto, border 1px)\n\
+         lines (margin 1em 0 1em 0): The second scene.\n\
+         block (margin 1em 40px 1em 40px)\n  \
+           lines (margin 1em 0 1em 0): Quoted.\n  \
+           block (margin 0.5em auto 0.5em auto, border 1px, height 2px)\n  \
+           lines (margin 1em 0 1em 0): Quoted again.\n"
     );
 }
 
 #[test]
-fn horizontal_rule_not_displayed_shows_nothing_and_hidden_one_is_blank_line() {
+fn horizontal_rule_not_displayed_shows_nothing_and_hidden_one_keeps_its_space() {
     assert_eq!(
         outline_of("<p>One.</p><hr class=\"note\"/><p>Two.</p><hr class=\"veiled\"/><p>Three.</p>"),
-        "paragraph Start: One.\n\
-         paragraph Start: Two.\n\
-         blank line\n\
-         paragraph Start: Three.\n"
+        "lines (margin 1em 0 1em 0): One.\n\
+         lines (margin 1em 0 1em 0): Two.\n\
+         block (margin 0.5em auto 0.5em auto)\n\
+         lines (margin 1em 0 1em 0): Three.\n"
     );
 }
 
@@ -360,10 +458,10 @@ fn horizontal_rule_holds_no_characters_and_none_stays_in_table_cell() {
 }
 
 #[test]
-fn blank_line_holds_no_characters() {
+fn line_break_and_empty_block_hold_no_characters() {
     let chapter = chapter_of(
         "",
-        "<p>One.</p><p>&#160;</p><br/><div class=\"empty-line\"></div><p id=\"two\">Two.</p>",
+        "<p>One.</p><p><br/></p><br/><div class=\"empty-line\"></div><p id=\"two\">Two.</p>",
     );
     assert_eq!(
         chapter.anchors[0].distance_from_chapter_start,
@@ -375,20 +473,21 @@ fn blank_line_holds_no_characters() {
 fn width_rule_under_600_pixels_holds_and_one_under_500_pixels_does_not() {
     let body = "<p class=\"hidden-under-600\">The long table.</p>\
                 <p class=\"hidden-under-500\">The short table.</p>";
-    assert_eq!(outline_of(body), "paragraph Start: The short table.\n");
+    assert_eq!(
+        outline_of(body),
+        "lines (margin 1em 0 1em 0): The short table.\n"
+    );
 }
 
 fn links_of(body: &str) -> Vec<(String, LinkTarget)> {
     let mut links = Vec::new();
     for block in chapter_of("", body).blocks {
-        let (Block::Paragraph(content::Paragraph { inlines, .. })
-        | Block::Heading(content::Heading { inlines, .. })) = block
-        else {
+        let Inside::Lines(inlines) = block.inside else {
             continue;
         };
         links.extend(inlines.into_iter().filter_map(|inline| match inline {
-            content::Inline::Text(span) => Some((span.text, span.link?)),
-            content::Inline::Picture(_) => None,
+            Inline::Text(span) => Some((span.text, span.link?)),
+            Inline::Picture(_) | Inline::LineBreak => None,
         }));
     }
     links

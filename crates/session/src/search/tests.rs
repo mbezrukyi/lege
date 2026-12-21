@@ -207,9 +207,10 @@ fn lowercase_search_finds_any_case_and_search_with_capital_only_that_case() {
 #[test]
 fn search_finds_words_across_hyphen_and_line_break_that_layout_added() {
     let mut session = TestSession::open();
+    session.press("jj");
     assert!(
         session.lines().contains(
-            &"Paragraph 3 of the harbour. The wind came round to the west be-".to_string()
+            &"Paragraph 13 of the harbour. The wind came round to the west be-".to_string()
         )
     );
     session.search("west before noon");
@@ -388,7 +389,7 @@ fn right_characters_are_highlighted_after_column_change() {
     session.search("pilot");
     assert_eq!(session.highlighted_matches(), ["pilot, current"]);
     session.send(Event::Resized(WindowSize {
-        width: Pixels(300.0),
+        width: Pixels(270.0),
         height: WINDOW.height,
     }));
     assert!(

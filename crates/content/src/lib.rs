@@ -1,14 +1,16 @@
 mod pixels;
+mod text_sizes;
 
 use std::iter::Sum;
 use std::ops::{Add, AddAssign};
 
 pub use pixels::Pixels;
+pub use text_sizes::TextSizes;
 
 const PICTURE_LENGTH: CharacterCount = CharacterCount(1);
 pub const OBJECT_REPLACEMENT_CHARACTER: char = '\u{fffc}';
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Chapter {
     pub language: Option<LanguageTag>,
     pub blocks: Vec<Block>,
@@ -46,77 +48,111 @@ pub enum LinkTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageTag(pub String);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Block {
-    Heading(Heading),
-    Paragraph(Paragraph),
-    BlockQuote(BlockQuote),
-    List(List),
-    CodeBlock(CodeBlock),
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Block {
+    pub style: BlockStyle,
+    pub inside: Inside,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Inside {
+    Blocks(Vec<Block>),
+    Lines(Vec<Inline>),
+    ListItem(ListItem),
     Table(Table),
     Picture(Picture),
-    BlankLine,
-    HorizontalRule,
-    PageBreak,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Heading {
-    pub level: HeadingLevel,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BlockStyle {
+    pub margin: Sides<Length>,
+    pub padding: Sides<Length>,
+    pub border: Sides<Size>,
+    pub text_indent: Length,
     pub alignment: Alignment,
-    pub inlines: Vec<Inline>,
+    pub font_size: Size,
+    pub line_height: LineHeight,
+    pub height: Length,
+    pub white_space: WhiteSpace,
+    pub break_before: Break,
+    pub break_after: Break,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Paragraph {
-    pub alignment: Alignment,
-    pub inlines: Vec<Inline>,
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Sides<T> {
+    pub top: T,
+    pub right: T,
+    pub bottom: T,
+    pub left: T,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Length {
+    Pixels(Pixels),
+    TextSizes(TextSizes),
+    Percent(f32),
+    #[default]
+    Auto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Size {
+    Pixels(Pixels),
+    TextSizes(TextSizes),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum LineHeight {
+    #[default]
+    Normal,
+    Factor(f32),
+    Size(Size),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WhiteSpace {
+    #[default]
+    Collapsed,
+    Kept,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Break {
+    #[default]
+    Auto,
+    Page,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Inline {
     Text(Span),
     Picture(Picture),
+    LineBreak,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BlockQuote {
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListItem {
+    pub marker: Marker,
     pub blocks: Vec<Block>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct List {
-    pub kind: ListKind,
-    pub items: Vec<ListItem>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListKind {
-    Bulleted,
-    Numbered,
+pub enum Marker {
+    Bullet,
+    Number(usize),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListItem {
-    pub blocks: Vec<Block>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CodeBlock {
-    pub text: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Table {
     pub rows: Vec<TableRow>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TableRow {
     pub cells: Vec<TableCell>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct TableCell {
     pub alignment: Alignment,
     pub spans: Vec<Span>,
@@ -147,25 +183,20 @@ pub struct PictureSize {
 pub enum Alignment {
     #[default]
     Start,
-    Centred,
     End,
+    Left,
+    Right,
+    Centred,
+    Justified,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum HeadingLevel {
-    One,
-    Two,
-    Three,
-    Four,
-    Five,
-    Six,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Span {
     pub text: String,
     pub is_italic: bool,
     pub is_bold: bool,
+    pub is_monospace: bool,
+    pub size: Size,
     pub link: Option<LinkTarget>,
 }
 
@@ -179,6 +210,58 @@ pub struct CharacterCount(pub usize);
 pub struct Place {
     pub chapter: ChapterIndex,
     pub distance_from_chapter_start: CharacterCount,
+}
+
+impl Size {
+    pub const TEXT_SIZE: Size = Size::TextSizes(TextSizes(1.0));
+}
+
+impl Length {
+    pub const ZERO: Length = Length::Pixels(Pixels::ZERO);
+}
+
+impl From<Size> for Length {
+    fn from(size: Size) -> Length {
+        match size {
+            Size::Pixels(pixels) => Length::Pixels(pixels),
+            Size::TextSizes(text_sizes) => Length::TextSizes(text_sizes),
+        }
+    }
+}
+
+impl<T: Copy> Sides<T> {
+    pub fn all(value: T) -> Sides<T> {
+        Sides {
+            top: value,
+            right: value,
+            bottom: value,
+            left: value,
+        }
+    }
+}
+
+impl Default for BlockStyle {
+    fn default() -> Self {
+        BlockStyle {
+            margin: Sides::all(Length::ZERO),
+            padding: Sides::all(Length::ZERO),
+            border: Sides::all(Size::Pixels(Pixels::ZERO)),
+            text_indent: Length::ZERO,
+            alignment: Alignment::Start,
+            font_size: Size::TEXT_SIZE,
+            line_height: LineHeight::Normal,
+            height: Length::Auto,
+            white_space: WhiteSpace::Collapsed,
+            break_before: Break::Auto,
+            break_after: Break::Auto,
+        }
+    }
+}
+
+impl Default for Inside {
+    fn default() -> Self {
+        Inside::Blocks(Vec::new())
+    }
 }
 
 impl Chapter {
@@ -196,24 +279,17 @@ impl Chapter {
 
 impl Block {
     pub fn length(&self) -> CharacterCount {
-        match self {
-            Block::Heading(heading) => length_of(&heading.inlines),
-            Block::Paragraph(paragraph) => length_of(&paragraph.inlines),
-            Block::BlockQuote(quote) => blocks_length(&quote.blocks),
-            Block::List(list) => list
-                .items
-                .iter()
-                .map(|item| blocks_length(&item.blocks))
-                .sum(),
-            Block::CodeBlock(code) => code.length(),
-            Block::Table(table) => table
+        match &self.inside {
+            Inside::Blocks(blocks) => blocks_length(blocks),
+            Inside::Lines(inlines) => length_of(inlines),
+            Inside::ListItem(item) => blocks_length(&item.blocks),
+            Inside::Table(table) => table
                 .rows
                 .iter()
                 .flat_map(|row| &row.cells)
                 .map(TableCell::length)
                 .sum(),
-            Block::Picture(picture) => picture.length(),
-            Block::BlankLine | Block::HorizontalRule | Block::PageBreak => CharacterCount(0),
+            Inside::Picture(picture) => picture.length(),
         }
     }
 }
@@ -235,13 +311,8 @@ impl Inline {
         match self {
             Inline::Text(span) => span.length(),
             Inline::Picture(picture) => picture.length(),
+            Inline::LineBreak => CharacterCount(0),
         }
-    }
-}
-
-impl CodeBlock {
-    pub fn length(&self) -> CharacterCount {
-        CharacterCount(self.text.chars().count())
     }
 }
 
@@ -285,23 +356,11 @@ fn blocks_length(blocks: &[Block]) -> CharacterCount {
 
 fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mut Vec<BlockText>) {
     for block in blocks {
-        match block {
-            Block::Heading(heading) => add_inlines_text(&heading.inlines, characters, texts),
-            Block::Paragraph(paragraph) => add_inlines_text(&paragraph.inlines, characters, texts),
-            Block::BlockQuote(quote) => add_block_texts(&quote.blocks, characters, texts),
-            Block::List(list) => {
-                for item in &list.items {
-                    add_block_texts(&item.blocks, characters, texts);
-                }
-            }
-            Block::CodeBlock(code) => {
-                texts.push(BlockText {
-                    start: *characters,
-                    text: code.text.clone(),
-                });
-                *characters += code.length();
-            }
-            Block::Table(table) => {
+        match &block.inside {
+            Inside::Blocks(blocks) => add_block_texts(blocks, characters, texts),
+            Inside::Lines(inlines) => add_inlines_text(inlines, characters, texts),
+            Inside::ListItem(item) => add_block_texts(&item.blocks, characters, texts),
+            Inside::Table(table) => {
                 for cell in table.rows.iter().flat_map(|row| &row.cells) {
                     texts.push(BlockText {
                         start: *characters,
@@ -310,8 +369,7 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
                     *characters += cell.length();
                 }
             }
-            Block::Picture(picture) => *characters += picture.length(),
-            Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
+            Inside::Picture(picture) => *characters += picture.length(),
         }
     }
 }
@@ -321,22 +379,29 @@ fn add_inlines_text(
     characters: &mut CharacterCount,
     texts: &mut Vec<BlockText>,
 ) {
-    let mut text = String::new();
+    let mut text = BlockText {
+        start: *characters,
+        text: String::new(),
+    };
     for inline in inlines {
         match inline {
-            Inline::Text(span) => text.push_str(&span.text),
+            Inline::Text(span) => text.text.push_str(&span.text),
             Inline::Picture(picture) => {
                 for _ in 0..picture.length().0 {
-                    text.push(OBJECT_REPLACEMENT_CHARACTER);
+                    text.text.push(OBJECT_REPLACEMENT_CHARACTER);
                 }
             }
+            Inline::LineBreak => {
+                let next = BlockText {
+                    start: *characters,
+                    text: String::new(),
+                };
+                texts.push(std::mem::replace(&mut text, next));
+            }
         }
+        *characters += inline.length();
     }
-    texts.push(BlockText {
-        start: *characters,
-        text,
-    });
-    *characters += length_of(inlines);
+    texts.push(text);
 }
 
 #[cfg(test)]

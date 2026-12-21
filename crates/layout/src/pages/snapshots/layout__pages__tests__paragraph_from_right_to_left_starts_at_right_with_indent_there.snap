@@ -1,6 +1,7 @@
 ---
 source: crates/layout/src/pages/tests.rs
-expression: "drawn_with_the_place_of_each_word(vec![paragraph(HEBREW_SENTENCE)])"
+expression: "drawn_with_word_positions(vec![lines_with(BlockStyle\n{ text_indent: em(2.0), ..BlockStyle::default() },\nvec![text(HEBREW_SENTENCE)],)])"
 ---
-top    20  הנמל@125 חומת@150.75 לאורך@176.5 הלכו@207.25 השחפים@233
-top    40  שלהם.@135 היא@165 כאילו@185 Harbour@215 Wall@255
+top    20  חומת@145 לאורך@170 הלכו@200 השחפים@225
+top    40  היא@140 כאילו@160 Harbour@190 Wall@230 הנמל@255
+top    60  שלהם.@250

@@ -9,6 +9,7 @@ const HYPHEN_THAT_LAYOUT_ADDED: char = '-';
 const CHARACTER_WIDTH: Pixels = Pixels(5.0);
 const COLUMN_LEFT: Pixels = Pixels(100.0);
 const LINE_HEIGHT: Pixels = Pixels(20.0);
+const BASELINE_IN_LINE: Pixels = Pixels(13.0);
 
 fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
     let mut characters = 0;
@@ -58,6 +59,7 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
             lines.push(Line {
                 top: LINE_HEIGHT * row as f32,
                 height: LINE_HEIGHT,
+                baseline: LINE_HEIGHT * row as f32 + BASELINE_IN_LINE,
                 text_top: LINE_HEIGHT * row as f32,
                 text_height: LINE_HEIGHT,
                 start,

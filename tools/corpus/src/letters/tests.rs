@@ -1,7 +1,4 @@
-use content::{
-    Alignment, Block, Chapter, Inline, LanguageTag, List, ListItem, ListKind, Paragraph, Picture,
-    Span,
-};
+use content::{Block, Chapter, Inline, Inside, LanguageTag, ListItem, Marker, Picture, Size, Span};
 use layout::pages::{self, Column, Page};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels};
 
@@ -23,15 +20,21 @@ fn plain(text: &str) -> Inline {
         text: text.to_string(),
         is_italic: false,
         is_bold: false,
+        is_monospace: false,
+        size: Size::TEXT_SIZE,
         link: None,
     })
 }
 
+fn lines(inlines: Vec<Inline>) -> Block {
+    Block {
+        inside: Inside::Lines(inlines),
+        ..Block::default()
+    }
+}
+
 fn paragraph(text: &str) -> Block {
-    Block::Paragraph(Paragraph {
-        alignment: Alignment::Start,
-        inlines: vec![plain(text)],
-    })
+    lines(vec![plain(text)])
 }
 
 fn picture_without_file(description: &str) -> Picture {
@@ -49,21 +52,25 @@ fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
                 "Extraordinary circumstances notwithstanding, the harbourmaster \
                  acknowledged the unmistakable responsibility of the lighthouse keepers.",
             ),
-            Block::List(List {
-                kind: ListKind::Numbered,
-                items: vec![ListItem {
-                    blocks: vec![paragraph("The first of 2 tides.")],
-                }],
-            }),
-            Block::Picture(picture_without_file("A chart of the coast")),
-            Block::Paragraph(Paragraph {
-                alignment: Alignment::Start,
-                inlines: vec![
-                    plain("The keeper drew "),
-                    Inline::Picture(picture_without_file("a gull")),
-                    plain(" on the wall."),
-                ],
-            }),
+            Block {
+                inside: Inside::Blocks(vec![Block {
+                    inside: Inside::ListItem(ListItem {
+                        marker: Marker::Number(1),
+                        blocks: vec![paragraph("The first of 2 tides.")],
+                    }),
+                    ..Block::default()
+                }]),
+                ..Block::default()
+            },
+            Block {
+                inside: Inside::Picture(picture_without_file("A chart of the coast")),
+                ..Block::default()
+            },
+            lines(vec![
+                plain("The keeper drew "),
+                Inline::Picture(picture_without_file("a gull")),
+                plain(" on the wall."),
+            ]),
         ],
         anchors: Vec::new(),
     }

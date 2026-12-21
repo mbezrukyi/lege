@@ -2,9 +2,9 @@
 source: crates/book/src/chapter_content/tests.rs
 expression: "outline_of(\"<table><caption>Ships</caption><thead><tr><th>Ship</th><th>Day</th></tr></thead>\\\n         <tbody><tr><td><p>The <em>Arrow</em></p><p>of the north</p></td><td class=\\\"verse\\\">Thursday</td></tr>\\\n         <tr><td><ul><li>Gull</li><li>Tern</li></ul></td><td></td></tr></tbody></table><p>After.</p>\")"
 ---
-paragraph Centred: Ships
+lines (Centred): Ships
 table
   row [Centred: Ship] [Centred: Day]
   row [Start: The Arrow of the north] [Centred: Thursday]
   row [Start: Gull Tern] [Start: ]
-paragraph Start: After.
+lines (margin 1em 0 1em 0): After.

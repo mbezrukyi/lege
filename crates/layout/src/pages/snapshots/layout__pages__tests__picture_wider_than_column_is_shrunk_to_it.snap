@@ -1,6 +1,6 @@
 ---
 source: crates/layout/src/pages/tests.rs
-expression: "drawn_in_a_tall_window(vec![picture(600, 300)])"
+expression: "drawn_in_tall_window(vec![picture(600, 300)])"
 ---
 page 0, from character 0
-  top  22.5 from   125 to   275  picture 75 high, pictures/600x300.png
+  top    20 from   125 to   275  picture 75 high, pictures/600x300.png

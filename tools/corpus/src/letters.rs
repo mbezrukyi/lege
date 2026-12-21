@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use content::{Block, Chapter, Inline, Picture, Span};
+use content::{Block, Chapter, Inline, Inside, Picture, Span};
 use layout::pages::Page;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -64,6 +64,7 @@ impl Letters {
             match inline {
                 Inline::Text(span) => self.add_text(&span.text),
                 Inline::Picture(picture) => self.add_shown_description(picture),
+                Inline::LineBreak => {}
             }
         }
     }
@@ -78,23 +79,16 @@ impl Letters {
 
     fn add_blocks(&mut self, blocks: &[Block]) {
         for block in blocks {
-            match block {
-                Block::Heading(heading) => self.add_inlines(&heading.inlines),
-                Block::Paragraph(paragraph) => self.add_inlines(&paragraph.inlines),
-                Block::BlockQuote(block_quote) => self.add_blocks(&block_quote.blocks),
-                Block::List(list) => {
-                    for item in &list.items {
-                        self.add_blocks(&item.blocks);
-                    }
-                }
-                Block::CodeBlock(code_block) => self.add_text(&code_block.text),
-                Block::Table(table) => {
+            match &block.inside {
+                Inside::Blocks(blocks) => self.add_blocks(blocks),
+                Inside::Lines(inlines) => self.add_inlines(inlines),
+                Inside::ListItem(item) => self.add_blocks(&item.blocks),
+                Inside::Table(table) => {
                     for cell in table.rows.iter().flat_map(|row| &row.cells) {
                         self.add_spans(&cell.spans);
                     }
                 }
-                Block::Picture(picture) => self.add_shown_description(picture),
-                Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
+                Inside::Picture(picture) => self.add_shown_description(picture),
             }
         }
     }

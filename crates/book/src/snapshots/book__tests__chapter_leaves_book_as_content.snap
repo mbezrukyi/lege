@@ -9,31 +9,208 @@ Chapter {
         ),
     ),
     blocks: [
-        Heading(
-            Heading {
-                level: One,
+        Block {
+            style: BlockStyle {
+                margin: Sides {
+                    top: TextSizes(
+                        TextSizes(
+                            1.34,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: TextSizes(
+                        TextSizes(
+                            1.34,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                padding: Sides {
+                    top: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                border: Sides {
+                    top: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                text_indent: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
                 alignment: Start,
-                inlines: [
+                font_size: TextSizes(
+                    TextSizes(
+                        2.0,
+                    ),
+                ),
+                line_height: Normal,
+                height: Auto,
+                white_space: Collapsed,
+                break_before: Auto,
+                break_after: Auto,
+            },
+            inside: Lines(
+                [
                     Text(
                         Span {
                             text: "The Island",
                             is_italic: false,
                             is_bold: true,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    2.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
                 ],
-            },
-        ),
-        Paragraph(
-            Paragraph {
+            ),
+        },
+        Block {
+            style: BlockStyle {
+                margin: Sides {
+                    top: TextSizes(
+                        TextSizes(
+                            1.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: TextSizes(
+                        TextSizes(
+                            1.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                padding: Sides {
+                    top: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                border: Sides {
+                    top: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                text_indent: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
                 alignment: Start,
-                inlines: [
+                font_size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                line_height: Normal,
+                height: Auto,
+                white_space: Collapsed,
+                break_before: Auto,
+                break_after: Auto,
+            },
+            inside: Lines(
+                [
                     Text(
                         Span {
                             text: "The ",
                             is_italic: false,
                             is_bold: false,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
@@ -42,6 +219,12 @@ Chapter {
                             text: "Arrow",
                             is_italic: true,
                             is_bold: false,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
@@ -50,6 +233,12 @@ Chapter {
                             text: " reached the island at ",
                             is_italic: false,
                             is_bold: false,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
@@ -58,6 +247,12 @@ Chapter {
                             text: "dawn",
                             is_italic: true,
                             is_bold: false,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
@@ -66,6 +261,12 @@ Chapter {
                             text: ", and the crew was ",
                             is_italic: false,
                             is_bold: false,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
@@ -74,6 +275,12 @@ Chapter {
                             text: "very",
                             is_italic: false,
                             is_bold: true,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
@@ -82,42 +289,226 @@ Chapter {
                             text: " glad of it.",
                             is_italic: false,
                             is_bold: false,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
                 ],
-            },
-        ),
-        Paragraph(
-            Paragraph {
+            ),
+        },
+        Block {
+            style: BlockStyle {
+                margin: Sides {
+                    top: TextSizes(
+                        TextSizes(
+                            1.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: TextSizes(
+                        TextSizes(
+                            1.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                padding: Sides {
+                    top: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                border: Sides {
+                    top: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                text_indent: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
                 alignment: Start,
-                inlines: [
+                font_size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                line_height: Normal,
+                height: Auto,
+                white_space: Collapsed,
+                break_before: Auto,
+                break_after: Auto,
+            },
+            inside: Lines(
+                [
                     Text(
                         Span {
                             text: "Nobody was to go ashore alone.",
                             is_italic: false,
                             is_bold: true,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
                 ],
-            },
-        ),
-        Paragraph(
-            Paragraph {
+            ),
+        },
+        Block {
+            style: BlockStyle {
+                margin: Sides {
+                    top: TextSizes(
+                        TextSizes(
+                            1.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: TextSizes(
+                        TextSizes(
+                            1.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                padding: Sides {
+                    top: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                border: Sides {
+                    top: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    right: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    bottom: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                    left: Pixels(
+                        Pixels(
+                            0.0,
+                        ),
+                    ),
+                },
+                text_indent: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
                 alignment: Start,
-                inlines: [
+                font_size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                line_height: Normal,
+                height: Auto,
+                white_space: Collapsed,
+                break_before: Auto,
+                break_after: Auto,
+            },
+            inside: Lines(
+                [
                     Text(
                         Span {
                             text: "They found cafés where they had expected only sand.",
                             is_italic: false,
                             is_bold: false,
+                            is_monospace: false,
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
                             link: None,
                         },
                     ),
                 ],
-            },
-        ),
+            ),
+        },
     ],
     anchors: [],
 }

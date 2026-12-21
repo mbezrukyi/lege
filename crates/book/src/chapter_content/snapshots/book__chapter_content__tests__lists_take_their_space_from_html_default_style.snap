@@ -1,0 +1,15 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<ul><li>Rope</li><li>Sail<ul><li>Main</li></ul></li></ul><ol style=\\\"padding: 0\\\"><li>One</li></ol>\")"
+---
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item Bullet
+    lines: Rope
+  item Bullet
+    lines: Sail
+    block (padding 0 0 0 40px)
+      item Bullet
+        lines: Main
+block (margin 1em 0 1em 0)
+  item Number(1)
+    lines: One

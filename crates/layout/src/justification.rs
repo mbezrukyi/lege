@@ -7,8 +7,10 @@ use crate::pages::{Picture, Word};
 pub(crate) enum LineAlignment {
     Justified,
     Start,
-    Centred,
     End,
+    Left,
+    Right,
+    Centred,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,6 +55,9 @@ pub(crate) fn position_words(
     let starts_at_right = block_direction == Direction::RightToLeft;
     let mut pen = match alignment {
         LineAlignment::Centred => frame.left + spare_width / 2.0,
+        LineAlignment::Left => frame.left,
+        LineAlignment::Right => frame.left + spare_width,
+        LineAlignment::End if starts_at_right => frame.left,
         LineAlignment::End => frame.left + spare_width,
         LineAlignment::Justified | LineAlignment::Start if starts_at_right && !is_stretched => {
             frame.left + spare_width

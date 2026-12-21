@@ -25,7 +25,7 @@ impl Imports for NoImports {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Rule {
     pub(crate) selectors: Vec<Selector>,
     pub(crate) declarations: Vec<Declaration>,

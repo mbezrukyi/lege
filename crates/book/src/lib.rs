@@ -11,8 +11,8 @@ use std::fmt;
 use std::path::Path;
 
 use content::{
-    AnchorName, Block, Chapter, ChapterIndex, LanguageTag, LinkTarget, Picture, PictureFile,
-    PictureHref, PictureSize, WebAddress,
+    AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Inside, LanguageTag, Length, LinkTarget,
+    Picture, PictureFile, PictureHref, PictureSize, Sides, WebAddress,
 };
 use css::Stylesheet;
 use imagesize::ImageType;
@@ -227,10 +227,20 @@ impl Book {
         Ok(match source {
             ChapterSource::Picture(file) => Chapter {
                 language: self.language(),
-                blocks: vec![Block::Picture(Picture {
-                    file: Some(file),
-                    description: None,
-                })],
+                blocks: vec![Block {
+                    style: BlockStyle {
+                        margin: Sides {
+                            left: Length::Auto,
+                            right: Length::Auto,
+                            ..Sides::all(Length::ZERO)
+                        },
+                        ..BlockStyle::default()
+                    },
+                    inside: Inside::Picture(Picture {
+                        file: Some(file),
+                        description: None,
+                    }),
+                }],
                 anchors: Vec::new(),
             },
             ChapterSource::Markup(markup) => {

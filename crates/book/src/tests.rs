@@ -4,29 +4,61 @@ mod test_book;
 mod test_folder;
 
 use content::{
-    Alignment, AnchorName, Block, ChapterIndex, Inline, LinkTarget, Paragraph, Picture,
-    PictureHref, Span, WebAddress,
+    Alignment, AnchorName, Block, BlockStyle, ChapterIndex, Inline, Inside, LinkTarget, Picture,
+    PictureHref, Span, WebAddress, WhiteSpace,
 };
 
 use crate::{Book, open_error, scheme_of};
 
+struct Paragraph {
+    style: BlockStyle,
+    inlines: Vec<Inline>,
+}
+
 fn spans_in(inlines: Vec<Inline>) -> impl Iterator<Item = Span> {
     inlines.into_iter().filter_map(|inline| match inline {
         Inline::Text(span) => Some(span),
-        Inline::Picture(_) => None,
+        Inline::Picture(_) | Inline::LineBreak => None,
     })
 }
 
-fn pictures_in(blocks: Vec<Block>) -> Vec<Picture> {
-    blocks
+fn every_block_in(blocks: Vec<Block>) -> Vec<Block> {
+    let mut every_block = Vec::new();
+    for block in blocks {
+        let inner = match &block.inside {
+            Inside::Blocks(blocks) => blocks.clone(),
+            Inside::ListItem(item) => item.blocks.clone(),
+            Inside::Lines(_) | Inside::Table(_) | Inside::Picture(_) => Vec::new(),
+        };
+        every_block.push(block);
+        every_block.extend(every_block_in(inner));
+    }
+    every_block
+}
+
+fn paragraphs_in(blocks: Vec<Block>) -> Vec<Paragraph> {
+    every_block_in(blocks)
         .into_iter()
-        .flat_map(|block| match block {
-            Block::Picture(picture) => vec![picture],
-            Block::Paragraph(Paragraph { inlines, .. }) => inlines
+        .filter_map(|block| match block.inside {
+            Inside::Lines(inlines) => Some(Paragraph {
+                style: block.style,
+                inlines,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pictures_in(blocks: Vec<Block>) -> Vec<Picture> {
+    every_block_in(blocks)
+        .into_iter()
+        .flat_map(|block| match block.inside {
+            Inside::Picture(picture) => vec![picture],
+            Inside::Lines(inlines) => inlines
                 .into_iter()
                 .filter_map(|inline| match inline {
                     Inline::Picture(picture) => Some(picture),
-                    Inline::Text(_) => None,
+                    Inline::Text(_) | Inline::LineBreak => None,
                 })
                 .collect(),
             _ => Vec::new(),
@@ -184,13 +216,11 @@ fn epub_where_every_reading_order_entry_names_no_file_is_damaged() {
 const BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE: &str = "entries-that-name-no-file";
 
 fn first_text_of(book: &Book, chapter: ChapterIndex) -> String {
-    let blocks = book.chapter(chapter).unwrap().blocks;
-    let Some(Block::Heading(heading)) = blocks.first() else {
-        panic!("chapter {} starts with no heading: {blocks:?}", chapter.0);
+    let paragraphs = paragraphs_in(book.chapter(chapter).unwrap().blocks);
+    let Some(first) = paragraphs.into_iter().next() else {
+        panic!("chapter {} holds no text", chapter.0);
     };
-    spans_in(heading.inlines.clone())
-        .map(|span| span.text)
-        .collect()
+    spans_in(first.inlines).map(|span| span.text).collect()
 }
 
 #[test]
@@ -216,18 +246,12 @@ fn table_of_contents_and_link_count_only_entries_that_name_file() {
         .map(|entry| entry.target.chapter)
         .collect();
     assert_eq!(entry_chapters, [ChapterIndex(0), ChapterIndex(1)]);
-    let link_targets: Vec<LinkTarget> = book
-        .chapter(ChapterIndex(0))
-        .unwrap()
-        .blocks
-        .into_iter()
-        .filter_map(|block| match block {
-            Block::Paragraph(paragraph) => Some(spans_in(paragraph.inlines)),
-            _ => None,
-        })
-        .flatten()
-        .filter_map(|span| span.link)
-        .collect();
+    let link_targets: Vec<LinkTarget> =
+        paragraphs_in(book.chapter(ChapterIndex(0)).unwrap().blocks)
+            .into_iter()
+            .flat_map(|paragraph| spans_in(paragraph.inlines))
+            .filter_map(|span| span.link)
+            .collect();
     assert_eq!(
         link_targets,
         [LinkTarget::InBook {
@@ -278,34 +302,44 @@ const CHAPTER_MISSING_FROM_ARCHIVE: ChapterIndex = ChapterIndex(2);
 const CHAPTER_THAT_IS_NOT_TEXT: ChapterIndex = ChapterIndex(4);
 const CHAPTER_THAT_IS_PICTURE: ChapterIndex = ChapterIndex(5);
 
-fn blocks_that_are_not_text(chapter: ChapterIndex) -> Vec<Block> {
+fn chapter_blocks(chapter: ChapterIndex) -> Vec<Block> {
     Book::open(&test_book::zipped(BOOK_WITH_EVERY_BLOCK_KIND))
         .unwrap()
         .chapter(chapter)
         .unwrap()
         .blocks
+}
+
+fn code_and_tables_in(blocks: Vec<Block>) -> Vec<Block> {
+    every_block_in(blocks)
         .into_iter()
-        .filter(|block| !matches!(block, Block::Paragraph(_) | Block::Heading(_)))
+        .filter(|block| match &block.inside {
+            Inside::Lines(_) => block.style.white_space == WhiteSpace::Kept,
+            Inside::Table(_) => true,
+            Inside::Blocks(_) | Inside::ListItem(_) | Inside::Picture(_) => false,
+        })
         .collect()
 }
 
 #[test]
 fn picture_leaves_book_with_size_or_only_description() {
-    insta::assert_debug_snapshot!(blocks_that_are_not_text(CHAPTER_WITH_PICTURES));
+    insta::assert_debug_snapshot!(pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES)));
 }
 
 #[test]
 fn code_block_and_table_leave_book_as_content() {
-    insta::assert_debug_snapshot!(blocks_that_are_not_text(CHAPTER_WITH_CODE_AND_TABLE));
+    insta::assert_debug_snapshot!(code_and_tables_in(chapter_blocks(
+        CHAPTER_WITH_CODE_AND_TABLE
+    )));
 }
 
 #[test]
 fn picture_bytes_are_read_by_href() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_EVERY_BLOCK_KIND)).unwrap();
-    let Block::Picture(picture) = &blocks_that_are_not_text(CHAPTER_WITH_PICTURES)[0] else {
-        panic!("the first block that is not text is no picture");
-    };
-    let bytes = book.picture(&picture.file.as_ref().unwrap().href).unwrap();
+    let pictures = pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES));
+    let bytes = book
+        .picture(&pictures[0].file.as_ref().unwrap().href)
+        .unwrap();
     assert_eq!(&bytes[1..4], b"PNG");
     assert!(
         book.picture(&PictureHref("/EPUB/none.png".to_string()))
@@ -329,8 +363,14 @@ fn book_stylesheets_are_read_with_imports_and_media() {
 
 #[test]
 fn picture_in_reading_order_is_chapter_with_that_picture() {
-    let blocks = blocks_that_are_not_text(CHAPTER_THAT_IS_PICTURE);
-    let [Block::Picture(picture)] = blocks.as_slice() else {
+    let blocks = chapter_blocks(CHAPTER_THAT_IS_PICTURE);
+    let [
+        Block {
+            inside: Inside::Picture(picture),
+            ..
+        },
+    ] = blocks.as_slice()
+    else {
         panic!("the chapter is not one picture: {blocks:?}");
     };
     assert!(
@@ -350,14 +390,11 @@ const GAZETTEER_CHAPTER: ChapterIndex = ChapterIndex(2);
 fn link_leaves_book_with_chapter_or_web_address_it_leads_to() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_LINKS)).unwrap();
     let chapter = book.chapter(INDEX_CHAPTER).unwrap();
-    let mut links = Vec::new();
-    for block in chapter.blocks {
-        if let Block::Paragraph(paragraph) = block {
-            links.extend(
-                spans_in(paragraph.inlines).filter_map(|span| Some((span.text, span.link?))),
-            );
-        }
-    }
+    let links: Vec<(String, LinkTarget)> = paragraphs_in(chapter.blocks)
+        .into_iter()
+        .flat_map(|paragraph| spans_in(paragraph.inlines))
+        .filter_map(|span| Some((span.text, span.link?)))
+        .collect();
     let in_book = |chapter: ChapterIndex, anchor: Option<&str>| LinkTarget::InBook {
         chapter,
         anchor: anchor.map(|name| AnchorName(name.to_string())),
@@ -418,16 +455,14 @@ const CHAPTER_WITH_ONE_SVG_FILE_IN_TEXT: ChapterIndex = ChapterIndex(1);
 const CHAPTER_THAT_IS_SVG_FILE: ChapterIndex = ChapterIndex(2);
 
 fn picture_names_and_sizes(chapter: ChapterIndex) -> Vec<(String, u32, u32)> {
-    Book::open(&test_book::zipped(BOOK_WITH_SVG_PICTURES))
+    let blocks = Book::open(&test_book::zipped(BOOK_WITH_SVG_PICTURES))
         .unwrap()
         .chapter(chapter)
         .unwrap()
-        .blocks
+        .blocks;
+    pictures_in(blocks)
         .into_iter()
-        .filter_map(|block| match block {
-            Block::Picture(picture) => picture.file,
-            _ => None,
-        })
+        .filter_map(|picture| picture.file)
         .map(|file| {
             let name = file.href.0.rsplit('/').next().unwrap().to_string();
             (name, file.size.width, file.size.height)
@@ -464,17 +499,12 @@ const CRAB_COVE_CHAPTER: ChapterIndex = ChapterIndex(1);
 const GULL_ROCK_CHAPTER: ChapterIndex = ChapterIndex(2);
 
 fn harbour_paragraphs() -> Vec<Paragraph> {
-    Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES))
+    let blocks = Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES))
         .unwrap()
         .chapter(HARBOUR_CHAPTER)
         .unwrap()
-        .blocks
-        .into_iter()
-        .filter_map(|block| match block {
-            Block::Paragraph(paragraph) => Some(paragraph),
-            _ => None,
-        })
-        .collect()
+        .blocks;
+    paragraphs_in(blocks)
 }
 
 #[test]
@@ -532,8 +562,11 @@ fn picture_is_found_by_raw_or_encoded_name() {
 #[test]
 fn stylesheet_and_its_import_are_found_by_raw_or_encoded_name() {
     let paragraphs = harbour_paragraphs();
-    assert!(matches!(&paragraphs[0].inlines[0], Inline::Text(span) if span.is_italic));
-    assert_eq!(paragraphs[1].alignment, Alignment::Centred);
+    let [_, ship, verse, ..] = paragraphs.as_slice() else {
+        panic!("the harbour chapter holds fewer than three paragraphs");
+    };
+    assert!(matches!(&ship.inlines[0], Inline::Text(span) if span.is_italic));
+    assert_eq!(verse.style.alignment, Alignment::Centred);
 }
 
 #[test]

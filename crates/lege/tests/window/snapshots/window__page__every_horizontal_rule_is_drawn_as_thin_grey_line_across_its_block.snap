@@ -1,0 +1,11 @@
+---
+source: crates/lege/tests/window/page.rs
+expression: page
+---
+top   98 from  123 to  315  The Watch
+top  194 from  123 to  451  The lamp burned all night on the quay.
+top  258 from  123 to  432  In the morning the boats were gone.
+centre   73 from  123 to  777  horizontal rule
+centre  175 from  123 to  777  horizontal rule
+centre  239 from  123 to  777  horizontal rule
+centre  304 from  123 to  777  horizontal rule

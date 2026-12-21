@@ -3,50 +3,406 @@ source: crates/book/src/chapter_content/tests.rs
 expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<div><p>Nobody slept.</p></div>\")"
 ---
 [
-    Heading(
-        Heading {
-            level: One,
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.34,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.34,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    2.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "The Storm",
                         is_italic: false,
                         is_bold: true,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                2.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
+                ),
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
+        },
+        inside: Lines(
+            [
                 Text(
                     Span {
                         text: "It began at dawn.",
                         is_italic: false,
                         is_bold: false,
+                        is_monospace: false,
+                        size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
                         link: None,
                     },
                 ),
             ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            border: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            inlines: [
-                Text(
-                    Span {
-                        text: "Nobody slept.",
-                        is_italic: false,
-                        is_bold: false,
-                        link: None,
-                    },
+            font_size: TextSizes(
+                TextSizes(
+                    1.0,
                 ),
-            ],
+            ),
+            line_height: Normal,
+            height: Auto,
+            white_space: Collapsed,
+            break_before: Auto,
+            break_after: Auto,
         },
-    ),
+        inside: Blocks(
+            [
+                Block {
+                    style: BlockStyle {
+                        margin: Sides {
+                            top: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
+                            right: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            bottom: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
+                            left: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                        },
+                        padding: Sides {
+                            top: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            right: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            bottom: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            left: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                        },
+                        border: Sides {
+                            top: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            right: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            bottom: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            left: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                        },
+                        text_indent: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        alignment: Start,
+                        font_size: TextSizes(
+                            TextSizes(
+                                1.0,
+                            ),
+                        ),
+                        line_height: Normal,
+                        height: Auto,
+                        white_space: Collapsed,
+                        break_before: Auto,
+                        break_after: Auto,
+                    },
+                    inside: Lines(
+                        [
+                            Text(
+                                Span {
+                                    text: "Nobody slept.",
+                                    is_italic: false,
+                                    is_bold: false,
+                                    is_monospace: false,
+                                    size: TextSizes(
+                                        TextSizes(
+                                            1.0,
+                                        ),
+                                    ),
+                                    link: None,
+                                },
+                            ),
+                        ],
+                    ),
+                },
+            ],
+        ),
+    },
 ]

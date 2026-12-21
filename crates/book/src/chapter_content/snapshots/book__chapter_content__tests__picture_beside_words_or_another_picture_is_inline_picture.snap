@@ -2,9 +2,8 @@
 source: crates/book/src/chapter_content/tests.rs
 expression: "outline_of(\"<p>Before <img src=\\\"lighthouse.png\\\" alt=\\\"A lighthouse\\\"/>, after.</p>\\\n         <p>a<img src=\\\"lighthouse.png\\\"/>b</p>\\\n         <p><img src=\\\"lighthouse.png\\\"/> <img src=\\\"missing.png\\\" alt=\\\"A harbour\\\"/></p>\\\n         <h2><img src=\\\"lighthouse.png\\\"/> The Coast</h2>\\\n         <p><img src=\\\"lighthouse.png\\\"/><br/><img src=\\\"lighthouse.png\\\"/> and words</p>\")"
 ---
-paragraph Start: Before [picture Some("lighthouse.png")], after.
-paragraph Start: a[picture Some("lighthouse.png")]b
-paragraph Start: [picture Some("lighthouse.png")] [picture Some("A harbour")]
-heading Two Start: [picture Some("lighthouse.png")] The Coast
-picture Some(("lighthouse.png", 240, 160)), described as None
-paragraph Start: [picture Some("lighthouse.png")] and words
+lines (margin 1em 0 1em 0): Before [picture Some("lighthouse.png")], after.
+lines (margin 1em 0 1em 0): a[picture Some("lighthouse.png")]b
+lines (margin 1em 0 1em 0): [picture Some("lighthouse.png")] [picture Some("A harbour")]
+lines (margin 1.245em 0 1.245em 0, size 1.5em): [picture Some("lighthouse.png")] The Coast
+lines (margin 1em 0 1em 0): [picture Some("lighthouse.png")]⏎[picture Some("lighthouse.png")] and words

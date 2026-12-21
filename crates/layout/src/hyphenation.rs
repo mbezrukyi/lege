@@ -9,6 +9,7 @@ const CHARACTERS_THAT_END_COMPOUND_PART: [char; 5] = ['-', '\u{2010}', '\u{2013}
 pub(crate) enum HyphenAtBreak {
     Added,
     AlreadyThere,
+    Absent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

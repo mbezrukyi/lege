@@ -1,4 +1,4 @@
-use layout::Pixels;
+use layout::{Pixels, pages};
 
 use crate::test_session::{NARROW_WINDOW, TestSession, test_book};
 use crate::{Event, WindowSize};
@@ -106,7 +106,8 @@ fn styles_stay_same_when_column_changes() {
 }
 
 const SHRUNK_COLUMN_SIDE_MARGIN: f32 = 18.0;
-const FULL_LINE_LARGEST_ROUNDING: f32 = 0.01;
+const LARGEST_ROUNDING: f32 = 0.01;
+const CENTRED_LINE: &str = "ALL IS WELL";
 
 fn window_with_column(column_width: f32) -> WindowSize {
     WindowSize {
@@ -115,28 +116,37 @@ fn window_with_column(column_width: f32) -> WindowSize {
     }
 }
 
-fn line_edges(session: &TestSession) -> (f32, f32) {
-    let page = session.view().page.unwrap();
-    let words = || page.lines.iter().flat_map(|line| &line.words);
+fn edges_of<'a>(words: impl Iterator<Item = &'a pages::Word> + Clone) -> (f32, f32) {
     (
-        words().map(|word| word.left.0).fold(f32::MAX, f32::min),
-        words()
+        words
+            .clone()
+            .map(|word| word.left.0)
+            .fold(f32::MAX, f32::min),
+        words
             .map(|word| (word.left + word.width).0)
             .fold(0.0, f32::max),
     )
 }
 
 #[test]
-fn page_lines_fill_shrunk_column() {
+fn page_lines_take_shrunk_column() {
     let column_width = 400.0;
     let mut session = TestSession::open_book("css-short-list");
     session.send(Event::Resized(window_with_column(column_width)));
-    let (leftmost, rightmost) = line_edges(&session);
+    let page = session.view().page.unwrap();
+    let (leftmost, _) = edges_of(page.lines.iter().flat_map(|line| &line.words));
     assert_eq!(leftmost, SHRUNK_COLUMN_SIDE_MARGIN);
-    let end_gap = SHRUNK_COLUMN_SIDE_MARGIN + column_width - rightmost;
+    let centred_line = session
+        .lines()
+        .iter()
+        .position(|line| line == CENTRED_LINE)
+        .unwrap();
+    let (centred_left, centred_right) = edges_of(page.lines[centred_line].words.iter());
+    let gap_before = centred_left - SHRUNK_COLUMN_SIDE_MARGIN;
+    let gap_after = SHRUNK_COLUMN_SIDE_MARGIN + column_width - centred_right;
     assert!(
-        end_gap.abs() <= FULL_LINE_LARGEST_ROUNDING,
-        "the lines end {end_gap} before the column of {column_width}"
+        (gap_before - gap_after).abs() <= LARGEST_ROUNDING,
+        "the centred line has {gap_before} before it and {gap_after} after it in the column of {column_width}"
     );
 }
 

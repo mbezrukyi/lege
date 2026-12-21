@@ -1,6 +1,6 @@
 use content::{
-    Alignment, Block, Chapter, ChapterIndex, CharacterCount, Inline, LinkTarget, Paragraph, Span,
-    Table, TableCell, TableRow,
+    Alignment, Block, Chapter, ChapterIndex, CharacterCount, Inline, Inside, LinkTarget, Size,
+    Span, Table, TableCell, TableRow,
 };
 
 use super::{link_at, underlines_of};
@@ -31,15 +31,17 @@ fn span(text: &str, link: Option<LinkTarget>) -> Span {
         text: text.to_string(),
         is_italic: false,
         is_bold: false,
+        is_monospace: false,
+        size: Size::TEXT_SIZE,
         link,
     }
 }
 
 fn paragraph(spans: Vec<Span>) -> Block {
-    Block::Paragraph(Paragraph {
-        alignment: Alignment::Start,
-        inlines: spans.into_iter().map(Inline::Text).collect(),
-    })
+    Block {
+        inside: Inside::Lines(spans.into_iter().map(Inline::Text).collect()),
+        ..Block::default()
+    }
 }
 
 fn pages_of(blocks: Vec<Block>) -> Vec<Page> {
@@ -156,20 +158,23 @@ fn link_is_only_on_pages_that_show_it() {
 
 #[test]
 fn link_in_table_cell_is_on_page() {
-    let pages = pages_of(vec![Block::Table(Table {
-        rows: vec![TableRow {
-            cells: vec![
-                TableCell {
-                    alignment: Alignment::Start,
-                    spans: vec![span("Port", None)],
-                },
-                TableCell {
-                    alignment: Alignment::Start,
-                    spans: vec![span("Cray", Some(TO_COAST))],
-                },
-            ],
-        }],
-    })]);
+    let pages = pages_of(vec![Block {
+        inside: Inside::Table(Table {
+            rows: vec![TableRow {
+                cells: vec![
+                    TableCell {
+                        alignment: Alignment::Start,
+                        spans: vec![span("Port", None)],
+                    },
+                    TableCell {
+                        alignment: Alignment::Start,
+                        spans: vec![span("Cray", Some(TO_COAST))],
+                    },
+                ],
+            }],
+        }),
+        ..Block::default()
+    }]);
     assert_eq!(links_of(&pages[0]), [(4, 8, &TO_COAST)]);
 }
 
@@ -203,24 +208,24 @@ fn point_on_link_word_or_between_two_link_words_finds_link() {
 fn link_with_no_bracket_at_its_ends_is_underlined_whole() {
     assert_eq!(
         underlines_of_link_in_sentence("the coast"),
-        ["from 157 to 202"]
+        ["from 145 to 190"]
     );
     assert_eq!(
         underlines_of_link_in_sentence("see (5) there"),
-        ["from 157 to 222"]
+        ["from 145 to 210"]
     );
 }
 
 #[test]
 fn bracket_at_end_of_link_is_left_out_of_underline() {
     for (link_text, underline) in [
-        ("[5]", "from 162 to 167"),
-        ("(see)", "from 162 to 177"),
-        ("{5}", "from 162 to 167"),
-        ("[(5)]", "from 167 to 172"),
-        ("(see", "from 162 to 177"),
-        ("see)", "from 157 to 172"),
-        ("see (5)", "from 157 to 187"),
+        ("[5]", "from 150 to 155"),
+        ("(see)", "from 150 to 165"),
+        ("{5}", "from 150 to 155"),
+        ("[(5)]", "from 155 to 160"),
+        ("(see", "from 150 to 165"),
+        ("see)", "from 145 to 160"),
+        ("see (5)", "from 145 to 175"),
     ] {
         assert_eq!(
             underlines_of_link_in_sentence(link_text),
@@ -232,8 +237,8 @@ fn bracket_at_end_of_link_is_left_out_of_underline() {
 
 #[test]
 fn link_of_brackets_alone_is_underlined_whole() {
-    assert_eq!(underlines_of_link_in_sentence("[]"), ["from 157 to 167"]);
-    assert_eq!(underlines_of_link_in_sentence("( )"), ["from 157 to 172"]);
+    assert_eq!(underlines_of_link_in_sentence("[]"), ["from 145 to 155"]);
+    assert_eq!(underlines_of_link_in_sentence("( )"), ["from 145 to 160"]);
 }
 
 #[test]

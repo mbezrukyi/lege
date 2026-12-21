@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:8f3b2c64-1d7e-4a5f-9c20-6e4d1b7a3f95</dc:identifier>
+    <dc:title>Block Styles</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-21T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="html-and-body" href="text/html-and-body.xhtml" media-type="application/xhtml+xml"/>
+    <item id="space" href="text/space.xhtml" media-type="application/xhtml+xml"/>
+    <item id="collapsing-margins" href="text/collapsing-margins.xhtml" media-type="application/xhtml+xml"/>
+    <item id="text-indent" href="text/text-indent.xhtml" media-type="application/xhtml+xml"/>
+    <item id="sizes" href="text/sizes.xhtml" media-type="application/xhtml+xml"/>
+    <item id="alignment" href="text/alignment.xhtml" media-type="application/xhtml+xml"/>
+    <item id="titles" href="text/titles.xhtml" media-type="application/xhtml+xml"/>
+    <item id="horizontal-rule" href="text/horizontal-rule.xhtml" media-type="application/xhtml+xml"/>
+    <item id="pre" href="text/pre.xhtml" media-type="application/xhtml+xml"/>
+    <item id="blank-lines" href="text/blank-lines.xhtml" media-type="application/xhtml+xml"/>
+    <item id="page-break" href="text/page-break.xhtml" media-type="application/xhtml+xml"/>
+    <item id="pictures" href="text/pictures.xhtml" media-type="application/xhtml+xml"/>
+    <item id="style" href="css/block-styles.css" media-type="text/css"/>
+    <item id="beacon" href="pictures/beacon.png" media-type="image/png"/>
+  </manifest>
+  <spine>
+    <itemref idref="html-and-body"/>
+    <itemref idref="space"/>
+    <itemref idref="collapsing-margins"/>
+    <itemref idref="text-indent"/>
+    <itemref idref="sizes"/>
+    <itemref idref="alignment"/>
+    <itemref idref="titles"/>
+    <itemref idref="horizontal-rule"/>
+    <itemref idref="pre"/>
+    <itemref idref="blank-lines"/>
+    <itemref idref="page-break"/>
+    <itemref idref="pictures"/>
+  </spine>
+</package>

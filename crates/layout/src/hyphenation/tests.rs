@@ -11,6 +11,7 @@ fn broken(word: &str, language: &str) -> String {
         text.push(match opportunity.hyphen {
             HyphenAtBreak::Added => '|',
             HyphenAtBreak::AlreadyThere => '/',
+            HyphenAtBreak::Absent => '^',
         });
         part_offset = opportunity.offset_in_word;
     }

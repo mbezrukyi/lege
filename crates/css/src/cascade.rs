@@ -1,19 +1,59 @@
+use std::ops::Mul;
 use std::sync::LazyLock;
 
 use crate::Element;
 use crate::properties::{
-    BOLD_WEIGHT, Declaration, NORMAL_WEIGHT, PROPERTY_COUNT, Property, Specified, declarations_of,
+    BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
+    PROPERTY_COUNT, Property, Specified, declarations_of,
 };
 use crate::selector::Specificity;
 use crate::stylesheet::{Imports, NoImports, Rule, Stylesheet, read_stylesheet};
 
 const HTML_DEFAULT_STYLES: &str = "
+    html, body, address, blockquote, center, dialog, div, figure, figcaption, footer, form,
+    header, hr, legend, listing, main, p, plaintext, pre, search, xmp, article, aside, h1, h2,
+    h3, h4, h5, h6, hgroup, nav, section, dir, dd, dl, dt, menu, ol, ul, details, summary,
+    fieldset, optgroup { display: block }
+    li { display: list-item }
+    table { display: table }
+    caption { display: table-caption }
+    colgroup { display: table-column-group }
+    col { display: table-column }
+    thead { display: table-header-group }
+    tbody { display: table-row-group }
+    tfoot { display: table-footer-group }
+    tr { display: table-row }
+    td, th { display: table-cell }
+    ruby { display: ruby }
+    rt { display: ruby-text }
     i, cite, em, var, address, dfn { font-style: italic }
     b, strong, h1, h2, h3, h4, h5, h6, th { font-weight: bold }
     center, caption, th { text-align: center }
     rt { text-align: start }
     input, textarea, select, button { font-style: normal; font-weight: normal; text-align: start }
     button { text-align: center }
+    blockquote, figure, listing, p, plaintext, pre, xmp { margin-top: 1em; margin-bottom: 1em }
+    blockquote, figure { margin-left: 40px; margin-right: 40px }
+    dir, dl, menu, ol, ul { margin-top: 1em; margin-bottom: 1em }
+    dir dir, dir dl, dir menu, dir ol, dir ul, dl dir, dl dl, dl menu, dl ol, dl ul,
+    menu dir, menu dl, menu menu, menu ol, menu ul, ol dir, ol dl, ol menu, ol ol, ol ul,
+    ul dir, ul dl, ul menu, ul ol, ul ul { margin-top: 0; margin-bottom: 0 }
+    dd { margin-left: 40px }
+    dir, menu, ol, ul { padding-left: 40px }
+    h1 { margin-top: 0.67em; margin-bottom: 0.67em; font-size: 2em }
+    h2 { margin-top: 0.83em; margin-bottom: 0.83em; font-size: 1.5em }
+    h3 { margin-top: 1em; margin-bottom: 1em; font-size: 1.17em }
+    h4 { margin-top: 1.33em; margin-bottom: 1.33em; font-size: 1em }
+    h5 { margin-top: 1.67em; margin-bottom: 1.67em; font-size: 0.83em }
+    h6 { margin-top: 2.33em; margin-bottom: 2.33em; font-size: 0.67em }
+    hr { border-style: inset; border-width: 1px; margin: 0.5em auto }
+    small, sub, sup { font-size: smaller }
+    big { font-size: larger }
+    pre, listing, xmp, plaintext, code, kbd, samp, tt { font-family: monospace }
+    pre, listing, xmp, plaintext { white-space: pre }
+    textarea { white-space: pre-wrap }
+    nobr, td[nowrap], th[nowrap] { white-space: nowrap }
+    table { text-indent: initial }
     head, link, meta, script, style, title, area, base, basefont, datalist, noembed, noframes,
     param, rp, template, [hidden], input[type=hidden], audio:not([controls]), dialog:not([open])
     { display: none }
@@ -24,6 +64,10 @@ const ELEMENTS_WITH_ALIGN_ATTRIBUTE: [&str; 14] = [
 const LEAST_BOLD_WEIGHT: u16 = 600;
 const LIGHTEST_NAMED_WEIGHT: u16 = 100;
 const HEAVIEST_NAMED_WEIGHT: u16 = 900;
+const RELATIVE_FONT_SIZE_STEP: f32 = 1.2;
+const PERCENT: f32 = 100.0;
+const ROOT_FONT_SIZE: Size = Size::TextSizes(1.0);
+const MEDIUM_BORDER: f32 = 3.0;
 
 static DEFAULT_RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     let mut rules = Vec::new();
@@ -42,20 +86,80 @@ static DEFAULT_RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
 pub enum TextAlign {
     #[default]
     Start,
-    Centre,
     End,
+    Left,
+    Right,
+    Centre,
+    Justify,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Display {
+    #[default]
+    Inline,
+    Block,
+    Contents,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WhiteSpace {
+    #[default]
+    Collapsed,
+    LineBreaksKept,
+    Kept,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Size {
+    Pixels(f32),
+    TextSizes(f32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Length {
+    Pixels(f32),
+    TextSizes(f32),
+    Percent(f32),
+    #[default]
+    Auto,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum LineHeight {
+    #[default]
+    Normal,
+    Factor(f32),
+    Size(Size),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Sides<T> {
+    pub top: T,
+    pub right: T,
+    pub bottom: T,
+    pub left: T,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
     pub is_italic: bool,
     pub text_align: TextAlign,
     pub is_displayed: bool,
+    pub display: Display,
     pub is_visible: bool,
     pub starts_new_page: bool,
     pub ends_its_page: bool,
-    pub has_height: bool,
+    pub height: Length,
+    pub font_size: Size,
+    pub line_height: LineHeight,
+    pub is_monospace: bool,
+    pub white_space: WhiteSpace,
+    pub text_indent: Length,
+    pub margin: Sides<Length>,
+    pub padding: Sides<Length>,
+    pub border: Sides<Size>,
     weight: u16,
+    root_font_size: Size,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -82,17 +186,66 @@ struct Winners {
     by_property: [Option<(Precedence, Specified)>; PROPERTY_COUNT],
 }
 
+impl Mul<f32> for Size {
+    type Output = Size;
+
+    fn mul(self, factor: f32) -> Size {
+        match self {
+            Size::Pixels(pixels) => Size::Pixels(pixels * factor),
+            Size::TextSizes(text_sizes) => Size::TextSizes(text_sizes * factor),
+        }
+    }
+}
+
+impl From<Size> for Length {
+    fn from(size: Size) -> Length {
+        match size {
+            Size::Pixels(pixels) => Length::Pixels(pixels),
+            Size::TextSizes(text_sizes) => Length::TextSizes(text_sizes),
+        }
+    }
+}
+
+impl Length {
+    pub const ZERO: Length = Length::Pixels(0.0);
+}
+
+impl Size {
+    pub const ZERO: Size = Size::Pixels(0.0);
+}
+
+impl<T: Copy> Sides<T> {
+    pub fn all(value: T) -> Sides<T> {
+        Sides {
+            top: value,
+            right: value,
+            bottom: value,
+            left: value,
+        }
+    }
+}
+
 impl Default for Style {
     fn default() -> Self {
         Style {
             is_italic: false,
             text_align: TextAlign::Start,
             is_displayed: true,
+            display: Display::Inline,
             is_visible: true,
             starts_new_page: false,
             ends_its_page: false,
-            has_height: false,
+            height: Length::Auto,
+            font_size: ROOT_FONT_SIZE,
+            line_height: LineHeight::Normal,
+            is_monospace: false,
+            white_space: WhiteSpace::Collapsed,
+            text_indent: Length::ZERO,
+            margin: Sides::all(Length::ZERO),
+            padding: Sides::all(Length::ZERO),
+            border: Sides::all(Size::ZERO),
             weight: NORMAL_WEIGHT,
+            root_font_size: ROOT_FONT_SIZE,
         }
     }
 }
@@ -122,6 +275,74 @@ impl Winners {
     }
 }
 
+struct Computing<'a> {
+    winners: &'a Winners,
+    font_size: Size,
+    root_font_size: Size,
+}
+
+impl Computing<'_> {
+    fn length(&self, dimension: Dimension) -> Length {
+        match dimension {
+            Dimension::Pixels(pixels) => Length::Pixels(pixels),
+            Dimension::Ems(ems) => (self.font_size * ems).into(),
+            Dimension::Rems(rems) => (self.root_font_size * rems).into(),
+            Dimension::Percent(percent) => Length::Percent(percent),
+            Dimension::Auto => Length::Auto,
+        }
+    }
+
+    fn size(&self, dimension: Dimension) -> Option<Size> {
+        match dimension {
+            Dimension::Pixels(pixels) => Some(Size::Pixels(pixels)),
+            Dimension::Ems(ems) => Some(self.font_size * ems),
+            Dimension::Rems(rems) => Some(self.root_font_size * rems),
+            Dimension::Percent(percent) => Some(self.font_size * (percent / PERCENT)),
+            Dimension::Auto => None,
+        }
+    }
+
+    fn not_inherited_length(
+        &self,
+        property: Property,
+        initial: Length,
+        inherited: Length,
+    ) -> Length {
+        match self.winners.of(property) {
+            Some(Specified::Dimension(dimension)) => self.length(dimension),
+            Some(Specified::Inherit) => inherited,
+            _ => initial,
+        }
+    }
+
+    fn sides(&self, properties: [Property; 4], inherited: Sides<Length>) -> Sides<Length> {
+        let [top, right, bottom, left] = properties;
+        Sides {
+            top: self.not_inherited_length(top, Length::ZERO, inherited.top),
+            right: self.not_inherited_length(right, Length::ZERO, inherited.right),
+            bottom: self.not_inherited_length(bottom, Length::ZERO, inherited.bottom),
+            left: self.not_inherited_length(left, Length::ZERO, inherited.left),
+        }
+    }
+
+    fn border(&self, width: Property, style: Property, inherited: Size) -> Size {
+        let is_drawn = matches!(self.winners.of(style), Some(Specified::BorderDrawn(true)));
+        if matches!(self.winners.of(style), Some(Specified::Inherit))
+            && matches!(self.winners.of(width), Some(Specified::Inherit))
+        {
+            return inherited;
+        }
+        if !is_drawn {
+            return Size::ZERO;
+        }
+        match self.winners.of(width) {
+            Some(Specified::Dimension(dimension)) => self.size(dimension).unwrap_or(Size::ZERO),
+            Some(Specified::Inherit) => inherited,
+            _ => Size::Pixels(MEDIUM_BORDER),
+        }
+    }
+}
+
 impl Styles {
     pub fn add_stylesheet(&mut self, stylesheet: &Stylesheet, imports: &dyn Imports) {
         read_stylesheet(stylesheet, imports, &mut self.book_rules);
@@ -129,6 +350,42 @@ impl Styles {
 
     pub fn style_of<E: Element>(&self, element: &E, parent: &Style) -> Style {
         let winners = self.winners_on(element);
+        let is_root = element.parent().is_none();
+        let parent_root_font_size = if is_root {
+            ROOT_FONT_SIZE
+        } else {
+            parent.root_font_size
+        };
+        let font_size = match winners.of(Property::FontSize) {
+            Some(Specified::FontSize(FontSizeValue::Dimension(dimension))) => match dimension {
+                Dimension::Pixels(pixels) => Size::Pixels(pixels),
+                Dimension::Ems(ems) => parent.font_size * ems,
+                Dimension::Rems(rems) => parent_root_font_size * rems,
+                Dimension::Percent(percent) => parent.font_size * (percent / PERCENT),
+                Dimension::Auto => parent.font_size,
+            },
+            Some(Specified::FontSize(FontSizeValue::TextSizes(text_sizes))) => {
+                Size::TextSizes(text_sizes)
+            }
+            Some(Specified::FontSize(FontSizeValue::Larger)) => {
+                parent.font_size * RELATIVE_FONT_SIZE_STEP
+            }
+            Some(Specified::FontSize(FontSizeValue::Smaller)) => {
+                parent.font_size * (1.0 / RELATIVE_FONT_SIZE_STEP)
+            }
+            Some(Specified::Initial) => ROOT_FONT_SIZE,
+            _ => parent.font_size,
+        };
+        let root_font_size = if is_root {
+            font_size
+        } else {
+            parent.root_font_size
+        };
+        let computing = Computing {
+            winners: &winners,
+            font_size,
+            root_font_size,
+        };
         Style {
             is_italic: match winners.of(Property::FontStyle) {
                 Some(Specified::Italic(is_italic)) => is_italic,
@@ -150,8 +407,13 @@ impl Styles {
             is_displayed: parent.is_displayed
                 && !matches!(
                     winners.of(Property::Display),
-                    Some(Specified::Displayed(false))
+                    Some(Specified::Display(None))
                 ),
+            display: match winners.of(Property::Display) {
+                Some(Specified::Display(Some(display))) => display,
+                Some(Specified::Inherit) => parent.display,
+                _ => Display::Inline,
+            },
             is_visible: match winners.of(Property::Visibility) {
                 Some(Specified::Visible(is_visible)) => is_visible,
                 Some(Specified::Initial) => true,
@@ -167,11 +429,75 @@ impl Styles {
                 Some(Specified::Inherit) => parent.ends_its_page,
                 _ => false,
             },
-            has_height: match winners.of(Property::Height) {
-                Some(Specified::HasHeight(has_height)) => has_height,
-                Some(Specified::Inherit) => parent.has_height,
-                _ => false,
+            height: computing.not_inherited_length(Property::Height, Length::Auto, parent.height),
+            font_size,
+            line_height: match winners.of(Property::LineHeight) {
+                Some(Specified::LineHeight(LineHeightValue::Normal)) => LineHeight::Normal,
+                Some(Specified::LineHeight(LineHeightValue::Factor(factor))) => {
+                    LineHeight::Factor(factor)
+                }
+                Some(Specified::LineHeight(LineHeightValue::Dimension(dimension))) => computing
+                    .size(dimension)
+                    .map_or(LineHeight::Normal, LineHeight::Size),
+                Some(Specified::Initial) => LineHeight::Normal,
+                _ => parent.line_height,
             },
+            is_monospace: match winners.of(Property::FontFamily) {
+                Some(Specified::Monospace(is_monospace)) => is_monospace,
+                Some(Specified::Initial) => false,
+                _ => parent.is_monospace,
+            },
+            white_space: match winners.of(Property::WhiteSpace) {
+                Some(Specified::WhiteSpace(white_space)) => white_space,
+                Some(Specified::Initial) => WhiteSpace::Collapsed,
+                _ => parent.white_space,
+            },
+            text_indent: match winners.of(Property::TextIndent) {
+                Some(Specified::Dimension(dimension)) => computing.length(dimension),
+                Some(Specified::Initial) => Length::ZERO,
+                _ => parent.text_indent,
+            },
+            margin: computing.sides(
+                [
+                    Property::MarginTop,
+                    Property::MarginRight,
+                    Property::MarginBottom,
+                    Property::MarginLeft,
+                ],
+                parent.margin,
+            ),
+            padding: computing.sides(
+                [
+                    Property::PaddingTop,
+                    Property::PaddingRight,
+                    Property::PaddingBottom,
+                    Property::PaddingLeft,
+                ],
+                parent.padding,
+            ),
+            border: Sides {
+                top: computing.border(
+                    Property::BorderTopWidth,
+                    Property::BorderTopStyle,
+                    parent.border.top,
+                ),
+                right: computing.border(
+                    Property::BorderRightWidth,
+                    Property::BorderRightStyle,
+                    parent.border.right,
+                ),
+                bottom: computing.border(
+                    Property::BorderBottomWidth,
+                    Property::BorderBottomStyle,
+                    parent.border.bottom,
+                ),
+                left: computing.border(
+                    Property::BorderLeftWidth,
+                    Property::BorderLeftStyle,
+                    parent.border.left,
+                ),
+            },
+            root_font_size,
         }
     }
 
@@ -222,8 +548,9 @@ fn align_attribute_declaration(element: &impl Element) -> Option<Declaration> {
     }
     let text_align = match element.attribute("align")?.to_ascii_lowercase().as_str() {
         "center" | "middle" => TextAlign::Centre,
-        "right" => TextAlign::End,
-        "left" | "justify" => TextAlign::Start,
+        "right" => TextAlign::Right,
+        "left" => TextAlign::Left,
+        "justify" => TextAlign::Justify,
         _ => return None,
     };
     Some(Declaration {

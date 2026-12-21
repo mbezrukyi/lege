@@ -1,8 +1,9 @@
 use content::{
-    CharacterCount, Inline, LanguageTag, Picture, PictureFile, PictureHref, PictureSize, Span,
+    CharacterCount, Inline, LanguageTag, Picture, PictureFile, PictureHref, PictureSize, Size,
+    Span, WhiteSpace,
 };
 
-use super::{LineBreaker, LineWidths, PictureRoom};
+use super::{LineBreaker, LineWidths, PictureRoom, Segment, segments_of};
 use crate::hyphenation::Hyphenator;
 use crate::{FixedWidthMeasurer, Pixels, TextStyle};
 
@@ -23,6 +24,8 @@ fn span(text: &str, is_italic: bool) -> Inline {
         text: text.to_string(),
         is_italic,
         is_bold: false,
+        is_monospace: false,
+        size: Size::TEXT_SIZE,
         link: None,
     })
 }
@@ -63,18 +66,36 @@ fn lines_in_room(
     hyphenator: Hyphenator,
     picture_room: PictureRoom,
 ) -> Vec<String> {
+    lines_with_white_space(
+        inlines,
+        widths,
+        hyphenator,
+        picture_room,
+        WhiteSpace::Collapsed,
+    )
+}
+
+fn lines_with_white_space(
+    inlines: &[Inline],
+    widths: LineWidths,
+    hyphenator: Hyphenator,
+    picture_room: PictureRoom,
+    white_space: WhiteSpace,
+) -> Vec<String> {
     let line_breaker = LineBreaker {
         measurer: &FixedWidthMeasurer,
         hyphenator,
+        text_size: SIZE,
     };
     let words = line_breaker.words_of(
         inlines,
         TextStyle::reading(SIZE),
         CharacterCount(0),
         picture_room,
+        white_space,
     );
     line_breaker
-        .break_into_lines(words, widths, SPACE_WIDTH)
+        .break_into_lines(words, widths, SPACE_WIDTH, white_space)
         .into_iter()
         .map(|line| {
             let mut text = String::new();
@@ -272,5 +293,68 @@ fn picture_that_opens_block_shrinks_to_first_line_and_later_one_to_other_lines()
             room
         ),
         ["[picture 30x15]@0", "b@2", "[picture 40x20]@4 <end>"]
+    );
+}
+
+#[test]
+fn kept_spaces_stay_in_words_and_line_breaks_only_where_space_ends() {
+    let widths = LineWidths {
+        first: Pixels(60.0),
+        rest: Pixels(60.0),
+    };
+    assert_eq!(
+        lines_with_white_space(
+            &[plain("    let tide = high;")],
+            widths,
+            english(),
+            WIDE_ROOM,
+            WhiteSpace::Kept
+        ),
+        ["    let @0 | tide @8", "= @13 | high;@15 <end>"]
+    );
+}
+
+#[test]
+fn kept_word_wider_than_line_is_cut_where_line_ends_with_no_hyphen() {
+    let widths = LineWidths {
+        first: Pixels(40.0),
+        rest: Pixels(40.0),
+    };
+    assert_eq!(
+        lines_with_white_space(
+            &[plain("harbourmaster")],
+            widths,
+            english(),
+            WIDE_ROOM,
+            WhiteSpace::Kept
+        ),
+        ["harbourm@0", "aster@8 <end>"]
+    );
+}
+
+#[test]
+fn line_break_and_kept_newline_cut_inlines_into_segments() {
+    let segments = segments_of(
+        &[
+            plain("one\ntwo"),
+            Inline::LineBreak,
+            Inline::LineBreak,
+            plain("three"),
+        ],
+        CharacterCount(10),
+    );
+    let described: Vec<(usize, usize, bool)> = segments
+        .iter()
+        .map(|segment: &Segment| {
+            (
+                segment.start.0,
+                segment.inlines.len(),
+                segment.ends_in_line_break,
+            )
+        })
+        .collect();
+    assert_eq!(
+        described,
+        [(10, 1, true), (14, 1, true), (17, 0, true), (17, 1, false)]
     );
 }

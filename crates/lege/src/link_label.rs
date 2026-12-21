@@ -46,8 +46,7 @@ pub(crate) fn paint_with_links(
     }
     for (link_label, highlights) in link_labels.iter().zip(&link_highlights) {
         if let Some(last_highlight) = highlights.last() {
-            let baseline =
-                page::text_baseline(page, last_highlight, &link_label.characters, fonts, window);
+            let baseline = page::text_baseline(page, last_highlight, &link_label.characters);
             paint(
                 &link_label.letters,
                 last_highlight,

@@ -32,18 +32,21 @@ const PAGES_WITH_PICTURES_CODE_AND_TABLE: usize = 4;
 const PICTURE_PIXELS_PER_WINDOW_PIXEL: usize = 2;
 
 #[test]
-fn horizontal_rule_between_two_scenes_is_drawn_as_one_thin_grey_line() {
+fn every_horizontal_rule_is_drawn_as_thin_grey_line_across_its_block() {
     let mut window = TestWindow::open("horizontal-rules");
     let page = window.page_lines();
-    assert_eq!(page.matches("horizontal rule").count(), 1);
-    let width = window.only_horizontal_rule_width();
-    assert!(width > Pixels::ZERO);
+    let widths = window.horizontal_rule_widths();
+    assert_eq!(widths.len(), HORIZONTAL_RULES_IN_BOOK);
+    assert!(widths.iter().all(|width| *width > Pixels::ZERO));
+    let width_sum: usize = widths.iter().map(|width| width.0.round() as usize).sum();
     assert_eq!(
         window.grey_text_pixel_count(),
-        width.0.round() as usize * PICTURE_PIXELS_PER_WINDOW_PIXEL.pow(2)
+        width_sum * PICTURE_PIXELS_PER_WINDOW_PIXEL.pow(2)
     );
     insta::assert_snapshot!(page);
 }
+
+const HORIZONTAL_RULES_IN_BOOK: usize = 4;
 
 #[test]
 fn sign_in_line_is_drawn_as_its_reference_picture() {
@@ -52,9 +55,9 @@ fn sign_in_line_is_drawn_as_its_reference_picture() {
 }
 
 #[test]
-fn justified_page_is_drawn_as_its_reference_picture() {
+fn page_is_drawn_as_its_reference_picture() {
     let mut window = TestWindow::open("page-structure");
-    assert_matches_reference("justified-page", &window.picture());
+    assert_matches_reference("page-structure", &window.picture());
 }
 
 const SIGNAL_FLAG_FRAME_LIGHT_SHARE: f32 = 0.05;

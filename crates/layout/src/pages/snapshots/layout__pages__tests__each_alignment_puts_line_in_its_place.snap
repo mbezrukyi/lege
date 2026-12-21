@@ -1,0 +1,15 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_with_word_positions(vec![aligned(\"start of it\", Alignment::Start),\naligned(\"end of it\", Alignment::End), aligned(\"left of it\", Alignment::Left),\naligned(\"right of it\", Alignment::Right),\naligned(\"centre of it\", Alignment::Centred),\naligned(SENTENCE, Alignment::Justified),\naligned(HEBREW_WORD, Alignment::Start), aligned(HEBREW_WORD, Alignment::End),\naligned(HEBREW_WORD, Alignment::Left),])"
+---
+top    20  start@125 of@155 it@170
+top    40  end@230 of@250 it@265
+top    60  left@125 of@150 it@165
+top    80  right@220 of@250 it@265
+top   100  centre@170 of@205 it@220
+top   120  The@125 gulls@150 walked@185 along@225 the@260
+top   140  harbour@125 wall@166 as@192 if@208 they@224 owned@250
+top   160  it.@125
+top   180  שלום@255
+top   200  שלום@125
+top   220  שלום@125

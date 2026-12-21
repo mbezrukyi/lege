@@ -525,13 +525,14 @@ impl TestWindow {
             .unwrap()
     }
 
-    pub fn only_horizontal_rule_width(&mut self) -> content::Pixels {
+    pub fn horizontal_rule_widths(&mut self) -> Vec<content::Pixels> {
         self.cx
             .read_window(&self.handle, |this, cx| {
                 let page = this.read(cx).view().page.unwrap();
-                let horizontal_rules = &page.horizontal_rules;
-                assert_eq!(horizontal_rules.len(), 1);
-                horizontal_rules[0].width
+                page.horizontal_rules
+                    .iter()
+                    .map(|horizontal_rule| horizontal_rule.width)
+                    .collect()
             })
             .unwrap()
     }

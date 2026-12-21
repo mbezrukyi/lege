@@ -1,6 +1,7 @@
 #[path = "../../../tests/test_book.rs"]
 mod test_book;
 
+mod block_styles;
 mod inline_pictures;
 
 use std::sync::Arc;

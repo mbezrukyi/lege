@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use content::ChapterIndex;
+use layout::pages::window_column;
 use layout::pages::{Line, Page, Picture, Word};
-use layout::{FixedWidthMeasurer, Measurer, Pixels, TextStyle};
+use layout::{FixedWidthMeasurer, Pixels};
 
 use super::{BookOnOneThread, TEXT_SIZE, setup_with};
 
@@ -19,6 +20,7 @@ const SIGN_HEIGHT: Pixels = Pixels(12.0);
 const BEACON_HEIGHT: Pixels = Pixels(40.0);
 const LOGO_HEIGHT: Pixels = Pixels(60.0);
 const ROUNDING_ERROR: Pixels = Pixels(0.001);
+const TITLE_MARGIN: f32 = 0.67 * 2.0;
 
 fn pages() -> Arc<[Page]> {
     let book = BookOnOneThread::laid_out_whole(BOOK_WITH_INLINE_PICTURES);
@@ -43,8 +45,7 @@ fn line_holding<'a>(page: &'a Page, picture: &Picture) -> &'a Line {
 }
 
 fn baseline_of(line: &Line) -> Pixels {
-    let metrics = FixedWidthMeasurer.font_metrics(TextStyle::reading(TEXT_SIZE));
-    line.text_top + (line.text_height - metrics.ascent - metrics.descent) / 2.0 + metrics.ascent
+    line.baseline
 }
 
 fn word_ending_at(line: &Line, right: Pixels) -> Option<&Word> {
@@ -150,17 +151,20 @@ fn sign_taller_than_its_line_makes_it_taller_by_what_sticks_out_and_lines_below_
 }
 
 #[test]
-fn every_page_starts_at_its_usual_height_and_no_line_ends_below_it() {
+fn page_after_first_starts_at_its_usual_height_and_no_line_ends_below_it() {
     let pages = pages();
     assert!(pages.len() > 2);
     let dimensions = setup_with(TEXT_SIZE).dimensions;
     let row_height = TEXT_SIZE * dimensions.line_spacing;
     let margin = row_height * dimensions.vertical_margin;
     let first_tops: Vec<Pixels> = pages.iter().map(|page| page.lines[0].top).collect();
+    let usual_top = first_tops[1];
+    assert!(usual_top >= margin);
     assert!(
-        first_tops.iter().all(|top| *top == first_tops[0]),
+        first_tops[1..].iter().all(|top| *top == usual_top),
         "{first_tops:?}"
     );
+    assert_near(first_tops[0], usual_top + TEXT_SIZE * TITLE_MARGIN);
     for line in pages.iter().flat_map(|page| &page.lines) {
         assert!(line.top + line.height <= dimensions.window_height - margin);
     }
@@ -184,19 +188,15 @@ fn picture_wider_than_column_shrinks_to_it_and_keeps_its_shape() {
     let pages = pages();
     let (page, coast) = pictures_named(&pages, COAST)[0];
     let line = line_holding(page, coast);
-    let column_width = page
-        .lines
-        .iter()
-        .flat_map(|line| &line.words)
-        .map(|word| word.left + word.width)
-        .fold(Pixels::ZERO, Pixels::max)
-        - page
-            .lines
-            .iter()
-            .flat_map(|line| &line.words)
-            .map(|word| word.left)
-            .fold(Pixels(f32::MAX), Pixels::min);
-    assert!(coast.width <= column_width + Pixels(1.0));
+    let setup = setup_with(TEXT_SIZE);
+    let column_width = window_column(
+        setup.dimensions.window_width,
+        TEXT_SIZE,
+        setup.column_width,
+        &FixedWidthMeasurer,
+    )
+    .width;
+    assert_near(coast.width, column_width);
     assert!(coast.width < Pixels(COAST_OWN_WIDTH));
     assert_eq!(
         coast.height,

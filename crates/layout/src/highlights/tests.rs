@@ -1,8 +1,11 @@
-use content::{Alignment, Block, Chapter, CharacterCount, Inline, LanguageTag, Paragraph, Span};
+use content::{
+    Block, BlockStyle, Chapter, CharacterCount, Inline, Inside, LanguageTag, Picture, PictureFile,
+    PictureHref, PictureSize, Size, Span,
+};
 
 use super::highlights_of;
 use crate::pages::{self, Column, Page};
-use crate::{FixedWidthMeasurer, LineHeights, Pixels};
+use crate::{FixedWidthMeasurer, LineHeights, Pixels, TextSizes};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -22,15 +25,17 @@ fn page_of(text: &str) -> Page {
     let chapter = Chapter {
         anchors: Vec::new(),
         language: Some(LanguageTag("en".to_string())),
-        blocks: vec![Block::Paragraph(Paragraph {
-            alignment: Alignment::Start,
-            inlines: vec![Inline::Text(Span {
+        blocks: vec![Block {
+            inside: Inside::Lines(vec![Inline::Text(Span {
                 text: text.to_string(),
                 is_italic: false,
                 is_bold: false,
+                is_monospace: false,
+                size: Size::TEXT_SIZE,
                 link: None,
-            })],
-        })],
+            })]),
+            ..Block::default()
+        }],
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
 }
@@ -58,7 +63,7 @@ fn word_is_highlighted_from_first_character_to_last() {
     let page = page_of(SENTENCE_WITH_LONG_WORDS);
     assert_eq!(
         highlights_over(&page, SENTENCE_WITH_LONG_WORDS, "remembered"),
-        ["top 20 from 175 to 225"]
+        ["top 20 from 160 to 210"]
     );
 }
 
@@ -67,7 +72,7 @@ fn word_part_is_highlighted_only_as_wide_as_that_part() {
     let page = page_of(SENTENCE_WITH_LONG_WORDS);
     assert_eq!(
         highlights_over(&page, SENTENCE_WITH_LONG_WORDS, "member"),
-        ["top 20 from 185 to 215"]
+        ["top 20 from 170 to 200"]
     );
 }
 
@@ -102,7 +107,7 @@ fn word_across_added_hyphen_is_highlighted_on_both_lines() {
     let page = page_of(SENTENCE_WITH_LONG_WORDS);
     assert_eq!(
         highlights_over(&page, SENTENCE_WITH_LONG_WORDS, "harbourmaster"),
-        ["top 40 from 255 to 275", "top 60 from 125 to 175"]
+        ["top 40 from 235 to 275", "top 60 from 125 to 155"]
     );
 }
 
@@ -111,8 +116,26 @@ fn words_across_line_break_are_highlighted_with_gap_between_them() {
     let page = page_of(SENTENCE_WITH_LONG_WORDS);
     assert_eq!(
         highlights_over(&page, SENTENCE_WITH_LONG_WORDS, "when the extraordinarily"),
-        ["top 20 from 232 to 275", "top 40 from 125 to 200"]
+        ["top 20 from 215 to 275", "top 40 from 125 to 190"]
     );
+}
+
+fn span(text: &str, is_italic: bool) -> Inline {
+    Inline::Text(Span {
+        text: text.to_string(),
+        is_italic,
+        is_bold: false,
+        is_monospace: false,
+        size: Size::TEXT_SIZE,
+        link: None,
+    })
+}
+
+fn lines(inlines: Vec<Inline>) -> Block {
+    Block {
+        inside: Inside::Lines(inlines),
+        ..Block::default()
+    }
 }
 
 #[test]
@@ -121,32 +144,8 @@ fn block_text_starts_where_layout_counts_it() {
         anchors: Vec::new(),
         language: None,
         blocks: vec![
-            Block::Paragraph(Paragraph {
-                alignment: Alignment::Start,
-                inlines: vec![
-                    Inline::Text(Span {
-                        text: "one ".to_string(),
-                        is_italic: false,
-                        is_bold: false,
-                        link: None,
-                    }),
-                    Inline::Text(Span {
-                        text: "two".to_string(),
-                        is_italic: true,
-                        is_bold: false,
-                        link: None,
-                    }),
-                ],
-            }),
-            Block::Paragraph(Paragraph {
-                alignment: Alignment::Start,
-                inlines: vec![Inline::Text(Span {
-                    text: "three".to_string(),
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                })],
-            }),
+            lines(vec![span("one ", false), span("two", true)]),
+            lines(vec![span("three", false)]),
         ],
     };
     let texts: Vec<(usize, String)> = chapter
@@ -164,30 +163,29 @@ fn block_text_starts_where_layout_counts_it() {
 }
 
 #[test]
-fn highlight_in_heading_is_as_tall_as_line_in_heading_text_size() {
+fn highlight_is_as_tall_as_text_of_its_line_and_not_picture_beside_it() {
+    let sign = Inline::Picture(Picture {
+        file: Some(PictureFile {
+            href: PictureHref("gull.png".to_string()),
+            size: PictureSize {
+                width: 10,
+                height: 30,
+            },
+        }),
+        description: None,
+    });
     let chapter = Chapter {
         anchors: Vec::new(),
         language: None,
         blocks: vec![
-            Block::Heading(content::Heading {
-                level: content::HeadingLevel::One,
-                alignment: Alignment::Start,
-                inlines: vec![Inline::Text(Span {
-                    text: "Gulls".to_string(),
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                })],
-            }),
-            Block::Paragraph(Paragraph {
-                alignment: Alignment::Start,
-                inlines: vec![Inline::Text(Span {
-                    text: "walked".to_string(),
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                })],
-            }),
+            Block {
+                style: BlockStyle {
+                    font_size: Size::TextSizes(TextSizes(2.0)),
+                    ..BlockStyle::default()
+                },
+                inside: Inside::Lines(vec![span("Gulls", false)]),
+            },
+            lines(vec![sign, span(" walked", false)]),
         ],
     };
     let page = pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0);
@@ -195,12 +193,14 @@ fn highlight_in_heading_is_as_tall_as_line_in_heading_text_size() {
         let characters = CharacterCount(characters.start)..CharacterCount(characters.end);
         highlights_of(&page, &characters, &FixedWidthMeasurer)[0]
     };
-    let in_heading = highlight_of(0..5);
-    let heading_line = &page.lines[0];
-    assert_eq!(heading_line.height, Pixels(40.0));
-    assert_eq!(in_heading.height, Pixels(32.0));
-    assert_eq!(in_heading.top, heading_line.top + Pixels(4.0));
-    let in_paragraph = highlight_of(5..11);
-    assert_eq!(in_paragraph.height, page.lines[1].height);
-    assert_eq!(in_paragraph.top, page.lines[1].top);
+    let in_title = highlight_of(0..5);
+    let title_line = &page.lines[0];
+    assert_eq!(title_line.height, Pixels(40.0));
+    assert_eq!(in_title.height, Pixels(40.0));
+    assert_eq!(in_title.top, title_line.top);
+    let beside_picture = highlight_of(7..13);
+    let line_with_picture = &page.lines[1];
+    assert_eq!(line_with_picture.height, Pixels(37.0));
+    assert_eq!(beside_picture.height, Pixels(20.0));
+    assert_eq!(beside_picture.top, line_with_picture.top + Pixels(17.0));
 }

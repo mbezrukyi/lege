@@ -1,4 +1,4 @@
-use super::{Style, Styles, TextAlign};
+use super::{Display, Length, LineHeight, Sides, Size, Style, Styles, TextAlign, WhiteSpace};
 use crate::stylesheet::{Imports, NoImports};
 use crate::test_tree::{TestElement, TestTree};
 use crate::{Element, Stylesheet};
@@ -54,7 +54,7 @@ fn html_tags_are_italic_bold_and_centred_with_no_stylesheet() {
         style_of("", "<center><p ask></p></center>").text_align,
         TextAlign::Centre
     );
-    assert_eq!(style_of("", "<p ask></p>"), Style::default());
+    assert_eq!(style_of("", "<span ask></span>"), Style::default());
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn text_is_aligned_by_property_and_align_attribute() {
     let text_align = |css_text, markup| style_of(css_text, markup).text_align;
     assert_eq!(
         text_align("p { text-align: right }", "<p ask></p>"),
-        TextAlign::End
+        TextAlign::Right
     );
     assert_eq!(
         text_align("p { text-align: end }", "<p ask></p>"),
@@ -278,7 +278,7 @@ fn text_is_aligned_by_property_and_align_attribute() {
             ".verse { text-align: center } .left { text-align: left }",
             "<div class=\"verse\"><p class=\"left\" ask></p></div>"
         ),
-        TextAlign::Start
+        TextAlign::Left
     );
     assert_eq!(
         text_align("", "<p align=\"center\" ask></p>"),
@@ -286,7 +286,7 @@ fn text_is_aligned_by_property_and_align_attribute() {
     );
     assert_eq!(
         text_align("", "<div align=\"right\"><p ask></p></div>"),
-        TextAlign::End
+        TextAlign::Right
     );
     assert_eq!(
         text_align("", "<span align=\"center\" ask></span>"),
@@ -294,8 +294,13 @@ fn text_is_aligned_by_property_and_align_attribute() {
     );
     assert_eq!(
         text_align("p { text-align: left }", "<p align=\"center\" ask></p>"),
-        TextAlign::Start
+        TextAlign::Left
     );
+    assert_eq!(
+        text_align("p { text-align: justify }", "<p ask></p>"),
+        TextAlign::Justify
+    );
+    assert_eq!(text_align("", "<p ask></p>"), TextAlign::Start);
 }
 
 #[test]
@@ -342,30 +347,249 @@ fn new_page_comes_from_old_and_new_property_and_is_not_inherited() {
 }
 
 #[test]
-fn height_counts_only_above_zero_and_is_not_inherited() {
-    let has_height = |css_text, markup| style_of(css_text, markup).has_height;
+fn height_is_length_or_auto_and_is_not_inherited() {
+    let height = |css_text, markup| style_of(css_text, markup).height;
     let empty_line = "<div class=\"empty-line\" ask></div>";
-    assert!(has_height(
-        ".empty-line { height: 1em; margin: 0 }",
-        empty_line
-    ));
-    assert!(has_height(".empty-line { height: .5px }", empty_line));
-    assert!(has_height(
-        ".empty-line { height: 1em; height: tall }",
-        empty_line
-    ));
-    assert!(has_height("", "<div style=\"height: 12pt\" ask></div>"));
-    assert!(!has_height("", empty_line));
-    assert!(!has_height(".empty-line { height: 0 }", empty_line));
-    assert!(!has_height(".empty-line { height: 0px }", empty_line));
-    assert!(!has_height(".empty-line { height: auto }", empty_line));
-    assert!(!has_height(".empty-line { height: 50% }", empty_line));
-    assert!(!has_height(".empty-line { height: 12 }", empty_line));
-    assert!(!has_height(".empty-line { min-height: 1em }", empty_line));
-    assert!(!has_height(
-        "section { height: 2em }",
-        "<section><div ask></div></section>"
-    ));
+    assert_eq!(
+        height(".empty-line { height: 1em; margin: 0 }", empty_line),
+        Length::TextSizes(1.0)
+    );
+    assert_eq!(
+        height(".empty-line { height: .5px }", empty_line),
+        Length::Pixels(0.5)
+    );
+    assert_eq!(
+        height(".empty-line { height: 1em; height: tall }", empty_line),
+        Length::TextSizes(1.0)
+    );
+    assert_eq!(
+        height("", "<div style=\"height: 12pt\" ask></div>"),
+        Length::Pixels(16.0)
+    );
+    assert_eq!(height("", empty_line), Length::Auto);
+    assert_eq!(
+        height(".empty-line { height: 0 }", empty_line),
+        Length::ZERO
+    );
+    assert_eq!(
+        height(".empty-line { height: auto }", empty_line),
+        Length::Auto
+    );
+    assert_eq!(
+        height(".empty-line { height: 50% }", empty_line),
+        Length::Percent(50.0)
+    );
+    assert_eq!(
+        height(".empty-line { height: 12 }", empty_line),
+        Length::Auto
+    );
+    assert_eq!(
+        height(
+            "section { height: 2em }",
+            "<section><div ask></div></section>"
+        ),
+        Length::Auto
+    );
+}
+
+#[test]
+fn em_counts_from_own_font_size_and_rem_from_root() {
+    let css_text =
+        "html { font-size: 50% } h2 { font-size: 3em; margin-top: 2em; padding-left: 1rem }";
+    let style = style_of(css_text, "<html><body><h2 ask></h2></body></html>");
+    assert_eq!(style.font_size, Size::TextSizes(1.5));
+    assert_eq!(style.margin.top, Length::TextSizes(3.0));
+    assert_eq!(style.padding.left, Length::TextSizes(0.5));
+}
+
+#[test]
+fn font_size_in_pixels_stays_in_pixels_for_everything_inside() {
+    let style = style_of(
+        "div { font-size: 12px } p { font-size: 1.5em; text-indent: 1em }",
+        "<div><p ask></p></div>",
+    );
+    assert_eq!(style.font_size, Size::Pixels(18.0));
+    assert_eq!(style.text_indent, Length::Pixels(18.0));
+}
+
+#[test]
+fn titles_and_small_text_take_html_sizes_with_no_stylesheet() {
+    let font_size = |markup| style_of("", markup).font_size;
+    assert_eq!(font_size("<h1 ask></h1>"), Size::TextSizes(2.0));
+    assert_eq!(font_size("<h3 ask></h3>"), Size::TextSizes(1.17));
+    assert_eq!(font_size("<h6 ask></h6>"), Size::TextSizes(0.67));
+    assert_eq!(
+        font_size("<p><small ask></small></p>"),
+        Size::TextSizes(1.0 / 1.2)
+    );
+    assert_eq!(font_size("<p ask></p>"), Size::TextSizes(1.0));
+    assert_eq!(
+        font_size("<p style=\"font-size: large\" ask></p>"),
+        Size::TextSizes(1.2)
+    );
+}
+
+#[test]
+fn html_gives_paragraphs_titles_quotes_and_lists_their_space() {
+    let margin = |markup| style_of("", markup).margin;
+    let vertical = |top, bottom| Sides {
+        top,
+        bottom,
+        ..Sides::all(Length::ZERO)
+    };
+    assert_eq!(
+        margin("<p ask></p>"),
+        vertical(Length::TextSizes(1.0), Length::TextSizes(1.0))
+    );
+    assert_eq!(margin("<h1 ask></h1>").top, Length::TextSizes(0.67 * 2.0));
+    assert_eq!(
+        margin("<blockquote ask></blockquote>"),
+        Sides {
+            top: Length::TextSizes(1.0),
+            right: Length::Pixels(40.0),
+            bottom: Length::TextSizes(1.0),
+            left: Length::Pixels(40.0),
+        }
+    );
+    assert_eq!(
+        margin("<ul><li><ul ask></ul></li></ul>"),
+        Sides::all(Length::ZERO)
+    );
+    assert_eq!(
+        style_of("", "<ol ask></ol>").padding.left,
+        Length::Pixels(40.0)
+    );
+    assert_eq!(margin("<table ask></table>"), Sides::all(Length::ZERO));
+}
+
+#[test]
+fn margin_and_padding_shorthands_set_every_side() {
+    let margin = |value: &str| style_of(&format!("p {{ margin: {value} }}"), "<p ask></p>").margin;
+    let sides = |top, right, bottom, left| Sides {
+        top: Length::Pixels(top),
+        right: Length::Pixels(right),
+        bottom: Length::Pixels(bottom),
+        left: Length::Pixels(left),
+    };
+    assert_eq!(margin("1px"), sides(1.0, 1.0, 1.0, 1.0));
+    assert_eq!(margin("1px 2px"), sides(1.0, 2.0, 1.0, 2.0));
+    assert_eq!(margin("1px 2px 3px"), sides(1.0, 2.0, 3.0, 2.0));
+    assert_eq!(margin("1px 2px 3px 4px"), sides(1.0, 2.0, 3.0, 4.0));
+    assert_eq!(margin("-1px 0"), sides(-1.0, 0.0, -1.0, 0.0));
+    assert_eq!(
+        style_of("p { margin: 0 auto }", "<p ask></p>").margin.left,
+        Length::Auto
+    );
+    assert_eq!(
+        style_of("p { padding: 5% 1in }", "<p ask></p>").padding,
+        Sides {
+            top: Length::Percent(5.0),
+            right: Length::Pixels(96.0),
+            bottom: Length::Percent(5.0),
+            left: Length::Pixels(96.0),
+        }
+    );
+    assert_eq!(
+        style_of("p { padding: -1px; padding-left: 2px }", "<p ask></p>").padding,
+        Sides {
+            left: Length::Pixels(2.0),
+            ..Sides::all(Length::ZERO)
+        }
+    );
+    assert_eq!(
+        style_of(
+            "p { margin-block: 3px; margin-inline-start: 4px }",
+            "<p ask></p>"
+        )
+        .margin,
+        sides(3.0, 0.0, 3.0, 4.0)
+    );
+}
+
+#[test]
+fn border_takes_its_width_only_where_its_style_draws_it() {
+    let border = |css_text: &str| style_of(css_text, "<p ask></p>").border;
+    assert_eq!(
+        border("p { border: 2px solid red }"),
+        Sides::all(Size::Pixels(2.0))
+    );
+    assert_eq!(border("p { border-width: 2px }"), Sides::all(Size::ZERO));
+    assert_eq!(
+        border("p { border-bottom: dashed }").bottom,
+        Size::Pixels(3.0)
+    );
+    assert_eq!(
+        border("p { border: thin solid; border-top-style: none }"),
+        Sides {
+            top: Size::ZERO,
+            ..Sides::all(Size::Pixels(1.0))
+        }
+    );
+    assert_eq!(
+        style_of("", "<hr ask/>").border,
+        Sides::all(Size::Pixels(1.0))
+    );
+}
+
+#[test]
+fn line_height_keeps_factor_and_turns_length_into_size() {
+    let line_height = |css_text, markup| style_of(css_text, markup).line_height;
+    assert_eq!(line_height("", "<p ask></p>"), LineHeight::Normal);
+    assert_eq!(
+        line_height("p { line-height: 1.4 }", "<p ask></p>"),
+        LineHeight::Factor(1.4)
+    );
+    assert_eq!(
+        line_height("p { line-height: 150%; font-size: 2em }", "<p ask></p>"),
+        LineHeight::Size(Size::TextSizes(3.0))
+    );
+    assert_eq!(
+        line_height("div { line-height: 20px }", "<div><p ask></p></div>"),
+        LineHeight::Size(Size::Pixels(20.0))
+    );
+    let style = style_of("p { font: 12px/1.5 serif }", "<p ask></p>");
+    assert_eq!(style.font_size, Size::Pixels(12.0));
+    assert_eq!(style.line_height, LineHeight::Factor(1.5));
+}
+
+#[test]
+fn code_is_monospace_and_keeps_its_white_space() {
+    let pre = style_of("", "<pre ask></pre>");
+    assert!(pre.is_monospace);
+    assert_eq!(pre.white_space, WhiteSpace::Kept);
+    assert!(style_of("", "<p><code ask></code></p>").is_monospace);
+    assert!(
+        style_of(
+            "p { font-family: Consolas, \"Courier New\", monospace }",
+            "<p ask></p>"
+        )
+        .is_monospace
+    );
+    assert!(!style_of("pre { font-family: Georgia, serif }", "<pre ask></pre>").is_monospace);
+    assert_eq!(
+        style_of("p { white-space: pre-line }", "<p ask></p>").white_space,
+        WhiteSpace::LineBreaksKept
+    );
+}
+
+#[test]
+fn display_says_which_elements_are_blocks() {
+    let display = |css_text, markup| style_of(css_text, markup).display;
+    assert_eq!(display("", "<p ask></p>"), Display::Block);
+    assert_eq!(display("", "<p><span ask></span></p>"), Display::Inline);
+    assert_eq!(display("", "<ul><li ask></li></ul>"), Display::Block);
+    assert_eq!(
+        display("img { display: block }", "<img ask/>"),
+        Display::Block
+    );
+    assert_eq!(
+        display("p { display: inline-block }", "<p ask></p>"),
+        Display::Inline
+    );
+    assert_eq!(
+        display("div { display: contents }", "<div ask></div>"),
+        Display::Contents
+    );
 }
 
 #[test]
@@ -454,12 +678,12 @@ fn supports_rule_holds_only_for_property_on_short_list() {
     };
     assert!(holds("(display: none)"));
     assert!(holds("(break-before: page)"));
-    assert!(!holds("(font-size: 0)"));
+    assert!(!holds("(color: red)"));
     assert!(!holds("(display: flex) and (hyphens: auto)"));
     assert!(holds("(display: flex) or (hyphens: auto)"));
-    assert!(holds("not (font-size: 0)"));
+    assert!(holds("not (color: red)"));
     assert!(holds(
-        "((font-size: 0) or (text-align: center)) and (visibility: hidden)"
+        "((color: red) or (text-align: center)) and (visibility: hidden)"
     ));
     assert!(!holds("selector(p > a)"));
 }

@@ -2,31 +2,33 @@
 source: crates/lege/tests/window/page.rs
 expression: "pages.join(\"\\n\")"
 ---
-top   63 from  123 to  474  The Harbour in Pictures
-top  141 from  145 to  777  The keeper drew the lighthouse once, in the margin of his log, and
-top  167 from  123 to  373  coloured it with what he had.
-top  428 from  305 to  595  The lighthouse, as the keeper saw it.
-top  454 from  145 to  685  The chart of the harbour was lost in the storm of the ninth year.
-top  507 from  328 to  572  The lost chart of the harbour
-top  559 from  145 to  638  Another one was torn, and nobody could read it any more.
-top  611 from  389 to  511  The torn chart
-top  231 from  330 to  570  picture 160 high, /EPUB/pictures/lighthouse.png
+top   87 from  123 to  561  The Harbour in Pictures
+top  163 from  123 to  764  The keeper drew the lighthouse once, in the margin of his log, and coloured
+top  189 from  123 to  294  it with what he had.
+top  234 from    0 to    0  
+top  417 from  305 to  595  The lighthouse, as the keeper saw it.
+top  461 from  123 to  664  The chart of the harbour was lost in the storm of the ninth year.
+top  505 from  123 to  367  The lost chart of the harbour
+top  549 from  123 to  617  Another one was torn, and nobody could read it any more.
+top  593 from  123 to  246  The torn chart
+top  234 from  123 to  363  picture 160 high, /EPUB/pictures/lighthouse.png
 
-top   63 from  145 to  686  The evening sky over the water filled a whole page of the album.
-top  118 from  123 to  777  picture 490 high, /EPUB/pictures/harbour.jpg
+top   63 from  123 to  665  The evening sky over the water filled a whole page of the album.
+top  107 from    0 to    0  
+top  107 from  123 to  777  picture 490 high, /EPUB/pictures/harbour.jpg
 
-top   63 from  145 to  462  After that page the album was empty.
+top   63 from  123 to  441  After that page the album was empty.
 
-top   63 from  123 to  236  The Log
-top  141 from  145 to  745  The keeper wrote his log as a program, since nobody else would read it.
-top  193 from  123 to  405  fn evening(lamp: &mut Lamp) {
-top  220 from  123 to  366      lamp.trim_the_wick();
-top  246 from  123 to  639      if lamp.is_lit() && lamp.flame().has_steadied() {
-top  272 from  123 to  435  lamp.close_the_lantern_door(); }
-top  298 from  123 to  133  }
-top  350 from  145 to  475  The ships that passed went into a table.
-top  402 from  130 to  677  Ship Day What the keeper wrote about it
-top  428 from  123 to  756  Arrow Thursday Its captain always signalled the same three words, and
-top  454 from  295 to  531  never waited for an answer.
-top  481 from  123 to  338  Gull Monday Late.
-top  533 from  145 to  402  Nothing else was worth a line.
+top   87 from  123 to  265  The Log
+top  163 from  123 to  723  The keeper wrote his log as a program, since nobody else would read it.
+top  207 from  123 to  437  fn  evening(lamp:  &mut  Lamp)  {
+top  235 from  123 to  393      lamp.trim_the_wick();
+top  262 from  123 to  707      if  lamp.is_lit()  &&  lamp.flame().has_steadied()  { 
+top  290 from  123 to  469  lamp.close_the_lantern_door();  }
+top  317 from  123 to  134  }
+top  363 from  123 to  454  The ships that passed went into a table.
+top  407 from  130 to  677  Ship Day What the keeper wrote about it
+top  433 from  123 to  756  Arrow Thursday Its captain always signalled the same three words, and
+top  459 from  295 to  531  never waited for an answer.
+top  485 from  123 to  338  Gull Monday Late.
+top  529 from  123 to  381  Nothing else was worth a line.

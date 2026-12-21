@@ -1,63 +1,30 @@
 use content::{
-    Alignment, Anchor, AnchorName, Block, BlockQuote, Chapter, CharacterCount, CodeBlock, Heading,
-    HeadingLevel, Inline, LanguageTag, LinkTarget, List, ListItem, ListKind, Paragraph, Picture,
-    PictureFile, Span, Table, TableCell, TableRow, length_of,
+    Alignment, Anchor, AnchorName, Block, BlockStyle, Break, Chapter, CharacterCount, Inline,
+    Inside, LanguageTag, Length, LineHeight, LinkTarget, ListItem, Marker, Picture, PictureFile,
+    Pixels, Sides, Size, Span, Table, TableCell, TableRow, TextSizes, WhiteSpace,
 };
 use std::collections::HashMap;
 
-use css::cascade::{Style, Styles, TextAlign};
+use css::cascade::{self, Display, Style, Styles, TextAlign};
 use css::{Element, Stylesheet, stylesheet};
 
 use crate::tree::{NodeId, NodeKind, Tree};
 
-const BLOCK_ELEMENTS: &[&str] = &[
-    "address",
-    "article",
-    "aside",
-    "blockquote",
-    "body",
-    "br",
-    "caption",
-    "dd",
-    "div",
-    "dl",
-    "dt",
-    "figcaption",
-    "figure",
-    "footer",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "header",
-    "hr",
-    "li",
-    "main",
-    "nav",
-    "ol",
-    "p",
-    "pre",
-    "section",
-    "table",
-    "td",
-    "th",
-    "tr",
-    "ul",
-];
-
 const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template", "title"];
+const ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES: &[&str] = &["html", "body"];
+const ELEMENTS_THAT_DROP_FIRST_LINE_BREAK: &[&str] = &["pre", "listing", "textarea"];
 const TABLE_CELL_ELEMENTS: &[&str] = &["td", "th"];
 const TAB_SPACES: &str = "    ";
 const LINE_BREAK: char = '\n';
+const CARRIAGE_RETURN: char = '\r';
+const TAB: char = '\t';
+const SPACE: char = ' ';
 const LINK_ELEMENT: &str = "a";
 const LINK_TARGET_ATTRIBUTE: &str = "href";
 const ANCHOR_NAME_ATTRIBUTE: &str = "id";
 const OLD_ANCHOR_NAME_ATTRIBUTE: &str = "name";
-const NON_BREAKING_SPACE: char = '\u{a0}';
 const LINE_BREAK_ELEMENT: &str = "br";
-const HORIZONTAL_RULE_ELEMENT: &str = "hr";
+const PERCENT: f32 = 100.0;
 
 const STYLESHEET_RELATION: &str = "stylesheet";
 const ALTERNATE_RELATION: &str = "alternate";
@@ -121,18 +88,35 @@ impl<'a> TreeElement<'a> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListKind {
+    Bulleted,
+    Numbered,
+}
+
+struct OpenList {
+    kind: ListKind,
+    item_count: usize,
+}
+
+struct OpenBlock {
+    style: BlockStyle,
+    lines_style: BlockStyle,
+    blocks: Vec<Block>,
+    inlines: Vec<Inline>,
+    drops_first_line_break: bool,
+}
+
 struct ContentBuilder<'a> {
     tree: &'a Tree,
     files: &'a dyn BookFiles,
     styles: Styles,
     element_styles: HashMap<NodeId, Style>,
-    blocks: Vec<Block>,
-    open_list_items: Option<Vec<ListItem>>,
-    open_inlines: Vec<Inline>,
-    open_alignment: Alignment,
-    open_heading: Option<HeadingLevel>,
+    chapter: OpenBlock,
+    open_blocks: Vec<OpenBlock>,
+    open_list: Option<OpenList>,
     open_link: Option<LinkTarget>,
-    closed_blocks_length: CharacterCount,
+    characters: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
 }
@@ -150,22 +134,20 @@ pub(crate) fn read_chapter(
         files,
         styles,
         element_styles: HashMap::new(),
-        blocks: Vec::new(),
-        open_list_items: None,
-        open_inlines: Vec::new(),
-        open_alignment: Alignment::default(),
-        open_heading: None,
+        chapter: OpenBlock::with(BlockStyle::default(), BlockStyle::default()),
+        open_blocks: Vec::new(),
+        open_list: None,
         open_link: None,
-        closed_blocks_length: CharacterCount(0),
+        characters: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
     };
     builder.visit(tree.root());
-    builder.close_block();
-    builder.add_waiting_anchors_at(builder.closed_blocks_length);
+    let chapter_block = builder.closed_open_block();
+    builder.add_waiting_anchors_at(builder.characters);
     Chapter {
         language: chapter_language(&tree).or(book_language),
-        blocks: builder.blocks,
+        blocks: chapter_block.into_blocks(),
         anchors: builder.anchors,
     }
 }
@@ -223,6 +205,36 @@ fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn Boo
     }
 }
 
+impl OpenBlock {
+    fn with(style: BlockStyle, lines_style: BlockStyle) -> OpenBlock {
+        OpenBlock {
+            style,
+            lines_style,
+            blocks: Vec::new(),
+            inlines: Vec::new(),
+            drops_first_line_break: false,
+        }
+    }
+
+    fn into_inside(self) -> Inside {
+        if self.blocks.is_empty() && !self.inlines.is_empty() {
+            Inside::Lines(self.inlines)
+        } else {
+            Inside::Blocks(self.into_blocks())
+        }
+    }
+
+    fn into_blocks(mut self) -> Vec<Block> {
+        if !self.inlines.is_empty() {
+            self.blocks.push(Block {
+                style: self.lines_style,
+                inside: Inside::Lines(self.inlines),
+            });
+        }
+        self.blocks
+    }
+}
+
 impl ContentBuilder<'_> {
     fn visit(&mut self, id: NodeId) {
         match &self.tree.node(id).kind {
@@ -236,27 +248,31 @@ impl ContentBuilder<'_> {
                 if !style.is_displayed {
                     return;
                 }
-                let can_break_page = BLOCK_ELEMENTS.contains(&name.as_str());
-                if can_break_page && style.starts_new_page {
-                    self.break_page();
+                let link_outside = self.open_link_of(id, name);
+                match (name.as_str(), style.display) {
+                    ("img", _) => self.visit_picture(id, "src", &style, name),
+                    ("image", _) => self.visit_picture(id, "href", &style, name),
+                    (LINE_BREAK_ELEMENT, _) => self.visit_line_break(),
+                    ("table", Display::Block) => self.visit_table(id, &style, name),
+                    ("ul", Display::Block) => {
+                        self.visit_list(id, ListKind::Bulleted, &style, name);
+                    }
+                    ("ol", Display::Block) => {
+                        self.visit_list(id, ListKind::Numbered, &style, name);
+                    }
+                    ("li", Display::Block) if self.open_list.is_some() => {
+                        self.visit_list_item(id, &style, name);
+                    }
+                    ("blockquote", Display::Block) => {
+                        let list_outside = self.open_list.take();
+                        self.visit_block(id, &style, name);
+                        self.open_list = list_outside;
+                    }
+                    (_, Display::Block) => self.visit_block(id, &style, name),
+                    (_, Display::Inline | Display::Contents) => self.visit_children(id),
                 }
-                match name.as_str() {
-                    "blockquote" => self.visit_block_quote(id),
-                    "ul" => self.visit_list(id, ListKind::Bulleted),
-                    "ol" => self.visit_list(id, ListKind::Numbered),
-                    "li" if self.open_list_items.is_some() => self.visit_list_item(id),
-                    "pre" => self.visit_code_block(id),
-                    "table" => self.visit_table(id),
-                    "img" => self.visit_picture(id, "src"),
-                    "image" => self.visit_picture(id, "href"),
-                    LINK_ELEMENT => self.visit_link(id),
-                    LINE_BREAK_ELEMENT => self.visit_line_break(),
-                    HORIZONTAL_RULE_ELEMENT => self.visit_horizontal_rule(id),
-                    name if BLOCK_ELEMENTS.contains(&name) => self.visit_plain_block(id, name),
-                    _ => self.visit_children(id),
-                }
-                if can_break_page && style.ends_its_page {
-                    self.break_page();
+                if let Some(link_outside) = link_outside {
+                    self.open_link = link_outside;
                 }
             }
         }
@@ -302,29 +318,16 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn add_closed(&mut self, block: Block) {
-        self.closed_blocks_length += block.length();
-        self.blocks.push(block);
-    }
-
-    fn visit_link(&mut self, id: NodeId) {
+    fn open_link_of(&mut self, id: NodeId, element_name: &str) -> Option<Option<LinkTarget>> {
+        if element_name != LINK_ELEMENT {
+            return None;
+        }
         let files = self.files;
         let target = self
             .tree
             .attribute(id, LINK_TARGET_ATTRIBUTE)
-            .map(|href| files.link_target(href));
-        if target.is_none() {
-            self.visit_children(id);
-            return;
-        }
-        let link_outside = std::mem::replace(&mut self.open_link, target);
-        self.visit_children(id);
-        self.open_link = link_outside;
-    }
-
-    fn break_page(&mut self) {
-        self.close_block();
-        self.blocks.push(Block::PageBreak);
+            .map(|href| files.link_target(href))?;
+        Some(self.open_link.replace(target))
     }
 
     fn visit_children(&mut self, id: NodeId) {
@@ -333,128 +336,147 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn visit_line_break(&mut self) {
-        let is_alone_on_its_line = self.open_inlines.is_empty();
-        self.close_block();
-        if is_alone_on_its_line {
-            self.blocks.push(Block::BlankLine);
-        }
+    fn open_block(&mut self) -> &mut OpenBlock {
+        self.open_blocks.last_mut().unwrap_or(&mut self.chapter)
     }
 
-    fn visit_horizontal_rule(&mut self, id: NodeId) {
-        self.close_block();
-        let is_visible = self.style_of(id).is_visible;
-        self.blocks.push(if is_visible {
-            Block::HorizontalRule
-        } else {
-            Block::BlankLine
+    fn add_block(&mut self, block: Block) {
+        self.close_lines();
+        self.open_block().blocks.push(block);
+    }
+
+    fn close_lines(&mut self) {
+        let inlines = self.trimmed_open_inlines();
+        if inlines.is_empty() {
+            return;
+        }
+        let open = self.open_block();
+        open.blocks.push(Block {
+            style: open.lines_style,
+            inside: Inside::Lines(inlines),
         });
     }
 
-    fn visit_plain_block(&mut self, id: NodeId, name: &str) {
-        let heading_outside = self.open_heading;
-        let has_height = self.style_of(id).has_height;
-        self.close_block();
-        let block_count_before = self.blocks.len();
-        self.open_heading = heading_level(name).or(heading_outside);
+    fn trimmed_open_inlines(&mut self) -> Vec<Inline> {
+        let white_space = self.open_block().lines_style.white_space;
+        let mut inlines = std::mem::take(&mut self.open_block().inlines);
+        if white_space == WhiteSpace::Kept {
+            return inlines;
+        }
+        while let Some(Inline::Text(last)) = inlines.last_mut() {
+            let trimmed_length = last.text.trim_end_matches(SPACE).len();
+            let trimmed_count = last.text[trimmed_length..].chars().count();
+            last.text.truncate(trimmed_length);
+            self.characters.0 -= trimmed_count;
+            if !last.text.is_empty() {
+                break;
+            }
+            inlines.pop();
+        }
+        inlines
+    }
+
+    fn trim_spaces_before_line_break(&mut self) {
+        if self.open_block().lines_style.white_space == WhiteSpace::Kept {
+            return;
+        }
+        if let Some(Inline::Text(last)) = self.open_block().inlines.last_mut() {
+            let trimmed_length = last.text.trim_end_matches(SPACE).len();
+            let trimmed_count = last.text.len() - trimmed_length;
+            last.text.truncate(trimmed_length);
+            let is_empty = last.text.is_empty();
+            self.characters.0 -= trimmed_count;
+            if is_empty {
+                self.open_block().inlines.pop();
+            }
+        }
+    }
+
+    fn closed_open_block(&mut self) -> OpenBlock {
+        let inlines = self.trimmed_open_inlines();
+        let mut open = match self.open_blocks.pop() {
+            Some(open) => open,
+            None => std::mem::replace(
+                &mut self.chapter,
+                OpenBlock::with(BlockStyle::default(), BlockStyle::default()),
+            ),
+        };
+        open.inlines = inlines;
+        open
+    }
+
+    fn visited_block(&mut self, id: NodeId, style: &Style, name: &str) -> OpenBlock {
+        self.close_lines();
+        let mut open = OpenBlock::with(block_style_of(style, name), lines_style_of(style));
+        open.drops_first_line_break = ELEMENTS_THAT_DROP_FIRST_LINE_BREAK.contains(&name);
+        self.open_blocks.push(open);
         self.visit_children(id);
-        self.close_block();
-        self.open_heading = heading_outside;
-        let is_empty = self.blocks.len() == block_count_before;
-        if is_empty && has_height {
-            self.blocks.push(Block::BlankLine);
-        }
+        self.closed_open_block()
     }
 
-    fn blocks_inside(&mut self, id: NodeId) -> Vec<Block> {
-        self.close_block();
-        let blocks_outside = std::mem::take(&mut self.blocks);
-        self.visit_children(id);
-        self.close_block();
-        std::mem::replace(&mut self.blocks, blocks_outside)
-    }
-
-    fn visit_block_quote(&mut self, id: NodeId) {
-        let items_outside = self.open_list_items.take();
-        let blocks = self.blocks_inside(id);
-        self.open_list_items = items_outside;
-        if !blocks.is_empty() {
-            self.blocks.push(Block::BlockQuote(BlockQuote { blocks }));
-        }
-    }
-
-    fn visit_list(&mut self, id: NodeId, kind: ListKind) {
-        let items_outside = self.open_list_items.replace(Vec::new());
-        let blocks_outside_any_item = self.blocks_inside(id);
-        let mut items =
-            std::mem::replace(&mut self.open_list_items, items_outside).unwrap_or_default();
-        if !blocks_outside_any_item.is_empty() {
-            items.push(ListItem {
-                blocks: blocks_outside_any_item,
-            });
-        }
-        if !items.is_empty() {
-            self.blocks.push(Block::List(List { kind, items }));
-        }
-    }
-
-    fn visit_list_item(&mut self, id: NodeId) {
-        self.close_block();
-        let blocks_before_item = std::mem::take(&mut self.blocks);
-        let item_blocks = self.blocks_inside(id);
-        if let Some(items) = &mut self.open_list_items {
-            for blocks in [blocks_before_item, item_blocks] {
-                if !blocks.is_empty() {
-                    items.push(ListItem { blocks });
-                }
+    fn visit_block(&mut self, id: NodeId, style: &Style, name: &str) {
+        let visited = self.visited_block(id, style, name);
+        let is_only_column = ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES.contains(&name)
+            && visited.style.border == Sides::all(Size::Pixels(Pixels::ZERO))
+            && visited.style.height == Length::Auto;
+        if is_only_column {
+            for block in visited.into_blocks() {
+                self.add_block(block);
             }
+            return;
         }
+        let block = Block {
+            style: visited.style,
+            inside: visited.into_inside(),
+        };
+        self.add_block(block);
     }
 
-    fn visit_code_block(&mut self, id: NodeId) {
-        self.close_block();
-        let mut text = String::new();
-        self.collect_code(id, &mut text);
-        let text = text
-            .strip_prefix(LINE_BREAK)
-            .unwrap_or(&text)
-            .trim_end()
-            .replace('\t', TAB_SPACES)
-            .replace('\r', "");
-        if !text.trim().is_empty() {
-            self.add_waiting_anchors_at(self.closed_blocks_length);
-            self.add_closed(Block::CodeBlock(CodeBlock { text }));
-        }
+    fn visit_line_break(&mut self) {
+        self.trim_spaces_before_line_break();
+        self.open_block().inlines.push(Inline::LineBreak);
     }
 
-    fn collect_code(&mut self, id: NodeId, text: &mut String) {
-        let tree = self.tree;
-        match &tree.node(id).kind {
-            NodeKind::Text(own) => {
-                if self.shows_text_of(id) {
-                    text.push_str(own);
-                }
-            }
-            NodeKind::Element { .. } if !self.style_of(id).is_displayed => {}
-            NodeKind::Element { name, .. } if name == "br" => text.push(LINE_BREAK),
-            NodeKind::Element { .. } => {
-                for child in &tree.node(id).children {
-                    self.collect_code(*child, text);
-                }
-            }
-        }
+    fn visit_list(&mut self, id: NodeId, kind: ListKind, style: &Style, name: &str) {
+        let list_outside = self.open_list.replace(OpenList {
+            kind,
+            item_count: 0,
+        });
+        self.visit_block(id, style, name);
+        self.open_list = list_outside;
     }
 
-    fn visit_table(&mut self, id: NodeId) {
-        self.close_block();
-        let items_outside = self.open_list_items.take();
-        let heading_outside = self.open_heading.take();
+    fn visit_list_item(&mut self, id: NodeId, style: &Style, name: &str) {
+        let Some(list) = self.open_list.as_mut() else {
+            return;
+        };
+        list.item_count += 1;
+        let marker = match list.kind {
+            ListKind::Bulleted => Marker::Bullet,
+            ListKind::Numbered => Marker::Number(list.item_count),
+        };
+        let visited = self.visited_block(id, style, name);
+        let block = Block {
+            style: visited.style,
+            inside: Inside::ListItem(ListItem {
+                marker,
+                blocks: visited.into_blocks(),
+            }),
+        };
+        self.add_block(block);
+    }
+
+    fn visit_table(&mut self, id: NodeId, style: &Style, name: &str) {
+        self.close_lines();
+        let list_outside = self.open_list.take();
         let mut rows = Vec::new();
         self.collect_rows(id, &mut rows);
-        self.open_list_items = items_outside;
-        self.open_heading = heading_outside;
+        self.open_list = list_outside;
         if !rows.is_empty() {
-            self.blocks.push(Block::Table(Table { rows }));
+            self.add_block(Block {
+                style: block_style_of(style, name),
+                inside: Inside::Table(Table { rows }),
+            });
         }
     }
 
@@ -486,7 +508,7 @@ impl ContentBuilder<'_> {
                         rows.push(TableRow { cells });
                     }
                 }
-                Some("caption") => self.visit_plain_block(*child, "caption"),
+                Some("caption") => self.visit(*child),
                 Some(_) => self.collect_rows(*child, rows),
                 None => {}
             }
@@ -494,27 +516,30 @@ impl ContentBuilder<'_> {
     }
 
     fn flattened_cell(&mut self, cell: NodeId) -> TableCell {
-        let length_before_cell = self.closed_blocks_length;
+        let characters_before_cell = self.characters;
         let anchor_count_before_cell = self.anchors.len();
+        let style = self.style_of(cell);
+        let name = self.tree.name(cell).unwrap_or_default().to_string();
         let mut flattened = TableCell::default();
-        flatten_into_cell(self.blocks_inside(cell), &mut flattened);
+        flatten_into_cell(
+            self.visited_block(cell, &style, &name).into_blocks(),
+            &mut flattened,
+        );
         for anchor in &mut self.anchors[anchor_count_before_cell..] {
-            anchor.distance_from_chapter_start = length_before_cell;
+            anchor.distance_from_chapter_start = characters_before_cell;
         }
-        self.closed_blocks_length = length_before_cell + flattened.length();
+        self.characters = characters_before_cell + flattened.length();
         flattened
     }
 
-    fn shows_text_of(&mut self, text_id: NodeId) -> bool {
-        self.tree
-            .node(text_id)
-            .parent
-            .filter(|parent| *parent != self.tree.root())
-            .is_none_or(|parent| self.style_of(parent).is_visible)
+    fn style_of_text(&mut self, text_id: NodeId) -> Style {
+        match self.tree.node(text_id).parent {
+            Some(parent) if parent != self.tree.root() => self.style_of(parent),
+            _ => Style::default(),
+        }
     }
 
-    fn visit_picture(&mut self, id: NodeId, attribute_with_href: &str) {
-        let style = self.style_of(id);
+    fn visit_picture(&mut self, id: NodeId, attribute_with_href: &str, style: &Style, name: &str) {
         if !style.is_visible {
             return;
         }
@@ -535,36 +560,67 @@ impl ContentBuilder<'_> {
         if file.is_none() && description.is_none() {
             return;
         }
-        self.add_waiting_anchors_at(self.closed_blocks_length + length_of(&self.open_inlines));
-        if self.open_inlines.is_empty() {
-            self.open_alignment = alignment_of(&style);
+        let picture = Picture { file, description };
+        if style.display == Display::Block {
+            self.close_lines();
         }
-        self.open_inlines
-            .push(Inline::Picture(Picture { file, description }));
+        self.add_waiting_anchors_at(self.characters);
+        self.characters += picture.length();
+        if style.display == Display::Block {
+            self.open_block().blocks.push(Block {
+                style: block_style_of(style, name),
+                inside: Inside::Picture(picture),
+            });
+        } else {
+            self.open_block().inlines.push(Inline::Picture(picture));
+        }
     }
 
     fn push_text(&mut self, id: NodeId, text: &str) {
-        let Some(parent) = self.tree.node(id).parent else {
+        if self.tree.node(id).parent.is_none() {
             return;
-        };
-        let style = if parent == self.tree.root() {
-            Style::default()
-        } else {
-            self.style_of(parent)
-        };
+        }
+        let style = self.style_of_text(id);
         if !style.is_visible {
             return;
         }
-        let mut collapsed = String::with_capacity(text.len());
-        let mut follows_space = match self.open_inlines.last() {
-            None => true,
-            Some(Inline::Text(span)) => span.text.ends_with(' '),
+        let open = self.open_block();
+        let text = match std::mem::take(&mut open.drops_first_line_break) {
+            true => text.strip_prefix(LINE_BREAK).unwrap_or(text),
+            false => text,
+        };
+        match style.white_space {
+            cascade::WhiteSpace::Kept => {
+                let kept = text.replace(TAB, TAB_SPACES).replace(CARRIAGE_RETURN, "");
+                self.push_collapsed_text(&kept, &style);
+            }
+            cascade::WhiteSpace::Collapsed => {
+                let collapsed = self.collapsed(text);
+                self.push_collapsed_text(&collapsed, &style);
+            }
+            cascade::WhiteSpace::LineBreaksKept => {
+                for (index, line) in text.split(LINE_BREAK).enumerate() {
+                    if index > 0 {
+                        self.visit_line_break();
+                    }
+                    let collapsed = self.collapsed(line);
+                    self.push_collapsed_text(&collapsed, &style);
+                }
+            }
+        }
+    }
+
+    fn collapsed(&mut self, text: &str) -> String {
+        let mut follows_space = match self.open_block().inlines.last() {
+            None | Some(Inline::LineBreak) => true,
+            Some(Inline::Text(span)) => span.text.ends_with([SPACE, LINE_BREAK]),
             Some(Inline::Picture(_)) => false,
         };
+        let mut collapsed = String::with_capacity(text.len());
         for character in text.chars() {
             if character.is_ascii_whitespace() {
                 if !follows_space {
-                    collapsed.push(' ');
+                    collapsed.push(SPACE);
                 }
                 follows_space = true;
             } else {
@@ -572,167 +628,187 @@ impl ContentBuilder<'_> {
                 follows_space = false;
             }
         }
-        if collapsed.is_empty() {
+        collapsed
+    }
+
+    fn push_collapsed_text(&mut self, text: &str, style: &Style) {
+        if text.is_empty() {
             return;
         }
-        if collapsed != " " {
-            let spaces_before_text = CharacterCount(usize::from(collapsed.starts_with(' ')));
-            self.add_waiting_anchors_at(
-                self.closed_blocks_length + length_of(&self.open_inlines) + spaces_before_text,
-            );
+        if text.chars().any(|character| character != SPACE) {
+            let spaces_before_text = text.chars().take_while(|character| *character == SPACE);
+            let distance = self.characters + CharacterCount(spaces_before_text.count());
+            self.add_waiting_anchors_at(distance);
         }
-        if self.open_inlines.is_empty() {
-            self.open_alignment = alignment_of(&style);
-        }
-        match self.open_inlines.last_mut() {
+        self.characters += CharacterCount(text.chars().count());
+        let span = Span {
+            text: text.to_string(),
+            is_italic: style.is_italic,
+            is_bold: style.is_bold(),
+            is_monospace: style.is_monospace,
+            size: size_from(style.font_size),
+            link: self.open_link.clone(),
+        };
+        let open = self.open_block();
+        match open.inlines.last_mut() {
             Some(Inline::Text(last))
-                if last.is_italic == style.is_italic
-                    && last.is_bold == style.is_bold()
-                    && last.link == self.open_link =>
+                if last.is_italic == span.is_italic
+                    && last.is_bold == span.is_bold
+                    && last.is_monospace == span.is_monospace
+                    && last.size == span.size
+                    && last.link == span.link =>
             {
-                last.text.push_str(&collapsed);
+                last.text.push_str(&span.text);
             }
-            _ => self.open_inlines.push(Inline::Text(Span {
-                text: collapsed,
-                is_italic: style.is_italic,
-                is_bold: style.is_bold(),
-                link: self.open_link.clone(),
-            })),
-        }
-    }
-
-    fn close_block(&mut self) {
-        let mut inlines = std::mem::take(&mut self.open_inlines);
-        if let Some(Inline::Text(last)) = inlines.last_mut() {
-            let trimmed_length = last.text.trim_end_matches(' ').len();
-            last.text.truncate(trimmed_length);
-            if last.text.is_empty() {
-                inlines.pop();
-            }
-        }
-        if inlines.is_empty() {
-            return;
-        }
-        let holds_words = inlines.iter().any(|inline| match inline {
-            Inline::Text(span) => span
-                .text
-                .chars()
-                .any(|character| character != NON_BREAKING_SPACE && character != ' '),
-            Inline::Picture(_) => false,
-        });
-        if !holds_words {
-            let mut pictures = inlines.iter().filter_map(|inline| match inline {
-                Inline::Picture(picture) => Some(picture),
-                Inline::Text(_) => None,
-            });
-            match (pictures.next(), pictures.next()) {
-                (None, _) => {
-                    self.blocks.push(Block::BlankLine);
-                    return;
-                }
-                (Some(picture), None) => {
-                    let picture = picture.clone();
-                    self.move_line_anchors_to_closed_blocks_end();
-                    self.add_closed(Block::Picture(picture));
-                    return;
-                }
-                (Some(_), Some(_)) => {}
-            }
-        }
-        let alignment = self.open_alignment;
-        self.add_closed(match self.open_heading {
-            Some(level) => Block::Heading(Heading {
-                level,
-                alignment,
-                inlines,
-            }),
-            None => Block::Paragraph(Paragraph { alignment, inlines }),
-        });
-    }
-
-    fn move_line_anchors_to_closed_blocks_end(&mut self) {
-        let end = self.closed_blocks_length;
-        for anchor in self.anchors.iter_mut().rev() {
-            if anchor.distance_from_chapter_start <= end {
-                break;
-            }
-            anchor.distance_from_chapter_start = end;
+            _ => open.inlines.push(Inline::Text(span)),
         }
     }
 }
 
-fn alignment_of(style: &Style) -> Alignment {
-    match style.text_align {
+fn block_style_of(style: &Style, element_name: &str) -> BlockStyle {
+    let column_takes_space = ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES.contains(&element_name);
+    let lengths = |sides: cascade::Sides<cascade::Length>| match column_takes_space {
+        true => Sides::all(Length::ZERO),
+        false => Sides {
+            top: length_from(sides.top),
+            right: length_from(sides.right),
+            bottom: length_from(sides.bottom),
+            left: length_from(sides.left),
+        },
+    };
+    let border = match style.is_visible {
+        true => Sides {
+            top: size_from(style.border.top),
+            right: size_from(style.border.right),
+            bottom: size_from(style.border.bottom),
+            left: size_from(style.border.left),
+        },
+        false => Sides::all(Size::Pixels(Pixels::ZERO)),
+    };
+    BlockStyle {
+        margin: lengths(style.margin),
+        padding: lengths(style.padding),
+        border,
+        height: match length_from(style.height) {
+            Length::Percent(_) => Length::Auto,
+            height => height,
+        },
+        break_before: if style.starts_new_page {
+            Break::Page
+        } else {
+            Break::Auto
+        },
+        break_after: if style.ends_its_page {
+            Break::Page
+        } else {
+            Break::Auto
+        },
+        ..lines_style_of(style)
+    }
+}
+
+fn lines_style_of(style: &Style) -> BlockStyle {
+    BlockStyle {
+        text_indent: length_from(style.text_indent),
+        alignment: alignment_from(style.text_align),
+        font_size: size_from(style.font_size),
+        line_height: match style.line_height {
+            cascade::LineHeight::Normal => LineHeight::Normal,
+            cascade::LineHeight::Factor(factor) => LineHeight::Factor(factor),
+            cascade::LineHeight::Size(size) => LineHeight::Size(size_from(size)),
+        },
+        white_space: match style.white_space {
+            cascade::WhiteSpace::Kept => WhiteSpace::Kept,
+            cascade::WhiteSpace::Collapsed | cascade::WhiteSpace::LineBreaksKept => {
+                WhiteSpace::Collapsed
+            }
+        },
+        ..BlockStyle::default()
+    }
+}
+
+fn size_from(size: cascade::Size) -> Size {
+    match size {
+        cascade::Size::Pixels(pixels) => Size::Pixels(Pixels(pixels)),
+        cascade::Size::TextSizes(text_sizes) => Size::TextSizes(TextSizes(text_sizes)),
+    }
+}
+
+fn length_from(length: cascade::Length) -> Length {
+    match length {
+        cascade::Length::Pixels(pixels) => Length::Pixels(Pixels(pixels)),
+        cascade::Length::TextSizes(text_sizes) => Length::TextSizes(TextSizes(text_sizes)),
+        cascade::Length::Percent(percent) => Length::Percent(percent / PERCENT),
+        cascade::Length::Auto => Length::Auto,
+    }
+}
+
+fn alignment_from(text_align: TextAlign) -> Alignment {
+    match text_align {
         TextAlign::Start => Alignment::Start,
-        TextAlign::Centre => Alignment::Centred,
         TextAlign::End => Alignment::End,
+        TextAlign::Left => Alignment::Left,
+        TextAlign::Right => Alignment::Right,
+        TextAlign::Centre => Alignment::Centred,
+        TextAlign::Justify => Alignment::Justified,
     }
 }
 
 fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
     for block in blocks {
-        match block {
-            Block::Heading(Heading {
-                alignment, inlines, ..
-            })
-            | Block::Paragraph(Paragraph { alignment, inlines }) => {
+        match block.inside {
+            Inside::Lines(inlines) => {
+                let mut spans: Vec<Span> = Vec::new();
+                for inline in inlines {
+                    match inline {
+                        Inline::Text(mut span) => {
+                            if block.style.white_space == WhiteSpace::Kept {
+                                span.text = span
+                                    .text
+                                    .split_whitespace()
+                                    .collect::<Vec<&str>>()
+                                    .join(" ");
+                            }
+                            spans.push(span);
+                        }
+                        Inline::LineBreak => {
+                            if let Some(last) = spans.last_mut() {
+                                last.text.push(SPACE);
+                            }
+                        }
+                        Inline::Picture(_) => {}
+                    }
+                }
+                spans.retain(|span| !span.text.is_empty());
+                if spans.is_empty() {
+                    continue;
+                }
                 match cell.spans.last_mut() {
-                    Some(last) => last.text.push(' '),
-                    None => cell.alignment = alignment,
+                    Some(last) => last.text.push(SPACE),
+                    None => cell.alignment = block.style.alignment,
                 }
-                cell.spans
-                    .extend(inlines.into_iter().filter_map(|inline| match inline {
-                        Inline::Text(span) => Some(span),
-                        Inline::Picture(_) => None,
-                    }));
+                cell.spans.extend(spans);
             }
-            Block::BlockQuote(BlockQuote { blocks }) => flatten_into_cell(blocks, cell),
-            Block::List(list) => {
-                for item in list.items {
-                    flatten_into_cell(item.blocks, cell);
-                }
-            }
-            Block::CodeBlock(code) => flatten_into_cell(
-                vec![Block::Paragraph(Paragraph {
-                    alignment: Alignment::Start,
-                    inlines: vec![Inline::Text(Span {
-                        text: code
-                            .text
-                            .split_whitespace()
-                            .collect::<Vec<&str>>()
-                            .join(" "),
-                        is_italic: false,
-                        is_bold: false,
-                        link: None,
-                    })],
-                })],
-                cell,
-            ),
-            Block::Table(table) => {
+            Inside::Blocks(blocks) => flatten_into_cell(blocks, cell),
+            Inside::ListItem(item) => flatten_into_cell(item.blocks, cell),
+            Inside::Table(table) => {
                 for inner_cell in table.rows.into_iter().flat_map(|row| row.cells) {
                     flatten_into_cell(
-                        vec![Block::Paragraph(Paragraph {
-                            alignment: inner_cell.alignment,
-                            inlines: inner_cell.spans.into_iter().map(Inline::Text).collect(),
-                        })],
+                        vec![Block {
+                            style: BlockStyle {
+                                alignment: inner_cell.alignment,
+                                ..BlockStyle::default()
+                            },
+                            inside: Inside::Lines(
+                                inner_cell.spans.into_iter().map(Inline::Text).collect(),
+                            ),
+                        }],
                         cell,
                     );
                 }
             }
-            Block::Picture(_) | Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
+            Inside::Picture(_) => {}
         }
-    }
-}
-
-fn heading_level(name: &str) -> Option<HeadingLevel> {
-    match name {
-        "h1" => Some(HeadingLevel::One),
-        "h2" => Some(HeadingLevel::Two),
-        "h3" => Some(HeadingLevel::Three),
-        "h4" => Some(HeadingLevel::Four),
-        "h5" => Some(HeadingLevel::Five),
-        "h6" => Some(HeadingLevel::Six),
-        _ => None,
     }
 }
 
