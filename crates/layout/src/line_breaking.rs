@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ops::Range;
 
@@ -666,15 +667,20 @@ impl LineBreaker<'_> {
                     .flat_map(|word| self.parts_of(word, white_space))
                     .map(|part| {
                         let indent = std::mem::take(&mut indent);
-                        indent + self.widest_line_of(part, room - indent, white_space)
+                        indent + self.widest_line_of(&part, room - indent, white_space)
                     })
                     .fold(Pixels::ZERO, Pixels::max)
             }
         }
     }
 
-    fn widest_line_of(&self, part: UnbrokenWord, room: Pixels, white_space: WhiteSpace) -> Pixels {
-        self.break_into_lines(vec![part], LineWidths::all(room), Pixels::ZERO, white_space)
+    fn widest_line_of(&self, part: &UnbrokenWord, room: Pixels, white_space: WhiteSpace) -> Pixels {
+        let whole_width = self.fitting_width_of(part, white_space);
+        if whole_width <= room {
+            return whole_width;
+        }
+        let words = vec![part.clone()];
+        self.break_into_lines(words, LineWidths::all(room), Pixels::ZERO, white_space)
             .iter()
             .flat_map(|line| &line.words)
             .map(|word| self.fitting_width_of(word, white_space))
@@ -756,9 +762,13 @@ impl LineBreaker<'_> {
             })
     }
 
-    fn parts_of(&self, word: &UnbrokenWord, white_space: WhiteSpace) -> Vec<UnbrokenWord> {
+    fn parts_of<'a>(
+        &self,
+        word: &'a UnbrokenWord,
+        white_space: WhiteSpace,
+    ) -> Vec<Cow<'a, UnbrokenWord>> {
         let mut parts = Vec::new();
-        let mut rest = word.clone();
+        let mut rest = Cow::Borrowed(word);
         while white_space == WhiteSpace::Collapsed
             && let Some(offset_in_word) = first_compound_part_end(&rest.text())
         {
@@ -766,8 +776,8 @@ impl LineBreaker<'_> {
                 offset_in_word,
                 hyphen: HyphenAtBreak::AlreadyThere,
             };
-            parts.push(self.head_of(&rest, part_end));
-            rest = self.tail_of(&rest, part_end);
+            parts.push(Cow::Owned(self.head_of(&rest, part_end)));
+            rest = Cow::Owned(self.tail_of(&rest, part_end));
         }
         parts.push(rest);
         parts
