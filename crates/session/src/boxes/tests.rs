@@ -1,7 +1,9 @@
 use layout::Pixels;
 
 use crate::test_session::{BOOK_WITH_EMPTY_CHAPTERS, TestSession, WINDOW};
-use crate::{Event, Key, Percent, WindowSize, boxes};
+use crate::{Event, Key, Percent, WindowSize, boxes, contents_box};
+
+const EXCERPT: &str = "excerpt-contents";
 
 fn shown_contents_rows(session: &TestSession) -> Vec<String> {
     match session.view().shown_box {
@@ -10,7 +12,8 @@ fn shown_contents_rows(session: &TestSession) -> Vec<String> {
             .iter()
             .map(|row| {
                 let selection_sign = if row.is_selected { "> " } else { "" };
-                format!("{selection_sign}{}", row.name)
+                let grey_sign = if row.leads_to_chapter { "" } else { ", grey" };
+                format!("{selection_sign}{}{grey_sign}", row.name)
             })
             .collect(),
         Some(
@@ -209,4 +212,105 @@ fn contents_entry_for_empty_chapter_lands_on_next_chapter_that_shows_something()
     session.press("t4j");
     session.press_key(Key::Enter);
     assert_eq!(session.lines(), last_page_lines);
+}
+
+fn shown_contents_box(session: &TestSession) -> contents_box::View {
+    match session.view().shown_box {
+        Some(boxes::View::TableOfContents(table_of_contents)) => table_of_contents,
+        shown_box => panic!("the table of contents does not show, but {shown_box:?}"),
+    }
+}
+
+#[test]
+fn entry_that_leads_to_no_chapter_is_grey_and_heading_with_chapter_below_is_not() {
+    let mut session = TestSession::open_book(EXCERPT);
+    session.press("t");
+    assert_eq!(
+        shown_contents_rows(&session),
+        [
+            "> Title Page",
+            "Part One: Winter",
+            "Foreword, grey",
+            "The Harbour",
+            "The Tide",
+            "The Island, grey",
+            "Part Two: Summer, grey",
+            "The Lighthouse, grey",
+            "The Gazetteer, grey",
+            "Order the Whole Book, grey",
+        ]
+    );
+}
+
+#[test]
+fn enter_on_grey_entry_shows_error_and_keeps_box_open_and_place() {
+    for keys_to_grey_entry in ["2j", "6j", "G"] {
+        let mut session = TestSession::open_book(EXCERPT);
+        session.press("j");
+        let shown_lines = session.lines();
+        session.press("t");
+        session.press(keys_to_grey_entry);
+        let rows = shown_contents_rows(&session);
+        session.press_key(Key::Enter);
+        assert_eq!(
+            session.command_box(),
+            "error: the chapter is not in the book",
+            "after {keys_to_grey_entry}"
+        );
+        assert_eq!(shown_contents_rows(&session), rows);
+        assert_eq!(session.lines(), shown_lines);
+    }
+}
+
+#[test]
+fn enter_on_heading_with_chapters_below_opens_first_of_them() {
+    let mut session = TestSession::open_book(EXCERPT);
+    session.press("tj");
+    session.press_key(Key::Enter);
+    assert_eq!(session.chapter(), 1);
+    assert_eq!(session.first_line(), "The Harbour");
+}
+
+#[test]
+fn grey_entry_has_no_piece_of_book_strip_and_outlines_none() {
+    let mut session = TestSession::open_book(EXCERPT);
+    session.press("t");
+    let piece_count = shown_contents_box(&session).book_strip.pieces.len();
+    let mut outlined_pieces = Vec::new();
+    for _ in 0..10 {
+        let book_strip = shown_contents_box(&session).book_strip;
+        outlined_pieces.push(book_strip.pieces.iter().position(|piece| piece.is_selected));
+        session.press("j");
+    }
+    assert_eq!(piece_count, 2);
+    assert_eq!(
+        outlined_pieces,
+        [
+            Some(0),
+            Some(1),
+            None,
+            Some(1),
+            Some(1),
+            None,
+            None,
+            None,
+            None,
+            None
+        ]
+    );
+}
+
+#[test]
+fn entry_below_heading_at_same_place_is_followed_in_place_of_heading() {
+    let mut session = TestSession::open_book(EXCERPT);
+    session.press("tj");
+    session.press_key(Key::Enter);
+    session.press("t");
+    assert!(shown_contents_rows(&session).contains(&"> The Harbour".to_string()));
+    session.press_key(Key::Escape);
+    session.press_control('g');
+    let Some(boxes::View::Position(position_box)) = session.view().shown_box else {
+        panic!("the position box does not show");
+    };
+    assert_eq!(position_box.chapter_name, "The Harbour");
 }

@@ -76,7 +76,7 @@ pub enum TableOfContents {
 pub struct ContentsEntry {
     pub name: String,
     pub level: ContentsLevel,
-    pub target: ContentsTarget,
+    pub target: Option<ContentsTarget>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,42 +221,40 @@ impl Book {
                 .entry(file.href().as_str().to_string())
                 .or_insert(chapter);
         }
-        let mut names_levels_and_targets: Vec<(String, ContentsLevel, Option<ContentsTarget>)> =
-            root.flatten()
-                .map(|entry| {
-                    let name = entry
-                        .label()
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    let level = ContentsLevel(entry.depth().saturating_sub(TOP_LEVEL_DEPTH));
-                    let chapter = entry
-                        .manifest_entry()
-                        .and_then(|file| chapters_by_href.get(file.href().as_str()).copied());
-                    let target = chapter.map(|chapter| ContentsTarget {
-                        chapter,
-                        anchor: entry.href().and_then(|href| anchor_name(href.fragment()?)),
-                    });
-                    (name, level, target)
-                })
-                .collect();
-        let mut next_entry_target = None;
-        for (_, _, target) in names_levels_and_targets.iter_mut().rev() {
-            *target = target.take().or(next_entry_target);
-            next_entry_target = target.clone();
-        }
-        let mut previous_entry_target = None;
-        names_levels_and_targets
-            .into_iter()
-            .filter_map(|(name, level, target)| {
-                previous_entry_target = target.or(previous_entry_target.take());
-                Some(ContentsEntry {
+        let mut entries: Vec<ContentsEntry> = root
+            .flatten()
+            .map(|entry| {
+                let name = entry
+                    .label()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let level = ContentsLevel(entry.depth().saturating_sub(TOP_LEVEL_DEPTH));
+                let chapter = entry
+                    .manifest_entry()
+                    .and_then(|file| chapters_by_href.get(file.href().as_str()).copied());
+                let target = chapter.map(|chapter| ContentsTarget {
+                    chapter,
+                    anchor: entry.href().and_then(|href| anchor_name(href.fragment()?)),
+                });
+                ContentsEntry {
                     name,
                     level,
-                    target: previous_entry_target.clone()?,
-                })
+                    target,
+                }
             })
-            .collect()
+            .collect();
+        for heading in 0..entries.len() {
+            if entries[heading].target.is_some() {
+                continue;
+            }
+            let heading_level = entries[heading].level;
+            entries[heading].target = entries[heading + 1..]
+                .iter()
+                .take_while(|entry| entry.level > heading_level)
+                .find_map(|entry| entry.target.clone());
+        }
+        entries
     }
 
     pub fn chapter(&self, index: ChapterIndex) -> Result<Chapter, ChapterError> {

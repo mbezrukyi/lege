@@ -384,10 +384,11 @@ impl TestWindow {
                         words.push_str(&book_strip_words(&table_of_contents.book_strip));
                         for row in &table_of_contents.shown_rows {
                             words.push_str(&format!(
-                                "{} {}{}\n",
+                                "{} {}{}{}\n",
                                 if row.is_selected { ">" } else { " " },
                                 "  ".repeat(row.level.0),
-                                row.name
+                                row.name,
+                                if row.leads_to_chapter { "" } else { ", grey" }
                             ));
                         }
                     }

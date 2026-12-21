@@ -1,0 +1,18 @@
+---
+source: crates/lege/tests/window/boxes.rs
+expression: window.words()
+---
+a page
+command box, error: the chapter is not in the book
+table of contents
+book strip: 1% | 99% place
+  Title Page
+  Part One: Winter
+    Foreword, grey
+    The Harbour
+    The Tide
+    The Island, grey
+  Part Two: Summer, grey
+    The Lighthouse, grey
+    The Gazetteer, grey
+> Order the Whole Book, grey

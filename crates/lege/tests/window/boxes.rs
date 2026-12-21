@@ -4,6 +4,7 @@ use crate::test_window::TestWindow;
 const BOOK: &str = "nested-contents";
 const BOOK_WITH_NO_TABLE_OF_CONTENTS: &str = "no-contents";
 const BOOK_WITH_DAMAGED_TABLE_OF_CONTENTS: &str = "contents-entry-never-closed";
+const EXCERPT: &str = "excerpt-contents";
 
 fn first_line(window: &mut TestWindow) -> String {
     let lines = window.page_lines();
@@ -121,6 +122,17 @@ fn book_with_damaged_table_of_contents_opens_and_shows_error_only_when_t_is_pres
     );
     window.press("j");
     assert_eq!(window.words(), "a page\n");
+}
+
+#[test]
+fn enter_on_grey_entry_shows_error_and_leaves_table_of_contents_open_on_same_page() {
+    let mut window = TestWindow::open(EXCERPT);
+    window.press("j");
+    let shown_page = window.page_lines();
+    window.type_keys("tG");
+    window.press("enter");
+    insta::assert_snapshot!(window.words());
+    assert_eq!(window.page_lines(), shown_page);
 }
 
 #[test]
@@ -261,6 +273,13 @@ fn position_box_with_marks_is_drawn_as_its_reference_picture() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]jma]]]]mbgg'");
     assert_matches_reference("position-box-with-marks", &window.picture());
+}
+
+#[test]
+fn table_of_contents_with_grey_entries_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(EXCERPT);
+    window.type_keys("t2j");
+    assert_matches_reference("table-of-contents-with-grey-entries", &window.picture());
 }
 
 #[test]

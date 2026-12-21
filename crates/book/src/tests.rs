@@ -8,7 +8,7 @@ use content::{
     PictureHref, Span, WebAddress, WhiteSpace,
 };
 
-use crate::{Book, TableOfContents, open_error, scheme_of};
+use crate::{Book, ContentsTarget, TableOfContents, open_error, scheme_of};
 
 struct Paragraph {
     style: BlockStyle,
@@ -73,29 +73,40 @@ fn test_book_opens_with_title_and_chapters() {
     assert_eq!(book.chapter_count(), 3);
 }
 
-#[test]
-fn table_of_contents_keeps_every_level_with_chapter_for_each_entry() {
-    let book = Book::open(&test_book::zipped("nested-contents")).unwrap();
-    let entries: Vec<String> = book
-        .table_of_contents()
+fn contents_lines(book_name: &str) -> Vec<String> {
+    let book = Book::open(&test_book::zipped(book_name)).unwrap();
+    book.table_of_contents()
         .entries()
         .iter()
         .map(|entry| {
-            format!(
-                "{}{} in chapter {}",
-                "  ".repeat(entry.level.0),
-                entry.name,
-                entry.target.chapter.0
-            )
+            let indent = "  ".repeat(entry.level.0);
+            match &entry.target {
+                Some(ContentsTarget {
+                    chapter,
+                    anchor: None,
+                }) => format!("{indent}{} in chapter {}", entry.name, chapter.0),
+                Some(ContentsTarget {
+                    chapter,
+                    anchor: Some(anchor),
+                }) => format!(
+                    "{indent}{} in chapter {} at {}",
+                    entry.name, chapter.0, anchor.0
+                ),
+                None => format!("{indent}{} in no chapter", entry.name),
+            }
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn table_of_contents_keeps_every_level_with_chapter_for_each_entry() {
     assert_eq!(
-        entries,
+        contents_lines("nested-contents"),
         [
             "Part One: Winter in chapter 1",
             "  The Harbour in chapter 2",
             "  The Crossing in chapter 3",
-            "    The Tide in chapter 3",
+            "    The Tide in chapter 3 at tide",
             "Part Two: Summer in chapter 4",
             "  The Island in chapter 5",
             "Afterword in chapter 6",
@@ -110,7 +121,7 @@ fn contents_entry_keeps_anchor_it_points_at() {
         .table_of_contents()
         .entries()
         .iter()
-        .map(|entry| entry.target.anchor.clone())
+        .map(|entry| entry.target.as_ref()?.anchor.clone())
         .collect();
     assert_eq!(
         entry_anchors,
@@ -120,6 +131,25 @@ fn contents_entry_keeps_anchor_it_points_at() {
             Some(AnchorName("lighthouse".to_string())),
             Some(AnchorName("torn-note".to_string())),
             None,
+        ]
+    );
+}
+
+#[test]
+fn entry_that_leads_to_no_chapter_has_no_target_and_heading_takes_first_target_below_it() {
+    assert_eq!(
+        contents_lines("excerpt-contents"),
+        [
+            "Title Page in chapter 0",
+            "Part One: Winter in chapter 1",
+            "  Foreword in no chapter",
+            "  The Harbour in chapter 1",
+            "  The Tide in chapter 2 at tide",
+            "  The Island in no chapter",
+            "Part Two: Summer in no chapter",
+            "  The Lighthouse in no chapter",
+            "  The Gazetteer in no chapter",
+            "Order the Whole Book in no chapter",
         ]
     );
 }
@@ -298,13 +328,16 @@ fn middle_reading_order_entry_that_names_no_file_is_chapter_that_cannot_be_read(
 #[test]
 fn table_of_contents_and_link_count_entries_that_name_no_file() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_ENTRIES_THAT_NAME_NO_FILE)).unwrap();
-    let entry_chapters: Vec<ChapterIndex> = book
+    let entry_chapters: Vec<Option<ChapterIndex>> = book
         .table_of_contents()
         .entries()
         .iter()
-        .map(|entry| entry.target.chapter)
+        .map(|entry| Some(entry.target.as_ref()?.chapter))
         .collect();
-    assert_eq!(entry_chapters, [ChapterIndex(1), ChapterIndex(3)]);
+    assert_eq!(
+        entry_chapters,
+        [Some(ChapterIndex(1)), Some(ChapterIndex(3))]
+    );
     let link_targets: Vec<LinkTarget> =
         paragraphs_in(book.chapter(ChapterIndex(1)).unwrap().blocks)
             .into_iter()
@@ -650,14 +683,18 @@ fn stylesheet_and_its_import_are_found_by_raw_or_encoded_name() {
 #[test]
 fn table_of_contents_finds_chapter_by_raw_or_encoded_name() {
     let book = Book::open(&test_book::zipped(BOOK_WITH_ENCODED_AND_RAW_NAMES)).unwrap();
-    let entry_chapters: Vec<ChapterIndex> = book
+    let entry_chapters: Vec<Option<ChapterIndex>> = book
         .table_of_contents()
         .entries()
         .iter()
-        .map(|entry| entry.target.chapter)
+        .map(|entry| Some(entry.target.as_ref()?.chapter))
         .collect();
     assert_eq!(
         entry_chapters,
-        [HARBOUR_CHAPTER, CRAB_COVE_CHAPTER, GULL_ROCK_CHAPTER]
+        [
+            Some(HARBOUR_CHAPTER),
+            Some(CRAB_COVE_CHAPTER),
+            Some(GULL_ROCK_CHAPTER)
+        ]
     );
 }

@@ -18,14 +18,15 @@ pub struct Row {
     pub name: String,
     pub level: ContentsLevel,
     pub is_selected: bool,
+    pub leads_to_chapter: bool,
 }
 
 pub(crate) struct ContentsBox {
-    targets: Vec<ContentsTarget>,
+    targets: Vec<Option<ContentsTarget>>,
     list_box: ListBox,
 }
 
-fn row_counts(targets: &[ContentsTarget], rows_that_fit: usize) -> RowCounts {
+fn row_counts(targets: &[Option<ContentsTarget>], rows_that_fit: usize) -> RowCounts {
     RowCounts {
         in_list: targets.len(),
         that_fit: rows_that_fit,
@@ -38,7 +39,7 @@ impl ContentsBox {
         selected: usize,
         rows_that_fit: usize,
     ) -> ContentsBox {
-        let targets: Vec<ContentsTarget> =
+        let targets: Vec<Option<ContentsTarget>> =
             contents.iter().map(|entry| entry.target.clone()).collect();
         ContentsBox {
             list_box: ListBox::open_on(selected, row_counts(&targets, rows_that_fit)),
@@ -47,7 +48,7 @@ impl ContentsBox {
     }
 
     pub(crate) fn selected_target(&self) -> Option<ContentsTarget> {
-        self.targets.get(self.list_box.selected()).cloned()
+        self.targets.get(self.list_box.selected())?.clone()
     }
 
     pub(crate) fn move_by(&mut self, motion: Motion, count: Option<usize>, rows_that_fit: usize) {
@@ -62,23 +63,28 @@ impl ContentsBox {
 
     pub(crate) fn view(&self, open_book: &OpenBook, rows_that_fit: usize) -> View {
         let selected = self.list_box.selected();
-        let top_level_entries_up_to_selected = open_book
-            .table_of_contents
-            .entries()
-            .iter()
-            .take(selected + 1)
-            .filter(|entry| entry.level == ContentsLevel::TOP)
-            .count();
-        let selected_piece = PieceIndex(top_level_entries_up_to_selected.saturating_sub(1));
+        let entries = open_book.table_of_contents.entries();
+        let selected_piece = entries
+            .get(selected)
+            .filter(|entry| entry.target.is_some())
+            .map(|_| {
+                let pieces_up_to_selected = entries
+                    .iter()
+                    .take(selected + 1)
+                    .filter(|entry| entry.level == ContentsLevel::TOP && entry.target.is_some())
+                    .count();
+                PieceIndex(pieces_up_to_selected.saturating_sub(1))
+            });
         let shown_rows = self
             .list_box
             .shown_rows(row_counts(&self.targets, rows_that_fit))
             .filter_map(|index| {
-                let entry = open_book.table_of_contents.entries().get(index)?;
+                let entry = entries.get(index)?;
                 Some(Row {
                     name: entry.name.clone(),
                     level: entry.level,
                     is_selected: index == selected,
+                    leads_to_chapter: entry.target.is_some(),
                 })
             })
             .collect();
@@ -86,7 +92,7 @@ impl ContentsBox {
             book_strip: open_book.pieces.strip(
                 &open_book.chapter_lengths(),
                 open_book.place,
-                Some(selected_piece),
+                selected_piece,
                 std::iter::empty(),
             ),
             shown_rows,
@@ -112,8 +118,8 @@ impl OpenBook {
             .table_of_contents
             .entries()
             .iter()
-            .map(|entry| &entry.target)
             .enumerate()
+            .filter_map(|(index, entry)| Some((index, entry.target.as_ref()?)))
             .filter(|(_, target)| target.chapter <= page_end.chapter)
             .collect();
         targets_latest_chapter_first.sort_by_key(|(_, target)| Reverse(target.chapter));
@@ -124,7 +130,7 @@ impl OpenBook {
                     .iter()
                     .map(|(index, target)| (*index, self.contents_target_place(target)))
                     .filter(|(_, start)| *start <= self.place || *start < page_end)
-                    .min_by_key(|(_, start)| Reverse(*start))
+                    .max_by_key(|(_, start)| *start)
                     .map(|(index, _)| index)
             })
     }

@@ -18,6 +18,7 @@ const WINDOW_SHARE_FOR_ROWS: f32 = 0.6;
 const ROW_HEIGHT: Pixels = Pixels(28.0);
 const FEWEST_ROWS: usize = 1;
 const OPEN_BOOK_STAYS: &str = "the open book stays in recent books";
+const CHAPTER_NOT_IN_BOOK: &str = "the chapter is not in the book";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum View {
@@ -214,9 +215,11 @@ impl Boxes {
             OpenBox::TableOfContents(contents_box) => match action {
                 Action::Move(motion) => contents_box.move_by(motion, count, rows_that_fit),
                 Action::ChooseSelectedRow => {
-                    let target = contents_box.selected_target();
+                    let Some(target) = contents_box.selected_target() else {
+                        return Some(Request::ShowError(CHAPTER_NOT_IN_BOOK));
+                    };
                     self.stack.pop();
-                    return target.map(Request::JumpToContentsTarget);
+                    return Some(Request::JumpToContentsTarget(target));
                 }
                 Action::RemoveSelectedRow | Action::GoUpFolder | Action::Narrow => {}
             },

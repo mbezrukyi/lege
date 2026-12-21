@@ -22,6 +22,11 @@ pub(super) fn parts(table_of_contents: &View, colours: &Colours, inner_width: Pi
 }
 
 fn drawn_row(row: &Row, colours: &Colours) -> Div {
-    selectable_row(row.is_selected, colours)
-        .child(row_name(&row.name).pl(LEVEL_INDENT * row.level.0))
+    let name = row_name(&row.name).pl(LEVEL_INDENT * row.level.0);
+    let name = if row.leads_to_chapter {
+        name
+    } else {
+        name.text_color(colours.grey_text)
+    };
+    selectable_row(row.is_selected, colours).child(name)
 }
