@@ -999,6 +999,29 @@ fn before_and_after_add_text_around_their_element() {
 }
 
 #[test]
+fn text_added_to_table_cell_or_inside_it_shows_in_that_cell() {
+    assert_eq!(
+        outline_of(
+            "<style>table { counter-reset: ship } tr { counter-increment: ship }\
+             .number::before { content: counter(ship) '.' } i::after { content: '!' }</style>\
+             <table><tr><td class=\"number\"></td><td><i>Arrow</i></td></tr>\
+             <tr><td class=\"number\"></td><td>Gull</td></tr></table>"
+        ),
+        "table\n  \
+           row\n    \
+             cell\n      \
+               lines: ⟨1.⟩\n    \
+             cell\n      \
+               lines: Arrow⟨!⟩\n  \
+           row\n    \
+             cell\n      \
+               lines: ⟨2.⟩\n    \
+             cell\n      \
+               lines: Gull\n"
+    );
+}
+
+#[test]
 fn added_text_is_no_part_of_text() {
     let chapter = chapter_of(
         "",

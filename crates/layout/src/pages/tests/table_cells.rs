@@ -3,7 +3,7 @@ use content::{Block, BlockStyle, Inline, Inside, Length, Picture, PictureStyle};
 use super::{
     COLUMN, COLUMN_LEFT, DIMENSIONS, SENTENCE, TALL_WINDOW, bulleted, drawn, drawn_in_tall_window,
     drawn_with_word_positions, em, english, holding, lines_with, page_break, pages_in_tall_window,
-    paragraph, picture, picture_of, plain, px, quote, sign, table, table_of, text,
+    paragraph, picture, picture_of, plain, px, quote, sign, span, table, table_of, text,
     tops_from_first_row,
 };
 use crate::pages::{Column, Dimensions, Lane, Line, Page, Word, lay_out};
@@ -275,6 +275,21 @@ fn width_of_table_in_cell_changes_no_width_of_picture_in_it() {
     let width = picture_width_in_table_of(Length::Auto);
     assert!(width > Pixels::ZERO && width < Pixels(60.0), "{width:?}");
     assert_eq!(picture_width_in_table_of(px(200.0)), width);
+}
+
+#[test]
+fn table_column_makes_room_for_added_text() {
+    let numbered = lines_with(
+        BlockStyle::default(),
+        vec![Inline::AddedText(span("12.")), text("Rope")],
+    );
+    let pages = pages_in_tall_window(vec![row(vec![vec![numbered], vec![plain("Day")]])]);
+    let (line, rope) = line_and_word(&pages, "Rope");
+    assert_eq!(line.words[0].text, "12.");
+    assert_near(
+        first_table_column_width(&pages, "Day"),
+        rope.left + rope.width - COLUMN_LEFT,
+    );
 }
 
 #[test]
