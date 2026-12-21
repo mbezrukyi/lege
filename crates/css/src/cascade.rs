@@ -10,10 +10,10 @@ use crate::selector::Specificity;
 use crate::stylesheet::{Imports, NoImports, Rule, Stylesheet, read_stylesheet};
 
 const HTML_DEFAULT_STYLES: &str = "
-    html, body, address, blockquote, center, dialog, div, figure, figcaption, footer, form,
-    header, hr, legend, listing, main, p, plaintext, pre, search, xmp, article, aside, h1, h2,
-    h3, h4, h5, h6, hgroup, nav, section, dir, dd, dl, dt, menu, ol, ul, details, summary,
-    fieldset, optgroup { display: block }
+    html, body, address, blockquote, dialog, div, figure, figcaption, footer, form, header, hr,
+    legend, listing, main, p, plaintext, pre, search, xmp, article, aside, h1, h2, h3, h4, h5,
+    h6, hgroup, nav, section, dir, dd, dl, dt, menu, ol, ul, details, summary, fieldset,
+    optgroup { display: block }
     li { display: list-item }
     table { display: table }
     caption { display: table-caption }
@@ -28,7 +28,7 @@ const HTML_DEFAULT_STYLES: &str = "
     rt { display: ruby-text }
     i, cite, em, var, address, dfn { font-style: italic }
     b, strong, h1, h2, h3, h4, h5, h6, th { font-weight: bold }
-    center, caption, th { text-align: center }
+    caption, th { text-align: center }
     rt { text-align: start }
     input, textarea, select, button { font-style: normal; font-weight: normal; text-align: start }
     button { text-align: center }
@@ -54,13 +54,10 @@ const HTML_DEFAULT_STYLES: &str = "
     textarea { white-space: pre-wrap }
     nobr, td[nowrap], th[nowrap] { white-space: nowrap }
     table { text-indent: initial }
-    head, link, meta, script, style, title, area, base, basefont, datalist, noembed, noframes,
-    param, rp, template, [hidden], input[type=hidden], audio:not([controls]), dialog:not([open])
-    { display: none }
+    head, link, meta, script, style, title, area, base, datalist, param, rp, template, [hidden],
+    input[type=hidden], audio:not([controls]), dialog:not([open]) { display: none }
 ";
-const ELEMENTS_WITH_ALIGN_ATTRIBUTE: [&str; 14] = [
-    "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "tr", "thead", "tbody", "tfoot",
-];
+const ELEMENTS_WITH_ALIGN_ATTRIBUTE: [&str; 6] = ["td", "th", "tr", "thead", "tbody", "tfoot"];
 const LEAST_BOLD_WEIGHT: u16 = 600;
 const LIGHTEST_NAMED_WEIGHT: u16 = 100;
 const HEAVIEST_NAMED_WEIGHT: u16 = 900;
@@ -547,7 +544,7 @@ fn align_attribute_declaration(element: &impl Element) -> Option<Declaration> {
         return None;
     }
     let text_align = match element.attribute("align")?.to_ascii_lowercase().as_str() {
-        "center" | "middle" => TextAlign::Centre,
+        "center" => TextAlign::Centre,
         "right" => TextAlign::Right,
         "left" => TextAlign::Left,
         "justify" => TextAlign::Justify,

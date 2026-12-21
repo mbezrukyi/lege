@@ -5,5 +5,5 @@ expression: "outline_of(\"<p class=\\\"verse\\\">O Captain!</p><div class=\\\"ve
 lines (margin 1em 0 1em 0, Centred): O Captain!
 block (Centred)
   lines (margin 1.245em 0 1.245em 0, Centred, size 1.5em): Part Two
-lines (Centred): * * *
+lines: * * *
 lines (margin 1em 0 1em 0): Plain.

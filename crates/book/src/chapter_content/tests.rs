@@ -257,7 +257,7 @@ fn lists_keep_kind_items_and_nesting() {
 }
 
 #[test]
-fn centred_line_comes_from_stylesheet_and_tag() {
+fn centred_line_comes_from_stylesheet_and_not_from_center_tag() {
     insta::assert_snapshot!(outline_of(
         "<p class=\"verse\">O Captain!</p><div class=\"verse\"><h2>Part <em>Two</em></h2></div>\
          <center>* * *</center><p>Plain.</p>"

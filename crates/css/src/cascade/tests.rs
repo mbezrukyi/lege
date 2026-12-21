@@ -46,15 +46,27 @@ fn is_bold(css_text: &str, markup: &str) -> bool {
 }
 
 #[test]
-fn html_tags_are_italic_bold_and_centred_with_no_stylesheet() {
+fn html_tags_are_italic_and_bold_with_no_stylesheet() {
     assert!(is_italic("", "<p><em ask></em></p>"));
     assert!(is_bold("", "<p><strong ask></strong></p>"));
     assert!(is_bold("", "<h2 ask></h2>"));
+    assert_eq!(style_of("", "<span ask></span>"), Style::default());
+}
+
+#[test]
+fn tags_that_epub_does_not_allow_have_no_style() {
     assert_eq!(
         style_of("", "<center><p ask></p></center>").text_align,
-        TextAlign::Centre
+        TextAlign::Start
     );
-    assert_eq!(style_of("", "<span ask></span>"), Style::default());
+    assert_eq!(
+        style_of("", "<body><center ask></center></body>").display,
+        Display::Inline
+    );
+    for tag in ["basefont", "noframes", "noembed"] {
+        let markup = format!("<body><{tag} ask></{tag}></body>");
+        assert!(style_of("", &markup).is_displayed, "{tag}");
+    }
 }
 
 #[test]
@@ -259,7 +271,7 @@ fn bold_starts_at_weight_600_and_follows_bolder_and_lighter() {
 }
 
 #[test]
-fn text_is_aligned_by_property_and_align_attribute() {
+fn text_is_aligned_by_property_and_align_attribute_of_table_parts() {
     let text_align = |css_text, markup| style_of(css_text, markup).text_align;
     assert_eq!(
         text_align("p { text-align: right }", "<p ask></p>"),
@@ -281,19 +293,15 @@ fn text_is_aligned_by_property_and_align_attribute() {
         TextAlign::Left
     );
     assert_eq!(
-        text_align("", "<p align=\"center\" ask></p>"),
+        text_align("", "<td align=\"center\" ask></td>"),
         TextAlign::Centre
     );
     assert_eq!(
-        text_align("", "<div align=\"right\"><p ask></p></div>"),
+        text_align("", "<tr align=\"right\"><td ask></td></tr>"),
         TextAlign::Right
     );
     assert_eq!(
-        text_align("", "<span align=\"center\" ask></span>"),
-        TextAlign::Start
-    );
-    assert_eq!(
-        text_align("p { text-align: left }", "<p align=\"center\" ask></p>"),
+        text_align("td { text-align: left }", "<td align=\"center\" ask></td>"),
         TextAlign::Left
     );
     assert_eq!(
@@ -301,6 +309,42 @@ fn text_is_aligned_by_property_and_align_attribute() {
         TextAlign::Justify
     );
     assert_eq!(text_align("", "<p ask></p>"), TextAlign::Start);
+}
+
+#[test]
+fn align_attribute_outside_table_parts_and_align_middle_align_nothing() {
+    for markup in [
+        "<p align=\"center\" ask></p>",
+        "<div align=\"right\"><p ask></p></div>",
+        "<h2 align=\"center\" ask></h2>",
+        "<span align=\"center\" ask></span>",
+        "<td align=\"middle\" ask></td>",
+    ] {
+        assert_eq!(
+            style_of("", markup).text_align,
+            TextAlign::Start,
+            "{markup}"
+        );
+    }
+}
+
+#[test]
+fn webkit_value_is_skipped_so_earlier_declaration_holds() {
+    let style = |css_text: String| style_of(&css_text, "<div><p ask></p></div>");
+    for value in [
+        "-webkit-center",
+        "-webkit-left",
+        "-webkit-right",
+        "-webkit-match-parent",
+    ] {
+        let css_text =
+            format!("div {{ text-align: right }} p {{ text-align: end; text-align: {value} }}");
+        assert_eq!(style(css_text).text_align, TextAlign::End, "{value}");
+    }
+    for value in ["-webkit-box", "-webkit-inline-box", "-webkit-flex"] {
+        let css_text = format!("p {{ display: none; display: {value} }}");
+        assert!(!style(css_text).is_displayed, "{value}");
+    }
 }
 
 #[test]

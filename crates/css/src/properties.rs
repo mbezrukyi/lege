@@ -248,7 +248,7 @@ enum AutoValue {
     Refused,
 }
 
-const INLINE_DISPLAY_VALUES: [&str; 13] = [
+const INLINE_DISPLAY_VALUES: [&str; 12] = [
     "inline",
     "inline-block",
     "inline-table",
@@ -257,13 +257,12 @@ const INLINE_DISPLAY_VALUES: [&str; 13] = [
     "ruby",
     "ruby-text",
     "ruby-base",
-    "-webkit-inline-box",
     "math",
     "inline flow",
     "inline flow-root",
     "inline list-item",
 ];
-const BLOCK_DISPLAY_VALUES: [&str; 21] = [
+const BLOCK_DISPLAY_VALUES: [&str; 19] = [
     "block",
     "list-item",
     "table",
@@ -278,8 +277,6 @@ const BLOCK_DISPLAY_VALUES: [&str; 21] = [
     "flex",
     "grid",
     "flow-root",
-    "-webkit-box",
-    "-webkit-flex",
     "flow",
     "block ruby",
     "block flow",
@@ -721,13 +718,13 @@ fn line_height(value: &str) -> Option<Specified> {
 
 fn text_align(value: &str) -> Option<Specified> {
     let text_align = match value {
-        "center" | "-webkit-center" => TextAlign::Centre,
-        "left" | "-webkit-left" => TextAlign::Left,
-        "right" | "-webkit-right" => TextAlign::Right,
+        "center" => TextAlign::Centre,
+        "left" => TextAlign::Left,
+        "right" => TextAlign::Right,
         "start" => TextAlign::Start,
         "end" => TextAlign::End,
         "justify" => TextAlign::Justify,
-        "match-parent" | "-webkit-match-parent" => return Some(Specified::Inherit),
+        "match-parent" => return Some(Specified::Inherit),
         _ => return None,
     };
     Some(Specified::TextAlign(text_align))
