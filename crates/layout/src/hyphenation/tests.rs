@@ -54,6 +54,15 @@ fn web_address_breaks_after_slash() {
 }
 
 #[test]
+fn slash_before_digit_or_other_slash_is_no_break() {
+    assert_eq!(broken("2006/2007", "en"), "2006/2007");
+    assert_eq!(
+        broken("https://example.org/2006/07/logic", "tlh"),
+        "https:///example.org/2006/07//logic"
+    );
+}
+
+#[test]
 fn soft_hyphen_is_break() {
     assert_eq!(broken("to\u{ad}do", "en"), "to\u{ad}|do");
 }

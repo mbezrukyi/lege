@@ -1,9 +1,12 @@
 use content::LanguageTag;
 use hypher::Lang;
+use unicode_linebreak::{BreakClass, break_property};
 
 const ISO_CODE_LENGTH: usize = 2;
 const SOFT_HYPHEN: char = '\u{ad}';
-const CHARACTERS_THAT_END_COMPOUND_PART: [char; 5] = ['-', '\u{2010}', '\u{2013}', '\u{2014}', '/'];
+const SLASH: char = '/';
+const CHARACTERS_THAT_END_COMPOUND_PART: [char; 5] =
+    ['-', '\u{2010}', '\u{2013}', '\u{2014}', SLASH];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HyphenAtBreak {
@@ -43,15 +46,18 @@ impl Hyphenator {
                 self.add_breaks_between_syllables(&word[start..offset], start, &mut opportunities);
             }
             let offset_after = offset + character.len_utf8();
-            if offset == 0 || offset_after >= word.len() {
+            let next = word
+                .get(offset_after..)
+                .and_then(|rest| rest.chars().next());
+            let Some(next) = next.filter(|_| offset > 0) else {
                 continue;
-            }
+            };
             if character == SOFT_HYPHEN {
                 opportunities.push(BreakOpportunity {
                     offset_in_word: offset_after,
                     hyphen: HyphenAtBreak::Added,
                 });
-            } else if CHARACTERS_THAT_END_COMPOUND_PART.contains(&character) {
+            } else if ends_compound_part(character, next) {
                 opportunities.push(BreakOpportunity {
                     offset_in_word: offset_after,
                     hyphen: HyphenAtBreak::AlreadyThere,
@@ -82,6 +88,15 @@ impl Hyphenator {
             }
         }
     }
+}
+
+fn ends_compound_part(character: char, next: char) -> bool {
+    let is_kept_before_next = character == SLASH && (next == SLASH || is_digit(next));
+    CHARACTERS_THAT_END_COMPOUND_PART.contains(&character) && !is_kept_before_next
+}
+
+fn is_digit(character: char) -> bool {
+    break_property(u32::from(character)) == BreakClass::Numeric
 }
 
 fn language_of(tag: &str) -> Option<Lang> {
