@@ -1,5 +1,5 @@
 use crate::Key;
-use crate::list_box::Motion;
+use crate::list_box::{self, Motion, RowCounts};
 use crate::narrowed_rows::{NarrowedRows, Narrowing, WholeListIndex};
 
 const CONTROL_KEY_NAME: &str = "Ctrl-";
@@ -153,20 +153,11 @@ impl KeysBox {
     }
 
     pub(crate) fn scroll_by(&mut self, motion: Motion, count: Option<usize>, rows_that_fit: usize) {
-        let last_first_shown_row = self.rows_left().len().saturating_sub(rows_that_fit.max(1));
-        let repeats = count.unwrap_or(1);
-        let half_box = (rows_that_fit / 2).max(1);
-        let first_shown_row = self.first_shown_row.min(last_first_shown_row);
-        self.first_shown_row = match motion {
-            Motion::Down => first_shown_row.saturating_add(repeats),
-            Motion::Up => first_shown_row.saturating_sub(repeats),
-            Motion::HalfBoxDown => first_shown_row.saturating_add(half_box.saturating_mul(repeats)),
-            Motion::HalfBoxUp => first_shown_row.saturating_sub(half_box.saturating_mul(repeats)),
-            Motion::ToFirstRow | Motion::ToLastRow if count.is_some() => first_shown_row,
-            Motion::ToFirstRow => 0,
-            Motion::ToLastRow => last_first_shown_row,
-        }
-        .min(last_first_shown_row);
+        let rows = RowCounts {
+            in_list: self.rows_left().len(),
+            that_fit: rows_that_fit,
+        };
+        self.first_shown_row = list_box::scrolled(self.first_shown_row, motion, count, rows);
     }
 
     pub(crate) fn view(&self, rows_that_fit: usize) -> View {

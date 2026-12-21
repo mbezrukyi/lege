@@ -22,6 +22,28 @@ pub(crate) struct ListBox {
     first_shown_row: usize,
 }
 
+pub(crate) fn scrolled(
+    first_shown_row: usize,
+    motion: Motion,
+    count: Option<usize>,
+    rows: RowCounts,
+) -> usize {
+    let last_first_shown_row = rows.in_list.saturating_sub(rows.that_fit.max(1));
+    let repeats = count.unwrap_or(1);
+    let half_box = (rows.that_fit / 2).max(1);
+    let first_shown_row = first_shown_row.min(last_first_shown_row);
+    match motion {
+        Motion::Down => first_shown_row.saturating_add(repeats),
+        Motion::Up => first_shown_row.saturating_sub(repeats),
+        Motion::HalfBoxDown => first_shown_row.saturating_add(half_box.saturating_mul(repeats)),
+        Motion::HalfBoxUp => first_shown_row.saturating_sub(half_box.saturating_mul(repeats)),
+        Motion::ToFirstRow | Motion::ToLastRow if count.is_some() => first_shown_row,
+        Motion::ToFirstRow => 0,
+        Motion::ToLastRow => last_first_shown_row,
+    }
+    .min(last_first_shown_row)
+}
+
 impl ListBox {
     pub(crate) fn open_on(selected: usize, rows: RowCounts) -> ListBox {
         let mut list_box = ListBox {
