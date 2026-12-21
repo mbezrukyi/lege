@@ -1,4 +1,4 @@
-pub mod book_strip;
+pub mod book_edge;
 mod box_mode;
 pub mod boxes;
 mod chapter_lengths;
@@ -34,7 +34,7 @@ use content::WebAddress;
 use layout::Pixels;
 use serde::{Deserialize, Serialize};
 
-pub use book_strip::BookStrip;
+pub use book_edge::BookEdge;
 use boxes::Boxes;
 use command_box::CommandBox;
 use config::{Config, SystemFontFamilies};

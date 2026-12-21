@@ -59,13 +59,14 @@ fn position_box_shows_percent_and_piece_lengths_right_after_book_opens() {
         panic!("the position box does not show");
     };
     let shares: Vec<f32> = position_box
-        .book_strip
+        .book_edge
         .pieces
         .iter()
         .map(|piece| piece.book_share)
         .collect();
     assert_eq!(position_box.percent, Percent::ZERO);
-    assert!(shares[0] > shares[1] && shares[1] > shares[2]);
+    assert_eq!(shares.len(), 7);
+    assert!(shares.iter().all(|share| *share > 0.0));
 }
 
 #[test]
@@ -272,30 +273,37 @@ fn enter_on_heading_with_chapters_below_opens_first_of_them() {
 }
 
 #[test]
-fn grey_entry_has_no_piece_of_book_strip_and_outlines_none() {
+fn grey_entry_has_no_piece_of_book_edge_and_selects_none() {
     let mut session = TestSession::open_book(EXCERPT);
     session.press("t");
-    let piece_count = shown_contents_box(&session).book_strip.pieces.len();
-    let mut outlined_pieces = Vec::new();
+    let piece_count = shown_contents_box(&session).book_edge.pieces.len();
+    let mut selected_pieces = Vec::new();
     for _ in 0..10 {
-        let book_strip = shown_contents_box(&session).book_strip;
-        outlined_pieces.push(book_strip.pieces.iter().position(|piece| piece.is_selected));
+        let book_edge = shown_contents_box(&session).book_edge;
+        let selected: Vec<usize> = book_edge
+            .pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, piece)| piece.is_selected)
+            .map(|(index, _)| index)
+            .collect();
+        selected_pieces.push(selected);
         session.press("j");
     }
-    assert_eq!(piece_count, 2);
+    assert_eq!(piece_count, 3);
     assert_eq!(
-        outlined_pieces,
+        selected_pieces,
         [
-            Some(0),
-            Some(1),
-            None,
-            Some(1),
-            Some(1),
-            None,
-            None,
-            None,
-            None,
-            None
+            vec![0],
+            vec![1, 2],
+            vec![],
+            vec![1],
+            vec![2],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![]
         ]
     );
 }

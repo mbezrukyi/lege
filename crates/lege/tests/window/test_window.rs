@@ -16,7 +16,7 @@ use lege::Window;
 use session::file_picker::FileKind;
 use session::narrowed_rows::Narrowing;
 use session::recent_books::StateMark;
-use session::{BookStrip, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box};
+use session::{BookEdge, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box};
 
 use crate::{test_book, test_folder};
 
@@ -381,7 +381,7 @@ impl TestWindow {
                 match view.shown_box {
                     Some(boxes::View::TableOfContents(table_of_contents)) => {
                         words.push_str("table of contents\n");
-                        words.push_str(&book_strip_words(&table_of_contents.book_strip));
+                        words.push_str(&book_edge_words(&table_of_contents.book_edge));
                         for row in &table_of_contents.shown_rows {
                             words.push_str(&format!(
                                 "{} {}{}{}\n",
@@ -397,7 +397,7 @@ impl TestWindow {
                             "position box: {}, {}\n",
                             position_box.chapter_name, position_box.percent
                         ));
-                        words.push_str(&book_strip_words(&position_box.book_strip));
+                        words.push_str(&book_edge_words(&position_box.book_edge));
                     }
                     Some(boxes::View::RecentBooks(recent_books)) => {
                         words.push_str("recent books\n");
@@ -649,21 +649,27 @@ fn narrowing_words(narrowing: Option<Narrowing>) -> String {
     }
 }
 
-fn book_strip_words(book_strip: &BookStrip) -> String {
-    let pieces: Vec<String> = book_strip
+fn book_edge_words(book_edge: &BookEdge) -> String {
+    let pieces: Vec<String> = book_edge
         .pieces
         .iter()
         .map(|piece| {
+            let read = if piece.read_share >= 1.0 {
+                " read".to_string()
+            } else if piece.read_share > 0.0 {
+                format!(" read {:.0}%", piece.read_share * PERCENT_PER_WHOLE)
+            } else {
+                String::new()
+            };
             format!(
-                "{:.0}%{}{}",
+                "{:.0}%{read}{}",
                 piece.book_share * PERCENT_PER_WHOLE,
-                if piece.holds_place { " place" } else { "" },
                 if piece.is_selected { " selected" } else { "" }
             )
         })
         .collect();
-    let mut words = format!("book strip: {}\n", pieces.join(" | "));
-    for mark in &book_strip.marks {
+    let mut words = format!("book edge: {}\n", pieces.join(" | "));
+    for mark in &book_edge.marks {
         words.push_str(&format!(
             "mark {} in piece {} at {:.0}%\n",
             mark.letter,

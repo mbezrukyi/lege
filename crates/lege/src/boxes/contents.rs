@@ -1,24 +1,25 @@
-use gpui::{Div, ParentElement, Pixels, Styled, px};
+use gpui::{Div, ParentElement, Pixels, Size, Styled, div, px, size};
 use session::contents_box::{Row, View};
 
-use super::{book_strip, row_name, selectable_row};
+use super::{book_edge, row_name, selectable_row};
 use crate::theme::Colours;
+use crate::window::ROW_HEIGHT;
 
+const WIDTH: Pixels = px(552.0);
 const LEVEL_INDENT: Pixels = px(16.0);
 
-pub(super) fn parts(table_of_contents: &View, colours: &Colours, inner_width: Pixels) -> Vec<Div> {
-    let mut parts = vec![book_strip::drawn(
-        &table_of_contents.book_strip,
-        colours,
-        inner_width,
-    )];
-    parts.extend(
+pub(super) fn drawn(table_of_contents: &View, colours: &Colours, widest: Pixels) -> Div {
+    let rows = div().flex().flex_col().children(
         table_of_contents
             .shown_rows
             .iter()
             .map(|row| drawn_row(row, colours)),
     );
-    parts
+    let box_size: Size<Pixels> = size(
+        WIDTH.min(widest),
+        ROW_HEIGHT * table_of_contents.shown_rows.len() + book_edge::padding() * 2.0,
+    );
+    book_edge::framed(rows, &table_of_contents.book_edge, box_size, colours)
 }
 
 fn drawn_row(row: &Row, colours: &Colours) -> Div {

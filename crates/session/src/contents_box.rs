@@ -3,13 +3,13 @@ use std::cmp::Reverse;
 use book::{ContentsEntry, ContentsLevel, ContentsTarget};
 use content::{CharacterCount, Place};
 
-use crate::book_strip::{BookStrip, PieceIndex};
+use crate::book_edge::BookEdge;
 use crate::list_box::{ListBox, Motion, RowCounts};
 use crate::open_book::OpenBook;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
-    pub book_strip: BookStrip,
+    pub book_edge: BookEdge,
     pub shown_rows: Vec<Row>,
 }
 
@@ -64,17 +64,6 @@ impl ContentsBox {
     pub(crate) fn view(&self, open_book: &OpenBook, rows_that_fit: usize) -> View {
         let selected = self.list_box.selected();
         let entries = open_book.table_of_contents.entries();
-        let selected_piece = entries
-            .get(selected)
-            .filter(|entry| entry.target.is_some())
-            .map(|_| {
-                let pieces_up_to_selected = entries
-                    .iter()
-                    .take(selected + 1)
-                    .filter(|entry| entry.level == ContentsLevel::TOP && entry.target.is_some())
-                    .count();
-                PieceIndex(pieces_up_to_selected.saturating_sub(1))
-            });
         let shown_rows = self
             .list_box
             .shown_rows(row_counts(&self.targets, rows_that_fit))
@@ -89,10 +78,10 @@ impl ContentsBox {
             })
             .collect();
         View {
-            book_strip: open_book.pieces.strip(
+            book_edge: open_book.pieces().edge(
                 &open_book.chapter_lengths(),
-                open_book.place,
-                selected_piece,
+                open_book.shown_page_end(),
+                Some(selected),
                 std::iter::empty(),
             ),
             shown_rows,

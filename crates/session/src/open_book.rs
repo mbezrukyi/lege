@@ -1,12 +1,13 @@
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use book::{Book, ContentsLevel, TableOfContents, open_error};
-use content::{ChapterIndex, CharacterCount, Place};
+use book::{Book, TableOfContents, open_error};
+use content::{CharacterCount, Place};
 use laid_out_book::{BookPage, EveryChapterIsEmpty, LaidOutBook};
 use layout::pages::Page;
 
-use crate::book_strip::Pieces;
+use crate::book_edge::{EntryPlace, Pieces};
 use crate::chapter_lengths::ChapterLengths;
 use crate::jump_list::JumpList;
 use crate::mark::Marks;
@@ -31,7 +32,7 @@ pub(crate) struct OpenBook {
     pub(crate) laid_out_book: LaidOutBook,
     pub(crate) title: String,
     pub(crate) table_of_contents: TableOfContents,
-    pub(crate) pieces: Pieces,
+    pieces: OnceCell<Pieces>,
     pub(crate) shown: Option<BookPage>,
     pub(crate) place: Place,
     pub(crate) jump_list: JumpList,
@@ -90,22 +91,11 @@ impl OpenBook {
             None => saved_state.book(&real_path, book.fingerprint(), &title),
         };
         let table_of_contents = book.table_of_contents();
-        let top_level_chapters: Vec<ChapterIndex> = table_of_contents
-            .entries()
-            .iter()
-            .filter(|entry| entry.level == ContentsLevel::TOP)
-            .filter_map(|entry| Some(entry.target.as_ref()?.chapter))
-            .collect();
-        let pieces = if top_level_chapters.is_empty() {
-            Pieces::one_for_each_chapter(book.chapter_count())
-        } else {
-            Pieces::starting_at(&top_level_chapters, book.chapter_count())
-        };
         let book = Arc::new(book);
         Opening::Book(Box::new(OpenBook {
             title,
             table_of_contents,
-            pieces,
+            pieces: OnceCell::new(),
             laid_out_book: LaidOutBook::of(book.clone(), laid_out_book_resources),
             book,
             shown: None,
@@ -131,6 +121,24 @@ impl OpenBook {
 
     pub(crate) fn chapter_lengths(&self) -> ChapterLengths {
         ChapterLengths(self.laid_out_book.chapter_lengths())
+    }
+
+    pub(crate) fn pieces(&self) -> &Pieces {
+        self.pieces.get_or_init(|| {
+            let entry_places: Vec<EntryPlace> = self
+                .table_of_contents
+                .entries()
+                .iter()
+                .map(|entry| EntryPlace {
+                    level: entry.level,
+                    place: entry
+                        .target
+                        .as_ref()
+                        .map(|target| self.contents_target_place(target)),
+                })
+                .collect();
+            Pieces::of(&entry_places, &self.chapter_lengths())
+        })
     }
 
     pub(crate) fn shown_chapter_pages(&self) -> Option<Arc<[Page]>> {

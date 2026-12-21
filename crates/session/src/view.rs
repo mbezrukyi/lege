@@ -9,7 +9,7 @@ use laid_out_book::search::Match;
 use crate::config::Settings;
 use crate::link_labels::LinkLabel;
 use crate::open_book::OpenBook;
-use crate::position_box::StripMarks;
+use crate::position_box::EdgeMarks;
 use crate::search::HighlightedMatches;
 use crate::{KeyHint, Session, Theme, boxes, command_box};
 
@@ -85,9 +85,9 @@ impl Session {
             .as_ref()
             .map_or(HighlightedMatches::default(), OpenBook::highlighted_matches);
         let marks = if self.pending_keys.is_awaiting_mark_to_jump_to() {
-            StripMarks::Shown
+            EdgeMarks::Shown
         } else {
-            StripMarks::Hidden
+            EdgeMarks::Hidden
         };
         View {
             title: self

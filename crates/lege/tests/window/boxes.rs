@@ -22,14 +22,14 @@ fn selected_row(window: &mut TestWindow) -> String {
         .to_string()
 }
 
-fn book_strip(window: &mut TestWindow) -> String {
+fn book_edge(window: &mut TestWindow) -> String {
     let words = window.words();
-    let strip = words.lines().find(|line| line.starts_with("book strip"));
-    strip.unwrap_or("no book strip").to_string()
+    let edge = words.lines().find(|line| line.starts_with("book edge"));
+    edge.unwrap_or("no book edge").to_string()
 }
 
 #[test]
-fn t_opens_table_of_contents_with_every_level_and_book_strip() {
+fn t_opens_table_of_contents_with_every_level_and_book_edge() {
     let mut window = TestWindow::open(BOOK);
     window.press("t");
     insta::assert_snapshot!(window.words());
@@ -41,21 +41,21 @@ fn table_of_contents_opens_with_selection_on_last_entry_that_starts_on_shown_pag
     window.type_keys("]]]]]]t");
     assert_eq!(selected_row(&mut window), "The Tide");
     assert_eq!(
-        book_strip(&mut window),
-        "book strip: 73% place selected | 27% | 1%"
+        book_edge(&mut window),
+        "book edge: 1% read | 45% read | 0% read | 27% read 29% selected | 1% | 26% | 1%"
     );
 }
 
 #[test]
-fn box_mode_keys_move_selection_and_outlined_piece_follows() {
+fn box_mode_keys_move_selection_and_selected_pieces_follow_with_entries_below() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("tj");
     assert_eq!(selected_row(&mut window), "The Harbour");
     window.type_keys("3j");
     assert_eq!(selected_row(&mut window), "Part Two: Summer");
     assert_eq!(
-        book_strip(&mut window),
-        "book strip: 73% place | 27% selected | 1%"
+        book_edge(&mut window),
+        "book edge: 1% read 52% | 45% | 0% | 27% | 1% selected | 26% selected | 1%"
     );
     window.press("k");
     assert_eq!(selected_row(&mut window), "The Tide");
@@ -143,7 +143,8 @@ fn ctrl_g_shows_position_box_until_next_key_which_also_does_its_action() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: The Tide, 53%\nbook strip: 73% place | 27% | 1%\n"
+        "a page\nposition box: The Tide, 53%\n\
+         book edge: 1% read | 45% read | 0% read | 27% read 29% | 1% | 26% | 1%\n"
     );
     window.press("j");
     assert_eq!(window.words(), "a page\n");
@@ -156,7 +157,8 @@ fn position_box_names_book_before_first_chapter_in_table_of_contents() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: A Year at the Harbour, 0%\nbook strip: 73% place | 27% | 1%\n"
+        "a page\nposition box: A Year at the Harbour, 0%\n\
+         book edge: 1% read 52% | 45% | 0% | 27% | 1% | 26% | 1%\n"
     );
 }
 
@@ -187,7 +189,8 @@ fn book_last_page_is_at_100_percent() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: Afterword, 100%\nbook strip: 73% | 27% | 1% place\n"
+        "a page\nposition box: Afterword, 100%\n\
+         book edge: 1% read | 45% read | 0% read | 27% read | 1% read | 26% read | 1% read\n"
     );
 }
 
@@ -198,7 +201,7 @@ fn book_with_no_table_of_contents_has_piece_for_each_chapter() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: No Contents, 100%\nbook strip: 95% | 5% place\n"
+        "a page\nposition box: No Contents, 100%\nbook edge: 95% read | 5% read\n"
     );
 }
 
@@ -209,12 +212,12 @@ fn book_with_damaged_table_of_contents_has_piece_for_each_chapter() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: Entry Never Closed, 100%\nbook strip: 95% | 5% place\n"
+        "a page\nposition box: Entry Never Closed, 100%\nbook edge: 95% read | 5% read\n"
     );
 }
 
 #[test]
-fn mark_letters_sit_on_book_strip_after_quote() {
+fn mark_letters_sit_on_book_edge_after_quote() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]ma]]]]mbgg");
     let first_page = window.page_lines();
@@ -222,8 +225,8 @@ fn mark_letters_sit_on_book_strip_after_quote() {
     assert_eq!(
         window.words(),
         "a page\nposition box: A Year at the Harbour, 0%\n\
-         book strip: 73% place | 27% | 1%\n\
-         mark a in piece 1 at 1%\nmark b in piece 2 at 0%\npending key: '\n"
+         book edge: 1% read 52% | 45% | 0% | 27% | 1% | 26% | 1%\n\
+         mark a in piece 2 at 0%\nmark b in piece 5 at 0%\npending key: '\n"
     );
     window.press("b");
     assert_eq!(window.words(), "a page\n");
@@ -266,6 +269,14 @@ fn table_of_contents_is_drawn_over_dimmed_page_as_its_reference_picture() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]]]tj");
     assert_matches_reference("table-of-contents-over-dimmed-page", &window.picture());
+}
+
+#[test]
+fn position_box_after_ctrl_g_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_keys("]]]]]]");
+    window.press("ctrl-g");
+    assert_matches_reference("position-box", &window.picture());
 }
 
 #[test]
