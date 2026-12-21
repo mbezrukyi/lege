@@ -574,7 +574,10 @@ impl<'a> Flow<'a> {
             .max()
             .unwrap_or(0);
         let picture_room = PictureRoom {
-            width: frame.width,
+            widths: LineWidths {
+                first: frame.width,
+                rest: frame.width,
+            },
             height: self.geometry.page_height(),
         };
         let mut natural_widths = vec![Pixels::ZERO; column_count];
@@ -715,7 +718,10 @@ impl<'a> Flow<'a> {
             link: None,
         })];
         let picture_room = PictureRoom {
-            width: frame.width,
+            widths: LineWidths {
+                first: frame.width,
+                rest: frame.width,
+            },
             height: self.geometry.page_height(),
         };
         let line = BrokenLine {
@@ -845,21 +851,20 @@ impl<'a> Flow<'a> {
         let below_baseline =
             (text_height - font_metrics.ascent - font_metrics.descent) / 2.0 + font_metrics.descent;
         let above_baseline = text_height - below_baseline;
+        let line_widths = LineWidths {
+            first: frame.width - block.first_line_indent,
+            rest: frame.width,
+        };
         let picture_room = PictureRoom {
-            width: frame.width,
+            widths: line_widths,
             height: (self.geometry.page_height() - below_baseline).max(Pixels::ZERO),
         };
         let words = self
             .line_breaker
             .words_of(block.inlines, style, self.characters, picture_room);
-        let lines = self.line_breaker.break_into_lines(
-            words,
-            LineWidths {
-                first: frame.width - block.first_line_indent,
-                rest: frame.width,
-            },
-            space_width,
-        );
+        let lines = self
+            .line_breaker
+            .break_into_lines(words, line_widths, space_width);
         let mut starts_block = true;
         for (index, line) in lines.into_iter().enumerate() {
             let indent = if index == 0 {

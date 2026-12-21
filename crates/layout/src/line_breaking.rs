@@ -35,7 +35,7 @@ pub(crate) struct UnbrokenWord {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PictureRoom {
-    pub(crate) width: Pixels,
+    pub(crate) widths: LineWidths,
     pub(crate) height: Pixels,
 }
 
@@ -142,8 +142,18 @@ impl LineBreaker<'_> {
                 }
                 Inline::Picture(picture) => {
                     let start = CharacterCount(characters);
+                    let room_width = match words.words.is_empty() {
+                        true => picture_room.widths.first,
+                        false => picture_room.widths.rest,
+                    };
                     for (index, piece) in self
-                        .picture_pieces(picture, block_style, start, picture_room)
+                        .picture_pieces(
+                            picture,
+                            block_style,
+                            start,
+                            room_width,
+                            picture_room.height,
+                        )
                         .into_iter()
                         .enumerate()
                     {
@@ -164,14 +174,15 @@ impl LineBreaker<'_> {
         picture: &Picture,
         block_style: TextStyle,
         start: CharacterCount,
-        room: PictureRoom,
+        room_width: Pixels,
+        room_height: Pixels,
     ) -> Vec<MeasuredPiece> {
         match (&picture.file, &picture.description) {
             (Some(file), _) => {
                 let own_width = Pixels(file.size.width.max(1) as f32);
                 let own_height = Pixels(file.size.height.max(1) as f32);
-                let scale = (room.width / own_width)
-                    .min(room.height / own_height)
+                let scale = (room_width / own_width)
+                    .min(room_height / own_height)
                     .clamp(0.0, 1.0);
                 vec![MeasuredPiece {
                     text: OBJECT_REPLACEMENT_CHARACTER.to_string(),

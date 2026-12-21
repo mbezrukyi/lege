@@ -9,7 +9,10 @@ use crate::{FixedWidthMeasurer, Pixels, TextStyle};
 const SIZE: Pixels = Pixels(10.0);
 const SPACE_WIDTH: Pixels = Pixels(5.0);
 const WIDE_ROOM: PictureRoom = PictureRoom {
-    width: Pixels(1000.0),
+    widths: LineWidths {
+        first: Pixels(1000.0),
+        rest: Pixels(1000.0),
+    },
     height: Pixels(1000.0),
 };
 const WORD_JOINER: char = '\u{2060}';
@@ -237,7 +240,7 @@ fn word_joiner_holds_picture_to_letters_and_no_break_space_does_not() {
 #[test]
 fn picture_larger_than_its_room_shrinks_to_it_and_keeps_its_shape() {
     let room = PictureRoom {
-        width: Pixels(40.0),
+        widths: every_line(40.0),
         height: Pixels(100.0),
     };
     assert_eq!(
@@ -248,5 +251,26 @@ fn picture_larger_than_its_room_shrinks_to_it_and_keeps_its_shape() {
             room
         ),
         ["a@0 [picture 40x10]@2 b@4 <end>"]
+    );
+}
+
+#[test]
+fn picture_that_opens_block_shrinks_to_first_line_and_later_one_to_other_lines() {
+    let widths = LineWidths {
+        first: Pixels(30.0),
+        rest: Pixels(40.0),
+    };
+    let room = PictureRoom {
+        widths,
+        height: Pixels(100.0),
+    };
+    assert_eq!(
+        lines_in_room(
+            &[sign(80, 40), plain(" b "), sign(80, 40)],
+            widths,
+            no_language(),
+            room
+        ),
+        ["[picture 30x15]@0", "b@2", "[picture 40x20]@4 <end>"]
     );
 }
