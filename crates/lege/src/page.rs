@@ -157,8 +157,8 @@ pub(crate) fn paint(
         );
         window.paint_quad(fill(bounds, colours.grey_text));
     }
-    for picture in page.pictures() {
-        let bounds = paint_picture(picture, pictures, colours, window);
+    for (line, picture) in pictures_on(page) {
+        let bounds = paint_picture(line, picture, pictures, colours, window);
         for (same_colour_highlights, colour) in highlights_over_text {
             for highlight in same_colour_highlights {
                 let covered = bounds.intersect(&bounds_of(highlight));
@@ -171,7 +171,27 @@ pub(crate) fn paint(
     }
 }
 
+pub(crate) fn pictures_on(page: &Page) -> impl Iterator<Item = (&Line, &Picture)> {
+    page.lines
+        .iter()
+        .flat_map(|line| line.pictures.iter().map(move |picture| (line, picture)))
+}
+
+fn mask_of(line: &Line, window: &gpui::Window) -> ContentMask<gpui::Pixels> {
+    let window_size = window.viewport_size();
+    let cut = line.cut();
+    let left = window.pixel_snap(px(cut.left.0).max(px(0.0)));
+    let right = window.pixel_snap(px(cut.right.0).min(window_size.width));
+    ContentMask {
+        bounds: Bounds::new(
+            point(left, px(0.0)),
+            size((right - left).max(px(0.0)), window_size.height),
+        ),
+    }
+}
+
 pub(crate) fn paint_picture(
+    line: &Line,
     picture: &Picture,
     pictures: &PagePictures,
     colours: &Colours,
@@ -181,6 +201,19 @@ pub(crate) fn paint_picture(
         point(px(picture.left.0), px(picture.top.0)),
         size(px(picture.width.0), px(picture.height.0)),
     );
+    window.with_content_mask(Some(mask_of(line, window)), |window| {
+        paint_drawing(picture, bounds, pictures, colours, window);
+    });
+    bounds
+}
+
+fn paint_drawing(
+    picture: &Picture,
+    bounds: Bounds<gpui::Pixels>,
+    pictures: &PagePictures,
+    colours: &Colours,
+    window: &mut gpui::Window,
+) {
     match &picture.drawing {
         Drawing::File(href) => {
             window.paint_quad(fill(bounds, colours.ground));
@@ -212,7 +245,6 @@ pub(crate) fn paint_picture(
             BorderStyle::Solid,
         )),
     }
-    bounds
 }
 
 fn frame_bounds_of(picture: &Picture) -> Bounds<gpui::Pixels> {
@@ -319,35 +351,42 @@ pub(crate) fn paint_line(
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) {
-    for word in &line.words {
-        let shaped = shaped_words.shaped(&word.text, word.style, fonts, || {
-            let run = text_run(&word.text, word.style, Hsla::default(), &fonts.page);
-            window.text_system().layout_line(
-                SharedString::new(word.text.as_str()),
-                px(word.style.size.0),
-                &[run],
+    let cut = line.cut();
+    let shown_words = line.words.iter().filter(|word| {
+        cut.shown_part_of((word.left, word.left + word.width))
+            .is_some()
+    });
+    window.with_content_mask(Some(mask_of(line, window)), |window| {
+        for word in shown_words {
+            let shaped = shaped_words.shaped(&word.text, word.style, fonts, || {
+                let run = text_run(&word.text, word.style, Hsla::default(), &fonts.page);
+                window.text_system().layout_line(
+                    SharedString::new(word.text.as_str()),
+                    px(word.style.size.0),
+                    &[run],
+                    None,
+                )
+            });
+            let word_colour = DecorationRun {
+                len: word.text.len() as u32,
+                color: colour_of(word.style.tone),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let origin = point(px(word.left.0), px(line.baseline.0) - shaped.ascent);
+            let painted = shaped.paint(
+                origin,
+                shaped.ascent + shaped.descent,
+                TextAlign::Left,
                 None,
-            )
-        });
-        let word_colour = DecorationRun {
-            len: word.text.len() as u32,
-            color: colour_of(word.style.tone),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let origin = point(px(word.left.0), px(line.baseline.0) - shaped.ascent);
-        let painted = shaped.paint(
-            origin,
-            shaped.ascent + shaped.descent,
-            TextAlign::Left,
-            None,
-            &[word_colour],
-            window,
-            cx,
-        );
-        if let Err(error) = painted {
-            eprintln!("lege: a word was not painted: {error}");
+                &[word_colour],
+                window,
+                cx,
+            );
+            if let Err(error) = painted {
+                eprintln!("lege: a word was not painted: {error}");
+            }
         }
-    }
+    });
 }

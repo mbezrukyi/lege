@@ -125,6 +125,9 @@ pub enum Event {
         notches: NotchCount,
         held_key: HeldKey,
     },
+    WheelTurnedSideways {
+        rightwards: Pixels,
+    },
     MousePressed {
         point: WindowPoint,
         press_count: PressCount,
@@ -247,15 +250,13 @@ impl Session {
                 let gesture = self.mouse.move_to(point);
                 self.respond_to_gesture(gesture)
             }
-            Event::MouseReleased(point) => {
-                let gesture = self.mouse.release(point);
-                self.respond_to_gesture(gesture)
-            }
+            Event::MouseReleased(point) => self.release_mouse(point),
             Event::WheelTurned {
                 direction,
                 notches,
                 held_key,
             } => self.turn_wheel(direction, notches, held_key),
+            Event::WheelTurnedSideways { rightwards } => self.turn_wheel_sideways(rightwards),
             Event::CloseRequested => WindowRequests {
                 should_quit: true,
                 ..WindowRequests::default()

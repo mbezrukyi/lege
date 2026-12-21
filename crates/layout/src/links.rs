@@ -2,8 +2,9 @@ use std::ops::Range;
 
 use content::{CharacterCount, Inline, LinkIndex, LinkTarget, PICTURE_LENGTH};
 
-use crate::highlights::{Highlight, letters_highlight_in};
+use crate::highlights::{Highlight, letters_highlight_in, whole_letters_highlight_in};
 use crate::pages::{Line, Page, Word};
+use crate::wide_tables::past_signs_beside;
 use crate::{Measurer, Pixels};
 
 const OPENING_BRACKETS: [char; 3] = ['(', '[', '{'];
@@ -16,12 +17,24 @@ pub struct Link {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum LinkEnd {
+pub struct LinkEnd {
+    pub last_part: LastPart,
+    pub label_side: LabelSide,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LastPart {
     Letters(Highlight),
     Picture {
         picture: Highlight,
         line_height: Pixels,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LabelSide {
+    LeftOf(Pixels),
+    RightOf(Pixels),
 }
 
 pub(crate) struct ChapterLinks<'a> {
@@ -32,7 +45,10 @@ pub(crate) struct ChapterLinks<'a> {
 
 pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
     let picture_link = page
-        .pictures()
+        .lines
+        .iter()
+        .filter(|line| line.cut().shows(left))
+        .flat_map(|line| &line.pictures)
         .filter(|picture| {
             picture.left <= left
                 && left < picture.left + picture.width
@@ -50,7 +66,7 @@ pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
     let lines: Vec<&Line> = page
         .lines
         .iter()
-        .filter(|line| line.top <= top && top < line.top + line.height)
+        .filter(|line| line.is_at_height(top) && line.cut().shows(left))
         .collect();
     page.links.iter().find(|link| {
         lines.iter().any(|line| {
@@ -76,7 +92,7 @@ pub fn end_of(
     characters: &Range<CharacterCount>,
     measurer: &dyn Measurer,
 ) -> Option<LinkEnd> {
-    let mut end: Option<(CharacterCount, LinkEnd)> = None;
+    let mut end: Option<(CharacterCount, LastPart, &Line)> = None;
     for line in &page.lines {
         let last_letter = line
             .words
@@ -86,10 +102,10 @@ pub fn end_of(
             .filter(|distance| characters.contains(distance))
             .max();
         if let Some(last_letter) = last_letter
-            && end.is_none_or(|(last, _)| last < last_letter)
-            && let Some(highlight) = letters_highlight_in(line, characters, measurer)
+            && end.is_none_or(|(last, _, _)| last < last_letter)
+            && let Some(highlight) = whole_letters_highlight_in(line, characters, measurer)
         {
-            end = Some((last_letter, LinkEnd::Letters(highlight)));
+            end = Some((last_letter, LastPart::Letters(highlight), line));
         }
         let last_picture = line
             .pictures
@@ -98,16 +114,34 @@ pub fn end_of(
             .filter(|(character, _)| characters.contains(character))
             .max_by_key(|(character, _)| *character);
         if let Some((character, picture)) = last_picture
-            && end.is_none_or(|(last, _)| last < character)
+            && end.is_none_or(|(last, _, _)| last < character)
         {
-            let picture_end = LinkEnd::Picture {
+            let picture_end = LastPart::Picture {
                 picture: Highlight::over(picture),
                 line_height: line.text_height,
             };
-            end = Some((character, picture_end));
+            end = Some((character, picture_end, line));
         }
     }
-    end.map(|(_, end)| end)
+    end.map(|(_, last_part, line)| LinkEnd {
+        last_part,
+        label_side: label_side_of(&last_part, line, page),
+    })
+}
+
+fn label_side_of(last_part: &LastPart, line: &Line, page: &Page) -> LabelSide {
+    let (LastPart::Letters(highlight)
+    | LastPart::Picture {
+        picture: highlight, ..
+    }) = last_part;
+    let right = highlight.right();
+    if line.cut().is_at_left(right) {
+        LabelSide::LeftOf(past_signs_beside(line, page).left)
+    } else if line.cut().is_at_right(right) {
+        LabelSide::RightOf(past_signs_beside(line, page).right)
+    } else {
+        LabelSide::RightOf(right)
+    }
 }
 
 fn words_edges(line: &Line, link: &Link) -> Option<(Pixels, Pixels)> {
@@ -118,7 +152,7 @@ fn words_edges(line: &Line, link: &Link) -> Option<(Pixels, Pixels)> {
                 .as_ref()
                 .is_some_and(|word_characters| intersect(word_characters, &link.characters))
         })
-        .map(|word| (word.left, word.left + word.width))
+        .map(Word::edges)
         .reduce(|(leftmost, rightmost), (left, right)| (leftmost.min(left), rightmost.max(right)))
 }
 
@@ -217,32 +251,45 @@ impl<'a> ChapterLinks<'a> {
 
     pub(crate) fn put_on_their_pages(&self, pages: &mut [Page]) {
         for page in pages {
-            let mut page_characters = characters_on(page);
-            page_characters.sort_by_key(|characters| characters.start);
+            let shown = characters_shown_on(page);
             page.links = self
                 .links
                 .iter()
-                .filter(|link| holds_any_of(&page_characters, &link.characters))
+                .filter(|link| holds_any_of(&shown, &link.characters))
                 .cloned()
                 .collect();
         }
     }
 }
 
-fn characters_on(page: &Page) -> Vec<Range<CharacterCount>> {
-    let word_characters = page
+pub(crate) fn drop_hidden_links(page: &mut Page) {
+    let shown = characters_shown_on(page);
+    page.links
+        .retain(|link| holds_any_of(&shown, &link.characters));
+}
+
+fn characters_shown_on(page: &Page) -> Vec<Range<CharacterCount>> {
+    let mut shown: Vec<Range<CharacterCount>> = page
         .lines
         .iter()
-        .flat_map(|line| &line.words)
-        .filter_map(|word| word.characters_in_chapter.clone());
-    let picture_characters = page
-        .pictures()
-        .filter_map(|picture| picture.character_in_chapter)
-        .map(|character| character..character + PICTURE_LENGTH);
-    word_characters
-        .chain(picture_characters)
+        .flat_map(|line| {
+            let word_characters = line
+                .words
+                .iter()
+                .filter(|word| line.shows(word.edges()))
+                .filter_map(|word| word.characters_in_chapter.clone());
+            let picture_characters = line
+                .pictures
+                .iter()
+                .filter(|picture| line.shows(picture.edges()))
+                .filter_map(|picture| picture.character_in_chapter)
+                .map(|character| character..character + PICTURE_LENGTH);
+            word_characters.chain(picture_characters)
+        })
         .filter(|characters| !characters.is_empty())
-        .collect()
+        .collect();
+    shown.sort_by_key(|characters| characters.start);
+    shown
 }
 
 fn holds_any_of(
@@ -255,7 +302,7 @@ fn holds_any_of(
         .is_some_and(|shown| intersect(shown, characters))
 }
 
-fn intersect(one: &Range<CharacterCount>, other: &Range<CharacterCount>) -> bool {
+pub(crate) fn intersect(one: &Range<CharacterCount>, other: &Range<CharacterCount>) -> bool {
     one.start < other.end && other.start < one.end
 }
 

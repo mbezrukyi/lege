@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use content::{CharacterCount, Place};
 use laid_out_book::ThreadCount;
+use layout::pages::{Line, Page, Word};
 use layout::{FixedWidthMeasurer, Pixels};
 
 use crate::saved_state::{SavedBook, SavedState};
@@ -32,6 +33,7 @@ pub(crate) const NARROW_WINDOW: WindowSize = WindowSize {
     height: Pixels(700.0),
 };
 pub(crate) const BOOK_WITH_EMPTY_CHAPTERS: &str = "empty-chapters";
+pub(crate) const BOOK_WITH_WIDE_TABLES: &str = "wide-tables";
 pub(crate) const HARBOUR_AFTER_EMPTY_CHAPTER: usize = 1;
 pub(crate) const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
 
@@ -65,6 +67,21 @@ pub(crate) fn write_config_file(data_folder: &Path, text: &str) {
     let config_folder = config_folder_of(data_folder);
     std::fs::create_dir_all(&config_folder).unwrap();
     std::fs::write(config_folder.join("config.toml"), text).unwrap();
+}
+
+fn line_and_word<'a>(page: &'a Page, text: &str) -> (&'a Line, &'a Word) {
+    page.lines
+        .iter()
+        .find_map(|line| {
+            let word = line.words.iter().find(|word| word.text == text)?;
+            Some((line, word))
+        })
+        .unwrap_or_else(|| panic!("no word {text} on the page"))
+}
+
+fn shows_whole(line: &Line, word: &Word) -> bool {
+    let edges = (word.left, word.left + word.width);
+    line.cut().shown_part_of(edges) == Some(edges)
 }
 
 impl TestSession {
@@ -373,16 +390,28 @@ impl TestSession {
 
     fn point_in_word(&self, text: &str, word_share: f32) -> WindowPoint {
         let page = self.view().page.unwrap();
-        page.lines
+        let (line, word) = line_and_word(&page, text);
+        WindowPoint {
+            left: word.left + word.width * word_share,
+            top: line.top + line.height / 2.0,
+        }
+    }
+
+    pub(crate) fn left_of(&self, text: &str) -> Pixels {
+        line_and_word(&self.view().page.unwrap(), text).1.left
+    }
+
+    pub(crate) fn whole_words_beside(&self, text: &str) -> String {
+        let page = self.view().page.unwrap();
+        let top = line_and_word(&page, text).0.top;
+        let words: Vec<&str> = page
+            .lines
             .iter()
-            .find_map(|line| {
-                let word = line.words.iter().find(|word| word.text == text)?;
-                Some(WindowPoint {
-                    left: word.left + word.width * word_share,
-                    top: line.top + line.height / 2.0,
-                })
-            })
-            .unwrap()
+            .filter(|line| line.top == top)
+            .flat_map(|line| line.words.iter().filter(|word| shows_whole(line, word)))
+            .map(|word| word.text.as_str())
+            .collect();
+        words.join(" ")
     }
 
     pub(crate) fn click_on_word(&mut self, text: &str) -> Response {

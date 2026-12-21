@@ -24,4 +24,5 @@ mod starts;
 mod test_window;
 mod visual_mode;
 mod wheel;
+mod wide_tables;
 mod window_title;

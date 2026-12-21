@@ -82,6 +82,7 @@ impl PagesInWork<'_> {
                     left,
                     width,
                     height,
+                    wide_table_cell,
                 } => {
                     let top = self.take_room(height, start, &mut position);
                     self.pages[position.page]
@@ -90,6 +91,7 @@ impl PagesInWork<'_> {
                             left,
                             vertical_centre: top + height / 2.0,
                             width,
+                            wide_table_cell,
                         });
                 }
                 Item::Row(cells) => {

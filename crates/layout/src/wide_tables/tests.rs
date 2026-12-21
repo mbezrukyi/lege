@@ -1,0 +1,597 @@
+use std::ops::Range;
+
+use content::{
+    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Inline, Inside, LanguageTag, Length,
+    LinkIndex, LinkTarget, ListItem, Marker, Sides, Size, Span, Table, TableCell, TableRow,
+};
+
+use super::{Positions, Scroll};
+use crate::highlights::{Height, highlights_of};
+use crate::links::{LabelSide, end_of, link_at};
+use crate::pages::{Column, Dimensions, Lane, Line, Page, Word, lay_out};
+use crate::{FixedWidthMeasurer, LineHeights, Pixels};
+
+const COLUMN: Column = Column {
+    width: Pixels(150.0),
+    text_size: Pixels(10.0),
+};
+const DIMENSIONS: Dimensions = Dimensions {
+    window_width: Pixels(400.0),
+    window_height: Pixels(1000.0),
+    line_spacing: 2.0,
+    vertical_margin: LineHeights(1.0),
+};
+const COLUMN_LANE: Lane = Lane {
+    left: Pixels(125.0),
+    right: Pixels(275.0),
+};
+const LETTERS_IN_WORD: usize = 12;
+const FOUR_WORDS: &str = "a b c d";
+const LINK: LinkIndex = LinkIndex(0);
+const LINK_TARGET: LinkTarget = LinkTarget::InBook {
+    chapter: ChapterIndex(1),
+    anchor: None,
+};
+
+fn span(text: &str, link: Option<LinkIndex>) -> Span {
+    Span {
+        text: text.to_string(),
+        is_italic: false,
+        is_bold: false,
+        is_monospace: false,
+        size: Size::TEXT_SIZE,
+        link,
+    }
+}
+
+fn block(inside: Inside) -> Block {
+    Block {
+        style: BlockStyle::default(),
+        inside,
+    }
+}
+
+fn paragraph(text: &str, link: Option<LinkIndex>) -> Block {
+    block(Inside::Lines(vec![Inline::Text(span(text, link))]))
+}
+
+fn table_of(rows: Vec<Vec<Block>>) -> Block {
+    let rows = rows
+        .into_iter()
+        .map(|cells| TableRow {
+            cells: cells
+                .into_iter()
+                .map(|cell| TableCell { blocks: vec![cell] })
+                .collect(),
+        })
+        .collect();
+    block(Inside::Table(Table { rows }))
+}
+
+fn long_word(letter: &str) -> String {
+    letter.repeat(LETTERS_IN_WORD)
+}
+
+fn cells_with_long_words(letters: &str) -> Vec<Block> {
+    letters
+        .split(' ')
+        .map(|letter| paragraph(&long_word(letter), None))
+        .collect()
+}
+
+fn table_with_long_words(rows: &[&str]) -> Block {
+    table_of(
+        rows.iter()
+            .map(|letters| cells_with_long_words(letters))
+            .collect(),
+    )
+}
+
+fn page_in(column: Column, language: Option<&str>, blocks: Vec<Block>) -> Page {
+    let chapter = Chapter {
+        language: language.map(|tag| LanguageTag(tag.to_string())),
+        blocks,
+        anchors: Vec::new(),
+        links: vec![LINK_TARGET],
+    };
+    lay_out(&chapter, column, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
+}
+
+fn page_of(blocks: Vec<Block>) -> Page {
+    page_in(COLUMN, None, blocks)
+}
+
+fn scrolled_by(page: &Page, scrolls: &[Scroll]) -> Page {
+    let mut positions = Positions::default();
+    for scroll in scrolls {
+        positions.scroll(page, scroll);
+    }
+    positions.scrolled(page).unwrap()
+}
+
+fn right_by(distance: f32) -> Scroll {
+    Scroll::RightBy(Pixels(distance))
+}
+
+fn to_next(times: usize) -> Scroll {
+    Scroll::ToNextTableColumn { times }
+}
+
+fn to_previous(times: usize) -> Scroll {
+    Scroll::ToPreviousTableColumn { times }
+}
+
+fn shown_words(page: &Page) -> Vec<String> {
+    let shown_on = |line: &Line| -> Vec<String> {
+        line.words
+            .iter()
+            .filter_map(|word| {
+                let (left, right) = line.cut().shown_part_of(word.edges())?;
+                let first_letter: String = word.text.chars().take(1).collect();
+                Some(format!("{first_letter} {:.0}-{:.0}", left.0, right.0))
+            })
+            .collect()
+    };
+    page.lines.iter().flat_map(shown_on).collect()
+}
+
+fn line_and_word<'a>(page: &'a Page, first_letter: &str) -> (&'a Line, &'a Word) {
+    page.lines
+        .iter()
+        .find_map(|line| {
+            let word = line
+                .words
+                .iter()
+                .find(|word| word.text.starts_with(first_letter))?;
+            Some((line, word))
+        })
+        .unwrap_or_else(|| panic!("no word with {first_letter}"))
+}
+
+fn characters_of(page: &Page, first_letter: &str) -> Range<CharacterCount> {
+    line_and_word(page, first_letter)
+        .1
+        .characters_in_chapter
+        .clone()
+        .unwrap()
+}
+
+fn label_side(page: &Page) -> LabelSide {
+    end_of(page, &page.links[0].characters, &FixedWidthMeasurer)
+        .unwrap()
+        .label_side
+}
+
+#[test]
+fn too_wide_table_is_cut_at_edge_of_column_with_arrow_beside_its_first_line() {
+    let page = page_of(vec![table_with_long_words(&[FOUR_WORDS, "e f g h"])]);
+    let shown = scrolled_by(&page, &[]);
+    assert_eq!(
+        shown_words(&shown),
+        [
+            "a 125-185",
+            "b 195-255",
+            "c 265-275",
+            "e 125-185",
+            "f 195-255",
+            "g 265-275",
+            "\u{203a} 279-286",
+        ]
+    );
+    assert_eq!(
+        line_and_word(&shown, "\u{203a}").0.baseline,
+        line_and_word(&shown, "a").0.baseline
+    );
+}
+
+#[test]
+fn table_that_fits_does_not_scroll() {
+    let page = page_of(vec![table_with_long_words(&["a b"])]);
+    let mut positions = Positions::default();
+    positions.scroll(&page, &to_next(1));
+    assert_eq!(positions.scrolled(&page), None);
+}
+
+#[test]
+fn next_table_column_comes_whole_until_table_stops_at_its_end() {
+    let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
+    let after = |times: usize| shown_words(&scrolled_by(&page, &[to_next(times)]));
+    assert_eq!(
+        after(1),
+        [
+            "a 125-135",
+            "b 145-205",
+            "c 215-275",
+            "\u{2039} 114-121",
+            "\u{203a} 279-286",
+        ]
+    );
+    let at_end = ["b 125-135", "c 145-205", "d 215-275", "\u{2039} 114-121"];
+    assert_eq!(after(2), at_end);
+    assert_eq!(after(3), at_end);
+}
+
+#[test]
+fn previous_table_column_comes_whole_until_table_stops_at_its_start() {
+    let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
+    let after =
+        |times: usize| shown_words(&scrolled_by(&page, &[right_by(1000.0), to_previous(times)]));
+    assert_eq!(
+        after(1),
+        [
+            "b 125-185",
+            "c 195-255",
+            "d 265-275",
+            "\u{2039} 114-121",
+            "\u{203a} 279-286",
+        ]
+    );
+    let at_start = shown_words(&scrolled_by(&page, &[]));
+    assert_eq!(after(2), at_start);
+    assert_eq!(after(3), at_start);
+}
+
+#[test]
+fn table_column_cut_by_few_pixels_moves_just_that_far() {
+    let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
+    let next = scrolled_by(&page, &[right_by(47.0), to_next(1)]);
+    assert_eq!(line_and_word(&next, "c").1.left, Pixels(215.0));
+    let previous = scrolled_by(&page, &[right_by(73.0), to_previous(1)]);
+    assert_eq!(line_and_word(&previous, "b").1.left, Pixels(125.0));
+}
+
+#[test]
+fn table_moves_as_far_as_wheel_turns_and_stops_at_its_ends() {
+    let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
+    let left_of_a = |scrolls: &[Scroll]| line_and_word(&scrolled_by(&page, scrolls), "a").1.left;
+    assert_eq!(left_of_a(&[right_by(33.0)]), Pixels(92.0));
+    assert_eq!(left_of_a(&[right_by(33.0), right_by(-20.0)]), Pixels(112.0));
+    assert_eq!(left_of_a(&[right_by(500.0), right_by(-20.0)]), Pixels(25.0));
+    assert_eq!(
+        left_of_a(&[right_by(33.0), right_by(-500.0)]),
+        Pixels(125.0)
+    );
+}
+
+#[test]
+fn table_column_wider_than_column_is_passed_in_steps_no_longer_than_column() {
+    let very_long_word = "a".repeat(80);
+    let page = page_of(vec![table_of(vec![vec![
+        paragraph(&very_long_word, None),
+        paragraph(&long_word("b"), None),
+    ]])]);
+    let left_of_a = |scrolls: &[Scroll]| line_and_word(&scrolled_by(&page, scrolls), "a").1.left.0;
+    let forward: Vec<f32> = (0..5)
+        .map(|times| 125.0 - left_of_a(&[to_next(times)]))
+        .collect();
+    assert_eq!(forward, [0.0, 150.0, 250.0, 320.0, 320.0]);
+    let back: Vec<f32> = (0..5)
+        .map(|times| 125.0 - left_of_a(&[right_by(1000.0), to_previous(times)]))
+        .collect();
+    assert_eq!(back, [320.0, 250.0, 100.0, 0.0, 0.0]);
+}
+
+#[test]
+fn word_wider_than_column_breaks_at_syllable_in_table_too() {
+    let narrow_column = Column {
+        width: Pixels(100.0),
+        ..COLUMN
+    };
+    let row = vec![
+        paragraph("Antidisestablishmentarianism", None),
+        paragraph("Gull", None),
+    ];
+    let page = page_in(narrow_column, Some("en"), vec![table_of(vec![row])]);
+    let (_, first_part) = line_and_word(&page, "Anti");
+    assert!(first_part.text.ends_with('-'));
+    assert!(first_part.width <= narrow_column.width);
+    let (_, gull) = line_and_word(&page, "Gull");
+    assert!(gull.left <= Pixels(150.0) + narrow_column.width + COLUMN.text_size);
+}
+
+#[test]
+fn table_scrolls_to_characters_only_as_far_as_their_table_column_needs() {
+    let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
+    let to = |letter: &str| Scroll::ToShow(characters_of(&page, letter));
+    let left_of_a = |scrolls: &[Scroll]| line_and_word(&scrolled_by(&page, scrolls), "a").1.left;
+    assert_eq!(left_of_a(&[to("b")]), Pixels(125.0));
+    assert_eq!(left_of_a(&[to("c")]), Pixels(75.0));
+    assert_eq!(left_of_a(&[to("d")]), Pixels(5.0));
+    assert_eq!(left_of_a(&[to("d"), to("c")]), Pixels(5.0));
+    assert_eq!(left_of_a(&[to("d"), to("b")]), Pixels(55.0));
+    let on_no_line = Scroll::ToShow(CharacterCount(900)..CharacterCount(901));
+    assert_eq!(left_of_a(&[to("d"), on_no_line]), Pixels(5.0));
+}
+
+#[test]
+fn table_scrolls_to_word_itself_in_table_column_wider_than_column() {
+    let very_long_word = "a".repeat(80);
+    let words = format!(
+        "{very_long_word} {} {}",
+        long_word("b").repeat(3),
+        long_word("c")
+    );
+    let page = page_of(vec![table_of(vec![vec![paragraph(&words, None)]])]);
+    let to_c = Scroll::ToShow(characters_of(&page, "c"));
+    let shown = scrolled_by(&page, &[to_c]);
+    let (_, word) = line_and_word(&shown, "c");
+    assert_eq!(word.left + word.width, COLUMN_LANE.right);
+}
+
+#[test]
+fn tables_on_one_page_move_together_each_until_its_own_end() {
+    let page = page_of(vec![
+        table_with_long_words(&[FOUR_WORDS]),
+        paragraph("Between", None),
+        table_with_long_words(&["e f g"]),
+    ]);
+    let left_of = |times: usize, letter: &str| {
+        let shown = scrolled_by(&page, &[to_next(times)]);
+        line_and_word(&shown, letter).1.left
+    };
+    assert_eq!(
+        (left_of(1, "a"), left_of(1, "e")),
+        (Pixels(75.0), Pixels(75.0))
+    );
+    assert_eq!(
+        (left_of(2, "a"), left_of(2, "e")),
+        (Pixels(5.0), Pixels(75.0))
+    );
+    assert_eq!(left_of(2, "B"), COLUMN_LANE.left);
+}
+
+#[test]
+fn same_place_shows_after_change_of_text_size_and_table_stops_at_its_end() {
+    let blocks = || vec![table_with_long_words(&[FOUR_WORDS])];
+    let page = page_of(blocks());
+    let mut positions = Positions::default();
+    positions.scroll(&page, &right_by(50.0));
+    let twice_as_large = page_in(
+        Column {
+            text_size: COLUMN.text_size * 2.0,
+            ..COLUMN
+        },
+        None,
+        blocks(),
+    );
+    let shown = positions.scrolled(&twice_as_large).unwrap();
+    assert_eq!(line_and_word(&shown, "a").1.left, Pixels(25.0));
+    let in_wider_column = page_in(
+        Column {
+            width: Pixels(250.0),
+            ..COLUMN
+        },
+        None,
+        blocks(),
+    );
+    let shown = positions.scrolled(&in_wider_column).unwrap();
+    let (_, last_word) = line_and_word(&shown, "d");
+    assert_eq!(last_word.left + last_word.width, Pixels(325.0));
+}
+
+#[test]
+fn position_holds_only_while_its_table_is_on_page() {
+    let page = page_of(vec![
+        paragraph("Before", None),
+        table_with_long_words(&[FOUR_WORDS]),
+    ]);
+    let mut positions = Positions::default();
+    positions.scroll(&page, &to_next(1));
+    let table_start = characters_of(&page, "a").start;
+    let table_end = characters_of(&page, "d").end;
+    let at_start = Positions::default().scrolled(&page);
+    let scrolled = positions.scrolled(&page);
+    assert_ne!(scrolled, at_start);
+    positions.keep_those_on(&(characters_of(&page, "c").start..CharacterCount(usize::MAX)));
+    assert_eq!(positions.scrolled(&page), scrolled);
+    let mut after_page_before = positions.clone();
+    after_page_before.keep_those_on(&(CharacterCount(0)..table_start));
+    assert_eq!(after_page_before.scrolled(&page), at_start);
+    positions.keep_those_on(&(table_end..CharacterCount(usize::MAX)));
+    assert_eq!(positions.scrolled(&page), at_start);
+}
+
+#[test]
+fn list_marker_stays_beside_scrolled_table_and_arrow_stands_past_it() {
+    let list = Block {
+        style: BlockStyle {
+            padding: Sides {
+                left: Length::Pixels(Pixels(40.0)),
+                ..Sides::all(Length::ZERO)
+            },
+            ..BlockStyle::default()
+        },
+        inside: Inside::Blocks(vec![block(Inside::ListItem(ListItem {
+            outside_marker: Some(Marker::Text(span("\u{2022} ", None))),
+            blocks: vec![table_with_long_words(&["a b c"])],
+        }))]),
+    };
+    let page = page_of(vec![list]);
+    let marker_at_start = "\u{2022} 155-160";
+    assert_eq!(
+        shown_words(&scrolled_by(&page, &[])),
+        [
+            "a 165-225",
+            marker_at_start,
+            "b 235-275",
+            "\u{203a} 279-286"
+        ]
+    );
+    let shown = scrolled_by(&page, &[to_next(1)]);
+    assert_eq!(
+        shown_words(&shown),
+        [
+            "a 165-205",
+            marker_at_start,
+            "b 215-275",
+            "\u{2039} 144-151",
+            "\u{203a} 279-286",
+        ]
+    );
+    assert_eq!(
+        line_and_word(&shown, "\u{2022}").0.baseline,
+        line_and_word(&shown, "a").0.baseline
+    );
+}
+
+#[test]
+fn table_in_cell_moves_with_table_around_it() {
+    let page = page_of(vec![table_of(vec![vec![
+        table_with_long_words(&["a b c"]),
+        paragraph(&long_word("d"), None),
+    ]])]);
+    assert_eq!(
+        shown_words(&scrolled_by(&page, &[right_by(1000.0)])),
+        ["b 125-135", "c 145-205", "d 215-275", "\u{2039} 114-121"]
+    );
+}
+
+#[test]
+fn horizontal_rule_in_cell_moves_with_its_table_column_and_is_cut_at_edge() {
+    let rule = Block {
+        style: BlockStyle {
+            border: Sides::all(Size::Pixels(Pixels(1.0))),
+            ..BlockStyle::default()
+        },
+        inside: Inside::Blocks(Vec::new()),
+    };
+    let under_rule = |letter: &str| {
+        block(Inside::Blocks(vec![
+            rule.clone(),
+            paragraph(&long_word(letter), None),
+        ]))
+    };
+    let page = page_of(vec![table_of(vec![
+        FOUR_WORDS.split(' ').map(under_rule).collect(),
+    ])]);
+    let edges_after = |scroll: Scroll| -> Vec<(f32, f32)> {
+        scrolled_by(&page, &[scroll])
+            .horizontal_rules
+            .iter()
+            .map(|rule| (rule.left.0, (rule.left + rule.width).0))
+            .collect()
+    };
+    assert_eq!(
+        edges_after(right_by(0.0)),
+        [(125.0, 185.0), (195.0, 255.0), (265.0, 275.0)]
+    );
+    assert_eq!(
+        edges_after(right_by(1000.0)),
+        [(125.0, 135.0), (145.0, 205.0), (215.0, 275.0)]
+    );
+}
+
+#[test]
+fn link_is_on_page_only_while_part_of_it_shows() {
+    let mut cells = cells_with_long_words("a b c");
+    cells.push(paragraph(&long_word("d"), Some(LINK)));
+    let page = page_of(vec![table_of(vec![cells])]);
+    let hidden = scrolled_by(&page, &[]);
+    assert!(hidden.links.is_empty());
+    let half_shown = scrolled_by(&page, &[right_by(90.0)]);
+    assert_eq!(half_shown.links.len(), 1);
+    let (line, _) = line_and_word(&half_shown, "d");
+    let target_at =
+        |left: f32| link_at(&half_shown, Pixels(left), line.top).map(|link| &link.target);
+    assert_eq!(target_at(270.0), Some(&LINK_TARGET));
+    assert_eq!(target_at(280.0), None);
+}
+
+#[test]
+fn label_of_link_with_hidden_end_stands_past_edge_and_past_arrow_on_its_line() {
+    let row_with_link = |letters: &str| {
+        let mut cells = cells_with_long_words(letters);
+        cells[2] = paragraph(&long_word("c"), Some(LINK));
+        cells
+    };
+    let on_first_line = page_of(vec![table_of(vec![row_with_link(FOUR_WORDS)])]);
+    let shown = scrolled_by(&on_first_line, &[]);
+    let (_, arrow) = line_and_word(&shown, "\u{203a}");
+    assert_eq!(
+        label_side(&shown),
+        LabelSide::RightOf(arrow.left + arrow.width)
+    );
+    let on_second_line = page_of(vec![table_of(vec![
+        cells_with_long_words("e f g h"),
+        row_with_link(FOUR_WORDS),
+    ])]);
+    let shown = scrolled_by(&on_second_line, &[]);
+    assert_eq!(label_side(&shown), LabelSide::RightOf(COLUMN_LANE.right));
+    let shown = scrolled_by(&on_second_line, &[right_by(1000.0)]);
+    let (_, link_word) = line_and_word(&shown, "c");
+    assert_eq!(
+        label_side(&shown),
+        LabelSide::RightOf(link_word.left + link_word.width)
+    );
+}
+
+#[test]
+fn label_of_link_whose_last_line_is_hidden_at_left_stands_left_of_edge() {
+    let two_lines = format!("{} b", long_word("a"));
+    let mut cells = vec![paragraph(&two_lines, Some(LINK))];
+    cells.extend(cells_with_long_words("c d e"));
+    let page = page_of(vec![table_of(vec![cells])]);
+    let shown = scrolled_by(&page, &[right_by(30.0)]);
+    assert_eq!(label_side(&shown), LabelSide::LeftOf(COLUMN_LANE.left));
+}
+
+#[test]
+fn highlight_covers_only_what_shows() {
+    let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
+    let shown = scrolled_by(&page, &[to_next(1)]);
+    let whole_table = CharacterCount(0)..CharacterCount(4 * LETTERS_IN_WORD);
+    for height in [Height::Letters, Height::Line] {
+        let edges: Vec<(f32, f32)> =
+            highlights_of(&shown, &whole_table, height, &FixedWidthMeasurer)
+                .iter()
+                .map(|highlight| (highlight.left.0, highlight.right().0))
+                .collect();
+        assert_eq!(edges, [(125.0, 135.0), (145.0, 205.0), (215.0, 275.0)]);
+    }
+}
+
+#[test]
+fn mouse_finds_only_words_that_show() {
+    let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
+    let shown = scrolled_by(&page, &[to_next(1)]);
+    let (line, first_word) = line_and_word(&shown, "a");
+    let word_at = |left: f32| shown.word_at(Pixels(left), line.top);
+    assert_eq!(word_at(130.0), Some(first_word));
+    assert_eq!(word_at(120.0), None);
+    assert_eq!(word_at(280.0), None);
+    let nearest_to = |left: f32| {
+        let point = shown.word_point_nearest_to(Pixels(left), line.top).unwrap();
+        (point.word.text.chars().next().unwrap(), point.left.0)
+    };
+    assert_eq!(nearest_to(0.0), ('a', 125.0));
+    assert_eq!(nearest_to(400.0), ('c', 275.0));
+}
+
+#[test]
+fn lanes_of_cells_that_show_reach_edges_of_column() {
+    let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
+    let shown = scrolled_by(&page, &[to_next(1)]);
+    let lane_of = |letter: &str| line_and_word(&shown, letter).0.lane;
+    let lane = |left: f32, right: f32| Lane {
+        left: Pixels(left),
+        right: Pixels(right),
+    };
+    assert_eq!(lane_of("a"), lane(125.0, 140.0));
+    assert_eq!(lane_of("b"), lane(140.0, 210.0));
+    assert_eq!(lane_of("c"), lane(210.0, 275.0));
+    let hidden_lane = lane_of("d");
+    assert!(!hidden_lane.holds(COLUMN_LANE.left));
+    assert!(!hidden_lane.holds(COLUMN_LANE.right));
+}
+
+#[test]
+fn cell_whose_words_are_hidden_keeps_its_lane_while_its_table_column_shows() {
+    let mut second_row = vec![paragraph("Z", None)];
+    second_row.extend(cells_with_long_words("f g h"));
+    let first_row = cells_with_long_words(FOUR_WORDS);
+    let page = page_of(vec![table_of(vec![first_row, second_row])]);
+    let shown = scrolled_by(&page, &[right_by(30.0)]);
+    let (line, word) = line_and_word(&shown, "Z");
+    assert!(!line.shows(word.edges()));
+    assert_eq!(line.lane, line_and_word(&shown, "a").0.lane);
+}

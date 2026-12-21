@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
+use layout::pages::WordPoint;
 use layout::{
     CharacterWidths, FixedWidthMeasurer, FontMetrics, LineHeights, Measurer, Pixels, TextStyle,
     pages,
@@ -28,7 +29,6 @@ use crate::search::{Match, Matches, SearchedText};
 use crate::{
     BookPage, ChapterCount, Direction, EveryChapterIsEmpty, FontFamilies, LaidOutBook,
     NoSuchChapter, PageCount, PageSetup, Resources, ThreadCount, UNREADABLE_CHAPTER_NOTICE,
-    WordPoint,
 };
 
 const TEXT_SIZE: Pixels = Pixels(18.0);

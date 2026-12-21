@@ -1,6 +1,7 @@
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::{BookPage, ChapterCount, Direction, LaidOutBook, PageCount};
 use layout::Pixels;
+use layout::wide_tables::Scroll;
 
 use crate::jump_list::{JumpList, StepCount};
 use crate::laying_out::TEXT_SIZE_STEP;
@@ -51,6 +52,24 @@ impl Session {
                 self.change_text_size(Pixels(self.text_size.0 - text_size_change))
             }
         }
+    }
+
+    pub(crate) fn turn_wheel_sideways(&mut self, rightwards: Pixels) -> WindowRequests {
+        let is_wheel_ignored = self.is_page_covered()
+            || self.link_labels.is_some()
+            || self.is_mark_list_shown()
+            || self.visual_mode.is_some();
+        if is_wheel_ignored {
+            return WindowRequests::default();
+        }
+        self.scroll_wide_tables(&Scroll::RightBy(rightwards))
+    }
+
+    pub(crate) fn scroll_wide_tables(&mut self, scroll: &Scroll) -> WindowRequests {
+        if let Some(open_book) = &mut self.open_book {
+            open_book.scroll_wide_tables(scroll);
+        }
+        WindowRequests::default()
     }
 
     pub(crate) fn turn(&mut self, direction: Direction, pages: PageCount) -> WindowRequests {
@@ -237,12 +256,13 @@ impl Session {
         let is_place_on_page =
             asked == AskedPage::AtPlace && open_book.place.chapter == page.chapter;
         let is_first_page = open_book.shown.is_none();
-        open_book.shown = Some(page);
+        open_book.show(page);
         if !is_place_on_page {
             open_book.rest_on_shown_page();
         }
         if let Some(visual_mode) = &mut self.visual_mode {
             open_book.rest_cursor_of(visual_mode);
+            open_book.scroll_wide_table_to_cursor_of(visual_mode);
         }
         if is_first_page {
             self.is_last_book_awaiting_page = false;

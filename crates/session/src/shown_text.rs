@@ -4,6 +4,7 @@ use std::ops::Range;
 use content::{CharacterCount, PICTURE_LENGTH};
 use layout::Pixels;
 use layout::pages::{Lane, Line, LineKind, Page};
+use layout::wide_tables::{Cell, Cut};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Motion {
@@ -57,6 +58,8 @@ struct ShownLine {
     top: Pixels,
     height: Pixels,
     lane: Lane,
+    cut: Cut,
+    does_table_column_show_whole: bool,
     characters: Range<CharacterCount>,
     words: Range<usize>,
     starts_block: bool,
@@ -170,14 +173,15 @@ impl ShownLine {
 }
 
 impl ShownText {
-    pub(crate) fn of(pages: &[Page]) -> ShownText {
+    pub(crate) fn of<'a>(pages: impl IntoIterator<Item = &'a Page>) -> ShownText {
+        let pages: Vec<&Page> = pages.into_iter().collect();
         let mut text = ShownText {
             words: Vec::new(),
             lines: Vec::new(),
         };
         let mut does_block_start = false;
         let mut does_word_start = false;
-        for (page_index, line) in lines_in_text_order(pages) {
+        for (page_index, line) in lines_in_text_order(&pages) {
             does_block_start |= line.kind == LineKind::FirstInBlock;
             does_word_start |= line.kind != LineKind::Wrapped;
             let first_word = text.words.len();
@@ -191,6 +195,11 @@ impl ShownText {
                 top: line.top,
                 height: line.height,
                 lane: line.lane,
+                cut: line.cut(),
+                does_table_column_show_whole: line
+                    .wide_table_cell
+                    .as_ref()
+                    .is_none_or(Cell::does_table_column_show_whole),
                 characters: characters_on(line),
                 words: first_word..text.words.len(),
                 starts_block: does_block_start,
@@ -388,11 +397,21 @@ impl ShownText {
     }
 
     fn first_cursor_on_page(&self, page_start: CharacterCount) -> Option<Cursor> {
-        let line = self
+        let first = self
             .lines
             .iter()
-            .find(|line| line.page_start == page_start)?;
-        Some(self.start_of(line.words.start))
+            .filter(|line| line.page_start == page_start)
+            .flat_map(|line| line.words.clone())
+            .min_by_key(|word| {
+                let word = &self.words[*word];
+                let line = &self.lines[word.line];
+                let edges = (word.left, word.left + word.width);
+                (
+                    !line.does_table_column_show_whole,
+                    line.cut.shown_part_of(edges).is_none(),
+                )
+            })?;
+        Some(self.start_of(first))
     }
 
     fn line_at(&self, character: CharacterCount) -> Option<&ShownLine> {
@@ -560,7 +579,7 @@ impl ShownText {
     }
 }
 
-fn lines_in_text_order(pages: &[Page]) -> Vec<(usize, &Line)> {
+fn lines_in_text_order<'a>(pages: &[&'a Page]) -> Vec<(usize, &'a Line)> {
     let mut lines: Vec<(usize, &Line)> = pages
         .iter()
         .enumerate()

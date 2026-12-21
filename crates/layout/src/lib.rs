@@ -14,6 +14,7 @@ pub mod links;
 pub mod pages;
 mod picture_size;
 mod table;
+pub mod wide_tables;
 
 pub use character_widths::CharacterWidths;
 pub use content::{Pixels, TextSizes};

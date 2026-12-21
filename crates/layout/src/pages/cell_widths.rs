@@ -130,6 +130,7 @@ impl Flow<'_> {
                     std::mem::take(&mut indent),
                     space_width,
                     lines_style.white_space,
+                    frame.width,
                     content_width,
                 )
             })

@@ -79,6 +79,7 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
                 lane: COLUMN,
                 words,
                 pictures: Vec::new(),
+                wide_table_cell: None,
             });
         }
         pages.push(Page {

@@ -3,6 +3,7 @@ mod filling;
 
 use std::cmp::Ordering;
 use std::ops::Range;
+use std::sync::Arc;
 
 use content::{
     Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Inline, Inside, LanguageTag,
@@ -22,12 +23,13 @@ use crate::line_breaking::{
 };
 use crate::links::{ChapterLinks, Link};
 use crate::picture_size::{self, Extent, Lengths};
+use crate::wide_tables::{self, Cut, WideTable};
 use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle, Tone};
 use filling::pages_of;
 
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);
-const GAP_BETWEEN_COLUMNS: TextSizes = TextSizes(1.0);
+pub(crate) const GAP_BETWEEN_COLUMNS: TextSizes = TextSizes(1.0);
 const NON_BREAKING_SPACE: char = '\u{a0}';
 const SPACE: char = ' ';
 
@@ -66,6 +68,13 @@ pub struct Line {
     pub lane: Lane,
     pub words: Vec<Word>,
     pub pictures: Vec<Picture>,
+    pub wide_table_cell: Option<wide_tables::Cell>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WordPoint {
+    pub word: Word,
+    pub left: Pixels,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,11 +106,12 @@ pub enum Drawing {
     Frame,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct HorizontalRule {
     pub left: Pixels,
     pub vertical_centre: Pixels,
     pub width: Pixels,
+    pub(crate) wide_table_cell: Option<wide_tables::Cell>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -122,6 +132,7 @@ enum Item {
         left: Pixels,
         width: Pixels,
         height: Pixels,
+        wide_table_cell: Option<wide_tables::Cell>,
     },
     Row(Vec<Stack>),
 }
@@ -175,6 +186,7 @@ struct Flow<'a> {
     line_breaker: LineBreaker<'a>,
     stack: Stack,
     lane: Lane,
+    wide_table_cell: Option<wide_tables::Cell>,
     links: ChapterLinks<'a>,
     characters: CharacterCount,
 }
@@ -261,31 +273,35 @@ impl Page {
     pub fn word_at(&self, left: Pixels, top: Pixels) -> Option<&Word> {
         self.lines
             .iter()
-            .filter(|line| line.top <= top && top < line.top + line.height)
+            .filter(|line| line.is_at_height(top) && line.cut().shows(left))
             .flat_map(Line::chapter_words)
             .find(|word| word.left <= left && left < word.left + word.width)
     }
 
-    pub fn word_nearest_to(&self, left: Pixels, top: Pixels) -> Option<&Word> {
-        let distances_to = |line: &Line, word: &Word| {
+    pub fn word_point_nearest_to(&self, left: Pixels, top: Pixels) -> Option<WordPoint> {
+        let distances_to = |line: &Line, (shown_left, shown_right): (Pixels, Pixels)| {
             [
                 line.lane.distance_to(left),
                 distance_to(top, line.top, line.height),
-                distance_to(left, word.left, word.width),
+                distance_to(left, shown_left, shown_right - shown_left),
             ]
         };
         self.lines
             .iter()
             .flat_map(|line| line.chapter_words().map(move |word| (line, word)))
-            .min_by(|(line, word), (other_line, other_word)| {
-                distances_to(line, word)
+            .filter_map(|(line, word)| Some((line, word, line.cut().shown_part_of(word.edges())?)))
+            .min_by(|(line, _, edges), (other_line, _, other_edges)| {
+                distances_to(line, *edges)
                     .iter()
-                    .zip(distances_to(other_line, other_word))
+                    .zip(distances_to(other_line, *other_edges))
                     .map(|(distance, other)| distance.total_cmp(&other))
                     .find(|order| order.is_ne())
                     .unwrap_or(Ordering::Equal)
             })
-            .map(|(_, word)| word)
+            .map(|(_, word, (shown_left, shown_right))| WordPoint {
+                word: word.clone(),
+                left: left.max(shown_left).min(shown_right),
+            })
     }
 }
 
@@ -299,6 +315,42 @@ impl Line {
         }
     }
 
+    pub(crate) fn move_left(&mut self, distance: Pixels) {
+        for word in &mut self.words {
+            word.left = word.left - distance;
+        }
+        for picture in &mut self.pictures {
+            picture.left = picture.left - distance;
+        }
+    }
+
+    pub fn cut(&self) -> Cut {
+        self.wide_table_cell
+            .as_ref()
+            .map_or(Cut::NOWHERE, |cell| cell.cut())
+    }
+
+    pub(crate) fn is_at_height(&self, top: Pixels) -> bool {
+        self.top <= top && top < self.top + self.height
+    }
+
+    pub(crate) fn edges_of_what_it_holds(&self) -> impl Iterator<Item = (Pixels, Pixels)> {
+        let words = self.words.iter().map(Word::edges);
+        words.chain(self.pictures.iter().map(Picture::edges))
+    }
+
+    pub(crate) fn shows(&self, edges: (Pixels, Pixels)) -> bool {
+        self.cut().shown_part_of(edges).is_some()
+    }
+
+    pub(crate) fn holds_no_characters(&self) -> bool {
+        self.chapter_words().next().is_none()
+            && self
+                .pictures
+                .iter()
+                .all(|picture| picture.character_in_chapter.is_none())
+    }
+
     fn chapter_words(&self) -> impl Iterator<Item = &Word> {
         self.words.iter().filter(|word| {
             word.characters_in_chapter
@@ -309,6 +361,11 @@ impl Line {
 }
 
 impl Lane {
+    pub(crate) const NOWHERE: Lane = Lane {
+        left: Pixels(f32::INFINITY),
+        right: Pixels(f32::NEG_INFINITY),
+    };
+
     pub fn holds(&self, left: Pixels) -> bool {
         self.left <= left && left <= self.right
     }
@@ -321,6 +378,10 @@ impl Lane {
 impl Picture {
     fn move_down(&mut self, distance: Pixels) {
         self.top += distance;
+    }
+
+    pub(crate) fn edges(&self) -> (Pixels, Pixels) {
+        (self.left, self.left + self.width)
     }
 
     pub fn is_among(&self, characters: &Range<CharacterCount>) -> bool {
@@ -337,6 +398,10 @@ impl Picture {
 }
 
 impl Word {
+    pub(crate) fn edges(&self) -> (Pixels, Pixels) {
+        (self.left, self.left + self.width)
+    }
+
     pub fn character_at(&self, left: Pixels, measurer: &dyn Measurer) -> Option<CharacterCount> {
         let characters = self.characters_in_chapter.as_ref()?;
         let last = CharacterCount(characters.end.0.checked_sub(1)?);
@@ -569,7 +634,12 @@ fn left_in(frame: Frame, width: Pixels, style: &BlockStyle) -> Pixels {
         }
 }
 
-fn lines_of_description(description: PositionedDescription, top: Pixels, lane: Lane) -> Vec<Line> {
+fn lines_of_description(
+    description: PositionedDescription,
+    top: Pixels,
+    lane: Lane,
+    wide_table_cell: Option<&wide_tables::Cell>,
+) -> Vec<Line> {
     let row_height = description.strut.line_height();
     description
         .rows
@@ -592,6 +662,7 @@ fn lines_of_description(description: PositionedDescription, top: Pixels, lane: L
                 lane,
                 words,
                 pictures: Vec::new(),
+                wide_table_cell: wide_table_cell.cloned(),
             })
         })
         .collect()
@@ -614,6 +685,23 @@ fn first_line(items: &mut [Item]) -> Option<&mut Line> {
     })
 }
 
+fn insert_beside_first_line(items: &mut Vec<Item>, beside: Line) {
+    let holds_line = |item: &mut Item| first_line(std::slice::from_mut(item)).is_some();
+    let Some(index) = items.iter_mut().position(holds_line) else {
+        return;
+    };
+    match &mut items[index] {
+        Item::Row(cells) => {
+            for cell in cells {
+                if first_line(&mut cell.items).is_some() {
+                    return insert_beside_first_line(&mut cell.items, beside);
+                }
+            }
+        }
+        _ => items.insert(index + 1, Item::Beside(beside)),
+    }
+}
+
 impl<'a> Flow<'a> {
     fn new(
         dimensions: &Dimensions,
@@ -632,6 +720,7 @@ impl<'a> Flow<'a> {
             },
             stack: Stack::default(),
             lane: geometry.column_lane(),
+            wide_table_cell: None,
             links: ChapterLinks::of(link_targets),
             characters: CharacterCount(0),
         }
@@ -700,6 +789,7 @@ impl<'a> Flow<'a> {
                     left: containing.left + margin.left,
                     width: (containing.width - margin.left - margin.right).max(Pixels::ZERO),
                     height: box_height,
+                    wide_table_cell: self.wide_table_cell.clone(),
                 });
             } else if box_height > Pixels::ZERO {
                 self.stack.commit_margin();
@@ -905,7 +995,12 @@ impl<'a> Flow<'a> {
         for line_picture in positioned.pictures {
             let top = line_box.top_of(line_picture.placed());
             if let Some(description) = line_picture.description {
-                description_lines.extend(lines_of_description(description, top, self.lane));
+                description_lines.extend(lines_of_description(
+                    description,
+                    top,
+                    self.lane,
+                    self.wide_table_cell.as_ref(),
+                ));
             }
             pictures.extend(
                 line_picture
@@ -924,6 +1019,7 @@ impl<'a> Flow<'a> {
             lane: self.lane,
             words: positioned.words,
             pictures,
+            wide_table_cell: self.wide_table_cell.clone(),
         }));
         for line in description_lines {
             self.stack.push(Item::Beside(line));
@@ -950,29 +1046,33 @@ impl<'a> Flow<'a> {
             );
         }
         let measurer = self.line_breaker.measurer;
-        let space_width = measurer.width_of(" ", lines_style.text_style);
-        let marker_word = match marker {
+        let Some(line) = first_line(&mut self.stack.items[item_count_before..]) else {
+            return;
+        };
+        let mut marker_line = Line {
+            kind: LineKind::Wrapped,
+            lane: self.lane,
+            words: Vec::new(),
+            pictures: Vec::new(),
+            wide_table_cell: None,
+            ..*line
+        };
+        match marker {
             Marker::Text(span) => {
                 let marker_style = self.line_breaker.style_of(span, lines_style.text_style);
                 let sign = span.text.trim_end();
-                Some(Word {
+                marker_line.words.push(Word {
                     left: frame.left - measurer.width_of(&span.text, marker_style),
                     width: measurer.width_of(sign, marker_style),
                     text: sign.to_string(),
                     style: marker_style,
                     characters_in_chapter: None,
-                })
+                });
             }
-            Marker::Picture(_) => None,
-        };
-        let Some(line) = first_line(&mut self.stack.items[item_count_before..]) else {
-            return;
-        };
-        match (marker, marker_word) {
-            (_, Some(word)) => line.words.insert(0, word),
-            (Marker::Picture(file), None) => {
+            Marker::Picture(file) => {
+                let space_width = measurer.width_of(" ", lines_style.text_style);
                 let extent = marker_extent(file);
-                line.pictures.push(Picture {
+                marker_line.pictures.push(Picture {
                     left: frame.left - space_width - extent.width,
                     top: line.baseline - extent.height,
                     width: extent.width,
@@ -981,34 +1081,57 @@ impl<'a> Flow<'a> {
                     character_in_chapter: None,
                 });
             }
-            (Marker::Text(_), None) => {}
+        }
+        let scrolls_past_marker = line.wide_table_cell.is_some() && self.wide_table_cell.is_none();
+        if scrolls_past_marker {
+            let mut items = self.stack.items.split_off(item_count_before);
+            insert_beside_first_line(&mut items, marker_line);
+            self.stack.items.append(&mut items);
+        } else {
+            line.words.splice(0..0, marker_line.words);
+            line.pictures.extend(marker_line.pictures);
         }
     }
 
     fn add_table(&mut self, table: &Table, frame: Frame) {
-        let column_widths = self.column_widths_of(table, frame.width);
         let gap = self.gap_between_columns();
+        let mut left = frame.left;
+        let table_columns: Vec<Range<Pixels>> = self
+            .column_widths_of(table, frame.width)
+            .into_iter()
+            .map(|width| {
+                let table_column = left..left + width;
+                left = table_column.end + gap;
+                table_column
+            })
+            .collect();
+        let wide_table = self.wide_table_of(table, &table_columns, frame);
+        let hidden_width = wide_table
+            .as_ref()
+            .map_or(Pixels::ZERO, |wide_table| wide_table.greatest_offset());
         for row in &table.rows {
             let mut cells = Vec::new();
-            let mut left = frame.left;
             let mut lane_left = self.lane.left;
-            for (index, (cell, width)) in row.cells.iter().zip(&column_widths).enumerate() {
-                let right = left + *width;
+            for (index, (cell, table_column)) in row.cells.iter().zip(&table_columns).enumerate() {
                 let is_last = index + 1 == row.cells.len();
                 let lane = Lane {
                     left: lane_left,
                     right: match is_last {
-                        true => self.lane.right,
-                        false => right + gap / 2.0,
+                        true => self.lane.right + hidden_width,
+                        false => table_column.end + gap / 2.0,
                     },
                 };
-                let cell_frame = Frame {
-                    left,
-                    width: *width,
-                    percent_base: Some(*width),
+                let wide_table_cell = match &wide_table {
+                    Some(wide_table) => Some(wide_table.cell(index)),
+                    None => self.wide_table_cell.clone(),
                 };
-                cells.push(self.stack_beside(&cell.blocks, cell_frame, lane));
-                left = right + gap;
+                let width = table_column.end - table_column.start;
+                let cell_frame = Frame {
+                    left: table_column.start,
+                    width,
+                    percent_base: Some(width),
+                };
+                cells.push(self.stack_beside(&cell.blocks, cell_frame, lane, wide_table_cell));
                 lane_left = lane.right;
             }
             if cells.iter().any(|cell| !cell.items.is_empty()) {
@@ -1017,14 +1140,41 @@ impl<'a> Flow<'a> {
         }
     }
 
-    fn stack_beside(&mut self, blocks: &[Block], frame: Frame, lane: Lane) -> Stack {
+    fn wide_table_of(
+        &self,
+        table: &Table,
+        table_columns: &[Range<Pixels>],
+        frame: Frame,
+    ) -> Option<Arc<WideTable>> {
+        if self.wide_table_cell.is_some() {
+            return None;
+        }
+        WideTable::of(
+            self.characters..self.characters + table.length(),
+            table_columns,
+            frame.left..frame.left + frame.width,
+            self.lane,
+            self.geometry.text_size,
+            self.line_breaker.measurer,
+        )
+    }
+
+    fn stack_beside(
+        &mut self,
+        blocks: &[Block],
+        frame: Frame,
+        lane: Lane,
+        wide_table_cell: Option<wide_tables::Cell>,
+    ) -> Stack {
         let stack_around = std::mem::take(&mut self.stack);
         let lane_around = std::mem::replace(&mut self.lane, lane);
+        let cell_around = std::mem::replace(&mut self.wide_table_cell, wide_table_cell);
         for block in blocks {
             self.add_block(block, frame);
         }
         self.stack.commit_margin();
         self.lane = lane_around;
+        self.wide_table_cell = cell_around;
         std::mem::replace(&mut self.stack, stack_around)
     }
 
@@ -1108,6 +1258,7 @@ impl<'a> Flow<'a> {
                 drawing,
                 character_in_chapter: Some(start),
             }],
+            wide_table_cell: self.wide_table_cell.clone(),
         }));
     }
 

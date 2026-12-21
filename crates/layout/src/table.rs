@@ -11,11 +11,8 @@ pub(crate) fn column_widths(
         return natural_widths.to_vec();
     }
     let narrowest_sum = sum(narrowest_widths);
-    if narrowest_sum > room {
-        return narrowest_widths
-            .iter()
-            .map(|narrowest| room * (*narrowest / narrowest_sum))
-            .collect();
+    if narrowest_sum >= room {
+        return narrowest_widths.to_vec();
     }
     let stretch_share = (room - narrowest_sum) / (natural_sum - narrowest_sum);
     natural_widths

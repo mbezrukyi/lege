@@ -31,9 +31,9 @@ fn table_column_that_can_shrink_to_nothing_has_no_width_when_there_is_no_room() 
 }
 
 #[test]
-fn table_with_long_words_shares_column_by_those_words() {
+fn table_too_wide_for_column_keeps_narrowest_widths() {
     assert_eq!(
         widths(&[300.0, 300.0], &[100.0, 300.0], 200.0),
-        vec![50.0, 150.0]
+        vec![100.0, 300.0]
     );
 }

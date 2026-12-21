@@ -374,14 +374,19 @@ impl Block {
             Inside::Blocks(blocks) => blocks_length(blocks),
             Inside::Lines(inlines) => length_of(inlines),
             Inside::ListItem(item) => blocks_length(&item.blocks),
-            Inside::Table(table) => table
-                .rows
-                .iter()
-                .flat_map(|row| &row.cells)
-                .map(|cell| blocks_length(&cell.blocks))
-                .sum(),
+            Inside::Table(table) => table.length(),
             Inside::Picture(picture) => picture.length(),
         }
+    }
+}
+
+impl Table {
+    pub fn length(&self) -> CharacterCount {
+        self.rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .map(|cell| blocks_length(&cell.blocks))
+            .sum()
     }
 }
 

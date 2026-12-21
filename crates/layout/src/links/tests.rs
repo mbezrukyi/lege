@@ -4,7 +4,7 @@ use content::{
     Span, Table, TableCell, TableRow,
 };
 
-use super::{LinkEnd, end_of, link_at, underlines_of};
+use super::{LabelSide, LastPart, LinkEnd, end_of, link_at, underlines_of};
 use crate::highlights::Highlight;
 use crate::pages::{self, Column, Page, Word};
 use crate::{FixedWidthMeasurer, LineHeights, Pixels};
@@ -81,6 +81,12 @@ fn underlines_of_first_link(page: &Page) -> Vec<String> {
             )
         })
         .collect()
+}
+
+fn last_part_of_first_link(page: &Page) -> LastPart {
+    end_of(page, &page.links[0].characters, &FixedWidthMeasurer)
+        .unwrap()
+        .last_part
 }
 
 fn underlines_of_link_in_sentence(link_text: &str) -> Vec<String> {
@@ -377,14 +383,17 @@ fn picture_alone_in_link_is_followed_anywhere_on_it_and_ends_its_link() {
     assert!(underlines_of(page, &page.links[0], &FixedWidthMeasurer).is_empty());
     assert_eq!(
         end_of(page, &page.links[0].characters, &FixedWidthMeasurer),
-        Some(LinkEnd::Picture {
-            picture: Highlight {
-                left: picture.left,
-                top: picture.top,
-                width: picture.width,
-                height: picture.height,
+        Some(LinkEnd {
+            last_part: LastPart::Picture {
+                picture: Highlight {
+                    left: picture.left,
+                    top: picture.top,
+                    width: picture.width,
+                    height: picture.height,
+                },
+                line_height: Pixels(20.0),
             },
-            line_height: Pixels(20.0),
+            label_side: LabelSide::RightOf(right),
         })
     );
 }
@@ -411,8 +420,8 @@ fn picture_in_sentence_is_link_with_no_underline_and_words_beside_it_are_no_link
     );
     assert_eq!(target_at(page, word_before_left, top), None);
     assert!(matches!(
-        end_of(page, &page.links[0].characters, &FixedWidthMeasurer),
-        Some(LinkEnd::Picture { .. })
+        last_part_of_first_link(page),
+        LastPart::Picture { .. }
     ));
 }
 
@@ -436,8 +445,7 @@ fn words_and_picture_in_one_link_are_one_link_underlined_beside_picture_only() {
         let underline_right = underline.left + underline.width;
         assert!(underline_right <= picture.left || picture.left + picture.width <= underline.left);
     }
-    let Some(LinkEnd::Letters(end)) = end_of(page, &page.links[0].characters, &FixedWidthMeasurer)
-    else {
+    let LastPart::Letters(end) = last_part_of_first_link(page) else {
         panic!("the link ends in letters");
     };
     let beacon = word_of(page, "beacon");
@@ -499,11 +507,11 @@ fn block_picture_in_link_puts_link_on_page_that_shows_only_it() {
         Some(&TO_ISLAND)
     );
     assert!(matches!(
-        end_of(page, &page.links[0].characters, &FixedWidthMeasurer),
-        Some(LinkEnd::Picture {
+        last_part_of_first_link(page),
+        LastPart::Picture {
             line_height: Pixels(20.0),
             ..
-        })
+        }
     ));
 }
 
@@ -520,7 +528,7 @@ fn words_of_picture_that_cannot_be_shown_are_underlined_and_end_link() {
     assert_eq!(links_of(page), [(4, 18, &TO_COAST)]);
     assert_eq!(underlines_of_first_link(page), ["from 145 to 215"]);
     assert!(matches!(
-        end_of(page, &page.links[0].characters, &FixedWidthMeasurer),
-        Some(LinkEnd::Letters(_))
+        last_part_of_first_link(page),
+        LastPart::Letters(_)
     ));
 }

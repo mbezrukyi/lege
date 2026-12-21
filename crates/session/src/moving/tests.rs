@@ -1,3 +1,5 @@
+mod wide_tables;
+
 use std::time::Duration;
 
 use layout::Pixels;

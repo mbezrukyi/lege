@@ -365,7 +365,10 @@ fn point_beside_words_finds_word_in_cell_under_it() {
     let (last_line, last_word) = line_and_word(&pages, "it.");
     assert!(last_line.top > rope_line.top);
     let last_line_middle = last_line.top + last_line.height / 2.0;
-    let nearest = |left: Pixels| page.word_nearest_to(left, last_line_middle);
-    assert_eq!(nearest(rope.left), Some(rope));
-    assert_eq!(nearest(last_word.left), Some(last_word));
+    let nearest = |left: Pixels| {
+        page.word_point_nearest_to(left, last_line_middle)
+            .map(|point| point.word)
+    };
+    assert_eq!(nearest(rope.left).as_ref(), Some(rope));
+    assert_eq!(nearest(last_word.left).as_ref(), Some(last_word));
 }

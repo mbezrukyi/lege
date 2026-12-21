@@ -3,6 +3,7 @@ use std::ops::Range;
 use content::CharacterCount;
 
 use crate::pages::{Line, Page, Picture, Word};
+use crate::wide_tables::Cut;
 use crate::{Measurer, Pixels};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -34,21 +35,24 @@ pub fn highlights_of(
         match height {
             Height::Letters => {
                 highlights.extend(letters_highlight_in(line, characters, measurer));
-                highlights.extend(pictures.map(Highlight::over));
+                highlights.extend(
+                    pictures.filter_map(|picture| Highlight::over(picture).cut_at(line.cut())),
+                );
             }
             Height::Line => {
                 let edges = pictures
-                    .map(|picture| (picture.left, picture.left + picture.width))
+                    .map(Picture::edges)
                     .chain(letter_edges_in(line, characters, measurer))
                     .reduce(|(leftmost, rightmost), (left, right)| {
                         (leftmost.min(left), rightmost.max(right))
                     });
-                highlights.extend(edges.map(|(left, right)| Highlight {
+                let whole = edges.map(|(left, right)| Highlight {
                     left,
                     top: line.top,
                     width: right - left,
                     height: line.height,
-                }));
+                });
+                highlights.extend(whole.and_then(|highlight| highlight.cut_at(line.cut())));
             }
         }
     }
@@ -56,6 +60,14 @@ pub fn highlights_of(
 }
 
 pub(crate) fn letters_highlight_in(
+    line: &Line,
+    characters: &Range<CharacterCount>,
+    measurer: &dyn Measurer,
+) -> Option<Highlight> {
+    whole_letters_highlight_in(line, characters, measurer)?.cut_at(line.cut())
+}
+
+pub(crate) fn whole_letters_highlight_in(
     line: &Line,
     characters: &Range<CharacterCount>,
     measurer: &dyn Measurer,
@@ -69,6 +81,19 @@ pub(crate) fn letters_highlight_in(
 }
 
 impl Highlight {
+    pub(crate) fn right(&self) -> Pixels {
+        self.left + self.width
+    }
+
+    pub(crate) fn cut_at(self, cut: Cut) -> Option<Highlight> {
+        let (left, right) = cut.shown_part_of((self.left, self.right()))?;
+        Some(Highlight {
+            left,
+            width: right - left,
+            ..self
+        })
+    }
+
     pub(crate) fn over(picture: &Picture) -> Highlight {
         Highlight {
             left: picture.left,

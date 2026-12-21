@@ -1159,6 +1159,7 @@ fn page_with_two_lines() -> Page {
                 lane: LANE,
                 words: vec![word(100.0, "The", 0), word(120.0, "gulls", 4)],
                 pictures: Vec::new(),
+                wide_table_cell: None,
             },
             Line {
                 top: Pixels(40.0),
@@ -1171,6 +1172,7 @@ fn page_with_two_lines() -> Page {
                 lane: LANE,
                 words: vec![word(100.0, "walked", 10)],
                 pictures: Vec::new(),
+                wide_table_cell: None,
             },
         ],
         ..Page::default()
@@ -1189,12 +1191,18 @@ fn word_at_point_holds_that_point() {
 #[test]
 fn nearest_word_is_found_for_point_off_text() {
     let page = page_with_two_lines();
-    let below_text = page.word_nearest_to(Pixels(400.0), Pixels(300.0)).unwrap();
-    assert_eq!(below_text.text, "walked");
-    let above_text = page.word_nearest_to(Pixels(0.0), Pixels(0.0)).unwrap();
-    assert_eq!(above_text.text, "The");
+    let below_text = page
+        .word_point_nearest_to(Pixels(400.0), Pixels(300.0))
+        .unwrap();
+    assert_eq!(below_text.word.text, "walked");
+    assert_eq!(below_text.left, Pixels(130.0));
+    let above_text = page
+        .word_point_nearest_to(Pixels(0.0), Pixels(0.0))
+        .unwrap();
+    assert_eq!(above_text.word.text, "The");
+    assert_eq!(above_text.left, Pixels(100.0));
     assert_eq!(
-        Page::default().word_nearest_to(Pixels(0.0), Pixels(0.0)),
+        Page::default().word_point_nearest_to(Pixels(0.0), Pixels(0.0)),
         None
     );
 }

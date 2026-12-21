@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
-use layout::pages::{self, Page, Word};
+use layout::pages::{self, Page, WordPoint};
 use layout::{CharacterWidths, Measurer, Pixels};
 
 use chapters::{AskedChapter, ChapterToLayOut, Chapters, LaidOutChapter, NotLaidOutYet};
@@ -65,14 +65,22 @@ pub struct NoSuchChapter;
 
 #[derive(Clone)]
 pub struct SharedPage {
-    chapter_pages: Arc<[Page]>,
-    index_in_chapter: usize,
+    pages: Arc<[Page]>,
+    index: usize,
+}
+
+impl From<Page> for SharedPage {
+    fn from(page: Page) -> SharedPage {
+        SharedPage {
+            pages: Arc::from([page]),
+            index: 0,
+        }
+    }
 }
 
 impl PartialEq for SharedPage {
     fn eq(&self, other: &SharedPage) -> bool {
-        Arc::ptr_eq(&self.chapter_pages, &other.chapter_pages)
-            && self.index_in_chapter == other.index_in_chapter
+        Arc::ptr_eq(&self.pages, &other.pages) && self.index == other.index
     }
 }
 
@@ -80,7 +88,7 @@ impl Deref for SharedPage {
     type Target = Page;
 
     fn deref(&self) -> &Page {
-        &self.chapter_pages[self.index_in_chapter]
+        &self.pages[self.index]
     }
 }
 
@@ -98,12 +106,6 @@ impl BookPage {
             distance_from_chapter_start: self.characters.start,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct WordPoint {
-    pub word: Word,
-    pub left: Pixels,
 }
 
 pub(crate) struct ThreadMeasurer {
@@ -310,8 +312,8 @@ impl LaidOutBook {
                 chapter: page.chapter,
                 characters: page.start()..next_page_start,
                 page: SharedPage {
-                    chapter_pages: page.pages,
-                    index_in_chapter: page.index,
+                    pages: page.pages,
+                    index: page.index,
                 },
             }))
         })

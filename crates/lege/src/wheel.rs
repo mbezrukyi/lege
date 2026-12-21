@@ -1,4 +1,4 @@
-use gpui::{Pixels, ScrollDelta, ScrollEvent, px};
+use gpui::{Pixels, Point, ScrollDelta, ScrollEvent, point, px};
 use session::{Event, HeldKey, NotchCount, WheelDirection};
 
 const NOTCH_LINES: f32 = 3.0;
@@ -11,10 +11,13 @@ pub(crate) struct Wheel {
 
 impl Wheel {
     pub(crate) fn turn(&mut self, event: &ScrollEvent) -> Option<Event> {
-        let notches_away_from_user = match event.delta {
-            ScrollDelta::Lines(lines) => lines.y / NOTCH_LINES,
-            ScrollDelta::Pixels(pixels) => pixels.y / NOTCH_LENGTH,
-        };
+        let notches = notches_of(event.delta);
+        if notches.x.abs() > notches.y.abs() {
+            return Some(Event::WheelTurnedSideways {
+                rightwards: layout::Pixels(f32::from(NOTCH_LENGTH * -notches.x)),
+            });
+        }
+        let notches_away_from_user = notches.y;
         let is_direction_kept = notches_away_from_user * self.unfinished_notch >= 0.0;
         if !is_direction_kept {
             self.unfinished_notch = 0.0;
@@ -38,5 +41,12 @@ impl Wheel {
                 HeldKey::None
             },
         })
+    }
+}
+
+fn notches_of(delta: ScrollDelta) -> Point<f32> {
+    match delta {
+        ScrollDelta::Lines(lines) => point(lines.x / NOTCH_LINES, lines.y / NOTCH_LINES),
+        ScrollDelta::Pixels(pixels) => point(pixels.x / NOTCH_LENGTH, pixels.y / NOTCH_LENGTH),
     }
 }

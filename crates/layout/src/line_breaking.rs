@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ops::Range;
 
@@ -486,6 +485,7 @@ impl LineBreaker<'_> {
             Pixels::ZERO,
             space_width,
             WhiteSpace::Collapsed,
+            room_width,
             room.content_width,
         );
         let width = sides
@@ -641,6 +641,7 @@ impl LineBreaker<'_> {
         first_line_indent: Pixels,
         space_width: Pixels,
         white_space: WhiteSpace,
+        room: Pixels,
         content_width: ContentWidth,
     ) -> Pixels {
         match content_width {
@@ -662,11 +663,22 @@ impl LineBreaker<'_> {
                 let mut indent = first_line_indent;
                 words
                     .iter()
-                    .flat_map(|word| self.part_widths_of(word, white_space))
-                    .map(|width| std::mem::take(&mut indent) + width)
+                    .flat_map(|word| self.parts_of(word, white_space))
+                    .map(|part| {
+                        let indent = std::mem::take(&mut indent);
+                        indent + self.widest_line_of(part, room - indent, white_space)
+                    })
                     .fold(Pixels::ZERO, Pixels::max)
             }
         }
+    }
+
+    fn widest_line_of(&self, part: UnbrokenWord, room: Pixels, white_space: WhiteSpace) -> Pixels {
+        self.break_into_lines(vec![part], LineWidths::all(room), Pixels::ZERO, white_space)
+            .iter()
+            .flat_map(|line| &line.words)
+            .map(|word| self.fitting_width_of(word, white_space))
+            .fold(Pixels::ZERO, Pixels::max)
     }
 
     pub(crate) fn break_into_lines(
@@ -744,22 +756,21 @@ impl LineBreaker<'_> {
             })
     }
 
-    fn part_widths_of(&self, word: &UnbrokenWord, white_space: WhiteSpace) -> Vec<Pixels> {
-        if white_space == WhiteSpace::Kept {
-            return vec![self.width_without_trailing_spaces(word)];
-        }
-        let mut widths = Vec::new();
-        let mut rest = Cow::Borrowed(word);
-        while let Some(offset_in_word) = first_compound_part_end(&rest.text()) {
+    fn parts_of(&self, word: &UnbrokenWord, white_space: WhiteSpace) -> Vec<UnbrokenWord> {
+        let mut parts = Vec::new();
+        let mut rest = word.clone();
+        while white_space == WhiteSpace::Collapsed
+            && let Some(offset_in_word) = first_compound_part_end(&rest.text())
+        {
             let part_end = BreakOpportunity {
                 offset_in_word,
                 hyphen: HyphenAtBreak::AlreadyThere,
             };
-            widths.push(self.head_of(&rest, part_end).width());
-            rest = Cow::Owned(self.tail_of(&rest, part_end));
+            parts.push(self.head_of(&rest, part_end));
+            rest = self.tail_of(&rest, part_end);
         }
-        widths.push(rest.width());
-        widths
+        parts.push(rest);
+        parts
     }
 
     fn fitting_width_of(&self, word: &UnbrokenWord, white_space: WhiteSpace) -> Pixels {

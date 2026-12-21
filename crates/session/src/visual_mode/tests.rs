@@ -593,6 +593,7 @@ mod code;
 mod pictures;
 mod pictures_that_cannot_be_shown;
 mod table_cells;
+mod wide_tables;
 
 #[test]
 fn gg_and_capital_g_land_on_shown_text_ends() {

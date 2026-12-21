@@ -331,13 +331,41 @@ impl TestWindow {
     }
 
     pub fn turn_wheel(&mut self, notches_away_from_user: f32, modifiers: Modifiers) {
-        let turned = PlatformInput::Scroll(ScrollEvent {
+        let lines = notches_away_from_user * LINES_PER_WHEEL_NOTCH;
+        self.scroll(ScrollDelta::Lines(point(0.0, lines)), modifiers);
+    }
+
+    pub fn turn_wheel_with_shift(&mut self, notches_away_from_user: f32) {
+        let lines = notches_away_from_user * LINES_PER_WHEEL_NOTCH;
+        self.scroll(ScrollDelta::Lines(point(lines, 0.0)), Modifiers::shift());
+    }
+
+    pub fn move_two_fingers_left(&mut self, distance: Pixels, drift: Pixels) {
+        self.scroll(
+            ScrollDelta::Pixels(point(-distance, drift)),
+            Modifiers::default(),
+        );
+    }
+
+    fn scroll(&mut self, delta: ScrollDelta, modifiers: Modifiers) {
+        let scrolled = PlatformInput::Scroll(ScrollEvent {
             position: point(WINDOW_WIDTH / 2.0, WINDOW_HEIGHT / 2.0),
-            delta: ScrollDelta::Lines(point(0.0, notches_away_from_user * LINES_PER_WHEEL_NOTCH)),
+            delta,
             modifiers,
             ..ScrollEvent::default()
         });
-        self.send_mouse_events(vec![turned]);
+        self.send_mouse_events(vec![scrolled]);
+    }
+
+    pub fn left_of_word(&mut self, text: &str) -> Pixels {
+        self.cx
+            .read_window(&self.handle, |this, cx| {
+                let page = this.read(cx).view().page.unwrap();
+                let words = page.lines.iter().flat_map(|line| &line.words);
+                let left = words.clone().find(|word| word.text == text).unwrap().left;
+                px(left.0)
+            })
+            .unwrap()
     }
 
     pub fn tallest_line_height(&mut self) -> content::Pixels {

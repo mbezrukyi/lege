@@ -1,6 +1,7 @@
 use content::Place;
 use laid_out_book::search::{Match, Matches, SearchedText};
 use laid_out_book::{BookPage, Direction, LaidOutBook};
+use layout::wide_tables::Scroll;
 
 use crate::jump_list::StepCount;
 use crate::visual_mode::VisualMode;
@@ -189,7 +190,9 @@ impl Session {
     fn show_match(&mut self, typed: String, current: &CurrentMatch) -> WindowRequests {
         self.command_box
             .show_match(typed, current.number, current.match_count);
-        self.jump_to_place(current.found.place())
+        let requests = self.jump_to_place(current.found.place());
+        self.scroll_wide_tables(&Scroll::ToShow(current.found.characters.clone()));
+        requests
     }
 }
 

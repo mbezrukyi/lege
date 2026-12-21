@@ -1,10 +1,9 @@
 use std::sync::Arc;
 
 use content::{ChapterIndex, CharacterCount, Place};
-use layout::pages::{Line, Page, Word};
+use layout::pages::{Line, Page, Word, WordPoint};
 
 use super::{BookOnOneThread, searched};
-use crate::WordPoint;
 
 const BOOK_WITH_ADDED_TEXT: &str = "added-text";
 const LISTS: ChapterIndex = ChapterIndex(0);
