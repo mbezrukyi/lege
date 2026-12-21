@@ -27,7 +27,7 @@ fn linked_spans_in(chapter: Chapter) -> Vec<(String, LinkTarget)> {
 fn spans_in(inlines: Vec<Inline>) -> impl Iterator<Item = Span> {
     inlines.into_iter().filter_map(|inline| match inline {
         Inline::Text(span) => Some(span),
-        Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) => None,
+        Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => None,
     })
 }
 
@@ -67,7 +67,10 @@ fn pictures_in(blocks: Vec<Block>) -> Vec<Picture> {
                 .into_iter()
                 .filter_map(|inline| match inline {
                     Inline::Picture(picture) => Some(picture),
-                    Inline::Text(_) | Inline::LineBreak | Inline::Marker(_) => None,
+                    Inline::Text(_)
+                    | Inline::LineBreak
+                    | Inline::Marker(_)
+                    | Inline::AddedText(_) => None,
                 })
                 .collect(),
             _ => Vec::new(),

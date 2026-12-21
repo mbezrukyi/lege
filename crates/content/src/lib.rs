@@ -140,6 +140,7 @@ pub enum Inline {
     Picture(Picture),
     LineBreak,
     Marker(Marker),
+    AddedText(Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -402,7 +403,7 @@ impl Inline {
         match self {
             Inline::Text(span) => span.length(),
             Inline::Picture(picture) => picture.length(),
-            Inline::LineBreak | Inline::Marker(_) => CharacterCount(0),
+            Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => CharacterCount(0),
         }
     }
 }
@@ -574,7 +575,7 @@ fn add_inlines_text(
                     text.add_piece(piece);
                 }
             }
-            Inline::Marker(_) => {}
+            Inline::Marker(_) | Inline::AddedText(_) => {}
             Inline::LineBreak => {
                 let next = BlockText {
                     start: *characters,

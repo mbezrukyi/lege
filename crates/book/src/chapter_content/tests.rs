@@ -159,6 +159,7 @@ fn line_of(inlines: &[Inline]) -> String {
             },
             Inline::LineBreak => "⏎".to_string(),
             Inline::Marker(marker) => format!("«{}»", marker_of(marker)),
+            Inline::AddedText(span) => format!("⟨{}⟩", span.text),
         })
         .collect()
 }
@@ -623,7 +624,9 @@ fn links_of(body: &str) -> Vec<(String, LinkTarget)> {
         };
         links.extend(inlines.into_iter().filter_map(|inline| match inline {
             Inline::Text(span) => Some((span.text, chapter.links.get(span.link?.0)?.clone())),
-            Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) => None,
+            Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => {
+                None
+            }
         }));
     }
     links
@@ -707,7 +710,7 @@ fn picture_in_link_and_each_of_two_links_that_touch_with_one_target_name_their_o
         .map(|inline| match inline {
             Inline::Text(span) => span.link,
             Inline::Picture(picture) => picture.link,
-            Inline::LineBreak | Inline::Marker(_) => None,
+            Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => None,
         })
         .collect();
     assert_eq!(links, [Some(LinkIndex(0)), Some(LinkIndex(1))]);
@@ -766,7 +769,10 @@ fn picture_styles_of(body: &str) -> Vec<PictureStyle> {
                 Inside::Lines(inlines) => {
                     styles.extend(inlines.iter().filter_map(|inline| match inline {
                         Inline::Picture(picture) => Some(picture.style),
-                        Inline::Text(_) | Inline::LineBreak | Inline::Marker(_) => None,
+                        Inline::Text(_)
+                        | Inline::LineBreak
+                        | Inline::Marker(_)
+                        | Inline::AddedText(_) => None,
                     }));
                 }
                 Inside::Picture(picture) => styles.push(picture.style),
@@ -842,5 +848,171 @@ fn width_of_html_and_body_does_not_count() {
             .blocks
             .iter()
             .all(|block| block.style.width == Length::Auto)
+    );
+}
+
+#[test]
+fn before_and_after_add_text_around_their_element() {
+    assert_eq!(
+        outline_of(
+            "<style>.direction::before { content: '(' } .direction:after { content: ')' }</style>\
+             <p>He waits. <i class=\"direction\">Sits down.</i> Then he speaks.</p>"
+        ),
+        "lines (margin 1em 0 1em 0): He waits. ⟨(⟩Sits down.⟨)⟩ Then he speaks.\n"
+    );
+}
+
+#[test]
+fn added_text_is_no_part_of_text() {
+    let chapter = chapter_of(
+        "",
+        "<style>i::before { content: '(' } i::after { content: ')' }</style>\
+         <p>He waits. <i>Sits down.</i> Then he speaks.</p>",
+    );
+    let text = "He waits. Sits down. Then he speaks.";
+    let texts: Vec<String> = chapter
+        .block_texts()
+        .iter()
+        .map(|text| text.searched())
+        .collect();
+    assert_eq!(texts, [text]);
+    assert_eq!(chapter.length(), CharacterCount(text.len()));
+}
+
+#[test]
+fn counter_counts_from_its_reset_by_its_increment() {
+    assert_eq!(
+        outline_of(
+            "<style>ol { counter-reset: chapter 4; list-style: none; padding: 0; margin: 0 }\
+             li::before { counter-increment: chapter 2; content: counter(chapter) '. ' }\
+             .letters li::before { content: counter(chapter, upper-alpha) ') ' }\
+             .none li::before { content: counter(chapter, none) '| ' }</style>\
+             <ol><li>Harbour</li><li>Crossing</li></ol>\
+             <ol class=\"letters\"><li>Island</li></ol><ol class=\"none\"><li>Shore</li></ol>"
+        ),
+        "block\n  \
+           item «none»\n    \
+             lines: ⟨6. ⟩Harbour\n  \
+           item «none»\n    \
+             lines: ⟨8. ⟩Crossing\n\
+         block\n  \
+           item «none»\n    \
+             lines: ⟨F) ⟩Island\n\
+         block\n  \
+           item «none»\n    \
+             lines: ⟨| ⟩Shore\n"
+    );
+}
+
+#[test]
+fn counters_nest_in_their_scopes_and_counters_join_every_level() {
+    assert_eq!(
+        outline_of(
+            "<style>ol { counter-reset: item; list-style: none; padding: 0; margin: 0 }\
+             li::before { counter-increment: item; content: counters(item, '.') ' ' }</style>\
+             <ol><li>Harbour<ol><li>Quay</li><li>Lighthouse</li></ol></li><li>Island</li></ol>"
+        ),
+        "block\n  \
+           item «none»\n    \
+             lines: ⟨1 ⟩Harbour\n    \
+             block\n      \
+               item «none»\n        \
+                 lines: ⟨1.1 ⟩Quay\n      \
+               item «none»\n        \
+                 lines: ⟨1.2 ⟩Lighthouse\n  \
+           item «none»\n    \
+             lines: ⟨2 ⟩Island\n"
+    );
+}
+
+#[test]
+fn counter_with_no_reset_starts_at_zero_where_it_is_first_used() {
+    assert_eq!(
+        outline_of(
+            "<style>p { margin: 0 } .page { counter-increment: page }\
+             .page::before { content: counter(page) ' ' } .alone::before { counter-increment: alone; \
+             content: counter(alone) ' ' } .unknown::before { content: counter(unknown) ' ' }</style>\
+             <p class=\"page\">Harbour</p><p class=\"page\">Crossing</p>\
+             <p class=\"alone\">Quay</p><p class=\"alone\">Lighthouse</p><p class=\"unknown\">Island</p>"
+        ),
+        "lines: ⟨1 ⟩Harbour\n\
+         lines: ⟨2 ⟩Crossing\n\
+         lines: ⟨1 ⟩Quay\n\
+         lines: ⟨1 ⟩Lighthouse\n\
+         lines: ⟨0 ⟩Island\n"
+    );
+}
+
+#[test]
+fn element_not_displayed_changes_no_counter() {
+    assert_eq!(
+        outline_of(
+            "<style>p { margin: 0; counter-increment: page } p::before { content: counter(page) ' ' }\
+             .note { display: none }</style>\
+             <p>Harbour</p><p class=\"note\">Hidden</p><p>Crossing</p>"
+        ),
+        "lines: ⟨1 ⟩Harbour\nlines: ⟨2 ⟩Crossing\n"
+    );
+}
+
+#[test]
+fn quotes_open_and_close_by_their_depth() {
+    assert_eq!(
+        outline_of("<p><q>Outer <q>inner <q>deepest</q></q></q></p>"),
+        "lines (margin 1em 0 1em 0): ⟨“⟩Outer ⟨‘⟩inner ⟨‘⟩deepest⟨’⟩⟨’⟩⟨”⟩\n"
+    );
+    assert_eq!(
+        outline_of(
+            "<style>p { margin: 0 } .french { quotes: '«' '»' } .none { quotes: none }\
+             .closing::before { content: close-quote '-' }</style>\
+             <p class=\"french\"><q>Bonjour</q></p><p class=\"none\"><q>Hello</q></p>\
+             <p class=\"closing\">Bye</p>"
+        ),
+        "lines: ⟨«⟩Bonjour⟨»⟩\nlines: Hello\nlines: ⟨-⟩Bye\n"
+    );
+}
+
+#[test]
+fn attribute_of_element_can_be_added_text() {
+    assert_eq!(
+        outline_of(
+            "<style>abbr::after { content: ' (' attr(title) ')' }</style>\
+             <p><abbr title=\"HyperText Markup Language\">HTML</abbr> rules</p>"
+        ),
+        "lines (margin 1em 0 1em 0): HTML⟨ (HyperText Markup Language)⟩ rules\n"
+    );
+}
+
+#[test]
+fn added_text_shown_as_block_is_block_of_its_own() {
+    assert_eq!(
+        outline_of(
+            "<style>p { margin: 0 } p + p::before { border-top: 1px solid; content: ''; \
+             display: block; margin: 0 auto 1em auto; width: 25% }\
+             hr::after { display: block; text-align: center; content: '*' }\
+             .cleared::after { content: '.'; display: block; height: 0; visibility: hidden }</style>\
+             <p>Harbour</p><p>Crossing</p><hr/><div class=\"cleared\">Island</div>"
+        ),
+        "lines: Harbour\n\
+         block\n  \
+           block (margin 0 auto 1em auto, border 1px 0 0 0, width 25%)\n  \
+           lines: Crossing\n\
+         block (margin 0.5em auto 0.5em auto, border 1px)\n  \
+           lines (Centred): ⟨*⟩\n\
+         block\n  \
+           lines: Island\n  \
+           block (height 0)\n"
+    );
+}
+
+#[test]
+fn spaces_of_added_text_collapse_with_spaces_of_text() {
+    assert_eq!(
+        outline_of(
+            "<style>.city::after { content: ',  ' } .year::before { content: ' (' }\
+             .year::after { content: ') ' }</style>\
+             <p><span class=\"city\">Paris</span> France <span class=\"year\">1889</span> </p>"
+        ),
+        "lines (margin 1em 0 1em 0): Paris⟨, ⟩France ⟨(⟩1889⟨)⟩\n"
     );
 }

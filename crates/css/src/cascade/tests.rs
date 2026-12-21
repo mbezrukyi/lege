@@ -1,6 +1,7 @@
 use super::{
-    DefaultStyle, Display, Length, LineHeight, ListStylePosition, Referrer, Sides, Size, Style,
-    Styles, TextAlign, Url, VerticalAlign, WhiteSpace,
+    ContentItem, CounterChange, DefaultStyle, Display, Length, LineHeight, ListStylePosition,
+    PseudoElement, QuotePair, Referrer, Sides, Size, Style, Styles, TextAlign, Url, VerticalAlign,
+    WhiteSpace,
 };
 use crate::counter_style::CounterStyle;
 use crate::properties::{Dimension, dimension_of_attribute};
@@ -1157,4 +1158,267 @@ fn dimension_in_html_attribute_is_number_with_optional_percent() {
     );
     assert_eq!(dimension_of_attribute("-4"), None);
     assert_eq!(dimension_of_attribute(""), None);
+}
+
+fn pseudo_element_style(
+    css_text: &str,
+    markup: &str,
+    pseudo_element: PseudoElement,
+) -> Option<Style> {
+    let mut styles = Styles::default();
+    styles.add_stylesheet(&sheet(css_text), &NoImports);
+    let tree = TestTree::parse(markup);
+    let element = tree.asked_element();
+    let element_style = style_through(&styles, &element);
+    styles.pseudo_element_style_of(&element, pseudo_element, &element_style)
+}
+
+fn content_before(css_text: &str, markup: &str) -> Option<Vec<ContentItem>> {
+    pseudo_element_style(css_text, markup, PseudoElement::Before).and_then(|style| style.content)
+}
+
+fn text(words: &str) -> ContentItem {
+    ContentItem::Text(words.to_string())
+}
+
+fn change(name: &str, value: i64) -> CounterChange {
+    CounterChange {
+        name: name.to_string(),
+        value,
+    }
+}
+
+fn pair(open: &str, close: &str) -> QuotePair {
+    QuotePair {
+        open: open.to_string(),
+        close: close.to_string(),
+    }
+}
+
+#[test]
+fn before_and_after_take_rules_of_their_own() {
+    let css_text = "p::before { content: \"(\" } p:after { content: ')' }";
+    let markup = "<p ask></p>";
+    assert_eq!(content_before(css_text, markup), Some(vec![text("(")]));
+    assert_eq!(
+        pseudo_element_style(css_text, markup, PseudoElement::After)
+            .and_then(|style| style.content),
+        Some(vec![text(")")])
+    );
+    assert_eq!(style_of(css_text, markup).content, None);
+    assert_eq!(content_before(css_text, "<div ask></div>"), None);
+}
+
+#[test]
+fn pseudo_element_with_no_content_is_not_generated() {
+    let markup = "<p ask></p>";
+    assert_eq!(
+        content_before("p::before { font-style: italic }", markup),
+        None
+    );
+    assert_eq!(
+        content_before("p::before { content: normal }", markup),
+        None
+    );
+    assert_eq!(content_before("p::before { content: none }", markup), None);
+    assert_eq!(
+        content_before("p::before { content: 'a'; display: none }", markup),
+        None
+    );
+    assert_eq!(
+        content_before("p::before { content: '' }", markup),
+        Some(vec![text("")])
+    );
+}
+
+#[test]
+fn pseudo_element_inherits_from_its_element() {
+    let markup = "<p ask></p>";
+    let style = |css_text: &str| pseudo_element_style(css_text, markup, PseudoElement::Before);
+    assert!(
+        style("p { font-style: italic } p::before { content: 'a' }")
+            .is_some_and(|style| style.is_italic)
+    );
+    assert!(
+        style("p::before { content: 'a'; font-weight: bold }").is_some_and(|style| style.is_bold())
+    );
+    assert!(!style_of("p::before { content: 'a'; font-weight: bold }", markup).is_bold());
+}
+
+#[test]
+fn pseudo_element_counts_as_name_in_specificity() {
+    let markup = "<p class=\"note\" ask></p>";
+    assert_eq!(
+        content_before(
+            "p::before { content: 'b' } ::before { content: 'a' }",
+            markup
+        ),
+        Some(vec![text("b")])
+    );
+    assert_eq!(
+        content_before(
+            ".note::before { content: 'b' } p::before { content: 'a' }",
+            markup
+        ),
+        Some(vec![text("b")])
+    );
+}
+
+#[test]
+fn pseudo_element_anywhere_but_at_end_of_selector_drops_its_rule() {
+    let markup = "<p ask></p>";
+    for selector in [
+        "p::before span",
+        "p::before.note",
+        ":not(::before)",
+        "p::before::after",
+    ] {
+        let css_text = format!("p, {selector} {{ font-style: italic }}");
+        assert!(!is_italic(&css_text, markup), "{selector}");
+    }
+}
+
+#[test]
+fn content_reads_strings_counters_attributes_and_quotes() {
+    let css_text = "p::before { content: \"\\2013\\0020\" counter(item) counter(item, lower-alpha) \
+        counters(item, '.') counters(item, \"-\", none) attr(title) open-quote close-quote \
+        no-open-quote no-close-quote url(sign.png) }";
+    assert_eq!(
+        content_before(css_text, "<p ask></p>"),
+        Some(vec![
+            text("\u{2013} "),
+            ContentItem::Counter {
+                name: "item".to_string(),
+                style: Some(CounterStyle::Decimal),
+            },
+            ContentItem::Counter {
+                name: "item".to_string(),
+                style: Some(CounterStyle::LowerLatin),
+            },
+            ContentItem::Counters {
+                name: "item".to_string(),
+                separator: ".".to_string(),
+                style: Some(CounterStyle::Decimal),
+            },
+            ContentItem::Counters {
+                name: "item".to_string(),
+                separator: "-".to_string(),
+                style: None,
+            },
+            ContentItem::Attribute("title".to_string()),
+            ContentItem::OpenQuote,
+            ContentItem::CloseQuote,
+            ContentItem::NoOpenQuote,
+            ContentItem::NoCloseQuote,
+        ])
+    );
+}
+
+#[test]
+fn unreadable_content_leaves_value_before_it() {
+    for value in [
+        "counter()",
+        "'b' none",
+        "2",
+        "counters(item)",
+        "counter(item, 'x')",
+    ] {
+        let css_text = format!("p::before {{ content: 'a'; content: {value} }}");
+        assert_eq!(
+            content_before(&css_text, "<p ask></p>"),
+            Some(vec![text("a")]),
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn counter_reset_and_increment_name_counters_with_their_values() {
+    let markup = "<ol ask><li></li></ol>";
+    let style = style_of(
+        "ol { counter-reset: section chapter 3; counter-increment: Part -2 page }",
+        markup,
+    );
+    assert_eq!(
+        style.counter_reset,
+        [change("section", 0), change("chapter", 3)]
+    );
+    assert_eq!(
+        style.counter_increment,
+        [change("Part", -2), change("page", 1)]
+    );
+    assert!(
+        style_of("ol { counter-reset: list }", "<ol><li ask></li></ol>")
+            .counter_reset
+            .is_empty()
+    );
+    assert!(
+        style_of("ol { counter-reset: list; counter-reset: none }", markup)
+            .counter_reset
+            .is_empty()
+    );
+    for value in ["3", "list 1 2", "none list", "inherit list"] {
+        let css_text = format!("ol {{ counter-reset: list; counter-reset: {value} }}");
+        assert_eq!(
+            style_of(&css_text, markup).counter_reset,
+            [change("list", 0)],
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn quotes_come_in_pairs_and_are_inherited() {
+    let quotes = |css_text: &str, markup: &str| style_of(css_text, markup).quote_pairs().to_vec();
+    let marks = "p { quotes: '\u{ab}' '\u{bb}' \"\u{2039}\" \"\u{203a}\" }";
+    assert_eq!(
+        quotes(marks, "<p><span ask></span></p>"),
+        [pair("\u{ab}", "\u{bb}"), pair("\u{2039}", "\u{203a}")]
+    );
+    assert_eq!(quotes("p { quotes: none }", "<p ask></p>"), []);
+    let initial = [pair("\u{201c}", "\u{201d}"), pair("\u{2018}", "\u{2019}")];
+    assert_eq!(quotes("", "<p ask></p>"), initial);
+    assert_eq!(quotes("p { quotes: '\u{ab}' }", "<p ask></p>"), initial);
+    assert_eq!(
+        quotes(
+            "p { quotes: none } span { quotes: initial }",
+            "<p><span ask></span></p>"
+        ),
+        initial
+    );
+}
+
+#[test]
+fn q_opens_and_closes_quote_unless_book_says_otherwise() {
+    let markup = "<p><q ask></q></p>";
+    assert_eq!(
+        content_before("", markup),
+        Some(vec![ContentItem::OpenQuote])
+    );
+    assert_eq!(
+        pseudo_element_style("", markup, PseudoElement::After).and_then(|style| style.content),
+        Some(vec![ContentItem::CloseQuote])
+    );
+    assert_eq!(
+        content_before("q::before, q::after { content: \"\" }", markup),
+        Some(vec![text("")])
+    );
+}
+
+#[test]
+fn supports_rule_holds_for_generated_content() {
+    for condition in [
+        "(content: 'a')",
+        "(counter-reset: list)",
+        "(counter-increment: list)",
+        "(quotes: none)",
+    ] {
+        assert!(
+            is_italic(
+                &format!("@supports {condition} {{ p {{ font-style: italic }} }}"),
+                "<p ask></p>",
+            ),
+            "{condition}"
+        );
+    }
 }

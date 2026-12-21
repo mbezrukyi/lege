@@ -465,7 +465,9 @@ fn block_picture_in_link_puts_link_on_page_that_shows_only_it() {
         },
         ..match sign(Some(ISLAND_LINK)) {
             Inline::Picture(picture) => picture,
-            Inline::Text(_) | Inline::LineBreak | Inline::Marker(_) => unreachable!(),
+            Inline::Text(_) | Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => {
+                unreachable!()
+            }
         }
     };
     let pages = pages_of(vec![Block {

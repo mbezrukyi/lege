@@ -7,8 +7,10 @@ use content::{
 use std::collections::HashMap;
 
 use css::cascade::{
-    self, DefaultStyle, Display, ListStylePosition, Referrer, Style, Styles, TextAlign,
+    self, ContentItem, DefaultStyle, Display, ListStylePosition, PseudoElement, QuotePair,
+    Referrer, Style, Styles, TextAlign,
 };
+use css::counter_style::CounterStyle;
 use css::{Element, Stylesheet, stylesheet};
 
 use crate::tree::{NodeId, NodeKind, Tree};
@@ -39,6 +41,8 @@ const COUNTING_DOWN: i64 = -1;
 const FIRST_NUMBER: i64 = 1;
 const DECIMAL_RADIX: u32 = 10;
 const PERCENT: f32 = 100.0;
+const PSEUDO_ELEMENT_NAME: &str = "";
+const COUNTER_VALUE_WITHOUT_RESET: i64 = 0;
 
 const STYLESHEET_RELATION: &str = "stylesheet";
 const ALTERNATE_RELATION: &str = "alternate";
@@ -107,6 +111,19 @@ struct ListNumbering {
     step: i64,
 }
 
+struct Counter {
+    name: String,
+    value: i64,
+    owner: NodeId,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trimmed {
+    Empty,
+    NotEmpty,
+    NoText,
+}
+
 struct OpenBlock {
     style: BlockStyle,
     lines_style: BlockStyle,
@@ -128,6 +145,8 @@ struct ContentBuilder<'a> {
     characters: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
+    counters: Vec<Counter>,
+    quote_depth: usize,
 }
 
 pub(crate) fn read_chapter(
@@ -151,6 +170,8 @@ pub(crate) fn read_chapter(
         characters: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
+        counters: Vec::new(),
+        quote_depth: 0,
     };
     builder.visit(tree.root());
     let chapter_block = builder.closed_open_block();
@@ -259,6 +280,7 @@ impl ContentBuilder<'_> {
                 if !style.is_displayed {
                     return;
                 }
+                let counters_outside = self.enter_counter_scope(id, &style);
                 let link_outside = self.open_link_of(id, name);
                 match (name.as_str(), style.display) {
                     ("img", _) => self.visit_picture(id, "src", &style, name),
@@ -268,9 +290,10 @@ impl ContentBuilder<'_> {
                     (_, Display::ListItem) => self.visit_list_item(id, &style, name),
                     (_, Display::Block) => self.visit_block(id, &style, name),
                     (_, Display::Inline | Display::InlineBlock | Display::Contents) => {
-                        self.visit_children(id);
+                        self.visit_inside(id, &style);
                     }
                 }
+                self.counters.truncate(counters_outside);
                 if let Some(link_outside) = link_outside {
                     self.open_link = link_outside;
                 }
@@ -338,6 +361,194 @@ impl ContentBuilder<'_> {
         }
     }
 
+    fn visit_inside(&mut self, id: NodeId, style: &Style) {
+        self.add_pseudo_element(id, style, PseudoElement::Before);
+        self.visit_children(id);
+        self.add_pseudo_element(id, style, PseudoElement::After);
+    }
+
+    fn add_pseudo_element(&mut self, id: NodeId, style: &Style, pseudo_element: PseudoElement) {
+        let element = TreeElement {
+            tree: self.tree,
+            id,
+        };
+        let Some(added_style) =
+            self.styles
+                .pseudo_element_style_of(&element, pseudo_element, style)
+        else {
+            return;
+        };
+        self.apply_counter_changes(id, &added_style);
+        let text = self.added_text_of(id, &added_style);
+        match added_style.display {
+            Display::Block | Display::ListItem => {
+                self.close_lines();
+                self.open_blocks.push(OpenBlock::with(
+                    block_style_of(&added_style, PSEUDO_ELEMENT_NAME),
+                    lines_style_of(&added_style),
+                ));
+                self.add_added_text(&text, &added_style);
+                let visited = self.closed_open_block();
+                self.add_block(Block {
+                    style: visited.style,
+                    inside: visited.into_inside(),
+                });
+            }
+            Display::Inline | Display::InlineBlock | Display::Contents => {
+                self.add_added_text(&text, &added_style);
+            }
+        }
+    }
+
+    fn added_text_of(&mut self, id: NodeId, style: &Style) -> String {
+        let mut text = String::new();
+        for item in style.content.iter().flatten() {
+            match item {
+                ContentItem::Text(words) => text.push_str(words),
+                ContentItem::Counter {
+                    name,
+                    style: counter_style,
+                } => {
+                    let value = self.counter_value(id, name);
+                    text.push_str(&representation_in(*counter_style, value));
+                }
+                ContentItem::Counters {
+                    name,
+                    separator,
+                    style: counter_style,
+                } => {
+                    self.counter_value(id, name);
+                    let values: Vec<String> = self
+                        .counters
+                        .iter()
+                        .filter(|counter| counter.name == *name)
+                        .map(|counter| representation_in(*counter_style, counter.value))
+                        .collect();
+                    text.push_str(&values.join(separator));
+                }
+                ContentItem::Attribute(name) => {
+                    text.push_str(self.tree.attribute(id, name).unwrap_or_default());
+                }
+                ContentItem::OpenQuote => {
+                    if let Some(pair) = quote_pair_at(style.quote_pairs(), self.quote_depth) {
+                        text.push_str(&pair.open);
+                    }
+                    self.quote_depth += 1;
+                }
+                ContentItem::CloseQuote => {
+                    if let Some(depth) = self.quote_depth.checked_sub(1) {
+                        self.quote_depth = depth;
+                        if let Some(pair) = quote_pair_at(style.quote_pairs(), depth) {
+                            text.push_str(&pair.close);
+                        }
+                    }
+                }
+                ContentItem::NoOpenQuote => self.quote_depth += 1,
+                ContentItem::NoCloseQuote => {
+                    self.quote_depth = self.quote_depth.saturating_sub(1);
+                }
+            }
+        }
+        text
+    }
+
+    fn add_added_text(&mut self, text: &str, style: &Style) {
+        if !style.is_visible {
+            return;
+        }
+        match style.white_space {
+            cascade::WhiteSpace::Kept => {
+                let kept = text.replace(TAB, TAB_SPACES).replace(CARRIAGE_RETURN, "");
+                for (index, line) in kept.split(LINE_BREAK).enumerate() {
+                    if index > 0 {
+                        self.visit_line_break();
+                    }
+                    self.push_added_text(line, style);
+                }
+            }
+            cascade::WhiteSpace::Collapsed => {
+                let collapsed = self.collapsed(text);
+                self.push_added_text(&collapsed, style);
+            }
+            cascade::WhiteSpace::LineBreaksKept => {
+                for (index, line) in text.split(LINE_BREAK).enumerate() {
+                    if index > 0 {
+                        self.visit_line_break();
+                    }
+                    let collapsed = self.collapsed(line);
+                    self.push_added_text(&collapsed, style);
+                }
+            }
+        }
+    }
+
+    fn push_added_text(&mut self, text: &str, style: &Style) {
+        if text.is_empty() {
+            return;
+        }
+        let span = span_in(style, text.to_string(), None);
+        self.open_block().inlines.push(Inline::AddedText(span));
+    }
+
+    fn enter_counter_scope(&mut self, id: NodeId, style: &Style) -> usize {
+        let owner = self.tree.node(id).parent.unwrap_or(id);
+        self.apply_counter_changes(owner, style);
+        self.counters.len()
+    }
+
+    fn apply_counter_changes(&mut self, owner: NodeId, style: &Style) {
+        for reset in &style.counter_reset {
+            self.reset_counter(owner, &reset.name, reset.value);
+        }
+        for increment in &style.counter_increment {
+            let innermost = self
+                .counters
+                .iter_mut()
+                .rev()
+                .find(|counter| counter.name == increment.name);
+            match innermost {
+                Some(counter) => counter.value = counter.value.saturating_add(increment.value),
+                None => self.reset_counter(
+                    owner,
+                    &increment.name,
+                    COUNTER_VALUE_WITHOUT_RESET.saturating_add(increment.value),
+                ),
+            }
+        }
+    }
+
+    fn reset_counter(&mut self, owner: NodeId, name: &str, value: i64) {
+        let of_same_owner = self
+            .counters
+            .iter_mut()
+            .rev()
+            .take_while(|counter| counter.owner == owner)
+            .find(|counter| counter.name == name);
+        match of_same_owner {
+            Some(counter) => counter.value = value,
+            None => self.counters.push(Counter {
+                name: name.to_string(),
+                value,
+                owner,
+            }),
+        }
+    }
+
+    fn counter_value(&mut self, owner: NodeId, name: &str) -> i64 {
+        let innermost = self
+            .counters
+            .iter()
+            .rev()
+            .find(|counter| counter.name == name);
+        match innermost {
+            Some(counter) => counter.value,
+            None => {
+                self.reset_counter(owner, name, COUNTER_VALUE_WITHOUT_RESET);
+                COUNTER_VALUE_WITHOUT_RESET
+            }
+        }
+    }
+
     fn open_block(&mut self) -> &mut OpenBlock {
         self.open_blocks.last_mut().unwrap_or(&mut self.chapter)
     }
@@ -365,15 +576,11 @@ impl ContentBuilder<'_> {
         if white_space == WhiteSpace::Kept {
             return inlines;
         }
-        while let Some(Inline::Text(last)) = inlines.last_mut() {
-            let trimmed_length = last.text.trim_end_matches(SPACE).len();
-            let trimmed_count = last.text[trimmed_length..].chars().count();
-            last.text.truncate(trimmed_length);
-            self.characters.0 -= trimmed_count;
-            if !last.text.is_empty() {
-                break;
-            }
-            inlines.pop();
+        while let Some(last) = inlines.last_mut() {
+            match trim_trailing_spaces(last, &mut self.characters) {
+                Trimmed::Empty => inlines.pop(),
+                Trimmed::NotEmpty | Trimmed::NoText => break,
+            };
         }
         inlines
     }
@@ -382,16 +589,14 @@ impl ContentBuilder<'_> {
         if self.open_block().lines_style.white_space == WhiteSpace::Kept {
             return;
         }
-        if let Some(Inline::Text(last)) = self.open_block().inlines.last_mut() {
-            let trimmed_length = last.text.trim_end_matches(SPACE).len();
-            let trimmed_count = last.text.len() - trimmed_length;
-            last.text.truncate(trimmed_length);
-            let is_empty = last.text.is_empty();
-            self.characters.0 -= trimmed_count;
-            if is_empty {
-                self.open_block().inlines.pop();
-            }
+        let mut characters = self.characters;
+        let open = self.open_block();
+        if let Some(last) = open.inlines.last_mut()
+            && trim_trailing_spaces(last, &mut characters) == Trimmed::Empty
+        {
+            open.inlines.pop();
         }
+        self.characters = characters;
     }
 
     fn closed_open_block(&mut self) -> OpenBlock {
@@ -412,7 +617,7 @@ impl ContentBuilder<'_> {
         let mut open = OpenBlock::with(block_style_of(style, name), lines_style_of(style));
         open.drops_first_line_break = ELEMENTS_THAT_DROP_FIRST_LINE_BREAK.contains(&name);
         self.open_blocks.push(open);
-        self.visit_children(id);
+        self.visit_inside(id, style);
         self.closed_open_block()
     }
 
@@ -450,7 +655,7 @@ impl ContentBuilder<'_> {
         let mut open = OpenBlock::with(block_style_of(style, name), lines_style_of(style));
         open.inlines.extend(inside_marker.map(Inline::Marker));
         self.open_blocks.push(open);
-        self.visit_children(id);
+        self.visit_inside(id, style);
         let visited = self.closed_open_block();
         let block = Block {
             style: visited.style,
@@ -564,14 +769,11 @@ impl ContentBuilder<'_> {
             return Some(Marker::Picture(file));
         }
         let counter_style = style.list_style_type?;
-        Some(Marker::Text(Span {
-            text: counter_style.marker_text(number),
-            is_italic: style.is_italic,
-            is_bold: style.is_bold(),
-            is_monospace: style.is_monospace,
-            size: size_from(style.font_size),
-            link: None,
-        }))
+        Some(Marker::Text(span_in(
+            style,
+            counter_style.marker_text(number),
+            None,
+        )))
     }
 
     fn visit_table(&mut self, id: NodeId, style: &Style, name: &str) {
@@ -591,6 +793,13 @@ impl ContentBuilder<'_> {
             if self.tree.name(*child).is_some() && !self.style_of(*child).is_displayed {
                 continue;
             }
+            let counters_outside = match self.tree.name(*child) {
+                Some("caption") | None => None,
+                Some(_) => {
+                    let style = self.style_of(*child);
+                    Some(self.enter_counter_scope(*child, &style))
+                }
+            };
             match self.tree.name(*child) {
                 Some("tr") => {
                     let shown_cells: Vec<NodeId> = self
@@ -618,6 +827,9 @@ impl ContentBuilder<'_> {
                 Some(_) => self.collect_rows(*child, rows),
                 None => {}
             }
+            if let Some(counters_outside) = counters_outside {
+                self.counters.truncate(counters_outside);
+            }
         }
     }
 
@@ -627,10 +839,12 @@ impl ContentBuilder<'_> {
         let style = self.style_of(cell);
         let name = self.tree.name(cell).unwrap_or_default().to_string();
         let mut flattened = TableCell::default();
+        let counters_outside = self.enter_counter_scope(cell, &style);
         flatten_into_cell(
             self.visited_block(cell, &style, &name).into_blocks(),
             &mut flattened,
         );
+        self.counters.truncate(counters_outside);
         for anchor in &mut self.anchors[anchor_count_before_cell..] {
             anchor.distance_from_chapter_start = characters_before_cell;
         }
@@ -729,7 +943,9 @@ impl ContentBuilder<'_> {
     fn collapsed(&mut self, text: &str) -> String {
         let mut follows_space = match self.open_block().inlines.last() {
             None | Some(Inline::LineBreak | Inline::Marker(_)) => true,
-            Some(Inline::Text(span)) => span.text.ends_with([SPACE, LINE_BREAK]),
+            Some(Inline::Text(span) | Inline::AddedText(span)) => {
+                span.text.ends_with([SPACE, LINE_BREAK])
+            }
             Some(Inline::Picture(_)) => false,
         };
         let mut collapsed = String::with_capacity(text.len());
@@ -757,14 +973,7 @@ impl ContentBuilder<'_> {
             self.add_waiting_anchors_at(distance);
         }
         self.characters += CharacterCount(text.chars().count());
-        let span = Span {
-            text: text.to_string(),
-            is_italic: style.is_italic,
-            is_bold: style.is_bold(),
-            is_monospace: style.is_monospace,
-            size: size_from(style.font_size),
-            link: self.open_link,
-        };
+        let span = span_in(style, text.to_string(), self.open_link);
         let open = self.open_block();
         match open.inlines.last_mut() {
             Some(Inline::Text(last))
@@ -779,6 +988,42 @@ impl ContentBuilder<'_> {
             _ => open.inlines.push(Inline::Text(span)),
         }
     }
+}
+
+fn trim_trailing_spaces(inline: &mut Inline, characters: &mut CharacterCount) -> Trimmed {
+    let length_before = inline.length();
+    let (Inline::Text(span) | Inline::AddedText(span)) = inline else {
+        return Trimmed::NoText;
+    };
+    let trimmed_length = span.text.trim_end_matches(SPACE).len();
+    span.text.truncate(trimmed_length);
+    let is_empty = span.text.is_empty();
+    characters.0 -= length_before.0 - inline.length().0;
+    match is_empty {
+        true => Trimmed::Empty,
+        false => Trimmed::NotEmpty,
+    }
+}
+
+fn span_in(style: &Style, text: String, link: Option<LinkIndex>) -> Span {
+    Span {
+        text,
+        is_italic: style.is_italic,
+        is_bold: style.is_bold(),
+        is_monospace: style.is_monospace,
+        size: size_from(style.font_size),
+        link,
+    }
+}
+
+fn representation_in(counter_style: Option<CounterStyle>, value: i64) -> String {
+    counter_style
+        .map(|counter_style| counter_style.representation(value))
+        .unwrap_or_default()
+}
+
+fn quote_pair_at(quotes: &[QuotePair], depth: usize) -> Option<&QuotePair> {
+    quotes.get(depth).or_else(|| quotes.last())
 }
 
 fn block_style_of(style: &Style, element_name: &str) -> BlockStyle {
@@ -958,7 +1203,7 @@ fn flatten_into_cell(blocks: Vec<Block>, cell: &mut TableCell) {
                                 last.text.push(SPACE);
                             }
                         }
-                        Inline::Picture(_) | Inline::Marker(_) => {}
+                        Inline::Picture(_) | Inline::Marker(_) | Inline::AddedText(_) => {}
                     }
                 }
                 spans.retain(|span| !span.text.is_empty());

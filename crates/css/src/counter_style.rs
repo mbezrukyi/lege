@@ -214,10 +214,11 @@ impl CounterStyle {
     }
 
     pub fn marker_text(self, number: i64) -> String {
-        match self.symbol() {
-            Some(symbol) => format!("{symbol}{SYMBOL_SUFFIX}"),
-            None => format!("{}{NUMBER_SUFFIX}", self.representation(number)),
-        }
+        let suffix = match self.symbol() {
+            Some(_) => SYMBOL_SUFFIX,
+            None => NUMBER_SUFFIX,
+        };
+        format!("{}{suffix}", self.representation(number))
     }
 
     fn symbol(self) -> Option<char> {
@@ -231,7 +232,10 @@ impl CounterStyle {
         }
     }
 
-    fn representation(self, number: i64) -> String {
+    pub fn representation(self, number: i64) -> String {
+        if let Some(symbol) = self.symbol() {
+            return symbol.to_string();
+        }
         let shown = match self {
             CounterStyle::LowerRoman => additive(number, &LOWER_ROMAN, ROMAN_RANGE),
             CounterStyle::UpperRoman => additive(number, &UPPER_ROMAN, ROMAN_RANGE),

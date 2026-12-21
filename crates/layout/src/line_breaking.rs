@@ -23,6 +23,12 @@ const SUPERSCRIPT_RISE: TextSizes = TextSizes(1.0 / 3.0);
 const NO_LIMIT: Pixels = Pixels(f32::INFINITY);
 const RECTANGLE_WIDTH: TextSizes = TextSizes(0.5);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Counting {
+    Counted,
+    Uncounted,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MeasuredPiece {
     pub(crate) text: String,
@@ -194,7 +200,25 @@ impl LineBreaker<'_> {
                 }
                 Inline::Text(span) => {
                     let style = self.style_of(span, block_style);
-                    self.add_text(&mut words, &span.text, style, &mut characters, white_space);
+                    self.add_text(
+                        &mut words,
+                        &span.text,
+                        style,
+                        &mut characters,
+                        white_space,
+                        Counting::Counted,
+                    );
+                }
+                Inline::AddedText(span) => {
+                    let style = self.style_of(span, block_style);
+                    self.add_text(
+                        &mut words,
+                        &span.text,
+                        style,
+                        &mut characters,
+                        white_space,
+                        Counting::Uncounted,
+                    );
                 }
                 Inline::Picture(picture) => match (picture.shown(), picture.style.display) {
                     (Shown::Words(description), PictureDisplay::Inline) => {
@@ -205,6 +229,7 @@ impl LineBreaker<'_> {
                             style,
                             &mut characters,
                             WhiteSpace::Collapsed,
+                            Counting::Counted,
                         );
                     }
                     _ => {
@@ -237,46 +262,40 @@ impl LineBreaker<'_> {
         style: TextStyle,
         characters: &mut usize,
         white_space: WhiteSpace,
+        counting: Counting,
     ) {
         let mut rest = text;
         while !rest.is_empty() {
             let space_length = rest.len() - rest.trim_start_matches(SPACE).len();
-            if space_length > 0 && white_space == WhiteSpace::Kept {
-                let spaces = &rest[..space_length];
-                let characters_after = *characters + space_length;
-                words.add_kept_spaces(
-                    MeasuredPiece::measured(
-                        spaces.to_string(),
-                        style,
-                        Some(CharacterCount(*characters)..CharacterCount(characters_after)),
-                        self.measurer,
-                    ),
-                    CharacterCount(*characters),
-                );
-                *characters = characters_after;
-                rest = &rest[space_length..];
-                continue;
-            }
-            if space_length > 0 {
-                words.add_space();
-                *characters += space_length;
-                rest = &rest[space_length..];
-                continue;
-            }
-            let text_length = rest.find(SPACE).unwrap_or(rest.len());
-            let letters = &rest[..text_length];
-            let characters_after = *characters + letters.chars().count();
-            words.add_letters(
-                MeasuredPiece::measured(
-                    letters.to_string(),
-                    style,
-                    Some(CharacterCount(*characters)..CharacterCount(characters_after)),
-                    self.measurer,
-                ),
-                CharacterCount(*characters),
-            );
-            *characters = characters_after;
+            let text_length = match space_length {
+                0 => rest.find(SPACE).unwrap_or(rest.len()),
+                _ => space_length,
+            };
+            let piece_text = &rest[..text_length];
             rest = &rest[text_length..];
+            let start = CharacterCount(*characters);
+            let characters_after = match counting {
+                Counting::Counted => *characters + piece_text.chars().count(),
+                Counting::Uncounted => *characters,
+            };
+            *characters = characters_after;
+            let characters_in_chapter = match counting {
+                Counting::Counted => Some(start..CharacterCount(characters_after)),
+                Counting::Uncounted => None,
+            };
+            let piece = || {
+                MeasuredPiece::measured(
+                    piece_text.to_string(),
+                    style,
+                    characters_in_chapter.clone(),
+                    self.measurer,
+                )
+            };
+            match (space_length, white_space) {
+                (0, _) => words.add_letters(piece(), start),
+                (_, WhiteSpace::Kept) => words.add_kept_spaces(piece(), start),
+                (_, WhiteSpace::Collapsed) => words.add_space(),
+            }
         }
     }
 
@@ -398,6 +417,7 @@ impl LineBreaker<'_> {
             style,
             &mut characters,
             WhiteSpace::Collapsed,
+            Counting::Counted,
         );
         let words = words.words;
         let space_width = self.measurer.width_of(" ", style);

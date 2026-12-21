@@ -260,3 +260,34 @@ fn frame_and_rectangle_are_one_character_and_empty_space_is_none() {
         assert_eq!(whole_copy(&chapter), ["ab"], "{missing:?}");
     }
 }
+
+fn added(text: &str) -> Inline {
+    Inline::AddedText(Span {
+        text: text.to_string(),
+        is_italic: false,
+        is_bold: false,
+        is_monospace: false,
+        size: Size::TEXT_SIZE,
+        link: None,
+    })
+}
+
+#[test]
+fn added_text_is_no_part_of_text() {
+    let chapter = Chapter {
+        blocks: vec![lines(vec![
+            added("("),
+            text("aside"),
+            added(")"),
+            text(" more"),
+        ])],
+        ..Chapter::default()
+    };
+    let whole_text = "aside more";
+    assert_eq!(chapter.length(), CharacterCount(whole_text.len()));
+    let texts = chapter.block_texts();
+    assert_eq!(texts.len(), 1);
+    assert_eq!(texts[0].searched(), whole_text);
+    let every_character = CharacterCount(0)..CharacterCount(whole_text.len());
+    assert_eq!(texts[0].copied(&every_character), whole_text);
+}

@@ -441,7 +441,7 @@ fn line_alignment(alignment: Alignment) -> LineAlignment {
 
 fn is_missing_picture_alone(inlines: &[Inline]) -> bool {
     let mut shown = inlines.iter().filter(|inline| match inline {
-        Inline::Text(span) => !span
+        Inline::Text(span) | Inline::AddedText(span) => !span
             .text
             .chars()
             .all(|character| character == SPACE || character == NON_BREAKING_SPACE),
@@ -502,7 +502,7 @@ fn lines_of_description(description: PositionedDescription, top: Pixels) -> Vec<
 
 fn texts_of(inlines: &[Inline]) -> impl Iterator<Item = &str> {
     inlines.iter().filter_map(|inline| match inline {
-        Inline::Text(span) => Some(span.text.as_str()),
+        Inline::Text(span) | Inline::AddedText(span) => Some(span.text.as_str()),
         Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) => None,
     })
 }

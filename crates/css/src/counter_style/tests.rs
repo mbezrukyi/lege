@@ -88,3 +88,26 @@ fn unknown_name_counts_in_digits() {
     assert_eq!(CounterStyle::named("hebrew"), CounterStyle::Decimal);
     assert_eq!(CounterStyle::named("lower-alpha"), CounterStyle::LowerLatin);
 }
+
+#[test]
+fn representation_has_no_suffix() {
+    let representations = |counter_style: CounterStyle, numbers: &[i64]| -> Vec<String> {
+        numbers
+            .iter()
+            .map(|number| counter_style.representation(*number))
+            .collect()
+    };
+    assert_eq!(
+        representations(CounterStyle::Disc, &[1, 7]),
+        ["\u{2022}", "\u{2022}"]
+    );
+    assert_eq!(
+        representations(CounterStyle::Decimal, &[12, -3]),
+        ["12", "-3"]
+    );
+    assert_eq!(
+        representations(CounterStyle::LowerLatin, &[2, 27, 0]),
+        ["b", "aa", "0"]
+    );
+    assert_eq!(representations(CounterStyle::UpperRoman, &[14]), ["XIV"]);
+}

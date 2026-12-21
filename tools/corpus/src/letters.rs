@@ -62,7 +62,7 @@ impl Letters {
     fn add_inlines(&mut self, inlines: &[Inline]) {
         for inline in inlines {
             match inline {
-                Inline::Text(span) => self.add_text(&span.text),
+                Inline::Text(span) | Inline::AddedText(span) => self.add_text(&span.text),
                 Inline::Picture(picture) => self.add_shown_description(picture),
                 Inline::Marker(marker) => self.add_marker(marker),
                 Inline::LineBreak => {}

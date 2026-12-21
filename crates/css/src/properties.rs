@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use crate::cascade::{
-    Display, ListStylePosition, Referrer, TextAlign, Url, VerticalAlign, WhiteSpace,
+    ContentItem, CounterChange, Display, ListStylePosition, QuotePair, Referrer, TextAlign, Url,
+    VerticalAlign, WhiteSpace,
 };
 use crate::counter_style::CounterStyle;
 use crate::scanner::{COMMENT_END, COMMENT_START, Scanner};
@@ -30,9 +33,14 @@ const URL_START: &str = "url(";
 const URL_END: char = ')';
 const QUOTES: [char; 2] = ['"', '\''];
 const NONE: &str = "none";
+const NORMAL: &str = "normal";
 const CSS_WIDE_KEYWORDS: [&str; 5] = ["inherit", "initial", "unset", "revert", "default"];
+const FUNCTION_END: char = ')';
+const ARGUMENT_SEPARATOR: char = ',';
+const RESET_VALUE: i64 = 0;
+const INCREMENT_VALUE: i64 = 1;
 
-pub(crate) const PROPERTY_COUNT: usize = 38;
+pub(crate) const PROPERTY_COUNT: usize = 42;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Property {
@@ -74,6 +82,10 @@ pub(crate) enum Property {
     ListStyleType,
     ListStylePosition,
     ListStyleImage,
+    Content,
+    CounterReset,
+    CounterIncrement,
+    Quotes,
 }
 
 const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
@@ -115,6 +127,10 @@ const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
     Property::ListStyleType,
     Property::ListStylePosition,
     Property::ListStyleImage,
+    Property::Content,
+    Property::CounterReset,
+    Property::CounterIncrement,
+    Property::Quotes,
 ];
 
 const MARGINS: Sides = Sides {
@@ -142,7 +158,7 @@ const BORDER_STYLES: Sides = Sides {
     left: Property::BorderLeftStyle,
 };
 
-const NAMES_ON_SHORT_LIST: [&str; 76] = [
+const NAMES_ON_SHORT_LIST: [&str; 80] = [
     "font-style",
     "font-weight",
     "font-size",
@@ -218,6 +234,10 @@ const NAMES_ON_SHORT_LIST: [&str; 76] = [
     "list-style-type",
     "list-style-position",
     "list-style-image",
+    "content",
+    "counter-reset",
+    "counter-increment",
+    "quotes",
     "all",
 ];
 
@@ -268,6 +288,9 @@ pub(crate) enum Specified {
     ListStyleType(Option<CounterStyle>),
     ListStylePosition(ListStylePosition),
     ListStyleImage(Option<Url>),
+    Content(Option<Vec<ContentItem>>),
+    CounterChanges(Vec<CounterChange>),
+    Quotes(Arc<[QuotePair]>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -380,6 +403,7 @@ impl Property {
                 | Property::ListStyleType
                 | Property::ListStylePosition
                 | Property::ListStyleImage
+                | Property::Quotes
         )
     }
 }
@@ -471,6 +495,13 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
             .into_iter()
             .collect()
     };
+    let one_as_written = |property: Property, read: fn(&Value) -> Option<Specified>| {
+        global_keyword(property, value)
+            .or_else(|| read(written_value))
+            .map(|specified| (property, specified))
+            .into_iter()
+            .collect()
+    };
     match name {
         "font-style" => one(Property::FontStyle, font_style),
         "font-weight" => one(Property::FontWeight, font_weight),
@@ -551,12 +582,12 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         "font" => font_shorthand(value),
         "list-style-type" => one(Property::ListStyleType, list_style_type),
         "list-style-position" => one(Property::ListStylePosition, list_style_position),
-        "list-style-image" => global_keyword(Property::ListStyleImage, value)
-            .or_else(|| list_style_image(written_value))
-            .map(|specified| (Property::ListStyleImage, specified))
-            .into_iter()
-            .collect(),
+        "list-style-image" => one_as_written(Property::ListStyleImage, list_style_image),
         "list-style" => list_style_shorthand(written_value),
+        "content" => one_as_written(Property::Content, content),
+        "counter-reset" => one_as_written(Property::CounterReset, counter_reset),
+        "counter-increment" => one_as_written(Property::CounterIncrement, counter_increment),
+        "quotes" => one_as_written(Property::Quotes, quotes),
         _ => Vec::new(),
     }
 }
@@ -967,6 +998,168 @@ fn list_style_shorthand(value: &Value) -> Vec<(Property, Specified)> {
             image.unwrap_or(Specified::Initial),
         ),
     ]
+}
+
+fn content(value: &Value) -> Option<Specified> {
+    if value.lowercase == NORMAL || value.lowercase == NONE {
+        return Some(Specified::Content(None));
+    }
+    let mut scanner = Scanner::new(value.written);
+    let mut items = Vec::new();
+    loop {
+        scanner.skip_space();
+        let Some(next) = scanner.peek() else {
+            return Some(Specified::Content(Some(items)));
+        };
+        if QUOTES.contains(&next) {
+            scanner.advance();
+            items.push(ContentItem::Text(scanner.string(next).ok()?));
+            continue;
+        }
+        let name = scanner.name()?.to_ascii_lowercase();
+        if scanner.eat("(") {
+            let arguments = scanner.checked_until(&[FUNCTION_END]).ok()?;
+            scanner.eat(")");
+            items.extend(function_item(&name, &arguments_of(arguments))?);
+        } else {
+            items.push(quote_item(&name)?);
+        }
+    }
+}
+
+fn function_item(name: &str, arguments: &[&str]) -> Option<Option<ContentItem>> {
+    let item = match (name, arguments) {
+        ("counter", [counter]) => ContentItem::Counter {
+            name: counter_name(counter)?,
+            style: Some(CounterStyle::Decimal),
+        },
+        ("counter", [counter, style]) => ContentItem::Counter {
+            name: counter_name(counter)?,
+            style: counter_style_named(style)?,
+        },
+        ("counters", [counter, separator]) => ContentItem::Counters {
+            name: counter_name(counter)?,
+            separator: string_in(separator)?,
+            style: Some(CounterStyle::Decimal),
+        },
+        ("counters", [counter, separator, style]) => ContentItem::Counters {
+            name: counter_name(counter)?,
+            separator: string_in(separator)?,
+            style: counter_style_named(style)?,
+        },
+        ("attr", [attribute]) if is_identifier(attribute) => {
+            ContentItem::Attribute(attribute.to_string())
+        }
+        ("url", _) => return Some(None),
+        _ => return None,
+    };
+    Some(Some(item))
+}
+
+fn quote_item(name: &str) -> Option<ContentItem> {
+    match name {
+        "open-quote" => Some(ContentItem::OpenQuote),
+        "close-quote" => Some(ContentItem::CloseQuote),
+        "no-open-quote" => Some(ContentItem::NoOpenQuote),
+        "no-close-quote" => Some(ContentItem::NoCloseQuote),
+        _ => None,
+    }
+}
+
+fn arguments_of(text: &str) -> Vec<&str> {
+    let mut scanner = Scanner::new(text);
+    let mut arguments = Vec::new();
+    loop {
+        arguments.push(scanner.until(&[ARGUMENT_SEPARATOR]).trim());
+        if !scanner.eat(",") {
+            return arguments;
+        }
+    }
+}
+
+fn string_in(text: &str) -> Option<String> {
+    let mut scanner = Scanner::new(text);
+    let quote = scanner.advance().filter(|first| QUOTES.contains(first))?;
+    let string = scanner.string(quote).ok()?;
+    scanner.is_at_end().then_some(string)
+}
+
+fn counter_name(name: &str) -> Option<String> {
+    let lowercase = name.to_ascii_lowercase();
+    let is_keyword = lowercase == NONE || CSS_WIDE_KEYWORDS.contains(&lowercase.as_str());
+    (is_identifier(name) && !is_keyword).then(|| name.to_string())
+}
+
+fn counter_style_named(name: &str) -> Option<Option<CounterStyle>> {
+    match name.to_ascii_lowercase().as_str() {
+        NONE => Some(None),
+        lowercase if is_identifier(lowercase) => Some(Some(CounterStyle::named(lowercase))),
+        _ => None,
+    }
+}
+
+fn counter_reset(value: &Value) -> Option<Specified> {
+    counter_changes(value, RESET_VALUE)
+}
+
+fn counter_increment(value: &Value) -> Option<Specified> {
+    counter_changes(value, INCREMENT_VALUE)
+}
+
+fn counter_changes(value: &Value, value_without_number: i64) -> Option<Specified> {
+    if value.lowercase == NONE {
+        return Some(Specified::CounterChanges(Vec::new()));
+    }
+    let mut changes: Vec<CounterChange> = Vec::new();
+    let mut can_take_number = false;
+    for word in value.written.split_whitespace() {
+        match word.parse::<i64>() {
+            Ok(number) if can_take_number => {
+                changes.last_mut()?.value = number;
+                can_take_number = false;
+            }
+            Ok(_) => return None,
+            Err(_) => {
+                changes.push(CounterChange {
+                    name: counter_name(word)?,
+                    value: value_without_number,
+                });
+                can_take_number = true;
+            }
+        }
+    }
+    (!changes.is_empty()).then_some(Specified::CounterChanges(changes))
+}
+
+fn quotes(value: &Value) -> Option<Specified> {
+    if value.lowercase == NONE {
+        return Some(Specified::Quotes(Arc::from([])));
+    }
+    let mut scanner = Scanner::new(value.written);
+    let mut strings = Vec::new();
+    loop {
+        scanner.skip_space();
+        let Some(quote) = scanner.advance() else {
+            break;
+        };
+        if !QUOTES.contains(&quote) {
+            return None;
+        }
+        strings.push(scanner.string(quote).ok()?);
+    }
+    if strings.is_empty() || strings.len() % 2 != 0 {
+        return None;
+    }
+    let pairs = strings
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[open, close]| QuotePair {
+            open: open.clone(),
+            close: close.clone(),
+        })
+        .collect();
+    Some(Specified::Quotes(pairs))
 }
 
 fn words_of<'a>(value: &Value<'a>) -> Vec<Value<'a>> {

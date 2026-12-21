@@ -182,7 +182,7 @@ impl<'a> ChapterLinks<'a> {
             let link = match inline {
                 Inline::Text(span) => span.link,
                 Inline::Picture(picture) => picture.link,
-                Inline::LineBreak | Inline::Marker(_) => None,
+                Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => None,
             };
             self.add(link, characters_before..characters_after);
             characters_before = characters_after;

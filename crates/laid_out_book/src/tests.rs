@@ -1,6 +1,7 @@
 #[path = "../../../tests/test_book.rs"]
 mod test_book;
 
+mod added_text;
 mod block_styles;
 mod inline_pictures;
 mod list_markers;

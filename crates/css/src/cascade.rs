@@ -1,5 +1,5 @@
 use std::ops::Mul;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use crate::Element;
 use crate::counter_style::CounterStyle;
@@ -7,7 +7,7 @@ use crate::properties::{
     BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
     PROPERTY_COUNT, Property, Specified, declarations_of, dimension_of_attribute,
 };
-use crate::selector::Specificity;
+use crate::selector::{Selector, Specificity};
 use crate::stylesheet::{Imports, NoImports, Rule, Stylesheet, read_stylesheet};
 
 const HTML_DEFAULT_STYLES: &str = "
@@ -57,6 +57,8 @@ const HTML_DEFAULT_STYLES: &str = "
     textarea { white-space: pre-wrap }
     nobr, td[nowrap], th[nowrap] { white-space: nowrap }
     table { text-indent: initial }
+    q::before { content: open-quote }
+    q::after { content: close-quote }
     head, link, meta, script, style, title, area, base, datalist, param, rp, template, [hidden],
     input[type=hidden], audio:not([controls]), dialog:not([open]) { display: none }
 ";
@@ -87,24 +89,26 @@ const RELATIVE_FONT_SIZE_STEP: f32 = 1.2;
 const PERCENT: f32 = 100.0;
 const ROOT_FONT_SIZE: Size = Size::TextSizes(1.0);
 const MEDIUM_BORDER: f32 = 3.0;
+const INITIAL_QUOTE_PAIRS: [(&str, &str); 2] = [("\u{201c}", "\u{201d}"), ("\u{2018}", "\u{2019}")];
 
-static DEFAULT_RULES: LazyLock<Vec<Rule>> =
-    LazyLock::new(|| rules_of(&format!("{HTML_DEFAULT_STYLES} {}", nested_list_rules())));
-static NAVIGATION_DOCUMENT_RULES: LazyLock<Vec<Rule>> =
-    LazyLock::new(|| rules_of(NAVIGATION_DOCUMENT_STYLES));
+static INITIAL_QUOTES: LazyLock<Vec<QuotePair>> = LazyLock::new(|| {
+    INITIAL_QUOTE_PAIRS
+        .iter()
+        .map(|(open, close)| QuotePair {
+            open: open.to_string(),
+            close: close.to_string(),
+        })
+        .collect()
+});
 
-fn rules_of(css_text: &str) -> Vec<Rule> {
-    let mut rules = Vec::new();
-    read_stylesheet(
-        &Stylesheet {
-            css_text: css_text.to_string(),
-            ..Stylesheet::default()
-        },
-        &NoImports,
-        &mut rules,
-    );
-    rules
-}
+static HTML_RULES: LazyLock<RuleList> =
+    LazyLock::new(|| RuleList::of(&format!("{HTML_DEFAULT_STYLES} {}", nested_list_rules())));
+static NAVIGATION_DOCUMENT_RULES: LazyLock<RuleList> = LazyLock::new(|| {
+    RuleList::of(&format!(
+        "{HTML_DEFAULT_STYLES} {} {NAVIGATION_DOCUMENT_STYLES}",
+        nested_list_rules()
+    ))
+});
 
 fn nested_list_rules() -> String {
     let lists_in_list = |depth: usize| {
@@ -158,6 +162,43 @@ pub enum ListStylePosition {
     #[default]
     Outside,
     Inside,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PseudoElement {
+    Before,
+    After,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContentItem {
+    Text(String),
+    Counter {
+        name: String,
+        style: Option<CounterStyle>,
+    },
+    Counters {
+        name: String,
+        separator: String,
+        style: Option<CounterStyle>,
+    },
+    Attribute(String),
+    OpenQuote,
+    CloseQuote,
+    NoOpenQuote,
+    NoCloseQuote,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CounterChange {
+    pub name: String,
+    pub value: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuotePair {
+    pub open: String,
+    pub close: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,6 +300,10 @@ pub struct Style {
     pub list_style_type: Option<CounterStyle>,
     pub list_style_position: ListStylePosition,
     pub list_style_image: Option<Url>,
+    pub content: Option<Vec<ContentItem>>,
+    pub counter_reset: Vec<CounterChange>,
+    pub counter_increment: Vec<CounterChange>,
+    quotes: Option<Arc<[QuotePair]>>,
     weight: u16,
     root_font_size: Size,
 }
@@ -266,7 +311,13 @@ pub struct Style {
 #[derive(Debug, Clone, Default)]
 pub struct Styles {
     default_style: DefaultStyle,
-    book_rules: Vec<Rule>,
+    book_rules: RuleList,
+}
+
+#[derive(Debug, Clone, Default)]
+struct RuleList {
+    rules: Vec<Rule>,
+    with_pseudo_elements: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -362,6 +413,10 @@ impl Default for Style {
             list_style_type: Some(CounterStyle::Disc),
             list_style_position: ListStylePosition::Outside,
             list_style_image: None,
+            content: None,
+            counter_reset: Vec::new(),
+            counter_increment: Vec::new(),
+            quotes: None,
             weight: NORMAL_WEIGHT,
             root_font_size: ROOT_FONT_SIZE,
         }
@@ -371,6 +426,48 @@ impl Default for Style {
 impl Style {
     pub fn is_bold(&self) -> bool {
         self.weight >= LEAST_BOLD_WEIGHT
+    }
+
+    pub fn quote_pairs(&self) -> &[QuotePair] {
+        self.quotes.as_deref().unwrap_or(&INITIAL_QUOTES)
+    }
+}
+
+impl RuleList {
+    fn of(css_text: &str) -> RuleList {
+        let mut list = RuleList::default();
+        list.add(
+            &Stylesheet {
+                css_text: css_text.to_string(),
+                ..Stylesheet::default()
+            },
+            &NoImports,
+        );
+        list
+    }
+
+    fn add(&mut self, stylesheet: &Stylesheet, imports: &dyn Imports) {
+        let first_new = self.rules.len();
+        read_stylesheet(stylesheet, imports, &mut self.rules);
+        let with_pseudo_elements: Vec<usize> = self
+            .rules
+            .iter()
+            .enumerate()
+            .skip(first_new)
+            .filter(|(_, rule)| has_pseudo_element(rule))
+            .map(|(position, _)| position)
+            .collect();
+        self.with_pseudo_elements.extend(with_pseudo_elements);
+    }
+
+    fn every_rule(&self) -> impl Iterator<Item = (usize, &Rule)> {
+        self.rules.iter().enumerate()
+    }
+
+    fn rules_with_pseudo_elements(&self) -> impl Iterator<Item = (usize, &Rule)> {
+        self.with_pseudo_elements
+            .iter()
+            .filter_map(|position| Some((*position, self.rules.get(*position)?)))
     }
 }
 
@@ -494,215 +591,68 @@ impl Styles {
     pub fn with(default_style: DefaultStyle) -> Styles {
         Styles {
             default_style,
-            book_rules: Vec::new(),
+            ..Styles::default()
         }
     }
 
     pub fn add_stylesheet(&mut self, stylesheet: &Stylesheet, imports: &dyn Imports) {
-        read_stylesheet(stylesheet, imports, &mut self.book_rules);
+        self.book_rules.add(stylesheet, imports);
     }
 
     pub fn style_of<E: Element>(&self, element: &E, parent: &Style) -> Style {
         let winners = self.winners_on(element);
-        let is_root = element.parent().is_none();
-        let parent_root_font_size = if is_root {
-            ROOT_FONT_SIZE
-        } else {
-            parent.root_font_size
+        computed_style(&winners, parent, element.parent().is_none())
+    }
+
+    pub fn pseudo_element_style_of<E: Element>(
+        &self,
+        element: &E,
+        pseudo_element: PseudoElement,
+        element_style: &Style,
+    ) -> Option<Style> {
+        let candidates = || {
+            self.default_rules()
+                .rules_with_pseudo_elements()
+                .map(|rule| (Origin::Default, rule))
+                .chain(
+                    self.book_rules
+                        .rules_with_pseudo_elements()
+                        .map(|rule| (Origin::Book, rule)),
+                )
         };
-        let font_size = match winners.of(Property::FontSize) {
-            Some(Specified::FontSize(FontSizeValue::Dimension(dimension))) => match dimension {
-                Dimension::Pixels(pixels) => Size::Pixels(pixels),
-                Dimension::Ems(ems) => parent.font_size * ems,
-                Dimension::Rems(rems) => parent_root_font_size * rems,
-                Dimension::Percent(percent) => parent.font_size * (percent / PERCENT),
-                Dimension::Auto => parent.font_size,
-            },
-            Some(Specified::FontSize(FontSizeValue::TextSizes(text_sizes))) => {
-                Size::TextSizes(text_sizes)
-            }
-            Some(Specified::FontSize(FontSizeValue::Larger)) => {
-                parent.font_size * RELATIVE_FONT_SIZE_STEP
-            }
-            Some(Specified::FontSize(FontSizeValue::Smaller)) => {
-                parent.font_size * (1.0 / RELATIVE_FONT_SIZE_STEP)
-            }
-            Some(Specified::Initial) => ROOT_FONT_SIZE,
-            _ => parent.font_size,
-        };
-        let root_font_size = if is_root {
-            font_size
-        } else {
-            parent.root_font_size
-        };
-        let computing = Computing {
-            winners: &winners,
-            font_size,
-            root_font_size,
-        };
-        Style {
-            is_italic: match winners.of(Property::FontStyle) {
-                Some(Specified::Italic(is_italic)) => is_italic,
-                Some(Specified::Initial) => false,
-                _ => parent.is_italic,
-            },
-            weight: match winners.of(Property::FontWeight) {
-                Some(Specified::Weight(weight)) => weight,
-                Some(Specified::Bolder) => bolder_than(parent.weight),
-                Some(Specified::Lighter) => lighter_than(parent.weight),
-                Some(Specified::Initial) => NORMAL_WEIGHT,
-                _ => parent.weight,
-            },
-            text_align: match winners.of(Property::TextAlign) {
-                Some(Specified::TextAlign(text_align)) => text_align,
-                Some(Specified::Initial) => TextAlign::Start,
-                _ => parent.text_align,
-            },
-            is_displayed: parent.is_displayed
-                && !matches!(
-                    winners.of(Property::Display),
-                    Some(Specified::Display(None))
-                ),
-            display: match winners.of(Property::Display) {
-                Some(Specified::Display(Some(display))) => display,
-                Some(Specified::Inherit) => parent.display,
-                _ => Display::Inline,
-            },
-            is_visible: match winners.of(Property::Visibility) {
-                Some(Specified::Visible(is_visible)) => is_visible,
-                Some(Specified::Initial) => true,
-                _ => parent.is_visible,
-            },
-            starts_new_page: match winners.of(Property::BreakBefore) {
-                Some(Specified::BreaksPage(breaks_page)) => breaks_page,
-                Some(Specified::Inherit) => parent.starts_new_page,
-                _ => false,
-            },
-            ends_its_page: match winners.of(Property::BreakAfter) {
-                Some(Specified::BreaksPage(breaks_page)) => breaks_page,
-                Some(Specified::Inherit) => parent.ends_its_page,
-                _ => false,
-            },
-            height: computing.not_inherited_length(Property::Height, Length::Auto, parent.height),
-            width: computing.not_inherited_length(Property::Width, Length::Auto, parent.width),
-            min_width: computing.least_length(Property::MinWidth, parent.min_width),
-            max_width: computing.largest_length(Property::MaxWidth, parent.max_width),
-            min_height: computing.least_length(Property::MinHeight, parent.min_height),
-            max_height: computing.largest_length(Property::MaxHeight, parent.max_height),
-            vertical_align: computing.vertical_align(parent.vertical_align),
-            font_size,
-            line_height: match winners.of(Property::LineHeight) {
-                Some(Specified::LineHeight(LineHeightValue::Normal)) => LineHeight::Normal,
-                Some(Specified::LineHeight(LineHeightValue::Factor(factor))) => {
-                    LineHeight::Factor(factor)
-                }
-                Some(Specified::LineHeight(LineHeightValue::Dimension(dimension))) => computing
-                    .size(dimension)
-                    .map_or(LineHeight::Normal, LineHeight::Size),
-                Some(Specified::Initial) => LineHeight::Normal,
-                _ => parent.line_height,
-            },
-            is_monospace: match winners.of(Property::FontFamily) {
-                Some(Specified::Monospace(is_monospace)) => is_monospace,
-                Some(Specified::Initial) => false,
-                _ => parent.is_monospace,
-            },
-            white_space: match winners.of(Property::WhiteSpace) {
-                Some(Specified::WhiteSpace(white_space)) => white_space,
-                Some(Specified::Initial) => WhiteSpace::Collapsed,
-                _ => parent.white_space,
-            },
-            text_indent: match winners.of(Property::TextIndent) {
-                Some(Specified::Dimension(dimension)) => computing.length(dimension),
-                Some(Specified::Initial) => Length::ZERO,
-                _ => parent.text_indent,
-            },
-            margin: computing.sides(
-                [
-                    Property::MarginTop,
-                    Property::MarginRight,
-                    Property::MarginBottom,
-                    Property::MarginLeft,
-                ],
-                parent.margin,
-            ),
-            padding: computing.sides(
-                [
-                    Property::PaddingTop,
-                    Property::PaddingRight,
-                    Property::PaddingBottom,
-                    Property::PaddingLeft,
-                ],
-                parent.padding,
-            ),
-            border: Sides {
-                top: computing.border(
-                    Property::BorderTopWidth,
-                    Property::BorderTopStyle,
-                    parent.border.top,
-                ),
-                right: computing.border(
-                    Property::BorderRightWidth,
-                    Property::BorderRightStyle,
-                    parent.border.right,
-                ),
-                bottom: computing.border(
-                    Property::BorderBottomWidth,
-                    Property::BorderBottomStyle,
-                    parent.border.bottom,
-                ),
-                left: computing.border(
-                    Property::BorderLeftWidth,
-                    Property::BorderLeftStyle,
-                    parent.border.left,
-                ),
-            },
-            list_style_type: match winners.of(Property::ListStyleType) {
-                Some(Specified::ListStyleType(counter_style)) => counter_style,
-                Some(Specified::Initial) => Some(CounterStyle::Disc),
-                _ => parent.list_style_type,
-            },
-            list_style_position: match winners.of(Property::ListStylePosition) {
-                Some(Specified::ListStylePosition(position)) => position,
-                Some(Specified::Initial) => ListStylePosition::Outside,
-                _ => parent.list_style_position,
-            },
-            list_style_image: match winners.of(Property::ListStyleImage) {
-                Some(Specified::ListStyleImage(image)) => image,
-                Some(Specified::Initial) => None,
-                _ => parent.list_style_image.clone(),
-            },
-            root_font_size,
+        let has_match = candidates().any(|(_, (_, rule))| {
+            rule.selectors
+                .iter()
+                .any(|selector| selector.matches(element, Some(pseudo_element)))
+        });
+        if !has_match {
+            return None;
+        }
+        let mut winners = Winners::default();
+        offer_matching_rules(&mut winners, element, Some(pseudo_element), candidates());
+        let style = computed_style(&winners, element_style, false);
+        (style.is_displayed && style.content.is_some()).then_some(style)
+    }
+
+    fn default_rules(&self) -> &'static RuleList {
+        match self.default_style {
+            DefaultStyle::Html => &HTML_RULES,
+            DefaultStyle::NavigationDocument => &NAVIGATION_DOCUMENT_RULES,
         }
     }
 
     fn winners_on<E: Element>(&self, element: &E) -> Winners {
         let mut winners = Winners::default();
-        let document_rules: &[Rule] = match self.default_style {
-            DefaultStyle::Html => &[],
-            DefaultStyle::NavigationDocument => NAVIGATION_DOCUMENT_RULES.as_slice(),
-        };
-        let rule_lists: [(Origin, &[Rule], &[Rule]); 2] = [
-            (Origin::Default, DEFAULT_RULES.as_slice(), document_rules),
-            (Origin::Book, self.book_rules.as_slice(), &[]),
-        ];
-        for (origin, rules, rules_after) in rule_lists {
-            for (position, rule) in rules.iter().chain(rules_after).enumerate() {
-                let Some(specificity) = rule
-                    .selectors
-                    .iter()
-                    .filter(|selector| selector.matches(element))
-                    .map(|selector| selector.specificity())
-                    .max()
-                else {
-                    continue;
-                };
-                let precedence = (false, origin, Strength::Selector(specificity), position + 1);
-                for declaration in &rule.declarations {
-                    winners.offer(precedence, declaration);
-                }
-            }
-        }
+        let rules = self
+            .default_rules()
+            .every_rule()
+            .map(|rule| (Origin::Default, rule))
+            .chain(
+                self.book_rules
+                    .every_rule()
+                    .map(|rule| (Origin::Book, rule)),
+            );
+        offer_matching_rules(&mut winners, element, None, rules);
         let weakest_book_precedence = (
             false,
             Origin::Book,
@@ -720,6 +670,227 @@ impl Styles {
             }
         }
         winners
+    }
+}
+
+fn offer_matching_rules<'a, E: Element>(
+    winners: &mut Winners,
+    element: &E,
+    pseudo_element: Option<PseudoElement>,
+    rules: impl Iterator<Item = (Origin, (usize, &'a Rule))>,
+) {
+    for (origin, (position, rule)) in rules {
+        let Some(specificity) = rule
+            .selectors
+            .iter()
+            .filter(|selector| selector.matches(element, pseudo_element))
+            .map(Selector::specificity)
+            .max()
+        else {
+            continue;
+        };
+        let precedence = (false, origin, Strength::Selector(specificity), position + 1);
+        for declaration in &rule.declarations {
+            winners.offer(precedence, declaration);
+        }
+    }
+}
+
+fn has_pseudo_element(rule: &Rule) -> bool {
+    rule.selectors
+        .iter()
+        .any(|selector| selector.pseudo_element().is_some())
+}
+
+fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
+    let parent_root_font_size = if is_root {
+        ROOT_FONT_SIZE
+    } else {
+        parent.root_font_size
+    };
+    let font_size = match winners.of(Property::FontSize) {
+        Some(Specified::FontSize(FontSizeValue::Dimension(dimension))) => match dimension {
+            Dimension::Pixels(pixels) => Size::Pixels(pixels),
+            Dimension::Ems(ems) => parent.font_size * ems,
+            Dimension::Rems(rems) => parent_root_font_size * rems,
+            Dimension::Percent(percent) => parent.font_size * (percent / PERCENT),
+            Dimension::Auto => parent.font_size,
+        },
+        Some(Specified::FontSize(FontSizeValue::TextSizes(text_sizes))) => {
+            Size::TextSizes(text_sizes)
+        }
+        Some(Specified::FontSize(FontSizeValue::Larger)) => {
+            parent.font_size * RELATIVE_FONT_SIZE_STEP
+        }
+        Some(Specified::FontSize(FontSizeValue::Smaller)) => {
+            parent.font_size * (1.0 / RELATIVE_FONT_SIZE_STEP)
+        }
+        Some(Specified::Initial) => ROOT_FONT_SIZE,
+        _ => parent.font_size,
+    };
+    let root_font_size = if is_root {
+        font_size
+    } else {
+        parent.root_font_size
+    };
+    let computing = Computing {
+        winners,
+        font_size,
+        root_font_size,
+    };
+    Style {
+        is_italic: match winners.of(Property::FontStyle) {
+            Some(Specified::Italic(is_italic)) => is_italic,
+            Some(Specified::Initial) => false,
+            _ => parent.is_italic,
+        },
+        weight: match winners.of(Property::FontWeight) {
+            Some(Specified::Weight(weight)) => weight,
+            Some(Specified::Bolder) => bolder_than(parent.weight),
+            Some(Specified::Lighter) => lighter_than(parent.weight),
+            Some(Specified::Initial) => NORMAL_WEIGHT,
+            _ => parent.weight,
+        },
+        text_align: match winners.of(Property::TextAlign) {
+            Some(Specified::TextAlign(text_align)) => text_align,
+            Some(Specified::Initial) => TextAlign::Start,
+            _ => parent.text_align,
+        },
+        is_displayed: parent.is_displayed
+            && !matches!(
+                winners.of(Property::Display),
+                Some(Specified::Display(None))
+            ),
+        display: match winners.of(Property::Display) {
+            Some(Specified::Display(Some(display))) => display,
+            Some(Specified::Inherit) => parent.display,
+            _ => Display::Inline,
+        },
+        is_visible: match winners.of(Property::Visibility) {
+            Some(Specified::Visible(is_visible)) => is_visible,
+            Some(Specified::Initial) => true,
+            _ => parent.is_visible,
+        },
+        starts_new_page: match winners.of(Property::BreakBefore) {
+            Some(Specified::BreaksPage(breaks_page)) => breaks_page,
+            Some(Specified::Inherit) => parent.starts_new_page,
+            _ => false,
+        },
+        ends_its_page: match winners.of(Property::BreakAfter) {
+            Some(Specified::BreaksPage(breaks_page)) => breaks_page,
+            Some(Specified::Inherit) => parent.ends_its_page,
+            _ => false,
+        },
+        height: computing.not_inherited_length(Property::Height, Length::Auto, parent.height),
+        width: computing.not_inherited_length(Property::Width, Length::Auto, parent.width),
+        min_width: computing.least_length(Property::MinWidth, parent.min_width),
+        max_width: computing.largest_length(Property::MaxWidth, parent.max_width),
+        min_height: computing.least_length(Property::MinHeight, parent.min_height),
+        max_height: computing.largest_length(Property::MaxHeight, parent.max_height),
+        vertical_align: computing.vertical_align(parent.vertical_align),
+        font_size,
+        line_height: match winners.of(Property::LineHeight) {
+            Some(Specified::LineHeight(LineHeightValue::Normal)) => LineHeight::Normal,
+            Some(Specified::LineHeight(LineHeightValue::Factor(factor))) => {
+                LineHeight::Factor(factor)
+            }
+            Some(Specified::LineHeight(LineHeightValue::Dimension(dimension))) => computing
+                .size(dimension)
+                .map_or(LineHeight::Normal, LineHeight::Size),
+            Some(Specified::Initial) => LineHeight::Normal,
+            _ => parent.line_height,
+        },
+        is_monospace: match winners.of(Property::FontFamily) {
+            Some(Specified::Monospace(is_monospace)) => is_monospace,
+            Some(Specified::Initial) => false,
+            _ => parent.is_monospace,
+        },
+        white_space: match winners.of(Property::WhiteSpace) {
+            Some(Specified::WhiteSpace(white_space)) => white_space,
+            Some(Specified::Initial) => WhiteSpace::Collapsed,
+            _ => parent.white_space,
+        },
+        text_indent: match winners.of(Property::TextIndent) {
+            Some(Specified::Dimension(dimension)) => computing.length(dimension),
+            Some(Specified::Initial) => Length::ZERO,
+            _ => parent.text_indent,
+        },
+        margin: computing.sides(
+            [
+                Property::MarginTop,
+                Property::MarginRight,
+                Property::MarginBottom,
+                Property::MarginLeft,
+            ],
+            parent.margin,
+        ),
+        padding: computing.sides(
+            [
+                Property::PaddingTop,
+                Property::PaddingRight,
+                Property::PaddingBottom,
+                Property::PaddingLeft,
+            ],
+            parent.padding,
+        ),
+        border: Sides {
+            top: computing.border(
+                Property::BorderTopWidth,
+                Property::BorderTopStyle,
+                parent.border.top,
+            ),
+            right: computing.border(
+                Property::BorderRightWidth,
+                Property::BorderRightStyle,
+                parent.border.right,
+            ),
+            bottom: computing.border(
+                Property::BorderBottomWidth,
+                Property::BorderBottomStyle,
+                parent.border.bottom,
+            ),
+            left: computing.border(
+                Property::BorderLeftWidth,
+                Property::BorderLeftStyle,
+                parent.border.left,
+            ),
+        },
+        list_style_type: match winners.of(Property::ListStyleType) {
+            Some(Specified::ListStyleType(counter_style)) => counter_style,
+            Some(Specified::Initial) => Some(CounterStyle::Disc),
+            _ => parent.list_style_type,
+        },
+        list_style_position: match winners.of(Property::ListStylePosition) {
+            Some(Specified::ListStylePosition(position)) => position,
+            Some(Specified::Initial) => ListStylePosition::Outside,
+            _ => parent.list_style_position,
+        },
+        list_style_image: match winners.of(Property::ListStyleImage) {
+            Some(Specified::ListStyleImage(image)) => image,
+            Some(Specified::Initial) => None,
+            _ => parent.list_style_image.clone(),
+        },
+        content: match winners.of(Property::Content) {
+            Some(Specified::Content(content)) => content,
+            Some(Specified::Inherit) => parent.content.clone(),
+            _ => None,
+        },
+        counter_reset: match winners.of(Property::CounterReset) {
+            Some(Specified::CounterChanges(changes)) => changes,
+            Some(Specified::Inherit) => parent.counter_reset.clone(),
+            _ => Vec::new(),
+        },
+        counter_increment: match winners.of(Property::CounterIncrement) {
+            Some(Specified::CounterChanges(changes)) => changes,
+            Some(Specified::Inherit) => parent.counter_increment.clone(),
+            _ => Vec::new(),
+        },
+        quotes: match winners.of(Property::Quotes) {
+            Some(Specified::Quotes(quotes)) => Some(quotes),
+            Some(Specified::Initial) => None,
+            _ => parent.quotes.clone(),
+        },
+        root_font_size,
     }
 }
 
