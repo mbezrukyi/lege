@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use content::CharacterCount;
+use content::{CharacterCount, PICTURE_LENGTH};
 use layout::Pixels;
 use layout::pages::Page;
 
@@ -123,6 +123,13 @@ impl ShownText {
             for line in &page.lines {
                 does_block_start |= line.starts_block;
                 let line_index = text.lines.len();
+                let pictures = line.pictures.iter().map(|picture| ShownWord {
+                    line: line_index,
+                    characters: picture.character_in_chapter
+                        ..picture.character_in_chapter + PICTURE_LENGTH,
+                    left: picture.left,
+                    width: picture.width,
+                });
                 let mut words: Vec<ShownWord> = line
                     .words
                     .iter()
@@ -135,6 +142,7 @@ impl ShownText {
                             width: word.width,
                         })
                     })
+                    .chain(pictures)
                     .collect();
                 if words.is_empty() {
                     continue;

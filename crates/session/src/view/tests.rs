@@ -7,7 +7,8 @@ fn view_holds_picture_bytes_for_its_page() {
     let book_path = test_book::zipped("code-tables-pictures");
     session.run(&format!("open {}", book_path.display()));
     let view = session.view();
-    let href = &view.page.unwrap().pictures[0].href;
+    let page = view.page.unwrap();
+    let href = &page.pictures().next().unwrap().href;
     let bytes = view.pictures.unwrap().bytes_of(href);
     assert!(bytes.is_some_and(|bytes| bytes.starts_with(b"\x89PNG")));
 }

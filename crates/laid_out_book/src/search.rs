@@ -111,7 +111,7 @@ impl SearchedText {
     pub(crate) fn matches_in(&self, chapter: ChapterIndex, texts: &[BlockText]) -> Vec<Match> {
         let mut matches = Vec::new();
         for block_text in texts {
-            let text: Vec<char> = block_text.text.chars().collect();
+            let text: Vec<char> = block_text.searched().chars().collect();
             let mut offset = 0;
             while offset + self.characters.len() <= text.len() {
                 if !self.is_at(&text[offset..]) {

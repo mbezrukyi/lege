@@ -57,6 +57,7 @@ pub struct Line {
     pub start: CharacterCount,
     pub starts_block: bool,
     pub words: Vec<Word>,
+    pub pictures: Vec<Picture>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +67,7 @@ pub struct Picture {
     pub width: Pixels,
     pub height: Pixels,
     pub href: PictureHref,
+    pub character_in_chapter: CharacterCount,
     pub description_if_it_cannot_be_shown: Option<Line>,
 }
 
@@ -80,7 +82,6 @@ pub struct HorizontalRule {
 pub struct Page {
     pub start: CharacterCount,
     pub lines: Vec<Line>,
-    pub pictures: Vec<Picture>,
     pub horizontal_rules: Vec<HorizontalRule>,
     pub links: Vec<Link>,
 }
@@ -88,14 +89,7 @@ pub struct Page {
 enum Item {
     Space(Pixels),
     PageBreak,
-    Line {
-        line: Line,
-        pictures: Vec<Picture>,
-    },
-    Picture {
-        start: CharacterCount,
-        picture: Picture,
-    },
+    Line(Line),
     Rule {
         start: CharacterCount,
         left: Pixels,
@@ -191,9 +185,7 @@ pub fn lay_out_notice(
     pages.truncate(1);
     let shift = ((geometry.page_height() - notice_height) / 2.0).max(Pixels::ZERO);
     for line in pages.iter_mut().flat_map(|page| &mut page.lines) {
-        line.top += shift;
-        line.text_top += shift;
-        line.baseline += shift;
+        line.move_down(shift);
     }
     if pages.is_empty() {
         pages.push(Page::default());
@@ -215,6 +207,10 @@ pub fn page_holding(pages: &[Page], distance_from_chapter_start: CharacterCount)
 }
 
 impl Page {
+    pub fn pictures(&self) -> impl Iterator<Item = &Picture> {
+        self.lines.iter().flat_map(|line| &line.pictures)
+    }
+
     pub fn word_at(&self, left: Pixels, top: Pixels) -> Option<&Word> {
         let line = self
             .lines
@@ -247,12 +243,30 @@ impl Page {
 }
 
 impl Line {
+    fn move_down(&mut self, distance: Pixels) {
+        self.top += distance;
+        self.text_top += distance;
+        self.baseline += distance;
+        for picture in &mut self.pictures {
+            picture.move_down(distance);
+        }
+    }
+
     fn chapter_words(&self) -> impl Iterator<Item = &Word> {
         self.words.iter().filter(|word| {
             word.characters_in_chapter
                 .as_ref()
                 .is_some_and(|characters| characters.start < characters.end)
         })
+    }
+}
+
+impl Picture {
+    fn move_down(&mut self, distance: Pixels) {
+        self.top += distance;
+        if let Some(description) = &mut self.description_if_it_cannot_be_shown {
+            description.move_down(distance);
+        }
     }
 }
 
@@ -380,8 +394,7 @@ impl Item {
         match self {
             Item::Space(height) | Item::Rule { height, .. } => *height,
             Item::PageBreak => Pixels::ZERO,
-            Item::Line { line, .. } => line.height,
-            Item::Picture { picture, .. } => picture.height,
+            Item::Line(line) => line.height,
         }
     }
 }
@@ -687,17 +700,15 @@ impl<'a> Flow<'a> {
             .collect();
         line_box.hold_pictures(&placed_pictures);
         let baseline = line_box.above_baseline;
-        self.push(Item::Line {
-            line: Line {
-                top: Pixels::ZERO,
-                height: line_box.height(),
-                baseline,
-                text_top: baseline - strut.above_baseline,
-                text_height: strut.line_height(),
-                start,
-                starts_block,
-                words: positioned.words,
-            },
+        self.push(Item::Line(Line {
+            top: Pixels::ZERO,
+            height: line_box.height(),
+            baseline,
+            text_top: baseline - strut.above_baseline,
+            text_height: strut.line_height(),
+            start,
+            starts_block,
+            words: positioned.words,
             pictures: positioned
                 .pictures
                 .into_iter()
@@ -706,7 +717,7 @@ impl<'a> Flow<'a> {
                     ..line_picture.picture
                 })
                 .collect(),
-        });
+        }));
     }
 
     fn add_list_item(&mut self, item: &ListItem, style: &BlockStyle, frame: Frame) {
@@ -726,10 +737,8 @@ impl<'a> Flow<'a> {
             self.items[item_count_before..]
                 .iter_mut()
                 .find_map(|item| match item {
-                    Item::Line { line, .. } => Some(line),
-                    Item::Space(_) | Item::PageBreak | Item::Picture { .. } | Item::Rule { .. } => {
-                        None
-                    }
+                    Item::Line(line) => Some(line),
+                    Item::Space(_) | Item::PageBreak | Item::Rule { .. } => None,
                 });
         if let Some(line) = item_first_line {
             line.words.insert(
@@ -869,17 +878,25 @@ impl<'a> Flow<'a> {
                     picture.description.as_deref().map(|description| {
                         self.one_grey_centred_line(description, frame, start, height)
                     });
-                self.push(Item::Picture {
+                self.push(Item::Line(Line {
+                    top: Pixels::ZERO,
+                    height,
+                    baseline: height,
+                    text_top: Pixels::ZERO,
+                    text_height: height,
                     start,
-                    picture: Picture {
+                    starts_block: true,
+                    words: Vec::new(),
+                    pictures: vec![Picture {
                         left,
                         top: Pixels::ZERO,
                         width,
                         height,
                         href: file.href.clone(),
+                        character_in_chapter: start,
                         description_if_it_cannot_be_shown,
-                    },
-                });
+                    }],
+                }));
             }
             (None, Some(description)) => self.add_grey_centred_text(description, frame, start),
             (None, None) => return,
@@ -948,6 +965,7 @@ impl<'a> Flow<'a> {
             start,
             starts_block: true,
             words,
+            pictures: Vec::new(),
         }
     }
 
@@ -973,7 +991,7 @@ impl<'a> Flow<'a> {
             );
         }
         for item in &mut self.items[item_count_before..] {
-            if let Item::Line { line, .. } = item {
+            if let Item::Line(line) = item {
                 line.start = start;
                 hold_no_chapter_characters(&mut line.words);
                 for word in &mut line.words {
@@ -1021,8 +1039,8 @@ fn pages_of(items: Vec<Item>, geometry: &Geometry) -> Vec<Page> {
                 keeps_space_at_top = true;
                 continue;
             }
-            Item::Line { line, .. } => line.start,
-            Item::Picture { start, .. } | Item::Rule { start, .. } => *start,
+            Item::Line(line) => line.start,
+            Item::Rule { start, .. } => *start,
         };
         if open_page.is_some() && used + space_before + height > page_height {
             pages.extend(open_page.take());
@@ -1051,31 +1069,10 @@ fn pages_of(items: Vec<Item>, geometry: &Geometry) -> Vec<Page> {
                 vertical_centre: top + height / 2.0,
                 width,
             }),
-            Item::Line { line, pictures } => {
-                page.lines.push(Line {
-                    top,
-                    baseline: top + line.baseline,
-                    text_top: top + line.text_top,
-                    ..line
-                });
-                page.pictures
-                    .extend(pictures.into_iter().map(|picture| Picture {
-                        top: top + picture.top,
-                        ..picture
-                    }));
+            Item::Line(mut line) => {
+                line.move_down(top);
+                page.lines.push(line);
             }
-            Item::Picture { picture, .. } => page.pictures.push(Picture {
-                top,
-                description_if_it_cannot_be_shown: picture.description_if_it_cannot_be_shown.map(
-                    |description| Line {
-                        top: top + description.top,
-                        baseline: top + description.baseline,
-                        text_top: top + description.text_top,
-                        ..description
-                    },
-                ),
-                ..picture
-            }),
         }
         used = (used + space_before).max(Pixels::ZERO) + height;
         space_before = Pixels::ZERO;
@@ -1086,7 +1083,7 @@ fn pages_of(items: Vec<Item>, geometry: &Geometry) -> Vec<Page> {
 }
 
 fn shows_something(page: &Page) -> bool {
-    !page.pictures.is_empty()
+    page.pictures().next().is_some()
         || page
             .lines
             .iter()

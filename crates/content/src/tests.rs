@@ -1,6 +1,11 @@
 use crate::{
-    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Inline, Inside, Picture,
-    PictureStyle, Place, Size, Span,
+    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Inline, Inside, Picture, PictureFile,
+    PictureHref, PictureSize, PictureStyle, Place, Size, Span,
+};
+
+const SIGN_SIZE: PictureSize = PictureSize {
+    width: 9,
+    height: 12,
 };
 
 #[test]
@@ -60,8 +65,119 @@ fn line_break_counts_nothing_and_ends_its_block_text() {
     let texts: Vec<(usize, String)> = chapter
         .block_texts()
         .into_iter()
-        .map(|block_text| (block_text.start.0, block_text.text))
+        .map(|block_text| (block_text.start.0, block_text.searched()))
         .collect();
     assert_eq!(texts, [(0, "Rope".to_string()), (4, "Sail".to_string())]);
     assert_eq!(chapter.length(), CharacterCount(8));
+}
+
+fn picture(description: Option<&str>) -> Picture {
+    Picture {
+        file: Some(PictureFile {
+            href: PictureHref("sign.png".to_string()),
+            size: SIGN_SIZE,
+        }),
+        description: description.map(str::to_string),
+        style: PictureStyle::default(),
+    }
+}
+
+fn whole_copy(chapter: &Chapter) -> Vec<String> {
+    let whole = CharacterCount(0)..chapter.length();
+    chapter
+        .block_texts()
+        .iter()
+        .map(|block_text| block_text.copied(&whole))
+        .collect()
+}
+
+#[test]
+fn picture_is_one_character_that_search_holds_as_object_replacement_character() {
+    let chapter = Chapter {
+        blocks: vec![lines(vec![
+            text("a"),
+            Inline::Picture(picture(Some(""))),
+            text("b"),
+        ])],
+        ..Chapter::default()
+    };
+    assert_eq!(chapter.length(), CharacterCount(3));
+    let searched: Vec<String> = chapter
+        .block_texts()
+        .iter()
+        .map(|block_text| block_text.searched())
+        .collect();
+    assert_eq!(searched, ["a\u{fffc}b"]);
+}
+
+#[test]
+fn copy_holds_nothing_for_picture_with_no_description() {
+    for description in [Some(""), None] {
+        let chapter = Chapter {
+            blocks: vec![lines(vec![
+                text("a"),
+                Inline::Picture(picture(description)),
+                text("b"),
+            ])],
+            ..Chapter::default()
+        };
+        assert_eq!(whole_copy(&chapter), ["ab"]);
+    }
+}
+
+#[test]
+fn copy_holds_description_of_picture_where_it_stands() {
+    let chapter = Chapter {
+        blocks: vec![lines(vec![
+            text("maintained through "),
+            Inline::Picture(picture(Some("terra over terror"))),
+            text(", a reality"),
+        ])],
+        ..Chapter::default()
+    };
+    assert_eq!(
+        whole_copy(&chapter),
+        ["maintained through terra over terror, a reality"]
+    );
+}
+
+#[test]
+fn copy_holds_picture_only_when_its_character_is_copied() {
+    let chapter = Chapter {
+        blocks: vec![lines(vec![
+            text("ab"),
+            Inline::Picture(picture(Some("or"))),
+            text("cd"),
+        ])],
+        ..Chapter::default()
+    };
+    let block_text = &chapter.block_texts()[0];
+    let copy_of = |characters: std::ops::Range<usize>| {
+        block_text.copied(&(CharacterCount(characters.start)..CharacterCount(characters.end)))
+    };
+    assert_eq!(copy_of(1..2), "b");
+    assert_eq!(copy_of(1..3), "bor");
+    assert_eq!(copy_of(3..5), "cd");
+}
+
+#[test]
+fn picture_that_book_makes_block_gives_block_text_of_its_own() {
+    let chapter = Chapter {
+        blocks: vec![
+            lines(vec![text("Rope")]),
+            Block {
+                style: BlockStyle::default(),
+                inside: Inside::Picture(picture(Some("A coil of rope"))),
+            },
+            lines(vec![text("Sail")]),
+        ],
+        ..Chapter::default()
+    };
+    assert_eq!(whole_copy(&chapter), ["Rope", "A coil of rope", "Sail"]);
+    let starts: Vec<usize> = chapter
+        .block_texts()
+        .iter()
+        .map(|block_text| block_text.start.0)
+        .collect();
+    assert_eq!(starts, [0, 4, 5]);
 }

@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use content::CharacterCount;
 
-use crate::pages::{Line, Page, Word};
+use crate::pages::{Line, Page, Picture, Word};
 use crate::{Measurer, Pixels};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -13,38 +13,81 @@ pub struct Highlight {
     pub height: Pixels,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Height {
+    Letters,
+    Line,
+}
+
 pub fn highlights_of(
     page: &Page,
     characters: &Range<CharacterCount>,
+    height: Height,
     measurer: &dyn Measurer,
 ) -> Vec<Highlight> {
-    page.lines
-        .iter()
-        .filter_map(|line| highlight_in(line, characters, measurer))
-        .collect()
+    let mut highlights = Vec::new();
+    for line in &page.lines {
+        let pictures = line
+            .pictures
+            .iter()
+            .filter(|picture| characters.contains(&picture.character_in_chapter));
+        match height {
+            Height::Letters => {
+                highlights.extend(letters_highlight_in(line, characters, measurer));
+                highlights.extend(pictures.map(Highlight::over));
+            }
+            Height::Line => {
+                let edges = pictures
+                    .map(|picture| (picture.left, picture.left + picture.width))
+                    .chain(letter_edges_in(line, characters, measurer))
+                    .reduce(|(leftmost, rightmost), (left, right)| {
+                        (leftmost.min(left), rightmost.max(right))
+                    });
+                highlights.extend(edges.map(|(left, right)| Highlight {
+                    left,
+                    top: line.top,
+                    width: right - left,
+                    height: line.height,
+                }));
+            }
+        }
+    }
+    highlights
 }
 
-pub(crate) fn highlight_in(
+pub(crate) fn letters_highlight_in(
     line: &Line,
     characters: &Range<CharacterCount>,
     measurer: &dyn Measurer,
 ) -> Option<Highlight> {
-    let mut edges: Option<(Pixels, Pixels)> = None;
-    for word in &line.words {
-        let Some((left, right)) = edges_in_word(word, characters, measurer) else {
-            continue;
-        };
-        edges = Some(match edges {
-            None => (left, right),
-            Some((leftmost, rightmost)) => (leftmost.min(left), rightmost.max(right)),
-        });
-    }
-    edges.map(|(left, right)| Highlight {
+    letter_edges_in(line, characters, measurer).map(|(left, right)| Highlight {
         left,
         top: line.text_top,
         width: right - left,
         height: line.text_height,
     })
+}
+
+impl Highlight {
+    fn over(picture: &Picture) -> Highlight {
+        Highlight {
+            left: picture.left,
+            top: picture.top,
+            width: picture.width,
+            height: picture.height,
+        }
+    }
+}
+
+fn letter_edges_in(
+    line: &Line,
+    characters: &Range<CharacterCount>,
+    measurer: &dyn Measurer,
+) -> Option<(Pixels, Pixels)> {
+    line.words
+        .iter()
+        .filter_map(|word| edges_in_word(word, characters, measurer))
+        .reduce(|(leftmost, rightmost), (left, right)| (leftmost.min(left), rightmost.max(right)))
 }
 
 fn edges_in_word(

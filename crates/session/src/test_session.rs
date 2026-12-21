@@ -419,6 +419,14 @@ impl TestSession {
             .map(|word| word.text.clone())
     }
 
+    pub(crate) fn picture_under_cursor(&self) -> Option<String> {
+        let cursor = self.view().cursor?;
+        let page = self.view().page.unwrap();
+        page.pictures()
+            .find(|picture| picture.character_in_chapter == cursor.start)
+            .and_then(|picture| picture.href.0.rsplit('/').next().map(str::to_string))
+    }
+
     pub(crate) fn character_under_cursor(&self) -> Option<String> {
         let cursor = self.view().cursor?;
         Some(self.characters_shown_among(&cursor))

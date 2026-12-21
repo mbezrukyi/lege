@@ -2,12 +2,12 @@ mod pixels;
 mod text_sizes;
 
 use std::iter::Sum;
-use std::ops::{Add, AddAssign};
+use std::ops::{Add, AddAssign, Range};
 
 pub use pixels::Pixels;
 pub use text_sizes::TextSizes;
 
-const PICTURE_LENGTH: CharacterCount = CharacterCount(1);
+pub const PICTURE_LENGTH: CharacterCount = CharacterCount(1);
 pub const OBJECT_REPLACEMENT_CHARACTER: char = '\u{fffc}';
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -20,7 +20,13 @@ pub struct Chapter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockText {
     pub start: CharacterCount,
-    pub text: String,
+    pub pieces: Vec<TextPiece>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TextPiece {
+    Letters(String),
+    Picture { description: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -370,6 +376,56 @@ impl Picture {
             CharacterCount(0)
         }
     }
+
+    fn text_piece(&self) -> Option<TextPiece> {
+        (self.length() == PICTURE_LENGTH).then(|| TextPiece::Picture {
+            description: self.description.clone().unwrap_or_default(),
+        })
+    }
+}
+
+impl BlockText {
+    pub fn searched(&self) -> String {
+        let mut searched = String::new();
+        for piece in &self.pieces {
+            match piece {
+                TextPiece::Letters(letters) => searched.push_str(letters),
+                TextPiece::Picture { .. } => searched.push(OBJECT_REPLACEMENT_CHARACTER),
+            }
+        }
+        searched
+    }
+
+    pub fn copied(&self, characters: &Range<CharacterCount>) -> String {
+        let mut copied = String::new();
+        let mut place = self.start;
+        for piece in &self.pieces {
+            match piece {
+                TextPiece::Letters(letters) => {
+                    for letter in letters.chars() {
+                        if characters.contains(&place) {
+                            copied.push(letter);
+                        }
+                        place += CharacterCount(1);
+                    }
+                }
+                TextPiece::Picture { description } => {
+                    if characters.contains(&place) {
+                        copied.push_str(description);
+                    }
+                    place += PICTURE_LENGTH;
+                }
+            }
+        }
+        copied
+    }
+
+    fn add_letters(&mut self, letters: &str) {
+        match self.pieces.last_mut() {
+            Some(TextPiece::Letters(last)) => last.push_str(letters),
+            _ => self.pieces.push(TextPiece::Letters(letters.to_string())),
+        }
+    }
 }
 
 impl Add for CharacterCount {
@@ -408,14 +464,26 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
             Inside::ListItem(item) => add_block_texts(&item.blocks, characters, texts),
             Inside::Table(table) => {
                 for cell in table.rows.iter().flat_map(|row| &row.cells) {
-                    texts.push(BlockText {
+                    let mut text = BlockText {
                         start: *characters,
-                        text: cell.spans.iter().map(|span| span.text.as_str()).collect(),
-                    });
+                        pieces: Vec::new(),
+                    };
+                    for span in &cell.spans {
+                        text.add_letters(&span.text);
+                    }
+                    texts.push(text);
                     *characters += cell.length();
                 }
             }
-            Inside::Picture(picture) => *characters += picture.length(),
+            Inside::Picture(picture) => {
+                if let Some(piece) = picture.text_piece() {
+                    texts.push(BlockText {
+                        start: *characters,
+                        pieces: vec![piece],
+                    });
+                }
+                *characters += picture.length();
+            }
         }
     }
 }
@@ -427,20 +495,16 @@ fn add_inlines_text(
 ) {
     let mut text = BlockText {
         start: *characters,
-        text: String::new(),
+        pieces: Vec::new(),
     };
     for inline in inlines {
         match inline {
-            Inline::Text(span) => text.text.push_str(&span.text),
-            Inline::Picture(picture) => {
-                for _ in 0..picture.length().0 {
-                    text.text.push(OBJECT_REPLACEMENT_CHARACTER);
-                }
-            }
+            Inline::Text(span) => text.add_letters(&span.text),
+            Inline::Picture(picture) => text.pieces.extend(picture.text_piece()),
             Inline::LineBreak => {
                 let next = BlockText {
                     start: *characters,
-                    text: String::new(),
+                    pieces: Vec::new(),
                 };
                 texts.push(std::mem::replace(&mut text, next));
             }

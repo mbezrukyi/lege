@@ -3,7 +3,7 @@ use content::{
     PictureHref, PictureSize, PictureStyle, Size, Span,
 };
 
-use super::highlights_of;
+use super::{Height, Highlight, highlights_of};
 use crate::pages::{self, Column, Page};
 use crate::{FixedWidthMeasurer, LineHeights, Pixels, TextSizes};
 
@@ -45,7 +45,7 @@ fn highlights_over(page: &Page, page_text: &str, highlighted: &str) -> Vec<Strin
         .chars()
         .count();
     let characters = CharacterCount(start)..CharacterCount(start + highlighted.chars().count());
-    highlights_of(page, &characters, &FixedWidthMeasurer)
+    highlights_of(page, &characters, Height::Letters, &FixedWidthMeasurer)
         .iter()
         .map(|highlight| {
             format!(
@@ -151,7 +151,7 @@ fn block_text_starts_where_layout_counts_it() {
     let texts: Vec<(usize, String)> = chapter
         .block_texts()
         .into_iter()
-        .map(|text| (text.start.0, text.text))
+        .map(|text| (text.start.0, text.searched()))
         .collect();
     assert_eq!(
         texts,
@@ -162,8 +162,7 @@ fn block_text_starts_where_layout_counts_it() {
     assert_eq!(starts, [0, 7]);
 }
 
-#[test]
-fn highlight_is_as_tall_as_text_of_its_line_and_not_picture_beside_it() {
+fn page_with_title_and_sign() -> Page {
     let sign = Inline::Picture(Picture {
         file: Some(PictureFile {
             href: PictureHref("gull.png".to_string()),
@@ -189,19 +188,67 @@ fn highlight_is_as_tall_as_text_of_its_line_and_not_picture_beside_it() {
             lines(vec![sign, span(" walked", false)]),
         ],
     };
-    let page = pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0);
-    let highlight_of = |characters: std::ops::Range<usize>| {
-        let characters = CharacterCount(characters.start)..CharacterCount(characters.end);
-        highlights_of(&page, &characters, &FixedWidthMeasurer)[0]
-    };
-    let in_title = highlight_of(0..5);
+    pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
+}
+
+fn highlights_of_characters(
+    page: &Page,
+    characters: std::ops::Range<usize>,
+    height: Height,
+) -> Vec<Highlight> {
+    let characters = CharacterCount(characters.start)..CharacterCount(characters.end);
+    highlights_of(page, &characters, height, &FixedWidthMeasurer)
+}
+
+#[test]
+fn highlight_is_as_tall_as_text_of_its_line_and_not_picture_beside_it() {
+    let page = page_with_title_and_sign();
+    let in_title = highlights_of_characters(&page, 0..5, Height::Letters)[0];
     let title_line = &page.lines[0];
     assert_eq!(title_line.height, Pixels(40.0));
     assert_eq!(in_title.height, Pixels(40.0));
     assert_eq!(in_title.top, title_line.top);
-    let beside_picture = highlight_of(7..13);
+    let beside_picture = highlights_of_characters(&page, 7..13, Height::Letters)[0];
     let line_with_picture = &page.lines[1];
     assert_eq!(line_with_picture.height, Pixels(37.0));
     assert_eq!(beside_picture.height, Pixels(20.0));
     assert_eq!(beside_picture.top, line_with_picture.top + Pixels(17.0));
+}
+
+#[test]
+fn highlight_of_line_height_fills_line_that_picture_made_taller() {
+    let page = page_with_title_and_sign();
+    let line_with_picture = &page.lines[1];
+    let picture = &line_with_picture.pictures[0];
+    let walked_end = line_with_picture
+        .words
+        .last()
+        .map(|word| word.left + word.width);
+    assert_eq!(
+        highlights_of_characters(&page, 5..13, Height::Line),
+        [Highlight {
+            left: picture.left,
+            top: line_with_picture.top,
+            width: walked_end.unwrap() - picture.left,
+            height: line_with_picture.height,
+        }]
+    );
+    let beside_picture = highlights_of_characters(&page, 7..13, Height::Line)[0];
+    assert_eq!(beside_picture.top, line_with_picture.top);
+    assert_eq!(beside_picture.height, line_with_picture.height);
+}
+
+#[test]
+fn highlight_of_letter_height_on_picture_covers_picture_alone() {
+    let page = page_with_title_and_sign();
+    let picture = &page.lines[1].pictures[0];
+    assert_eq!(
+        highlights_of_characters(&page, 5..6, Height::Letters),
+        [Highlight {
+            left: picture.left,
+            top: picture.top,
+            width: picture.width,
+            height: picture.height,
+        }]
+    );
 }

@@ -30,7 +30,7 @@ fn pages() -> Arc<[Page]> {
 fn pictures_named<'a>(pages: &'a [Page], name: &str) -> Vec<(&'a Page, &'a Picture)> {
     pages
         .iter()
-        .flat_map(|page| page.pictures.iter().map(move |picture| (page, picture)))
+        .flat_map(|page| page.pictures().map(move |picture| (page, picture)))
         .filter(|(_, picture)| picture.href.0.ends_with(name))
         .collect()
 }
@@ -220,7 +220,7 @@ fn pages_show_signs_in_their_lines() {
                 words.join(" ")
             ));
         }
-        for picture in &page.pictures {
+        for picture in page.pictures() {
             drawn.push_str(&format!(
                 "  top {:>6.1} from {:>6.1} to {:>6.1}  picture {:.1} high, {}\n",
                 picture.top.0,

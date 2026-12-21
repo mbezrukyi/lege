@@ -65,6 +65,7 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
                 start,
                 starts_block,
                 words,
+                pictures: Vec::new(),
             });
         }
         pages.push(Page {

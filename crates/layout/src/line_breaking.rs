@@ -35,6 +35,7 @@ pub(crate) struct InlinePicture {
     pub(crate) href: PictureHref,
     pub(crate) height: Pixels,
     pub(crate) place: VerticalPlace,
+    pub(crate) character_in_chapter: CharacterCount,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -292,6 +293,7 @@ impl LineBreaker<'_> {
                         href: file.href.clone(),
                         height: extent.height,
                         place: self.placed(picture, extent.height, block_style).place,
+                        character_in_chapter: start,
                     }),
                 }]
             }

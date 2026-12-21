@@ -524,7 +524,7 @@ impl TestWindow {
                         (horizontal_rule.left + horizontal_rule.width).0.round()
                     ));
                 }
-                for picture in &page.pictures {
+                for picture in page.pictures() {
                     text.push_str(&format!(
                         "top {:>4} from {:>4} to {:>4}  picture {} high, {}\n",
                         picture.top.0.round(),

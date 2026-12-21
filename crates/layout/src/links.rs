@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use content::{CharacterCount, Inline, LinkTarget};
 
-use crate::highlights::{Highlight, highlight_in};
+use crate::highlights::{Highlight, letters_highlight_in};
 use crate::pages::{Line, Page, Word};
 use crate::{Measurer, Pixels};
 
@@ -43,7 +43,7 @@ pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
 pub fn underlines_of(page: &Page, link: &Link, measurer: &dyn Measurer) -> Vec<Highlight> {
     page.lines
         .iter()
-        .filter_map(|line| highlight_in(line, &underlined_characters(line, link), measurer))
+        .filter_map(|line| letters_highlight_in(line, &underlined_characters(line, link), measurer))
         .collect()
 }
 

@@ -331,7 +331,7 @@ fn drawn(pages: &[Page]) -> String {
                 (horizontal_rule.left + horizontal_rule.width).0
             ));
         }
-        for picture in &page.pictures {
+        for picture in page.pictures() {
             text.push_str(&format!(
                 "  top {:>5} from {:>5} to {:>5}  picture {} high, {}\n",
                 picture.top.0,
@@ -775,7 +775,7 @@ fn page_holding_place_is_last_one_that_starts_before_it() {
 #[test]
 fn picture_carries_description_for_window_that_cannot_show_it() {
     let pages = pages_in_tall_window(vec![picture(60, 50)]);
-    let picture = &pages[0].pictures[0];
+    let picture = pages[0].pictures().next().unwrap();
     let description = picture.description_if_it_cannot_be_shown.as_ref().unwrap();
     let words: Vec<&str> = description
         .words
@@ -1145,6 +1145,7 @@ fn page_with_two_lines() -> Page {
                 start: CharacterCount(0),
                 starts_block: true,
                 words: vec![word(100.0, "The", 0), word(120.0, "gulls", 4)],
+                pictures: Vec::new(),
             },
             Line {
                 top: Pixels(40.0),
@@ -1155,6 +1156,7 @@ fn page_with_two_lines() -> Page {
                 start: CharacterCount(10),
                 starts_block: false,
                 words: vec![word(100.0, "walked", 10)],
+                pictures: Vec::new(),
             },
         ],
         ..Page::default()
@@ -1224,7 +1226,7 @@ fn justified_line_puts_no_space_between_picture_and_comma() {
             text(", and they walked along the harbour wall as if they owned it."),
         ],
     )]);
-    let picture = &pages[0].pictures[0];
+    let picture = pages[0].pictures().next().unwrap();
     let line = &pages[0].lines[0];
     let comma = line.words.iter().find(|word| word.text == ",").unwrap();
     assert_eq!(comma.left, picture.left + picture.width);
@@ -1252,7 +1254,7 @@ fn picture_taller_than_page_shrinks_until_its_line_fits() {
     let page_height = Pixels(160.0);
     let line = &pages[0].lines[0];
     assert_eq!(line.height, page_height);
-    assert_eq!(pages[0].pictures[0].height, Pixels(153.0));
+    assert_eq!(pages[0].pictures().next().unwrap().height, Pixels(153.0));
 }
 
 #[test]
@@ -1262,7 +1264,7 @@ fn line_with_picture_taller_than_text_grows_to_hold_it_on_baseline() {
         plain(SENTENCE),
     ]);
     let line = &pages[0].lines[0];
-    let picture = &pages[0].pictures[0];
+    let picture = pages[0].pictures().next().unwrap();
     assert_eq!(line.height, Pixels(37.0));
     assert_eq!(picture.top, line.top);
     assert_eq!(picture.top + picture.height, line.baseline);

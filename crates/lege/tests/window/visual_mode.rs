@@ -81,6 +81,19 @@ fn selection_is_drawn_as_its_reference_picture() {
 }
 
 #[test]
+fn selection_over_line_that_picture_made_taller_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_INLINE_PICTURES);
+    window.type_keys("v4}vje");
+    assert_eq!(
+        window.selected_words().as_deref(),
+        Some("He marked each rock with and each wreck with nothing at all. The")
+    );
+    assert_matches_reference("selection-over-picture", &window.picture());
+}
+
+const BOOK_WITH_INLINE_PICTURES: &str = "inline-pictures";
+
+#[test]
 fn cursor_covers_whole_ligature_from_either_letter() {
     let mut window = TestWindow::open(BOOK);
     window.press("v");

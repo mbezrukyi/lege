@@ -40,7 +40,7 @@ impl PagePictures {
         let page_hrefs: Vec<PictureHref> = view
             .page
             .iter()
-            .flat_map(|page| &page.pictures)
+            .flat_map(|page| page.pictures())
             .map(|picture| picture.href.clone())
             .collect();
         let hrefs_to_drop: Vec<PictureHref> = self

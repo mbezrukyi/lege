@@ -102,6 +102,7 @@ pub(crate) fn position_words(
                         width: piece.width,
                         height: picture.height,
                         href: picture.href,
+                        character_in_chapter: picture.character_in_chapter,
                         description_if_it_cannot_be_shown: None,
                     },
                     place: picture.place,

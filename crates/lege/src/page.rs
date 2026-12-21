@@ -7,7 +7,7 @@ use gpui::{
     size,
 };
 use laid_out_book::search::Match;
-use layout::highlights::{self, Highlight};
+use layout::highlights::{self, Height, Highlight};
 use layout::links;
 use layout::pages::{Line, Page, Word};
 use layout::{Pixels, TextSizes, Tone};
@@ -19,6 +19,7 @@ use crate::shaped_words::ShapedWords;
 use crate::window::Look;
 
 const FIRST_FRAME: usize = 0;
+const HIGHLIGHT_OVER_PICTURE_OPACITY: f32 = 0.5;
 const HORIZONTAL_RULE_THICKNESS: gpui::Pixels = px(1.0);
 const UNDERLINE_DEPTH: TextSizes = TextSizes(0.14);
 const UNDERLINE_THICKNESS: TextSizes = TextSizes(0.055);
@@ -61,13 +62,15 @@ impl Highlights {
         }
         let measurer = measurer_with(fonts, cx);
         if let Some(selection) = selection {
-            highlights.selection = highlights::highlights_of(page, selection, &measurer);
+            highlights.selection =
+                highlights::highlights_of(page, selection, Height::Line, &measurer);
         }
         if let Some(cursor) = cursor {
-            highlights.cursor = highlights::highlights_of(page, cursor, &measurer);
+            highlights.cursor = highlights::highlights_of(page, cursor, Height::Letters, &measurer);
         }
         for found in matches_on_page {
-            let match_highlights = highlights::highlights_of(page, &found.characters, &measurer);
+            let match_highlights =
+                highlights::highlights_of(page, &found.characters, Height::Letters, &measurer);
             if current_match == Some(found) {
                 highlights.current_match.extend(match_highlights);
             } else {
@@ -153,13 +156,14 @@ pub(crate) fn paint(
         );
         window.paint_quad(fill(bounds, colours.grey_text));
     }
-    for picture in &page.pictures {
+    for picture in page.pictures() {
+        let bounds = Bounds::new(
+            point(px(picture.left.0), px(picture.top.0)),
+            size(px(picture.width.0), px(picture.height.0)),
+        );
+        window.paint_quad(fill(bounds, colours.ground));
         match pictures.get(&picture.href) {
             Some(LoadedPicture::Ready(decoded)) => {
-                let bounds = Bounds::new(
-                    point(px(picture.left.0), px(picture.top.0)),
-                    size(px(picture.width.0), px(picture.height.0)),
-                );
                 let painted = window.paint_image(
                     bounds,
                     bounds,
@@ -179,6 +183,15 @@ pub(crate) fn paint(
                 }
             }
             Some(LoadedPicture::Loading) | None => {}
+        }
+        for (same_colour_highlights, colour) in highlights_over_text {
+            for highlight in same_colour_highlights {
+                let covered = bounds.intersect(&bounds_of(highlight));
+                if !covered.is_empty() {
+                    let see_through = Hsla::from(colour).opacity(HIGHLIGHT_OVER_PICTURE_OPACITY);
+                    window.paint_quad(fill(covered, see_through));
+                }
+            }
         }
     }
 }

@@ -53,13 +53,9 @@ fn line_and_picture<'a>(pages: &'a [Page], first_word: &str) -> (&'a Line, &'a P
                     .first()
                     .is_some_and(|word| word.text.trim() == first_word)
             })?;
-            let picture = page
+            let picture = line
                 .pictures
                 .iter()
-                .filter(|picture| {
-                    picture.top >= line.top - ROUNDING_ERROR
-                        && picture.top + picture.height <= line.top + line.height + ROUNDING_ERROR
-                })
                 .min_by(|one, other| one.left.0.total_cmp(&other.left.0))?;
             Some((line, picture))
         })
@@ -73,7 +69,7 @@ fn picture_after<'a>(pages: &'a [Page], first_word: &str) -> &'a Picture {
 fn picture_named<'a>(pages: &'a [Page], name: &str) -> &'a Picture {
     pages
         .iter()
-        .flat_map(|page| &page.pictures)
+        .flat_map(|page| page.pictures())
         .find(|picture| picture.href.0.ends_with(name))
         .unwrap_or_else(|| panic!("no picture is named {name}"))
 }

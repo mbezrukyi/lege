@@ -577,6 +577,8 @@ fn motion_passes_over_empty_chapters_and_stays_in_book() {
     assert_eq!(session.word_under_cursor(), last_word);
 }
 
+mod pictures;
+
 #[test]
 fn gg_and_capital_g_land_on_shown_text_ends() {
     let mut session = TestSession::open_book(BOOK_WITH_EMPTY_CHAPTERS);

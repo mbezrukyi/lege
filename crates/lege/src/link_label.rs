@@ -1,7 +1,7 @@
 use gpui::{
     Bounds, ContentMask, Hsla, SharedString, TextAlign, TextRun, fill, font, point, px, size,
 };
-use layout::highlights::{self, Highlight};
+use layout::highlights::{self, Height, Highlight};
 use layout::pages::Page;
 use layout::{LineHeights, Tone};
 use session::link_labels::LinkLabel;
@@ -30,7 +30,9 @@ pub(crate) fn paint_with_links(
     let tone_colour = |tone: Tone| colours.colour_of(tone);
     let link_highlights: Vec<Vec<Highlight>> = link_labels
         .iter()
-        .map(|link_label| highlights::highlights_of(page, &link_label.characters, &measurer))
+        .map(|link_label| {
+            highlights::highlights_of(page, &link_label.characters, Height::Letters, &measurer)
+        })
         .collect();
     for highlight in link_highlights.iter().flatten() {
         let bounds = page::bounds_of(highlight);

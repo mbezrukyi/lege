@@ -263,12 +263,14 @@ fn page_break_starts_next_page_with_margin_of_title_after_it() {
 fn picture_alone_in_paragraph_stands_in_its_line_and_one_with_display_block_is_block() {
     let pages = pages_of(PICTURES);
     let page = &pages[0];
-    let [line] = page.lines.as_slice() else {
-        panic!("the page holds no one line");
+    let [line, block_line] = page.lines.as_slice() else {
+        panic!("the page holds no two lines");
     };
-    let [in_line, block] = page.pictures.as_slice() else {
-        panic!("the page holds no two pictures");
+    let ([in_line], [block]) = (line.pictures.as_slice(), block_line.pictures.as_slice()) else {
+        panic!("each line holds no one picture");
     };
+    assert!(block_line.words.is_empty());
+    assert_eq!(block_line.height, block.height);
     assert_eq!(in_line.top, line.top);
     assert_eq!(in_line.top + in_line.height, line.baseline);
     assert_eq!(in_line.left, column_left());

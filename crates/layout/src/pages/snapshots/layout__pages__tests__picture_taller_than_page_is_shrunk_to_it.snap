@@ -3,4 +3,5 @@ source: crates/layout/src/pages/tests.rs
 expression: "drawn(&lay_out(&english(vec![picture(100, 640)]), COLUMN, &DIMENSIONS,\n&FixedWidthMeasurer))"
 ---
 page 0, from character 0
+  top    20 high  160 from     0 to     0  
   top    20 from   125 to   150  picture 160 high, pictures/100x640.png

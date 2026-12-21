@@ -28,15 +28,7 @@ pub(crate) fn text_between(places: &Range<Place>, contents: &[ChapterContent]) -
                 .content
                 .block_texts()
                 .into_iter()
-                .map(move |block| {
-                    let first_in_block = first.max(block.start);
-                    block
-                        .text
-                        .chars()
-                        .skip(first_in_block.0 - block.start.0)
-                        .take(after_last.0.saturating_sub(first_in_block.0))
-                        .collect::<String>()
-                })
+                .map(move |block| block.copied(&(first..after_last)))
         })
         .filter(|text| !text.is_empty())
         .collect();
