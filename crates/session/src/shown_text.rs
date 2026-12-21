@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use content::{CharacterCount, PICTURE_LENGTH};
 use layout::Pixels;
-use layout::pages::{Lane, Line, Page};
+use layout::pages::{Lane, Line, LineKind, Page};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Motion {
@@ -58,6 +58,7 @@ struct ShownLine {
     lane: Lane,
     words: Range<usize>,
     starts_block: bool,
+    starts_word: bool,
 }
 
 pub(crate) struct ShownText {
@@ -150,8 +151,10 @@ impl ShownText {
             lines: Vec::new(),
         };
         let mut does_block_start = false;
+        let mut does_word_start = false;
         for (page_index, line) in lines_in_text_order(pages) {
-            does_block_start |= line.starts_block;
+            does_block_start |= line.kind == LineKind::FirstInBlock;
+            does_word_start |= line.kind != LineKind::Wrapped;
             let words = words_on(line, text.lines.len());
             if words.is_empty() {
                 continue;
@@ -166,8 +169,10 @@ impl ShownText {
                 lane: line.lane,
                 words: first_word..text.words.len(),
                 starts_block: does_block_start,
+                starts_word: does_word_start,
             });
             does_block_start = false;
+            does_word_start = false;
         }
         text
     }
@@ -371,8 +376,8 @@ impl ShownText {
             return false;
         };
         let line = &self.lines[self.words[word].line];
-        let starts_block = line.starts_block && line.words.start == word;
-        !starts_block && self.words[before].characters.end == self.words[word].characters.start
+        let starts_word = line.starts_word && line.words.start == word;
+        !starts_word && self.words[before].characters.end == self.words[word].characters.start
     }
 
     fn first_piece_of(&self, mut word: usize) -> usize {

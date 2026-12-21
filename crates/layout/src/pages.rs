@@ -62,10 +62,17 @@ pub struct Line {
     pub text_top: Pixels,
     pub text_height: Pixels,
     pub start: CharacterCount,
-    pub starts_block: bool,
+    pub kind: LineKind,
     pub lane: Lane,
     pub words: Vec<Word>,
     pub pictures: Vec<Picture>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineKind {
+    FirstInBlock,
+    AfterLineBreak,
+    Wrapped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -581,7 +588,7 @@ fn lines_of_description(description: PositionedDescription, top: Pixels, lane: L
                 text_top: row_top,
                 text_height: row_height,
                 start,
-                starts_block: false,
+                kind: LineKind::Wrapped,
                 lane,
                 words,
                 pictures: Vec::new(),
@@ -792,11 +799,11 @@ impl<'a> Flow<'a> {
         frame: Frame,
     ) {
         for (index, segment) in segments_of(inlines, start).iter().enumerate() {
-            let (indent, starts_block) = match index {
-                0 => (style.first_line_indent, true),
-                _ => (Pixels::ZERO, false),
+            let (indent, first_line_kind) = match index {
+                0 => (style.first_line_indent, LineKind::FirstInBlock),
+                _ => (Pixels::ZERO, LineKind::AfterLineBreak),
             };
-            self.add_segment(segment, style, frame, indent, starts_block);
+            self.add_segment(segment, style, frame, indent, first_line_kind);
         }
     }
 
@@ -806,7 +813,7 @@ impl<'a> Flow<'a> {
         style: &LinesStyle,
         frame: Frame,
         first_line_indent: Pixels,
-        starts_block: bool,
+        first_line_kind: LineKind,
     ) {
         let measurer = self.line_breaker.measurer;
         let space_width = measurer.width_of(" ", style.text_style);
@@ -840,7 +847,7 @@ impl<'a> Flow<'a> {
                     strut,
                     style.line_height,
                     segment.start,
-                    starts_block,
+                    first_line_kind,
                 );
             }
             return;
@@ -849,9 +856,9 @@ impl<'a> Flow<'a> {
             self.line_breaker
                 .break_into_lines(words, line_widths, space_width, style.white_space);
         for (index, line) in lines.into_iter().enumerate() {
-            let (indent, starts_block) = match index {
-                0 => (first_line_indent, starts_block),
-                _ => (Pixels::ZERO, false),
+            let (indent, kind) = match index {
+                0 => (first_line_indent, first_line_kind),
+                _ => (Pixels::ZERO, LineKind::Wrapped),
             };
             let Some(start) = line.words.first().map(|word| word.start) else {
                 continue;
@@ -865,7 +872,7 @@ impl<'a> Flow<'a> {
             };
             let positioned =
                 position_words(line, line_frame, style.alignment, space_width, direction);
-            self.push_line(positioned, strut, style.line_height, start, starts_block);
+            self.push_line(positioned, strut, style.line_height, start, kind);
         }
     }
 
@@ -875,7 +882,7 @@ impl<'a> Flow<'a> {
         strut: Strut,
         line_height: LineHeight,
         start: CharacterCount,
-        starts_block: bool,
+        kind: LineKind,
     ) {
         let mut line_box = LineBox::of(strut);
         let mut style_measured: Option<TextStyle> = None;
@@ -913,7 +920,7 @@ impl<'a> Flow<'a> {
             text_top: baseline - strut.above_baseline,
             text_height: strut.line_height(),
             start,
-            starts_block,
+            kind,
             lane: self.lane,
             words: positioned.words,
             pictures,
@@ -939,7 +946,7 @@ impl<'a> Flow<'a> {
                 strut,
                 lines_style.line_height,
                 self.characters,
-                true,
+                LineKind::FirstInBlock,
             );
         }
         let measurer = self.line_breaker.measurer;
@@ -1090,7 +1097,7 @@ impl<'a> Flow<'a> {
             text_top: space.height - strut.above_baseline,
             text_height: strut.line_height(),
             start,
-            starts_block: true,
+            kind: LineKind::FirstInBlock,
             lane: self.lane,
             words: Vec::new(),
             pictures: vec![Picture {
@@ -1154,6 +1161,10 @@ impl<'a> Flow<'a> {
         let height_before_words = self.stack.height;
         let description_lines = described.lines;
         for (index, line) in description_lines.lines.into_iter().enumerate() {
+            let kind = match index {
+                0 => LineKind::FirstInBlock,
+                _ => LineKind::Wrapped,
+            };
             let Some(line_start) = line.words.first().map(|word| word.start) else {
                 continue;
             };
@@ -1169,7 +1180,7 @@ impl<'a> Flow<'a> {
                 description_lines.strut,
                 picture.style.line_height,
                 line_start,
-                index == 0,
+                kind,
             );
         }
         let words_height = self.stack.height - height_before_words;

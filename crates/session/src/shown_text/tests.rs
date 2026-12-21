@@ -1,12 +1,13 @@
 use content::{
     Block, Chapter, CharacterCount, Inline, Inside, Size, Span, Table, TableCell, TableRow,
 };
-use layout::pages::{Column, Dimensions, Lane, Line, Page, Word, lay_out};
+use layout::pages::{Column, Dimensions, Lane, Line, LineKind, Page, Word, lay_out};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels, TextStyle};
 
 use super::{CursorToLandOn, Motion, Moved, PageCursor, ShownText};
 
 const BLOCK_START_SIGN: char = '>';
+const LINE_BREAK_SIGN: char = '|';
 const HYPHEN_THAT_LAYOUT_ADDED: char = '-';
 const CHARACTER_WIDTH: Pixels = Pixels(5.0);
 const COLUMN_LEFT: Pixels = Pixels(100.0);
@@ -25,9 +26,13 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
     for drawn_lines in drawn_pages {
         let mut lines = Vec::new();
         for (row, drawn_line) in drawn_lines.iter().enumerate() {
-            let starts_block = drawn_line.starts_with(BLOCK_START_SIGN);
+            let kind = match drawn_line.chars().next() {
+                Some(BLOCK_START_SIGN) => LineKind::FirstInBlock,
+                Some(LINE_BREAK_SIGN) => LineKind::AfterLineBreak,
+                _ => LineKind::Wrapped,
+            };
             let is_joined_to_previous_line =
-                is_first_line || starts_block || does_hyphen_end_previous_line;
+                is_first_line || kind != LineKind::Wrapped || does_hyphen_end_previous_line;
             if !is_joined_to_previous_line {
                 characters += 1;
             }
@@ -36,7 +41,7 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
             let mut words = Vec::new();
             let start = CharacterCount(characters);
             for (index, text) in drawn_line
-                .trim_start_matches(BLOCK_START_SIGN)
+                .trim_start_matches([BLOCK_START_SIGN, LINE_BREAK_SIGN])
                 .split(' ')
                 .enumerate()
             {
@@ -69,7 +74,7 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
                 text_top: LINE_HEIGHT * row as f32,
                 text_height: LINE_HEIGHT,
                 start,
-                starts_block,
+                kind,
                 lane: COLUMN,
                 words,
                 pictures: Vec::new(),
@@ -156,6 +161,20 @@ fn last_word_in_block_is_not_joined_to_first_word_in_next() {
     assert_eq!(moved("wall.", Motion::NextWord, 1), to("Nobody", 1));
     assert_eq!(moved("Nobody", Motion::PreviousWord, 1), to("wall.", 0));
     assert_eq!(moved("Harbour", Motion::WordEnd, 1), to("rThe gulls", 0));
+}
+
+#[test]
+fn word_before_line_break_is_not_joined_to_word_after_it() {
+    let text = ShownText::of(&pages_of(&[&[">Rope", "|Sail"]]));
+    let rope = CharacterCount(0)..CharacterCount(4);
+    assert_eq!(text.word_around(rope.start), Some(rope.clone()));
+    assert_eq!(
+        text.moved(rope.start, Motion::NextWord, 1),
+        Moved::To(PageCursor {
+            character: rope.end,
+            page_start: rope.start,
+        })
+    );
 }
 
 #[test]

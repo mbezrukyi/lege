@@ -74,3 +74,10 @@ fn copy_over_several_cells_gives_each_line_of_its_own() {
     session.press("v2we");
     assert_eq!(session.copy().as_deref(), Some("Tuesday\nRain.\nFrom"));
 }
+
+#[test]
+fn double_click_on_word_before_line_break_selects_it_alone() {
+    let mut session = TestSession::open_book(BOOK_WITH_TABLE_CELLS);
+    session.double_click_on_word("Above");
+    assert_eq!(session.selected_on_page().as_deref(), Some("Above"));
+}

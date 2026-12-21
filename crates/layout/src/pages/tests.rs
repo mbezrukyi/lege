@@ -5,8 +5,8 @@ use content::{
 };
 
 use super::{
-    Column, Dimensions, Drawing, Flow, Geometry, Lane, Line, Page, Word, lay_out, lay_out_notice,
-    page_holding, window_column,
+    Column, Dimensions, Drawing, Flow, Geometry, Lane, Line, LineKind, Page, Word, lay_out,
+    lay_out_notice, page_holding, window_column,
 };
 use crate::{
     CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, TextSizes, TextStyle, Tone, Typeface,
@@ -1100,20 +1100,32 @@ fn chapter_length_is_count_that_pages_are_laid_out_by() {
 }
 
 #[test]
-fn only_first_line_in_block_starts_it() {
+fn line_is_first_in_block_or_after_line_break_or_wrapped() {
     let pages = pages_in_tall_window(vec![
         title("Gulls"),
-        paragraph(SENTENCE),
-        code("let tide = high;\nlet boats = 3;"),
+        lines_with(
+            BlockStyle::default(),
+            vec![text(SENTENCE), Inline::LineBreak, text("Boats")],
+        ),
+        code("let tide;\nlet boats;"),
     ]);
-    let first_words: Vec<&str> = pages[0]
+    let kinds: Vec<(&str, LineKind)> = pages[0]
         .lines
         .iter()
-        .filter(|line| line.starts_block)
-        .map(|line| line.words[0].text.as_str())
+        .map(|line| (line.words[0].text.as_str(), line.kind))
         .collect();
-    assert_eq!(first_words, ["Gulls", "The", "let "]);
-    assert!(pages[0].lines.len() > first_words.len());
+    assert_eq!(
+        kinds,
+        [
+            ("Gulls", LineKind::FirstInBlock),
+            ("The", LineKind::FirstInBlock),
+            ("harbour", LineKind::Wrapped),
+            ("it.", LineKind::Wrapped),
+            ("Boats", LineKind::AfterLineBreak),
+            ("let ", LineKind::FirstInBlock),
+            ("let ", LineKind::AfterLineBreak),
+        ]
+    );
 }
 
 fn word(left: f32, text: &str, first_character: usize) -> Word {
@@ -1143,7 +1155,7 @@ fn page_with_two_lines() -> Page {
                 text_top: Pixels(20.0),
                 text_height: Pixels(20.0),
                 start: CharacterCount(0),
-                starts_block: true,
+                kind: LineKind::FirstInBlock,
                 lane: LANE,
                 words: vec![word(100.0, "The", 0), word(120.0, "gulls", 4)],
                 pictures: Vec::new(),
@@ -1155,7 +1167,7 @@ fn page_with_two_lines() -> Page {
                 text_top: Pixels(40.0),
                 text_height: Pixels(20.0),
                 start: CharacterCount(10),
-                starts_block: false,
+                kind: LineKind::Wrapped,
                 lane: LANE,
                 words: vec![word(100.0, "walked", 10)],
                 pictures: Vec::new(),
