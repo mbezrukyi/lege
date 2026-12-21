@@ -762,6 +762,32 @@ fn anchor_counts_code_pictures_and_table_cells() {
     );
 }
 
+#[test]
+fn table_and_its_rows_and_cells_can_be_anchors() {
+    let named = |anchors: &[(&str, usize)]| -> Vec<(String, usize)> {
+        anchors
+            .iter()
+            .map(|(name, characters)| (name.to_string(), *characters))
+            .collect()
+    };
+    assert_eq!(
+        anchors_of(
+            "<p>Ships</p><table id=\"ships\"><thead id=\"names\"><tr><th>Ship</th></tr></thead>\
+             <tbody id=\"north\"><tr id=\"arrow\"><td id=\"name\">Arrow</td>\
+             <td id=\"day\"><p id=\"friday\">Friday</p></td></tr></tbody></table>"
+        ),
+        named(&[
+            ("ships", 5),
+            ("names", 5),
+            ("north", 9),
+            ("arrow", 9),
+            ("name", 9),
+            ("day", 14),
+            ("friday", 14),
+        ])
+    );
+}
+
 fn picture_styles_of(body: &str) -> Vec<PictureStyle> {
     fn add_styles(blocks: &[Block], styles: &mut Vec<PictureStyle>) {
         for block in blocks {

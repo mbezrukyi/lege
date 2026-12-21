@@ -798,6 +798,7 @@ impl ContentBuilder<'_> {
                 self.visit(*child);
                 continue;
             }
+            self.note_anchors_of(*child, name);
             let style = self.style_of(*child);
             if !style.is_displayed {
                 continue;
@@ -824,6 +825,7 @@ impl ContentBuilder<'_> {
             if !TABLE_CELL_ELEMENTS.contains(&name) {
                 continue;
             }
+            self.note_anchors_of(*child, name);
             let style = self.style_of(*child);
             if !style.is_displayed {
                 continue;
