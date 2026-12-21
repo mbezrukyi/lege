@@ -5,6 +5,7 @@ use content::{
     TableCell, TableRow, TextSizes, VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use css::cascade::{
     self, ContentItem, DefaultStyle, Display, ListStylePosition, PseudoElement, QuotePair,
@@ -136,7 +137,7 @@ struct ContentBuilder<'a> {
     tree: &'a Tree,
     files: &'a dyn BookFiles,
     styles: Styles,
-    element_styles: HashMap<NodeId, Style>,
+    element_styles: HashMap<NodeId, Rc<Style>>,
     chapter: OpenBlock,
     open_blocks: Vec<OpenBlock>,
     list_numberings: HashMap<NodeId, ListNumbering>,
@@ -301,9 +302,9 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn style_of(&mut self, id: NodeId) -> Style {
+    fn style_of(&mut self, id: NodeId) -> Rc<Style> {
         if let Some(style) = self.element_styles.get(&id) {
-            return style.clone();
+            return Rc::clone(style);
         }
         let element = TreeElement {
             tree: self.tree,
@@ -313,8 +314,8 @@ impl ContentBuilder<'_> {
             .parent()
             .map(|parent| self.style_of(parent.id))
             .unwrap_or_default();
-        let style = self.styles.style_of(&element, &parent_style);
-        self.element_styles.insert(id, style.clone());
+        let style = Rc::new(self.styles.style_of(&element, &parent_style));
+        self.element_styles.insert(id, Rc::clone(&style));
         style
     }
 
@@ -852,10 +853,10 @@ impl ContentBuilder<'_> {
         flattened
     }
 
-    fn style_of_text(&mut self, text_id: NodeId) -> Style {
+    fn style_of_text(&mut self, text_id: NodeId) -> Rc<Style> {
         match self.tree.node(text_id).parent {
             Some(parent) if parent != self.tree.root() => self.style_of(parent),
-            _ => Style::default(),
+            _ => Rc::new(Style::default()),
         }
     }
 
