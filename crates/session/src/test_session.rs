@@ -21,6 +21,8 @@ use crate::{
 const SYSTEM_FONT_FAMILY: &str = "A Font Of The System";
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const FRAME: &str = "frame";
+const WORD_MIDDLE: f32 = 0.5;
+const CHARACTER_MIDDLE: f32 = 0.5;
 pub(crate) const WINDOW: WindowSize = WindowSize {
     width: Pixels(900.0),
     height: Pixels(700.0),
@@ -358,13 +360,25 @@ impl TestSession {
     }
 
     pub(crate) fn point_on_word(&self, text: &str) -> WindowPoint {
+        self.point_in_word(text, WORD_MIDDLE)
+    }
+
+    pub(crate) fn point_on_character(&self, word_text: &str, index: usize) -> WindowPoint {
+        let character_count = word_text.chars().count() as f32;
+        self.point_in_word(
+            word_text,
+            (index as f32 + CHARACTER_MIDDLE) / character_count,
+        )
+    }
+
+    fn point_in_word(&self, text: &str, word_share: f32) -> WindowPoint {
         let page = self.view().page.unwrap();
         page.lines
             .iter()
             .find_map(|line| {
                 let word = line.words.iter().find(|word| word.text == text)?;
                 Some(WindowPoint {
-                    left: word.left + word.width / 2.0,
+                    left: word.left + word.width * word_share,
                     top: line.top + line.height / 2.0,
                 })
             })
@@ -395,7 +409,10 @@ impl TestSession {
     }
 
     pub(crate) fn double_click_on_word(&mut self, text: &str) {
-        let point = self.point_on_word(text);
+        self.double_click_at(self.point_on_word(text));
+    }
+
+    pub(crate) fn double_click_at(&mut self, point: WindowPoint) {
         for press_count in [1, 2] {
             self.send(Event::MousePressed {
                 point,
@@ -417,11 +434,13 @@ impl TestSession {
     }
 
     pub(crate) fn drag_from_word_to_word(&mut self, pressed: &str, released: &str) {
-        let press_point = self.point_on_word(pressed);
-        let release_point = self.point_on_word(released);
-        self.press_mouse_at(press_point);
-        self.move_pressed_mouse_to(release_point);
-        self.send(Event::MouseReleased(release_point));
+        self.drag(self.point_on_word(pressed), self.point_on_word(released));
+    }
+
+    pub(crate) fn drag(&mut self, press: WindowPoint, pointer: WindowPoint) {
+        self.press_mouse_at(press);
+        self.move_pressed_mouse_to(pointer);
+        self.send(Event::MouseReleased(pointer));
     }
 
     fn characters_shown_among(&self, characters: &Range<CharacterCount>) -> String {

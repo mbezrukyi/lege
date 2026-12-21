@@ -24,6 +24,7 @@ pub(crate) enum Motion {
 pub(crate) enum CursorToLandOn {
     FirstCharacter,
     FirstShownCharacter,
+    NearestTo(CharacterCount),
     LastCharacter,
     LastWordStart,
     LastLineStart,
@@ -56,6 +57,7 @@ struct ShownLine {
     top: Pixels,
     height: Pixels,
     lane: Lane,
+    characters: Range<CharacterCount>,
     words: Range<usize>,
     starts_block: bool,
     starts_word: bool,
@@ -117,6 +119,29 @@ impl ShownWord {
         self.characters.end.0 - self.characters.start.0
     }
 
+    fn split_at_spaces(&self, text: &str) -> impl Iterator<Item = ShownWord> {
+        let text_length = text.chars().count();
+        let share_of_text = move |length: usize| length as f32 / text_length as f32;
+        let mut next_index = 0;
+        text.split_inclusive(char::is_whitespace)
+            .filter_map(move |letters_and_space| {
+                let index = next_index;
+                next_index += letters_and_space.chars().count();
+                let letter_count = letters_and_space.trim_end().chars().count();
+                let start = self.characters.start + CharacterCount(index);
+                let end = self
+                    .characters
+                    .end
+                    .min(start + CharacterCount(letter_count));
+                (start < end).then(|| ShownWord {
+                    line: self.line,
+                    characters: start..end,
+                    left: self.left + self.width * share_of_text(index),
+                    width: self.width * share_of_text(letter_count),
+                })
+            })
+    }
+
     fn distance_to(&self, left: Pixels) -> Pixels {
         if left < self.left {
             self.left - left
@@ -155,18 +180,18 @@ impl ShownText {
         for (page_index, line) in lines_in_text_order(pages) {
             does_block_start |= line.kind == LineKind::FirstInBlock;
             does_word_start |= line.kind != LineKind::Wrapped;
-            let words = words_on(line, text.lines.len());
-            if words.is_empty() {
+            let first_word = text.words.len();
+            text.add_words_on(line);
+            if text.words.len() == first_word {
                 continue;
             }
-            let first_word = text.words.len();
-            text.words.extend(words);
             text.lines.push(ShownLine {
                 page: page_index,
                 page_start: pages[page_index].start,
                 top: line.top,
                 height: line.height,
                 lane: line.lane,
+                characters: characters_on(line),
                 words: first_word..text.words.len(),
                 starts_block: does_block_start,
                 starts_word: does_word_start,
@@ -177,22 +202,49 @@ impl ShownText {
         text
     }
 
-    pub(crate) fn at_or_after(&self, character: CharacterCount) -> Option<PageCursor> {
-        let cursor = self
-            .word_holding(character)
-            .map(|word| Cursor { word, character })
-            .or_else(|| {
-                self.words
-                    .iter()
-                    .position(|word| word.characters.start > character)
-                    .map(|word| self.start_of(word))
+    fn add_words_on(&mut self, line: &Line) {
+        let line_index = self.lines.len();
+        let first_word = self.words.len();
+        for word in &line.words {
+            let Some(characters) = word.characters_in_chapter.clone() else {
+                continue;
+            };
+            let whole = ShownWord {
+                line: line_index,
+                characters,
+                left: word.left,
+                width: word.width,
+            };
+            if word.text.contains(char::is_whitespace) {
+                self.words.extend(whole.split_at_spaces(&word.text));
+            } else if !whole.characters.is_empty() {
+                self.words.push(whole);
+            }
+        }
+        let pictures = line.pictures.iter().filter_map(|picture| {
+            let character = picture.character_in_chapter?;
+            Some(ShownWord {
+                line: line_index,
+                characters: character..character + PICTURE_LENGTH,
+                left: picture.left,
+                width: picture.width,
             })
-            .or_else(|| {
-                self.words
-                    .len()
-                    .checked_sub(1)
-                    .map(|last| self.end_of(last))
-            })?;
+        });
+        self.words.extend(pictures);
+        self.words[first_word..].sort_by_key(|word| word.characters.start);
+    }
+
+    pub(crate) fn at_or_after(&self, character: CharacterCount) -> Option<PageCursor> {
+        let mut words = self
+            .line_at(character)
+            .map_or(0..self.words.len(), |line| line.words.clone());
+        let last_word = words.end.checked_sub(1)?;
+        let cursor = words
+            .find(|word| character < self.words[*word].characters.end)
+            .map_or_else(
+                || self.end_of(last_word),
+                |word| self.nearest_in_word(word, character),
+            );
         Some(self.on_its_page(cursor))
     }
 
@@ -210,6 +262,9 @@ impl ShownText {
         let cursor = match on {
             CursorToLandOn::FirstCharacter => self.start_of(0),
             CursorToLandOn::FirstShownCharacter => self.first_cursor_on_page(shown_page_start)?,
+            CursorToLandOn::NearestTo(character) => {
+                self.nearest_on_page(shown_page_start, character)?
+            }
             CursorToLandOn::LastCharacter => self.end_of(last_word),
             CursorToLandOn::LastWordStart => self.start_of(self.first_piece_of(last_word)),
             CursorToLandOn::LastLineStart => self.start_of(self.lines[last_line].words.start),
@@ -221,11 +276,7 @@ impl ShownText {
     }
 
     pub(crate) fn line_holding(&self, character: CharacterCount) -> Option<Range<CharacterCount>> {
-        let line = &self.lines[self.words[self.word_holding(character)?].line];
-        let words = &self.words[line.words.clone()];
-        let start = words.iter().map(|word| word.characters.start).min()?;
-        let end = words.iter().map(|word| word.characters.end).max()?;
-        Some(start..end)
+        self.line_at(character).map(|line| line.characters.clone())
     }
 
     pub(crate) fn word_around(&self, character: CharacterCount) -> Option<Range<CharacterCount>> {
@@ -342,6 +393,39 @@ impl ShownText {
             .iter()
             .find(|line| line.page_start == page_start)?;
         Some(self.start_of(line.words.start))
+    }
+
+    fn line_at(&self, character: CharacterCount) -> Option<&ShownLine> {
+        self.lines
+            .iter()
+            .find(|line| line.characters.contains(&character))
+    }
+
+    fn nearest_on_page(
+        &self,
+        page_start: CharacterCount,
+        character: CharacterCount,
+    ) -> Option<Cursor> {
+        self.lines
+            .iter()
+            .filter(|line| line.page_start == page_start)
+            .flat_map(|line| line.words.clone())
+            .map(|word| self.nearest_in_word(word, character))
+            .min_by_key(|cursor| {
+                let line = &self.lines[self.words[cursor.word].line];
+                (
+                    !line.characters.contains(&character),
+                    cursor.character.0.abs_diff(character.0),
+                )
+            })
+    }
+
+    fn nearest_in_word(&self, word: usize, character: CharacterCount) -> Cursor {
+        let (first, last) = (self.start_of(word), self.end_of(word));
+        Cursor {
+            word,
+            character: character.clamp(first.character, last.character),
+        }
     }
 
     fn word_holding(&self, character: CharacterCount) -> Option<usize> {
@@ -486,32 +570,19 @@ fn lines_in_text_order(pages: &[Page]) -> Vec<(usize, &Line)> {
     lines
 }
 
-fn words_on(line: &Line, line_index: usize) -> Vec<ShownWord> {
-    let pictures = line.pictures.iter().filter_map(|picture| {
-        let character = picture.character_in_chapter?;
-        Some(ShownWord {
-            line: line_index,
-            characters: character..character + PICTURE_LENGTH,
-            left: picture.left,
-            width: picture.width,
-        })
-    });
-    let mut words: Vec<ShownWord> = line
+fn characters_on(line: &Line) -> Range<CharacterCount> {
+    let word_ends = line
         .words
         .iter()
-        .filter_map(|word| {
-            let word_characters = word.characters_in_chapter.as_ref()?;
-            (word_characters.start < word_characters.end).then_some(ShownWord {
-                line: line_index,
-                characters: word_characters.clone(),
-                left: word.left,
-                width: word.width,
-            })
-        })
-        .chain(pictures)
-        .collect();
-    words.sort_by_key(|word| word.characters.start);
-    words
+        .filter_map(|word| word.characters_in_chapter.as_ref())
+        .map(|characters| characters.end);
+    let picture_ends = line
+        .pictures
+        .iter()
+        .filter_map(|picture| picture.character_in_chapter)
+        .map(|character| character + PICTURE_LENGTH);
+    let end = word_ends.chain(picture_ends).max().unwrap_or(line.start);
+    line.start..end
 }
 
 #[cfg(test)]

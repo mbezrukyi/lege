@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::search::Match;
-use laid_out_book::{BookPage, Direction, PageCount, WordPoint};
-use layout::pages::{self, Page};
+use laid_out_book::{BookPage, Direction, LaidOutBook, PageCount, WordPoint};
+use layout::pages::{self, Page, Word};
 
 use crate::command::{self, Command};
 use crate::command_box::Sign;
@@ -259,6 +259,17 @@ pub(crate) fn listed_bindings() -> impl Iterator<Item = ListedBinding> {
             },
             listed_as: binding.listed_as?,
         })
+    })
+}
+
+fn character_under(
+    point: WindowPoint,
+    word: &Word,
+    laid_out_book: &LaidOutBook,
+) -> Option<CharacterCount> {
+    laid_out_book.character_under(&WordPoint {
+        word: word.clone(),
+        left: point.left,
     })
 }
 
@@ -637,8 +648,8 @@ impl Session {
         let word = shown
             .page
             .word_at(point.left, point.top)
-            .and_then(|word| word.characters_in_chapter.clone())
-            .and_then(|characters| ShownText::of(&pages).word_around(characters.start));
+            .and_then(|word| character_under(point, word, &open_book.laid_out_book))
+            .and_then(|character| ShownText::of(&pages).word_around(character));
         let Some(word) = word else {
             return;
         };
@@ -660,6 +671,7 @@ impl Session {
             chapter,
             distance_from_chapter_start: cursor,
         });
+        visual_mode.cursor_to_land_on = Some(CursorToLandOn::NearestTo(cursor));
         let other_end = Place {
             chapter,
             distance_from_chapter_start: other_end,
@@ -681,14 +693,12 @@ impl Session {
         let Some(shown) = &open_book.shown else {
             return;
         };
-        let character_under = |point: WindowPoint| {
-            let word = shown.page.word_nearest_to(point.left, point.top)?.clone();
-            open_book.laid_out_book.character_under(&WordPoint {
-                word,
-                left: point.left,
-            })
+        let character_nearest_to = |point: WindowPoint| {
+            let word = shown.page.word_nearest_to(point.left, point.top)?;
+            character_under(point, word, &open_book.laid_out_book)
         };
-        let (Some(other_end), Some(cursor)) = (character_under(press), character_under(pointer))
+        let (Some(other_end), Some(cursor)) =
+            (character_nearest_to(press), character_nearest_to(pointer))
         else {
             return;
         };

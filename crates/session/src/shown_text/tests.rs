@@ -1,5 +1,6 @@
 use content::{
-    Block, Chapter, CharacterCount, Inline, Inside, Size, Span, Table, TableCell, TableRow,
+    Block, BlockStyle, Chapter, CharacterCount, Inline, Inside, Size, Span, Table, TableCell,
+    TableRow, WhiteSpace,
 };
 use layout::pages::{Column, Dimensions, Lane, Line, LineKind, Page, Word, lay_out};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels, TextStyle};
@@ -331,16 +332,20 @@ fn line_and_word_give_their_characters() {
 const LINES_IN_CELL: usize = 3;
 const LETTERS_ON_LINE: usize = 2;
 
+fn lines_of(text: String) -> Inside {
+    Inside::Lines(vec![Inline::Text(Span {
+        text,
+        is_italic: false,
+        is_bold: false,
+        is_monospace: false,
+        size: Size::TEXT_SIZE,
+        link: None,
+    })])
+}
+
 fn cell(name: char) -> TableCell {
     let line = |number: usize| Block {
-        inside: Inside::Lines(vec![Inline::Text(Span {
-            text: format!("{name}{number}"),
-            is_italic: false,
-            is_bold: false,
-            is_monospace: false,
-            size: Size::TEXT_SIZE,
-            link: None,
-        })]),
+        inside: lines_of(format!("{name}{number}")),
         ..Block::default()
     };
     TableCell {
@@ -352,11 +357,15 @@ fn pages_with_row_cut_after_two_lines() -> Vec<Page> {
     let row = TableRow {
         cells: vec![cell('a'), cell('b')],
     };
+    pages_with(Block {
+        inside: Inside::Table(Table { rows: vec![row] }),
+        ..Block::default()
+    })
+}
+
+fn pages_with(block: Block) -> Vec<Page> {
     let chapter = Chapter {
-        blocks: vec![Block {
-            inside: Inside::Table(Table { rows: vec![row] }),
-            ..Block::default()
-        }],
+        blocks: vec![block],
         ..Chapter::default()
     };
     let column = Column {
@@ -405,4 +414,229 @@ fn motions_follow_each_cell_of_cut_row_to_next_page_and_back() {
         text.moved(second_cell_start, Motion::PreviousWord, 1),
         on_page(first_cell_end, 1)
     );
+}
+
+const CODE: &str = "let tide  = high; \n    let boats\u{a0}= 3;";
+
+fn shown_code(code: &str) -> ShownText {
+    ShownText::of(&pages_with(Block {
+        style: BlockStyle {
+            white_space: WhiteSpace::Kept,
+            ..BlockStyle::default()
+        },
+        inside: lines_of(code.to_string()),
+    }))
+}
+
+fn place_in_code(text: &str) -> CharacterCount {
+    let before = &CODE[..CODE.find(text).unwrap()];
+    CharacterCount(before.chars().count())
+}
+
+fn letters_in_code() -> Vec<CharacterCount> {
+    CODE.chars()
+        .enumerate()
+        .filter(|(_, character)| !character.is_whitespace())
+        .map(|(index, _)| CharacterCount(index))
+        .collect()
+}
+
+fn word_starting_at(place: CharacterCount) -> String {
+    CODE.chars()
+        .skip(place.0)
+        .take_while(|character| !character.is_whitespace())
+        .collect()
+}
+
+fn word_ending_at(place: CharacterCount) -> String {
+    let text: String = CODE.chars().take(place.0 + 1).collect();
+    text.rsplit(char::is_whitespace).next().unwrap().to_string()
+}
+
+fn moved_in_code(from: CharacterCount, motion: Motion) -> Option<CharacterCount> {
+    match shown_code(CODE).moved(from, motion, 1) {
+        Moved::To(cursor) => Some(cursor.character),
+        Moved::PastChapterEnd | Moved::BeforeChapterStart => None,
+    }
+}
+
+fn reached_in_code(from: CharacterCount, motion: Motion) -> Vec<CharacterCount> {
+    std::iter::successors(Some(from), |from| moved_in_code(*from, motion))
+        .skip(1)
+        .collect()
+}
+
+#[test]
+fn w_b_and_e_take_each_word_between_spaces_in_code() {
+    let letters = letters_in_code();
+    let (first, last) = (letters[0], letters[letters.len() - 1]);
+    let words = |places: Vec<CharacterCount>, word_at: fn(CharacterCount) -> String| {
+        places.into_iter().map(word_at).collect::<Vec<String>>()
+    };
+    assert_eq!(
+        words(reached_in_code(first, Motion::NextWord), word_starting_at),
+        ["tide", "=", "high;", "let", "boats", "=", "3;"]
+    );
+    assert_eq!(
+        words(
+            reached_in_code(last, Motion::PreviousWord),
+            word_starting_at
+        ),
+        ["3;", "=", "boats", "let", "high;", "=", "tide", "let"]
+    );
+    assert_eq!(
+        words(reached_in_code(first, Motion::WordEnd), word_ending_at),
+        ["let", "tide", "=", "high;", "let", "boats", "=", "3;"]
+    );
+}
+
+#[test]
+fn l_and_h_step_over_letters_in_code_and_skip_its_spaces() {
+    let letters = letters_in_code();
+    let (first, last) = (letters[0], letters[letters.len() - 1]);
+    assert_eq!(reached_in_code(first, Motion::NextCharacter), letters[1..]);
+    let mut stepped_back = reached_in_code(last, Motion::PreviousCharacter);
+    stepped_back.reverse();
+    assert_eq!(stepped_back, letters[..letters.len() - 1]);
+}
+
+#[test]
+fn line_motions_rest_on_letter_in_code() {
+    let moved = |from: &str, motion: Motion| moved_in_code(place_in_code(from), motion);
+    assert_eq!(
+        moved("boats", Motion::LineStart),
+        Some(place_in_code("let boats"))
+    );
+    assert_eq!(moved("tide", Motion::LineEnd), Some(place_in_code("; \n")));
+    assert_eq!(
+        moved("let tide", Motion::NextLine),
+        Some(place_in_code("let boats"))
+    );
+    assert_eq!(
+        moved("boats", Motion::PreviousLine),
+        Some(place_in_code("e  = high"))
+    );
+}
+
+#[test]
+fn word_in_code_is_around_its_letters_and_around_no_space() {
+    let text = shown_code(CODE);
+    let boats = place_in_code("boats")..place_in_code("\u{a0}=");
+    assert_eq!(text.word_around(place_in_code("ats")), Some(boats.clone()));
+    assert_eq!(text.word_around(boats.end), None);
+    assert_eq!(text.word_around(place_in_code("    let")), None);
+}
+
+#[test]
+fn line_in_code_holds_its_spaces() {
+    let text = shown_code(CODE);
+    let line_break = place_in_code("\n");
+    let second_line = place_in_code("    let")..CharacterCount(CODE.chars().count());
+    assert_eq!(
+        text.line_holding(place_in_code("tide")),
+        Some(CharacterCount(0)..line_break)
+    );
+    for place in [second_line.start, place_in_code("boats")] {
+        assert_eq!(text.line_holding(place), Some(second_line.clone()));
+    }
+}
+
+#[test]
+fn place_on_space_in_code_rests_on_letter_on_its_line() {
+    let text = shown_code(CODE);
+    let after = |place: &str| {
+        text.at_or_after(place_in_code(place))
+            .map(|cursor| cursor.character)
+    };
+    let nearest = |place: &str| {
+        text.landing(
+            CursorToLandOn::NearestTo(place_in_code(place)),
+            CharacterCount(0),
+        )
+        .map(|cursor| cursor.character)
+    };
+    for (space, letter_after, nearest_letter) in [
+        ("    let", "let boats", "let boats"),
+        ("  = high", "= high", "e  = high"),
+        (" = high", "= high", "= high"),
+        (" boats", "boats", "t boats"),
+        (" \n", "; \n", "; \n"),
+    ] {
+        assert_eq!(after(space), Some(place_in_code(letter_after)), "{space:?}");
+        assert_eq!(
+            nearest(space),
+            Some(place_in_code(nearest_letter)),
+            "{space:?}"
+        );
+    }
+    assert_eq!(nearest("high"), Some(place_in_code("high")));
+}
+
+#[test]
+fn nearest_letter_to_line_with_spaces_alone_is_on_shown_page() {
+    let pages = pages_of(&[&[">Rope"], &[">\u{a0}", ">Sail", ">\u{a0}", ">Mast"]]);
+    let text = ShownText::of(&pages);
+    let shown_page_start = pages[1].start;
+    let nearest = |space: usize| {
+        text.landing(
+            CursorToLandOn::NearestTo(CharacterCount(space)),
+            shown_page_start,
+        )
+        .map(|cursor| (cursor.character, cursor.page_start))
+    };
+    let (space_before_sail, sail) = (4, 5..9);
+    let space_after_sail = sail.end;
+    assert_eq!(
+        nearest(space_before_sail),
+        Some((CharacterCount(sail.start), shown_page_start))
+    );
+    assert_eq!(
+        nearest(space_after_sail),
+        Some((CharacterCount(sail.end - 1), shown_page_start))
+    );
+}
+
+#[test]
+fn line_with_spaces_alone_is_passed_over() {
+    let text = ShownText::of(&pages_of(&[&[">Rope", ">\u{a0}", ">Sail"]]));
+    let (rope, space, sail) = (CharacterCount(0), CharacterCount(4), CharacterCount(5));
+    for motion in [Motion::NextLine, Motion::NextWord, Motion::NextParagraph] {
+        assert_eq!(
+            text.moved(rope, motion, 1),
+            Moved::To(PageCursor {
+                character: sail,
+                page_start: rope,
+            }),
+            "{motion:?}"
+        );
+    }
+    assert_eq!(
+        text.at_or_after(space).map(|cursor| cursor.character),
+        Some(sail)
+    );
+}
+
+#[test]
+fn non_breaking_space_ends_word() {
+    let text = ShownText::of(&pages_of(&[&[">Rope\u{a0}Sail"]]));
+    let sail = CharacterCount(5)..CharacterCount(9);
+    assert_eq!(text.word_around(sail.start), Some(sail));
+}
+
+#[test]
+fn b_from_next_chapter_lands_on_last_word_in_code() {
+    let landed = shown_code(CODE)
+        .landing(CursorToLandOn::LastWordStart, CharacterCount(0))
+        .unwrap();
+    assert_eq!(word_starting_at(landed.character), "3;");
+}
+
+#[test]
+fn word_of_code_cut_by_line_end_is_one_word() {
+    let (word_longer_than_line, next_word) = ("a".repeat(70), "b".repeat(50));
+    let text = shown_code(&format!("{word_longer_than_line} {next_word}"));
+    let first = CharacterCount(0)..CharacterCount(70);
+    let next = CharacterCount(71)..CharacterCount(121);
+    assert_eq!(text.word_around(first.start), Some(first));
+    assert_eq!(text.word_around(next.start), Some(next));
 }
