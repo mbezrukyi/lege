@@ -433,7 +433,7 @@ fn code_and_tables_in(blocks: Vec<Block>) -> Vec<Block> {
 }
 
 #[test]
-fn picture_leaves_book_with_size_or_only_description() {
+fn picture_leaves_book_with_its_size_when_it_can_be_read_and_with_its_description() {
     insta::assert_debug_snapshot!(pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES)));
 }
 

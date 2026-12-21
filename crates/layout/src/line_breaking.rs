@@ -2,24 +2,26 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use content::{
-    CharacterCount, Inline, Length, LineHeight, OBJECT_REPLACEMENT_CHARACTER, Picture, PictureHref,
-    Size, Span, VerticalAlign, WhiteSpace,
+    CharacterCount, Inline, Length, LineHeight, OBJECT_REPLACEMENT_CHARACTER, PICTURE_LENGTH,
+    Picture, PictureDisplay, Shown, Size, Span, VerticalAlign, WhiteSpace,
 };
 use unicode_linebreak::{BreakClass, break_property};
 
+use crate::direction::{Direction, block_direction};
 use crate::hyphenation::{BreakOpportunity, HyphenAtBreak, Hyphenator};
 use crate::line_box::{PlacedPicture, Strut, VerticalPlace, room_for_picture};
-use crate::picture_size::{self, Lengths};
+use crate::pages::Drawing;
+use crate::picture_size::{self, Extent, Lengths};
 use crate::{Measurer, Pixels, TextSizes, TextStyle, Tone, Typeface};
 
 const HYPHEN: char = '-';
 const NON_BREAKING_SPACE: char = '\u{a0}';
-const DESCRIPTION_WORD_SEPARATOR: char = ' ';
 const SPACE: char = ' ';
 const LINE_BREAK: char = '\n';
 const SUBSCRIPT_DROP: TextSizes = TextSizes(1.0 / 5.0);
 const SUPERSCRIPT_RISE: TextSizes = TextSizes(1.0 / 3.0);
 const NO_LIMIT: Pixels = Pixels(f32::INFINITY);
+const RECTANGLE_WIDTH: TextSizes = TextSizes(0.5);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MeasuredPiece {
@@ -32,10 +34,33 @@ pub(crate) struct MeasuredPiece {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct InlinePicture {
-    pub(crate) href: PictureHref,
     pub(crate) height: Pixels,
     pub(crate) place: VerticalPlace,
+    pub(crate) drawn: Option<DrawnPicture>,
+    pub(crate) description: Option<DescriptionLines>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DrawnPicture {
+    pub(crate) drawing: Drawing,
+    pub(crate) width: Pixels,
+    pub(crate) height: Pixels,
     pub(crate) character_in_chapter: CharacterCount,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DescriptionLines {
+    pub(crate) lines: Vec<BrokenLine>,
+    pub(crate) strut: Strut,
+    pub(crate) space_width: Pixels,
+    pub(crate) direction: Direction,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DescriptionBox {
+    pub(crate) width: Pixels,
+    pub(crate) height: Pixels,
+    pub(crate) lines: DescriptionLines,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -166,71 +191,90 @@ impl LineBreaker<'_> {
                 Inline::LineBreak => {}
                 Inline::Text(span) => {
                     let style = self.style_of(span, block_style);
-                    let mut rest = span.text.as_str();
-                    while !rest.is_empty() {
-                        let space_length = rest.len() - rest.trim_start_matches(SPACE).len();
-                        if space_length > 0 && white_space == WhiteSpace::Kept {
-                            let spaces = &rest[..space_length];
-                            let characters_after = characters + space_length;
-                            words.add_kept_spaces(
-                                MeasuredPiece::measured(
-                                    spaces.to_string(),
-                                    style,
-                                    Some(
-                                        CharacterCount(characters)
-                                            ..CharacterCount(characters_after),
-                                    ),
-                                    self.measurer,
-                                ),
-                                CharacterCount(characters),
-                            );
-                            characters = characters_after;
-                            rest = &rest[space_length..];
-                            continue;
-                        }
-                        if space_length > 0 {
-                            words.add_space();
-                            characters += space_length;
-                            rest = &rest[space_length..];
-                            continue;
-                        }
-                        let text_length = rest.find(SPACE).unwrap_or(rest.len());
-                        let text = &rest[..text_length];
-                        let characters_after = characters + text.chars().count();
-                        words.add_letters(
-                            MeasuredPiece::measured(
-                                text.to_string(),
-                                style,
-                                Some(CharacterCount(characters)..CharacterCount(characters_after)),
-                                self.measurer,
-                            ),
-                            CharacterCount(characters),
+                    self.add_text(&mut words, &span.text, style, &mut characters, white_space);
+                }
+                Inline::Picture(picture) => match (picture.shown(), picture.style.display) {
+                    (Shown::Words(description), PictureDisplay::Inline) => {
+                        let style = self.description_style(picture, block_style);
+                        self.add_text(
+                            &mut words,
+                            description,
+                            style,
+                            &mut characters,
+                            WhiteSpace::Collapsed,
                         );
-                        characters = characters_after;
-                        rest = &rest[text_length..];
                     }
-                }
-                Inline::Picture(picture) => {
-                    let start = CharacterCount(characters);
-                    let room_width = match words.words.is_empty() {
-                        true => picture_room.widths.first,
-                        false => picture_room.widths.rest,
-                    };
-                    for (index, piece) in self
-                        .picture_pieces(picture, block_style, start, room_width, picture_room)
-                        .into_iter()
-                        .enumerate()
-                    {
-                        if index > 0 {
-                            words.add_space();
+                    _ => {
+                        let start = CharacterCount(characters);
+                        let room_width = match words.words.is_empty() {
+                            true => picture_room.widths.first,
+                            false => picture_room.widths.rest,
+                        };
+                        if let Some(piece) = self.picture_piece(
+                            picture,
+                            block_style,
+                            start,
+                            room_width,
+                            picture_room,
+                        ) {
+                            words.add_picture(piece, start);
                         }
-                        words.add_picture(piece, start);
+                        characters += picture.length().0;
                     }
-                    characters += picture.length().0;
-                }
+                },
             }
         }
         words.words
+    }
+
+    fn add_text(
+        &self,
+        words: &mut WordsInWork,
+        text: &str,
+        style: TextStyle,
+        characters: &mut usize,
+        white_space: WhiteSpace,
+    ) {
+        let mut rest = text;
+        while !rest.is_empty() {
+            let space_length = rest.len() - rest.trim_start_matches(SPACE).len();
+            if space_length > 0 && white_space == WhiteSpace::Kept {
+                let spaces = &rest[..space_length];
+                let characters_after = *characters + space_length;
+                words.add_kept_spaces(
+                    MeasuredPiece::measured(
+                        spaces.to_string(),
+                        style,
+                        Some(CharacterCount(*characters)..CharacterCount(characters_after)),
+                        self.measurer,
+                    ),
+                    CharacterCount(*characters),
+                );
+                *characters = characters_after;
+                rest = &rest[space_length..];
+                continue;
+            }
+            if space_length > 0 {
+                words.add_space();
+                *characters += space_length;
+                rest = &rest[space_length..];
+                continue;
+            }
+            let text_length = rest.find(SPACE).unwrap_or(rest.len());
+            let letters = &rest[..text_length];
+            let characters_after = *characters + letters.chars().count();
+            words.add_letters(
+                MeasuredPiece::measured(
+                    letters.to_string(),
+                    style,
+                    Some(CharacterCount(*characters)..CharacterCount(characters_after)),
+                    self.measurer,
+                ),
+                CharacterCount(*characters),
+            );
+            *characters = characters_after;
+            rest = &rest[text_length..];
+        }
     }
 
     fn style_of(&self, span: &Span, block_style: TextStyle) -> TextStyle {
@@ -262,55 +306,224 @@ impl LineBreaker<'_> {
         }
     }
 
-    fn picture_pieces(
+    pub(crate) fn strut_of(&self, style: TextStyle, line_height: LineHeight) -> Strut {
+        let metrics = self.measurer.font_metrics(style);
+        let height = self.line_height_of(style.size, line_height);
+        let half_leading = (height - metrics.ascent - metrics.descent) / 2.0;
+        Strut {
+            above_baseline: metrics.ascent + half_leading,
+            below_baseline: metrics.descent + half_leading,
+        }
+    }
+
+    pub(crate) fn rectangle_of(&self, picture: &Picture, block_style: TextStyle) -> Extent {
+        let size = self.pixels_of(picture.style.font_size);
+        let metrics = self.measurer.font_metrics(TextStyle {
+            size,
+            ..block_style
+        });
+        Extent {
+            width: size * RECTANGLE_WIDTH,
+            height: metrics.cap_height,
+        }
+    }
+
+    pub(crate) fn description_box(
+        &self,
+        picture: &Picture,
+        description: &str,
+        block_style: TextStyle,
+        start: CharacterCount,
+        room_width: Pixels,
+        room: PictureRoom,
+    ) -> DescriptionBox {
+        let style = self.description_style(picture, block_style);
+        let lengths = Lengths {
+            text_size: self.text_size,
+            percent_base: room.percent_base,
+        };
+        let sides = picture_size::given_sides(&picture.style, lengths);
+        let mut words = WordsInWork::default();
+        let mut characters = start.0;
+        self.add_text(
+            &mut words,
+            description,
+            style,
+            &mut characters,
+            WhiteSpace::Collapsed,
+        );
+        let words = words.words;
+        let space_width = self.measurer.width_of(" ", style);
+        let natural_width = words.iter().fold(
+            space_width * words.len().saturating_sub(1) as f32,
+            |width, word| width + word.width(),
+        );
+        let width = sides
+            .width
+            .unwrap_or(natural_width)
+            .min(room_width)
+            .max(Pixels::ZERO);
+        let lines = self.break_into_lines(
+            words,
+            LineWidths {
+                first: width,
+                rest: width,
+            },
+            space_width,
+            WhiteSpace::Collapsed,
+        );
+        let strut = self.strut_of(style, picture.style.line_height);
+        let words_height = strut.line_height() * lines.len() as f32;
+        let given_height = sides.height.unwrap_or(Pixels::ZERO).min(room.page_height);
+        DescriptionBox {
+            width,
+            height: given_height.max(words_height),
+            lines: DescriptionLines {
+                lines,
+                strut,
+                space_width,
+                direction: block_direction([description]),
+            },
+        }
+    }
+
+    fn description_style(&self, picture: &Picture, block_style: TextStyle) -> TextStyle {
+        TextStyle {
+            size: self.pixels_of(picture.style.font_size),
+            tone: Tone::Grey,
+            ..block_style
+        }
+    }
+
+    fn picture_piece(
         &self,
         picture: &Picture,
         block_style: TextStyle,
         start: CharacterCount,
         room_width: Pixels,
         room: PictureRoom,
-    ) -> Vec<MeasuredPiece> {
-        match (&picture.file, &picture.description) {
-            (Some(file), _) => {
-                let lengths = Lengths {
-                    text_size: self.text_size,
-                    percent_base: room.percent_base,
+    ) -> Option<MeasuredPiece> {
+        let lengths = Lengths {
+            text_size: self.text_size,
+            percent_base: room.percent_base,
+        };
+        let sides = picture_size::given_sides(&picture.style, lengths);
+        let fitted = |extent: Extent| self.fitted(extent, picture, block_style, room_width, room);
+        let drawn = |drawing: Drawing, extent: Extent| DrawnPicture {
+            drawing,
+            width: extent.width,
+            height: extent.height,
+            character_in_chapter: start,
+        };
+        let piece = match picture.shown() {
+            Shown::File(file) => {
+                let extent = fitted(picture_size::extent_of(file.size, &picture.style, lengths));
+                let file_drawn = drawn(Drawing::File(file.href.clone()), extent);
+                self.piece_in(extent, picture, block_style, Some(file_drawn))
+            }
+            Shown::Frame => {
+                let extent = fitted(Extent {
+                    width: sides.width.unwrap_or(Pixels::ZERO),
+                    height: sides.height.unwrap_or(Pixels::ZERO),
+                });
+                self.piece_in(
+                    extent,
+                    picture,
+                    block_style,
+                    Some(drawn(Drawing::Frame, extent)),
+                )
+            }
+            Shown::Rectangle => {
+                let rectangle = self.rectangle_of(picture, block_style);
+                let space = fitted(Extent {
+                    width: sides.width.unwrap_or(rectangle.width),
+                    height: sides.height.unwrap_or(rectangle.height),
+                });
+                let rectangle_in_space = Extent {
+                    width: rectangle.width.min(space.width),
+                    height: rectangle.height.min(space.height),
                 };
-                let narrowed = picture_size::extent_of(file.size, &picture.style, lengths)
-                    .shrunk_to(room_width, NO_LIMIT);
-                let room_height = room_for_picture(
-                    room.page_height,
-                    room.strut,
-                    self.placed(picture, narrowed.height, block_style),
+                let rectangle_drawn = drawn(Drawing::Frame, rectangle_in_space);
+                self.piece_in(space, picture, block_style, Some(rectangle_drawn))
+            }
+            Shown::Space => {
+                if sides.width.is_none() && sides.height.is_none() {
+                    return None;
+                }
+                let space = fitted(Extent {
+                    width: sides.width.unwrap_or(Pixels::ZERO),
+                    height: sides.height.unwrap_or(Pixels::ZERO),
+                });
+                self.piece_in(space, picture, block_style, None)
+            }
+            Shown::Words(description) => {
+                let described = self.description_box(
+                    picture,
+                    description,
+                    block_style,
+                    start,
+                    room_width,
+                    room,
                 );
-                let extent = narrowed.shrunk_to(room_width, room_height);
-                vec![MeasuredPiece {
-                    text: OBJECT_REPLACEMENT_CHARACTER.to_string(),
+                MeasuredPiece {
+                    text: String::new(),
                     style: block_style,
-                    width: extent.width,
-                    characters_in_chapter: Some(start..CharacterCount(start.0 + 1)),
+                    width: described.width,
+                    characters_in_chapter: None,
                     picture: Some(InlinePicture {
-                        href: file.href.clone(),
-                        height: extent.height,
-                        place: self.placed(picture, extent.height, block_style).place,
-                        character_in_chapter: start,
+                        height: described.height,
+                        place: self.placed(picture, described.height, block_style).place,
+                        drawn: None,
+                        description: Some(described.lines),
                     }),
-                }]
+                }
             }
-            (None, Some(description)) => {
-                let style = TextStyle {
-                    tone: Tone::Grey,
-                    ..block_style
-                };
-                description
-                    .split(DESCRIPTION_WORD_SEPARATOR)
-                    .filter(|word| !word.is_empty())
-                    .map(|word| {
-                        MeasuredPiece::measured(word.to_string(), style, None, self.measurer)
-                    })
-                    .collect()
-            }
-            (None, None) => Vec::new(),
+        };
+        Some(piece)
+    }
+
+    fn fitted(
+        &self,
+        extent: Extent,
+        picture: &Picture,
+        block_style: TextStyle,
+        room_width: Pixels,
+        room: PictureRoom,
+    ) -> Extent {
+        let narrowed = extent.shrunk_to(room_width, NO_LIMIT);
+        let room_height = room_for_picture(
+            room.page_height,
+            room.strut,
+            self.placed(picture, narrowed.height, block_style),
+        );
+        narrowed.shrunk_to(room_width, room_height)
+    }
+
+    fn piece_in(
+        &self,
+        space: Extent,
+        picture: &Picture,
+        block_style: TextStyle,
+        drawn: Option<DrawnPicture>,
+    ) -> MeasuredPiece {
+        let (text, characters_in_chapter) = match &drawn {
+            Some(drawn) => (
+                OBJECT_REPLACEMENT_CHARACTER.to_string(),
+                Some(drawn.character_in_chapter..drawn.character_in_chapter + PICTURE_LENGTH),
+            ),
+            None => (String::new(), None),
+        };
+        MeasuredPiece {
+            text,
+            style: block_style,
+            width: space.width,
+            characters_in_chapter,
+            picture: Some(InlinePicture {
+                height: space.height,
+                place: self.placed(picture, space.height, block_style).place,
+                drawn,
+                description: None,
+            }),
         }
     }
 

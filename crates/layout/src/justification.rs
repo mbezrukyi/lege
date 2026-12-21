@@ -1,6 +1,6 @@
 use crate::Pixels;
 use crate::direction::{Direction, order_from_left, word_direction};
-use crate::line_box::{PlacedPicture, VerticalPlace};
+use crate::line_box::{PlacedPicture, Strut, VerticalPlace};
 use crate::line_breaking::{BrokenLine, UnbrokenWord};
 use crate::pages::{Picture, Word};
 
@@ -28,8 +28,16 @@ pub(crate) struct PositionedLine {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LinePicture {
-    pub(crate) picture: Picture,
+    pub(crate) picture: Option<Picture>,
+    pub(crate) height: Pixels,
     pub(crate) place: VerticalPlace,
+    pub(crate) description: Option<PositionedDescription>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PositionedDescription {
+    pub(crate) rows: Vec<Vec<Word>>,
+    pub(crate) strut: Strut,
 }
 
 pub(crate) fn position_words(
@@ -96,16 +104,39 @@ pub(crate) fn position_words(
         for piece in word.pieces {
             match piece.picture {
                 Some(picture) => positioned.pictures.push(LinePicture {
-                    picture: Picture {
+                    picture: picture.drawn.map(|drawn| Picture {
                         left: pen,
                         top: Pixels::ZERO,
-                        width: piece.width,
-                        height: picture.height,
-                        href: picture.href,
-                        character_in_chapter: picture.character_in_chapter,
-                        description_if_it_cannot_be_shown: None,
-                    },
+                        width: drawn.width,
+                        height: drawn.height,
+                        drawing: drawn.drawing,
+                        character_in_chapter: drawn.character_in_chapter,
+                    }),
+                    height: picture.height,
                     place: picture.place,
+                    description: picture.description.map(|description| {
+                        let frame = LineFrame {
+                            left: pen,
+                            width: piece.width,
+                        };
+                        PositionedDescription {
+                            rows: description
+                                .lines
+                                .into_iter()
+                                .map(|line| {
+                                    position_words(
+                                        line,
+                                        frame,
+                                        LineAlignment::Start,
+                                        description.space_width,
+                                        description.direction,
+                                    )
+                                    .words
+                                })
+                                .collect(),
+                            strut: description.strut,
+                        }
+                    }),
                 }),
                 None => positioned.words.push(Word {
                     left: pen,
@@ -124,7 +155,7 @@ pub(crate) fn position_words(
 impl LinePicture {
     pub(crate) fn placed(&self) -> PlacedPicture {
         PlacedPicture {
-            height: self.picture.height,
+            height: self.height,
             place: self.place,
         }
     }

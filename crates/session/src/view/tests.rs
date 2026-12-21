@@ -8,7 +8,7 @@ fn view_holds_picture_bytes_for_its_page() {
     session.run(&format!("open {}", book_path.display()));
     let view = session.view();
     let page = view.page.unwrap();
-    let href = &page.pictures().next().unwrap().href;
+    let href = page.pictures().next().unwrap().href().unwrap();
     let bytes = view.pictures.unwrap().bytes_of(href);
     assert!(bytes.is_some_and(|bytes| bytes.starts_with(b"\x89PNG")));
 }

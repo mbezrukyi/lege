@@ -70,7 +70,7 @@ fn picture_named<'a>(pages: &'a [Page], name: &str) -> &'a Picture {
     pages
         .iter()
         .flat_map(|page| page.pictures())
-        .find(|picture| picture.href.0.ends_with(name))
+        .find(|picture| picture.href().is_some_and(|href| href.0.ends_with(name)))
         .unwrap_or_else(|| panic!("no picture is named {name}"))
 }
 

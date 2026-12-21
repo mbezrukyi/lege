@@ -6,7 +6,8 @@ lines (margin 1em 0 1em 0): [picture Some("lighthouse.png")]
 block
   lines: [picture Some("lighthouse.png")]
   lines (margin 1em 0 1em 0): Caption.
-lines (margin 1em 0 1em 0):  [picture Some("A harbour")]⏎Below the line.
-picture Some(("lighthouse.png", 240, 160)), described as Some("A lighthouse")
+lines (margin 1em 0 1em 0):  [picture Words("A harbour")]⏎Below the line.
+lines: [picture Empty][picture Absent]
+picture Some(("lighthouse.png", 240, 160)), described as Words("A lighthouse")
 block (margin 1em 0 1em 0)
-  picture (margin auto) Some(("lighthouse.png", 240, 160)), described as None
+  picture (margin auto) Some(("lighthouse.png", 240, 160)), described as Absent

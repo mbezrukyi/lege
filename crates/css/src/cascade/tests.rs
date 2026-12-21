@@ -631,7 +631,7 @@ fn display_says_which_elements_are_blocks() {
     );
     assert_eq!(
         display("p { display: inline-block }", "<p ask></p>"),
-        Display::Inline
+        Display::InlineBlock
     );
     assert_eq!(
         display("div { display: contents }", "<div ask></div>"),

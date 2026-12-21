@@ -1,7 +1,7 @@
 use content::{
     AnchorName, Block, BlockStyle, Break, Chapter, ChapterIndex, Inline, Inside, LanguageTag,
-    Length, LineHeight, LinkTarget, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels,
-    Sides, Size, TextSizes, VerticalAlign, WebAddress,
+    Length, LineHeight, LinkTarget, PictureDisplay, PictureFile, PictureHref, PictureSize,
+    PictureStyle, Pixels, Sides, Size, TextSizes, VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 
@@ -139,15 +139,10 @@ fn line_of(inlines: &[Inline]) -> String {
         .map(|inline| match inline {
             Inline::Text(span) if span.is_monospace => format!("‹{}›", span.text),
             Inline::Text(span) => span.text.clone(),
-            Inline::Picture(picture) => format!(
-                "[picture {:?}]",
-                picture
-                    .file
-                    .as_ref()
-                    .map_or(picture.description.as_deref(), |file| Some(
-                        file.href.0.as_str()
-                    ))
-            ),
+            Inline::Picture(picture) => match &picture.file {
+                Some(file) => format!("[picture {:?}]", Some(file.href.0.as_str())),
+                None => format!("[picture {:?}]", picture.description),
+            },
             Inline::LineBreak => "⏎".to_string(),
         })
         .collect()
@@ -345,6 +340,35 @@ fn picture_alone_in_paragraph_stands_in_its_line_and_one_with_display_block_is_b
          <img style=\"display: block\" src=\"lighthouse.png\" alt=\"A lighthouse\"/>\
          <p><img style=\"display: block; margin: auto\" src=\"lighthouse.png\"/></p>"
     ));
+}
+
+#[test]
+fn missing_picture_keeps_empty_description_apart_from_none_at_all() {
+    insta::assert_snapshot!(outline_of(
+        "<p>a<img src=\"missing.png\" alt=\" \"/>b<img src=\"missing.png\"/>c\
+         <img src=\"missing.png\" alt=\"A  harbour\"/></p>"
+    ));
+}
+
+#[test]
+fn picture_takes_display_inline_block_from_its_book() {
+    let displays: Vec<PictureDisplay> = picture_styles_of(
+        "<p><img src=\"lighthouse.png\" style=\"display: inline-block\"/>\
+         <img src=\"missing.png\" style=\"display: inline flow-root\"/>\
+         <img src=\"lighthouse.png\"/></p><img src=\"lighthouse.png\" style=\"display: block\"/>",
+    )
+    .iter()
+    .map(|style| style.display)
+    .collect();
+    assert_eq!(
+        displays,
+        [
+            PictureDisplay::InlineBlock,
+            PictureDisplay::InlineBlock,
+            PictureDisplay::Inline,
+            PictureDisplay::Block,
+        ]
+    );
 }
 
 #[test]
@@ -554,7 +578,7 @@ fn names_in_capitals_mean_nothing_and_words_inside_them_show() {
          <IMG src=\"lighthouse.png\" alt=\"lamp\"/><img SRC=\"lighthouse.png\" alt=\"lamp\"/>four</p>";
     assert_eq!(
         outline_of(body),
-        "lines: OneTwo\nlines (margin 1em 0 1em 0): three [picture Some(\"lamp\")]four\n"
+        "lines: OneTwo\nlines (margin 1em 0 1em 0): three [picture Words(\"lamp\")]four\n"
     );
     assert_eq!(links_of(body), []);
 }

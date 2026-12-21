@@ -168,8 +168,25 @@ pub struct TableCell {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Picture {
     pub file: Option<PictureFile>,
-    pub description: Option<String>,
+    pub description: Description,
     pub style: PictureStyle,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Description {
+    #[default]
+    Absent,
+    Empty,
+    Words(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown<'a> {
+    File(&'a PictureFile),
+    Words(&'a str),
+    Frame,
+    Rectangle,
+    Space,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -183,6 +200,15 @@ pub struct PictureStyle {
     pub vertical_align: VerticalAlign,
     pub font_size: Size,
     pub line_height: LineHeight,
+    pub display: PictureDisplay,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PictureDisplay {
+    #[default]
+    Inline,
+    InlineBlock,
+    Block,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -306,7 +332,14 @@ impl Default for PictureStyle {
             vertical_align: VerticalAlign::Baseline,
             font_size: Size::TEXT_SIZE,
             line_height: LineHeight::Normal,
+            display: PictureDisplay::Inline,
         }
+    }
+}
+
+impl PictureStyle {
+    pub fn has_both_sides(&self) -> bool {
+        self.width != Length::Auto && self.height != Length::Auto
     }
 }
 
@@ -368,19 +401,42 @@ impl Inline {
     }
 }
 
+impl Description {
+    pub fn words(&self) -> Option<&str> {
+        match self {
+            Description::Words(words) => Some(words),
+            Description::Absent | Description::Empty => None,
+        }
+    }
+}
+
 impl Picture {
+    pub fn shown(&self) -> Shown<'_> {
+        match (&self.file, &self.description) {
+            (Some(file), _) => Shown::File(file),
+            (None, Description::Words(words)) => Shown::Words(words),
+            (None, _) if self.style.has_both_sides() => Shown::Frame,
+            (None, Description::Absent) => Shown::Rectangle,
+            (None, Description::Empty) => Shown::Space,
+        }
+    }
+
     pub fn length(&self) -> CharacterCount {
-        if self.file.is_some() || self.description.is_some() {
-            PICTURE_LENGTH
-        } else {
-            CharacterCount(0)
+        match self.shown() {
+            Shown::File(_) | Shown::Frame | Shown::Rectangle => PICTURE_LENGTH,
+            Shown::Words(words) => CharacterCount(words.chars().count()),
+            Shown::Space => CharacterCount(0),
         }
     }
 
     fn text_piece(&self) -> Option<TextPiece> {
-        (self.length() == PICTURE_LENGTH).then(|| TextPiece::Picture {
-            description: self.description.clone().unwrap_or_default(),
-        })
+        match self.shown() {
+            Shown::File(_) | Shown::Frame | Shown::Rectangle => Some(TextPiece::Picture {
+                description: self.description.words().unwrap_or_default().to_string(),
+            }),
+            Shown::Words(words) => Some(TextPiece::Letters(words.to_string())),
+            Shown::Space => None,
+        }
     }
 }
 
@@ -424,6 +480,13 @@ impl BlockText {
         match self.pieces.last_mut() {
             Some(TextPiece::Letters(last)) => last.push_str(letters),
             _ => self.pieces.push(TextPiece::Letters(letters.to_string())),
+        }
+    }
+
+    fn add_piece(&mut self, piece: TextPiece) {
+        match piece {
+            TextPiece::Letters(letters) => self.add_letters(&letters),
+            TextPiece::Picture { .. } => self.pieces.push(piece),
         }
     }
 }
@@ -500,7 +563,11 @@ fn add_inlines_text(
     for inline in inlines {
         match inline {
             Inline::Text(span) => text.add_letters(&span.text),
-            Inline::Picture(picture) => text.pieces.extend(picture.text_piece()),
+            Inline::Picture(picture) => {
+                if let Some(piece) = picture.text_piece() {
+                    text.add_piece(piece);
+                }
+            }
             Inline::LineBreak => {
                 let next = BlockText {
                     start: *characters,

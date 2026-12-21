@@ -1,12 +1,12 @@
 use content::{
-    Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Inline, Inside, LanguageTag,
-    Length, LineHeight, ListItem, Marker, Picture, PictureFile, PictureHref, PictureSize,
-    PictureStyle, Sides, Size, Span, Table, TableCell, TableRow, WhiteSpace,
+    Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Description, Inline, Inside,
+    LanguageTag, Length, LineHeight, ListItem, Marker, Picture, PictureFile, PictureHref,
+    PictureSize, PictureStyle, Sides, Size, Span, Table, TableCell, TableRow, WhiteSpace,
 };
 
 use super::{
-    Column, Dimensions, Flow, Geometry, Line, Page, Word, lay_out, lay_out_notice, page_holding,
-    window_column,
+    Column, Dimensions, Drawing, Flow, Geometry, Line, Page, Word, lay_out, lay_out_notice,
+    page_holding, window_column,
 };
 use crate::{
     CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, TextSizes, TextStyle, Tone, Typeface,
@@ -245,7 +245,7 @@ fn picture_of(width: u32, height: u32) -> Picture {
             href: PictureHref(format!("pictures/{width}x{height}.png")),
             size: PictureSize { width, height },
         }),
-        description: Some("A lighthouse".to_string()),
+        description: Description::Words("A lighthouse".to_string()),
         style: PictureStyle::default(),
     }
 }
@@ -271,12 +271,12 @@ fn centred_picture(width: u32, height: u32) -> Block {
     }
 }
 
-fn missing_picture(description: Option<&str>) -> Block {
+fn missing_picture(description: Description) -> Block {
     Block {
         style: BlockStyle::default(),
         inside: Inside::Picture(Picture {
             file: None,
-            description: description.map(str::to_string),
+            description,
             style: PictureStyle::default(),
         }),
     }
@@ -284,7 +284,7 @@ fn missing_picture(description: Option<&str>) -> Block {
 
 fn sign(width: u32, height: u32) -> Inline {
     Inline::Picture(Picture {
-        description: None,
+        description: Description::Absent,
         ..picture_of(width, height)
     })
 }
@@ -338,7 +338,10 @@ fn drawn(pages: &[Page]) -> String {
                 picture.left.0,
                 (picture.left + picture.width).0,
                 picture.height.0,
-                picture.href.0
+                match &picture.drawing {
+                    Drawing::File(href) => href.0.as_str(),
+                    Drawing::Frame => "frame",
+                }
             ));
         }
     }
@@ -738,7 +741,7 @@ fn empty_chapter_has_no_pages() {
         Vec::new(),
         vec![empty_block(Length::Auto)],
         vec![page_break(), page_break()],
-        vec![missing_picture(None)],
+        vec![missing_picture(Description::Empty)],
         vec![horizontal_rule()],
         vec![lines_with(
             BlockStyle::default(),
@@ -769,24 +772,6 @@ fn page_holding_place_is_last_one_that_starts_before_it() {
     assert_eq!(
         page_holding(&pages, CharacterCount(usize::MAX)),
         pages.len() - 1
-    );
-}
-
-#[test]
-fn picture_carries_description_for_window_that_cannot_show_it() {
-    let pages = pages_in_tall_window(vec![picture(60, 50)]);
-    let picture = pages[0].pictures().next().unwrap();
-    let description = picture.description_if_it_cannot_be_shown.as_ref().unwrap();
-    let words: Vec<&str> = description
-        .words
-        .iter()
-        .map(|word| word.text.as_str())
-        .collect();
-    assert_eq!(words, vec!["A", "lighthouse"]);
-    assert_eq!(description.words[0].style.tone, Tone::Grey);
-    assert_eq!(
-        (description.top + description.height / 2.0).0,
-        (picture.top + picture.height / 2.0).0
     );
 }
 
@@ -940,10 +925,10 @@ fn page_with_only_picture_has_its_own_place() {
 }
 
 #[test]
-fn missing_picture_shows_description_as_grey_centred_line() {
+fn block_picture_that_cannot_be_shown_shows_its_words_grey_at_top_of_its_place() {
     let pages = pages_in_tall_window(vec![
         paragraph(SENTENCE),
-        missing_picture(Some("A lighthouse")),
+        missing_picture(Description::Words("A lighthouse".to_string())),
         paragraph(SENTENCE),
     ]);
     let description_line = pages[0]
@@ -956,11 +941,11 @@ fn missing_picture_shows_description_as_grey_centred_line() {
 }
 
 #[test]
-fn missing_picture_with_no_description_leaves_no_trace() {
+fn block_picture_with_empty_description_and_no_size_leaves_no_trace() {
     assert_eq!(
         drawn_in_tall_window(vec![
             paragraph(SENTENCE),
-            missing_picture(None),
+            missing_picture(Description::Empty),
             paragraph(SENTENCE)
         ]),
         drawn_in_tall_window(vec![paragraph(SENTENCE), paragraph(SENTENCE)])
@@ -1089,8 +1074,9 @@ fn chapter_length_is_count_that_pages_are_laid_out_by() {
         code("let tide = high;\nlet boats = 3;"),
         table(&[&["boat", "berth"], &["Gannet", "four"]]),
         picture(40, 20),
-        missing_picture(Some("a map of the harbour")),
-        missing_picture(None),
+        missing_picture(Description::Words("a map of the harbour".to_string())),
+        missing_picture(Description::Absent),
+        missing_picture(Description::Empty),
         lines_with(BlockStyle::default(), vec![Inline::LineBreak, sign(10, 10)]),
         page_break(),
         paragraph(SENTENCE),

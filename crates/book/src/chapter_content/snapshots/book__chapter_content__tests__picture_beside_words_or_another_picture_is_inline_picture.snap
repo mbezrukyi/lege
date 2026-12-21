@@ -4,6 +4,6 @@ expression: "outline_of(\"<p>Before <img src=\\\"lighthouse.png\\\" alt=\\\"A li
 ---
 lines (margin 1em 0 1em 0): Before [picture Some("lighthouse.png")], after.
 lines (margin 1em 0 1em 0): a[picture Some("lighthouse.png")]b
-lines (margin 1em 0 1em 0): [picture Some("lighthouse.png")] [picture Some("A harbour")]
+lines (margin 1em 0 1em 0): [picture Some("lighthouse.png")] [picture Words("A harbour")]
 lines (margin 1.245em 0 1.245em 0, size 1.5em): [picture Some("lighthouse.png")] The Coast
 lines (margin 1em 0 1em 0): [picture Some("lighthouse.png")]⏎[picture Some("lighthouse.png")] and words

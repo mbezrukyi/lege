@@ -1,8 +1,8 @@
 use content::{
-    Alignment, Anchor, AnchorName, Block, BlockStyle, Break, Chapter, CharacterCount, Inline,
-    Inside, LanguageTag, Length, LineHeight, LinkTarget, ListItem, Marker, Picture, PictureFile,
-    PictureStyle, Pixels, Sides, Size, Span, Table, TableCell, TableRow, TextSizes, VerticalAlign,
-    WhiteSpace,
+    Alignment, Anchor, AnchorName, Block, BlockStyle, Break, Chapter, CharacterCount, Description,
+    Inline, Inside, LanguageTag, Length, LineHeight, LinkTarget, ListItem, Marker, Picture,
+    PictureDisplay, PictureFile, PictureStyle, Pixels, Sides, Size, Span, Table, TableCell,
+    TableRow, TextSizes, VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 
@@ -25,6 +25,7 @@ const LINK_TARGET_ATTRIBUTE: &str = "href";
 const ANCHOR_NAME_ATTRIBUTE: &str = "id";
 const OLD_ANCHOR_NAME_ATTRIBUTE: &str = "name";
 const LINE_BREAK_ELEMENT: &str = "br";
+const DESCRIPTION_ATTRIBUTE: &str = "alt";
 const PERCENT: f32 = 100.0;
 
 const STYLESHEET_RELATION: &str = "stylesheet";
@@ -269,7 +270,9 @@ impl ContentBuilder<'_> {
                         self.open_list = list_outside;
                     }
                     (_, Display::Block) => self.visit_block(id, &style, name),
-                    (_, Display::Inline | Display::Contents) => self.visit_children(id),
+                    (_, Display::Inline | Display::InlineBlock | Display::Contents) => {
+                        self.visit_children(id);
+                    }
                 }
                 if let Some(link_outside) = link_outside {
                     self.open_link = link_outside;
@@ -547,19 +550,19 @@ impl ContentBuilder<'_> {
             .tree
             .attribute(id, attribute_with_href)
             .and_then(|href| self.files.picture(href));
-        let description = self
-            .tree
-            .attribute(id, "alt")
-            .map(|description| {
-                description
+        let description = match self.tree.attribute(id, DESCRIPTION_ATTRIBUTE) {
+            None => Description::Absent,
+            Some(description) => {
+                let words = description
                     .split_whitespace()
                     .collect::<Vec<&str>>()
-                    .join(" ")
-            })
-            .filter(|description| !description.is_empty());
-        if file.is_none() && description.is_none() {
-            return;
-        }
+                    .join(" ");
+                match words.is_empty() {
+                    true => Description::Empty,
+                    false => Description::Words(words),
+                }
+            }
+        };
         let picture = Picture {
             file,
             description,
@@ -756,6 +759,11 @@ fn picture_style_of(style: &Style) -> PictureStyle {
         },
         font_size: size_from(style.font_size),
         line_height: line_height_from(style.line_height),
+        display: match style.display {
+            Display::Block => PictureDisplay::Block,
+            Display::InlineBlock => PictureDisplay::InlineBlock,
+            Display::Inline | Display::Contents => PictureDisplay::Inline,
+        },
     }
 }
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use content::{Block, Chapter, Inline, Inside, Picture, Span};
+use content::{Block, Chapter, Inline, Inside, Picture, Shown, Span};
 use layout::pages::Page;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -70,10 +70,8 @@ impl Letters {
     }
 
     fn add_shown_description(&mut self, picture: &Picture) {
-        if picture.file.is_none()
-            && let Some(description) = &picture.description
-        {
-            self.add_text(description);
+        if let Shown::Words(words) = picture.shown() {
+            self.add_text(words);
         }
     }
 

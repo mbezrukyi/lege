@@ -531,7 +531,7 @@ impl TestWindow {
                         picture.left.0.round(),
                         (picture.left + picture.width).0.round(),
                         picture.height.0.round(),
-                        picture.href.0
+                        picture.href().map_or("frame", |href| href.0.as_str())
                     ));
                 }
                 text

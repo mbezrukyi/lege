@@ -276,9 +276,9 @@ enum AutoValue {
     Refused,
 }
 
-const INLINE_DISPLAY_VALUES: [&str; 12] = [
+const INLINE_BLOCK_DISPLAY_VALUES: [&str; 2] = ["inline-block", "inline flow-root"];
+const INLINE_DISPLAY_VALUES: [&str; 10] = [
     "inline",
-    "inline-block",
     "inline-table",
     "inline-flex",
     "inline-grid",
@@ -287,7 +287,6 @@ const INLINE_DISPLAY_VALUES: [&str; 12] = [
     "ruby-base",
     "math",
     "inline flow",
-    "inline flow-root",
     "inline list-item",
 ];
 const BLOCK_DISPLAY_VALUES: [&str; 19] = [
@@ -830,6 +829,8 @@ fn display(value: &str) -> Option<Specified> {
         Some(Specified::Display(None))
     } else if INLINE_DISPLAY_VALUES.contains(&value) {
         Some(Specified::Display(Some(Display::Inline)))
+    } else if INLINE_BLOCK_DISPLAY_VALUES.contains(&value) {
+        Some(Specified::Display(Some(Display::InlineBlock)))
     } else if BLOCK_DISPLAY_VALUES.contains(&value) {
         Some(Specified::Display(Some(Display::Block)))
     } else if value == CONTENTS_DISPLAY_VALUE {

@@ -1,6 +1,6 @@
 use content::{
-    Block, Chapter, Inline, Inside, LanguageTag, ListItem, Marker, Picture, PictureStyle, Size,
-    Span,
+    Block, Chapter, Description, Inline, Inside, LanguageTag, ListItem, Marker, Picture,
+    PictureStyle, Size, Span,
 };
 use layout::pages::{self, Column, Page};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels};
@@ -43,7 +43,7 @@ fn paragraph(text: &str) -> Block {
 fn picture_without_file(description: &str) -> Picture {
     Picture {
         file: None,
-        description: Some(description.to_string()),
+        description: Description::Words(description.to_string()),
         style: PictureStyle::default(),
     }
 }

@@ -59,6 +59,7 @@ pub struct FontMetrics {
     pub ascent: Pixels,
     pub descent: Pixels,
     pub x_height: Pixels,
+    pub cap_height: Pixels,
 }
 
 pub trait Measurer {

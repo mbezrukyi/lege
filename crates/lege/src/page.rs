@@ -3,18 +3,18 @@ use std::sync::Arc;
 
 use content::CharacterCount;
 use gpui::{
-    Bounds, ContentMask, Corners, DecorationRun, Hsla, SharedString, TextAlign, fill, point, px,
-    size,
+    BorderStyle, Bounds, ContentMask, Corners, DecorationRun, Hsla, SharedString, TextAlign, fill,
+    outline, point, px, size,
 };
 use laid_out_book::search::Match;
 use layout::highlights::{self, Height, Highlight};
 use layout::links;
-use layout::pages::{Line, Page, Word};
+use layout::pages::{Drawing, Line, Page, Picture, Word};
 use layout::{Pixels, TextSizes, Tone};
 
 use crate::fonts::Fonts;
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
-use crate::pictures::{LoadedPicture, PagePictures};
+use crate::pictures::{LoadedPicture, PagePictures, unread_grey};
 use crate::shaped_words::ShapedWords;
 use crate::window::Look;
 
@@ -161,28 +161,36 @@ pub(crate) fn paint(
             point(px(picture.left.0), px(picture.top.0)),
             size(px(picture.width.0), px(picture.height.0)),
         );
-        window.paint_quad(fill(bounds, colours.ground));
-        match pictures.get(&picture.href) {
-            Some(LoadedPicture::Ready(decoded)) => {
-                let painted = window.paint_image(
-                    bounds,
-                    bounds,
-                    Corners::default(),
-                    decoded.clone(),
-                    FIRST_FRAME,
-                    false,
-                );
-                if let Err(error) = painted {
-                    eprintln!("lege: a picture was not painted: {error}");
+        match &picture.drawing {
+            Drawing::File(href) => {
+                window.paint_quad(fill(bounds, colours.ground));
+                match pictures.get(href) {
+                    Some(LoadedPicture::Ready(decoded)) => {
+                        let painted = window.paint_image(
+                            bounds,
+                            bounds,
+                            Corners::default(),
+                            decoded.clone(),
+                            FIRST_FRAME,
+                            false,
+                        );
+                        if let Err(error) = painted {
+                            eprintln!("lege: a picture was not painted: {error}");
+                        }
+                        window.paint_quad(fill(bounds, colours.picture_dimming()));
+                    }
+                    Some(LoadedPicture::Failed) => {
+                        window.paint_quad(fill(bounds, unread_grey()));
+                        window.paint_quad(fill(bounds, colours.picture_dimming()));
+                    }
+                    Some(LoadedPicture::Loading) | None => {}
                 }
-                window.paint_quad(fill(bounds, colours.picture_dimming()));
             }
-            Some(LoadedPicture::Failed) => {
-                if let Some(description) = &picture.description_if_it_cannot_be_shown {
-                    paint_line(description, &tone_colour, fonts, shaped_words, window, cx);
-                }
-            }
-            Some(LoadedPicture::Loading) | None => {}
+            Drawing::Frame => window.paint_quad(outline(
+                frame_bounds_of(picture),
+                colours.grey_text,
+                BorderStyle::Solid,
+            )),
         }
         for (same_colour_highlights, colour) in highlights_over_text {
             for highlight in same_colour_highlights {
@@ -194,6 +202,17 @@ pub(crate) fn paint(
             }
         }
     }
+}
+
+fn frame_bounds_of(picture: &Picture) -> Bounds<gpui::Pixels> {
+    let left = picture.left.0.round();
+    let top = picture.top.0.round();
+    let right = (picture.left + picture.width).0.round();
+    let bottom = (picture.top + picture.height).0.round();
+    Bounds::new(
+        point(px(left), px(top)),
+        size(px(right - left), px(bottom - top)),
+    )
 }
 
 pub(crate) fn text_baseline(

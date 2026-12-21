@@ -20,6 +20,7 @@ use crate::{
 
 const SYSTEM_FONT_FAMILY: &str = "A Font Of The System";
 const NO_WORKER: ThreadCount = ThreadCount(0);
+const FRAME: &str = "frame";
 pub(crate) const WINDOW: WindowSize = WindowSize {
     width: Pixels(900.0),
     height: Pixels(700.0),
@@ -424,7 +425,13 @@ impl TestSession {
         let page = self.view().page.unwrap();
         page.pictures()
             .find(|picture| picture.character_in_chapter == cursor.start)
-            .and_then(|picture| picture.href.0.rsplit('/').next().map(str::to_string))
+            .map(|picture| {
+                picture
+                    .href()
+                    .and_then(|href| href.0.rsplit('/').next())
+                    .unwrap_or(FRAME)
+                    .to_string()
+            })
     }
 
     pub(crate) fn character_under_cursor(&self) -> Option<String> {

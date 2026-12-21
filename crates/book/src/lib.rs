@@ -11,8 +11,9 @@ use std::fmt;
 use std::path::Path;
 
 use content::{
-    AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Inside, LanguageTag, Length, LinkTarget,
-    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Sides, WebAddress,
+    AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Description, Inside, LanguageTag, Length,
+    LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle,
+    Sides, WebAddress,
 };
 use css::Stylesheet;
 use imagesize::ImageType;
@@ -273,8 +274,11 @@ impl Book {
                     },
                     inside: Inside::Picture(Picture {
                         file: Some(file),
-                        description: None,
-                        style: PictureStyle::default(),
+                        description: Description::Absent,
+                        style: PictureStyle {
+                            display: PictureDisplay::Block,
+                            ..PictureStyle::default()
+                        },
                     }),
                 }],
                 anchors: Vec::new(),

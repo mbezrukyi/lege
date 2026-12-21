@@ -28,6 +28,22 @@ fn picture_is_dimmed_in_dark_theme_as_its_reference_picture() {
     assert_matches_reference("dimmed-picture", &window.picture());
 }
 
+const BOOK_WITH_PICTURES_THAT_CANNOT_BE_SHOWN: &str = "pictures-that-cannot-be-shown";
+
+#[test]
+fn frame_and_rectangle_in_line_are_drawn_as_their_reference_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_PICTURES_THAT_CANNOT_BE_SHOWN);
+    assert_matches_reference("frame-and-rectangle-in-line", &window.picture());
+}
+
+#[test]
+fn half_picture_file_is_drawn_grey_where_unread_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_PICTURES_THAT_CANNOT_BE_SHOWN);
+    window.press("]");
+    window.press("]");
+    assert_matches_reference("half-picture-file", &window.picture());
+}
+
 const PAGES_WITH_PICTURES_CODE_AND_TABLE: usize = 4;
 const PICTURE_PIXELS_PER_WINDOW_PIXEL: usize = 2;
 

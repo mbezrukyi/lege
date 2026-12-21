@@ -1,0 +1,5 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p>a<img src=\\\"missing.png\\\" alt=\\\" \\\"/>b<img src=\\\"missing.png\\\"/>c\\\n         <img src=\\\"missing.png\\\" alt=\\\"A  harbour\\\"/></p>\")"
+---
+lines (margin 1em 0 1em 0): a[picture Empty]b[picture Absent]c[picture Words("A harbour")]

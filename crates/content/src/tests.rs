@@ -1,6 +1,6 @@
 use crate::{
-    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Inline, Inside, Picture, PictureFile,
-    PictureHref, PictureSize, PictureStyle, Place, Size, Span,
+    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside, Length,
+    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels, Place, Size, Span,
 };
 
 const SIGN_SIZE: PictureSize = PictureSize {
@@ -44,7 +44,7 @@ fn chapter_with_nothing_to_read_has_no_length() {
                 style: BlockStyle::default(),
                 inside: Inside::Picture(Picture {
                     file: None,
-                    description: None,
+                    description: Description::Empty,
                     style: PictureStyle::default(),
                 }),
             },
@@ -71,14 +71,26 @@ fn line_break_counts_nothing_and_ends_its_block_text() {
     assert_eq!(chapter.length(), CharacterCount(8));
 }
 
-fn picture(description: Option<&str>) -> Picture {
+fn picture(description: Description) -> Picture {
     Picture {
         file: Some(PictureFile {
             href: PictureHref("sign.png".to_string()),
             size: SIGN_SIZE,
         }),
-        description: description.map(str::to_string),
+        description,
         style: PictureStyle::default(),
+    }
+}
+
+fn words(words: &str) -> Description {
+    Description::Words(words.to_string())
+}
+
+fn missing_picture(description: Description, style: PictureStyle) -> Picture {
+    Picture {
+        file: None,
+        description,
+        style,
     }
 }
 
@@ -96,7 +108,7 @@ fn picture_is_one_character_that_search_holds_as_object_replacement_character() 
     let chapter = Chapter {
         blocks: vec![lines(vec![
             text("a"),
-            Inline::Picture(picture(Some(""))),
+            Inline::Picture(picture(Description::Empty)),
             text("b"),
         ])],
         ..Chapter::default()
@@ -112,7 +124,7 @@ fn picture_is_one_character_that_search_holds_as_object_replacement_character() 
 
 #[test]
 fn copy_holds_nothing_for_picture_with_no_description() {
-    for description in [Some(""), None] {
+    for description in [Description::Empty, Description::Absent] {
         let chapter = Chapter {
             blocks: vec![lines(vec![
                 text("a"),
@@ -130,7 +142,7 @@ fn copy_holds_description_of_picture_where_it_stands() {
     let chapter = Chapter {
         blocks: vec![lines(vec![
             text("maintained through "),
-            Inline::Picture(picture(Some("terra over terror"))),
+            Inline::Picture(picture(words("terra over terror"))),
             text(", a reality"),
         ])],
         ..Chapter::default()
@@ -146,7 +158,7 @@ fn copy_holds_picture_only_when_its_character_is_copied() {
     let chapter = Chapter {
         blocks: vec![lines(vec![
             text("ab"),
-            Inline::Picture(picture(Some("or"))),
+            Inline::Picture(picture(words("or"))),
             text("cd"),
         ])],
         ..Chapter::default()
@@ -167,7 +179,7 @@ fn picture_that_book_makes_block_gives_block_text_of_its_own() {
             lines(vec![text("Rope")]),
             Block {
                 style: BlockStyle::default(),
-                inside: Inside::Picture(picture(Some("A coil of rope"))),
+                inside: Inside::Picture(picture(words("A coil of rope"))),
             },
             lines(vec![text("Sail")]),
         ],
@@ -180,4 +192,68 @@ fn picture_that_book_makes_block_gives_block_text_of_its_own() {
         .map(|block_text| block_text.start.0)
         .collect();
     assert_eq!(starts, [0, 4, 5]);
+}
+
+#[test]
+fn words_of_missing_picture_are_ordinary_words_for_search_and_copy() {
+    let chapter = Chapter {
+        blocks: vec![lines(vec![
+            text("a"),
+            Inline::Picture(missing_picture(words("xor"), PictureStyle::default())),
+            text("b"),
+        ])],
+        ..Chapter::default()
+    };
+    assert_eq!(chapter.length(), CharacterCount(5));
+    let block_text = &chapter.block_texts()[0];
+    assert_eq!(block_text.searched(), "axorb");
+    assert_eq!(whole_copy(&chapter), ["axorb"]);
+}
+
+#[test]
+fn frame_and_rectangle_are_one_character_and_empty_space_is_none() {
+    let both_sides = PictureStyle {
+        width: Length::Pixels(Pixels(40.0)),
+        height: Length::Pixels(Pixels(20.0)),
+        ..PictureStyle::default()
+    };
+    let width_alone = PictureStyle {
+        width: Length::Pixels(Pixels(40.0)),
+        ..PictureStyle::default()
+    };
+    let cases = [
+        (
+            missing_picture(Description::Empty, both_sides),
+            "a\u{fffc}b",
+        ),
+        (
+            missing_picture(Description::Absent, both_sides),
+            "a\u{fffc}b",
+        ),
+        (
+            missing_picture(Description::Absent, width_alone),
+            "a\u{fffc}b",
+        ),
+        (
+            missing_picture(Description::Absent, PictureStyle::default()),
+            "a\u{fffc}b",
+        ),
+        (missing_picture(Description::Empty, width_alone), "ab"),
+        (
+            missing_picture(Description::Empty, PictureStyle::default()),
+            "ab",
+        ),
+    ];
+    for (missing, searched) in cases {
+        let chapter = Chapter {
+            blocks: vec![lines(vec![
+                text("a"),
+                Inline::Picture(missing.clone()),
+                text("b"),
+            ])],
+            ..Chapter::default()
+        };
+        assert_eq!(chapter.block_texts()[0].searched(), searched, "{missing:?}");
+        assert_eq!(whole_copy(&chapter), ["ab"], "{missing:?}");
+    }
 }

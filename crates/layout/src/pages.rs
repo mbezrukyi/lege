@@ -2,19 +2,19 @@ use std::ops::Range;
 
 use content::{
     Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Inline, Inside, LanguageTag,
-    Length, LineHeight, ListItem, Marker, PictureHref, Sides, Size, Span, Table, WhiteSpace,
-    length_of,
+    Length, LineHeight, ListItem, Marker, PictureDisplay, PictureHref, Shown, Sides, Size, Span,
+    Table, WhiteSpace, length_of,
 };
 
 use crate::direction::{Direction, block_direction, word_direction};
 use crate::hyphenation::Hyphenator;
-use crate::justification::{LineAlignment, LineFrame, PositionedLine, position_words};
-use crate::line_box::{LineBox, Strut};
-use crate::line_breaking::{
-    BrokenLine, LineBreaker, LineWidths, PictureRoom, Segment, segments_of,
+use crate::justification::{
+    LineAlignment, LineFrame, LinePicture, PositionedDescription, PositionedLine, position_words,
 };
+use crate::line_box::{LineBox, Strut};
+use crate::line_breaking::{LineBreaker, LineWidths, PictureRoom, Segment, segments_of};
 use crate::links::{Link, add_links_of, put_links_on_their_pages};
-use crate::picture_size::{self, Lengths};
+use crate::picture_size::{self, Extent, Lengths};
 use crate::table::column_widths;
 use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle, Tone};
 
@@ -23,6 +23,8 @@ const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);
 const GAP_AFTER_MARKER: TextSizes = TextSizes(0.4);
 const BULLET: &str = "\u{2022}";
 const GAP_BETWEEN_COLUMNS: TextSizes = TextSizes(1.0);
+const NON_BREAKING_SPACE: char = '\u{a0}';
+const SPACE: char = ' ';
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Column {
@@ -66,9 +68,14 @@ pub struct Picture {
     pub top: Pixels,
     pub width: Pixels,
     pub height: Pixels,
-    pub href: PictureHref,
+    pub drawing: Drawing,
     pub character_in_chapter: CharacterCount,
-    pub description_if_it_cannot_be_shown: Option<Line>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Drawing {
+    File(PictureHref),
+    Frame,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,6 +97,7 @@ enum Item {
     Space(Pixels),
     PageBreak,
     Line(Line),
+    Beside(Line),
     Rule {
         start: CharacterCount,
         left: Pixels,
@@ -264,8 +272,12 @@ impl Line {
 impl Picture {
     fn move_down(&mut self, distance: Pixels) {
         self.top += distance;
-        if let Some(description) = &mut self.description_if_it_cannot_be_shown {
-            description.move_down(distance);
+    }
+
+    pub fn href(&self) -> Option<&PictureHref> {
+        match &self.drawing {
+            Drawing::File(href) => Some(href),
+            Drawing::Frame => None,
         }
     }
 }
@@ -393,7 +405,7 @@ impl Item {
     fn height(&self) -> Pixels {
         match self {
             Item::Space(height) | Item::Rule { height, .. } => *height,
-            Item::PageBreak => Pixels::ZERO,
+            Item::PageBreak | Item::Beside(_) => Pixels::ZERO,
             Item::Line(line) => line.height,
         }
     }
@@ -416,6 +428,60 @@ fn line_alignment(alignment: Alignment) -> LineAlignment {
         Alignment::Centred => LineAlignment::Centred,
         Alignment::Justified => LineAlignment::Justified,
     }
+}
+
+fn is_missing_picture_alone(inlines: &[Inline]) -> bool {
+    let mut shown = inlines.iter().filter(|inline| match inline {
+        Inline::Text(span) => !span
+            .text
+            .chars()
+            .all(|character| character == SPACE || character == NON_BREAKING_SPACE),
+        Inline::Picture(_) | Inline::LineBreak => true,
+    });
+    match (shown.next(), shown.next()) {
+        (Some(Inline::Picture(picture)), None) => matches!(
+            (picture.shown(), picture.style.display),
+            (Shown::Words(_), PictureDisplay::Inline) | (Shown::Rectangle, _)
+        ),
+        _ => false,
+    }
+}
+
+fn left_in(frame: Frame, width: Pixels, style: &BlockStyle) -> Pixels {
+    let room_beside = (frame.width - width).max(Pixels::ZERO);
+    frame.left
+        + match (style.margin.left, style.margin.right) {
+            (Length::Auto, Length::Auto) => room_beside / 2.0,
+            (Length::Auto, _) => room_beside,
+            _ => Pixels::ZERO,
+        }
+}
+
+fn lines_of_description(description: PositionedDescription, top: Pixels) -> Vec<Line> {
+    let row_height = description.strut.line_height();
+    description
+        .rows
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, words)| {
+            let start = words
+                .iter()
+                .find_map(|word| word.characters_in_chapter.as_ref())?
+                .start;
+            let row_top = top + row_height * index as f32;
+            Some(Line {
+                top: row_top,
+                height: row_height,
+                baseline: row_top + description.strut.above_baseline,
+                text_top: row_top,
+                text_height: row_height,
+                start,
+                starts_block: false,
+                words,
+                pictures: Vec::new(),
+            })
+        })
+        .collect()
 }
 
 fn texts_of(inlines: &[Inline]) -> impl Iterator<Item = &str> {
@@ -580,17 +646,14 @@ impl<'a> Flow<'a> {
     }
 
     fn strut_of(&self, style: TextStyle, line_height: LineHeight) -> Strut {
-        let metrics = self.line_breaker.measurer.font_metrics(style);
-        let height = self.line_breaker.line_height_of(style.size, line_height);
-        let half_leading = (height - metrics.ascent - metrics.descent) / 2.0;
-        Strut {
-            above_baseline: metrics.ascent + half_leading,
-            below_baseline: metrics.descent + half_leading,
-        }
+        self.line_breaker.strut_of(style, line_height)
     }
 
     fn add_lines(&mut self, inlines: &[Inline], style: &BlockStyle, frame: Frame) {
-        let lines_style = self.lines_style_of(style, frame);
+        let mut lines_style = self.lines_style_of(style, frame);
+        if is_missing_picture_alone(inlines) {
+            lines_style.alignment = LineAlignment::Centred;
+        }
         let mut starts_block = true;
         for (index, segment) in segments_of(inlines, self.characters).iter().enumerate() {
             let indent = if index == 0 {
@@ -634,7 +697,11 @@ impl<'a> Flow<'a> {
             style.white_space,
         );
         if words.is_empty() {
-            if segment.ends_in_line_break {
+            let holds_picture = segment
+                .inlines
+                .iter()
+                .any(|inline| matches!(inline, Inline::Picture(_)));
+            if segment.ends_in_line_break || holds_picture {
                 self.push_line(
                     PositionedLine::default(),
                     strut,
@@ -696,10 +763,23 @@ impl<'a> Flow<'a> {
         let placed_pictures: Vec<_> = positioned
             .pictures
             .iter()
-            .map(|picture| picture.placed())
+            .map(LinePicture::placed)
             .collect();
         line_box.hold_pictures(&placed_pictures);
         let baseline = line_box.above_baseline;
+        let mut pictures = Vec::new();
+        let mut description_lines = Vec::new();
+        for line_picture in positioned.pictures {
+            let top = line_box.top_of(line_picture.placed());
+            if let Some(description) = line_picture.description {
+                description_lines.extend(lines_of_description(description, top));
+            }
+            pictures.extend(
+                line_picture
+                    .picture
+                    .map(|picture| Picture { top, ..picture }),
+            );
+        }
         self.push(Item::Line(Line {
             top: Pixels::ZERO,
             height: line_box.height(),
@@ -709,15 +789,11 @@ impl<'a> Flow<'a> {
             start,
             starts_block,
             words: positioned.words,
-            pictures: positioned
-                .pictures
-                .into_iter()
-                .map(|line_picture| Picture {
-                    top: line_box.top_of(line_picture.placed()),
-                    ..line_picture.picture
-                })
-                .collect(),
+            pictures,
         }));
+        for line in description_lines {
+            self.push(Item::Beside(line));
+        }
     }
 
     fn add_list_item(&mut self, item: &ListItem, style: &BlockStyle, frame: Frame) {
@@ -738,7 +814,7 @@ impl<'a> Flow<'a> {
                 .iter_mut()
                 .find_map(|item| match item {
                     Item::Line(line) => Some(line),
-                    Item::Space(_) | Item::PageBreak | Item::Rule { .. } => None,
+                    Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Rule { .. } => None,
                 });
         if let Some(line) = item_first_line {
             line.words.insert(
@@ -857,115 +933,151 @@ impl<'a> Flow<'a> {
 
     fn add_block_picture(&mut self, picture: &content::Picture, style: &BlockStyle, frame: Frame) {
         let start = self.characters;
-        match (&picture.file, &picture.description) {
-            (Some(file), _) => {
-                let lengths = Lengths {
-                    text_size: self.geometry.text_size,
-                    percent_base: frame.percent_base,
-                };
-                let extent = picture_size::extent_of(file.size, &picture.style, lengths)
-                    .shrunk_to(frame.width, self.geometry.page_height());
-                let width = extent.width;
-                let height = extent.height;
-                let room_beside = (frame.width - width).max(Pixels::ZERO);
-                let left = frame.left
-                    + match (style.margin.left, style.margin.right) {
-                        (Length::Auto, Length::Auto) => room_beside / 2.0,
-                        (Length::Auto, _) => room_beside,
-                        _ => Pixels::ZERO,
-                    };
-                let description_if_it_cannot_be_shown =
-                    picture.description.as_deref().map(|description| {
-                        self.one_grey_centred_line(description, frame, start, height)
-                    });
-                self.push(Item::Line(Line {
-                    top: Pixels::ZERO,
-                    height,
-                    baseline: height,
-                    text_top: Pixels::ZERO,
-                    text_height: height,
-                    start,
-                    starts_block: true,
-                    words: Vec::new(),
-                    pictures: vec![Picture {
-                        left,
-                        top: Pixels::ZERO,
-                        width,
-                        height,
-                        href: file.href.clone(),
-                        character_in_chapter: start,
-                        description_if_it_cannot_be_shown,
-                    }],
-                }));
+        let block_style = TextStyle::reading(self.geometry.pixels_of(style.font_size));
+        let lengths = Lengths {
+            text_size: self.geometry.text_size,
+            percent_base: frame.percent_base,
+        };
+        let page_height = self.geometry.page_height();
+        let sides = picture_size::given_sides(&picture.style, lengths);
+        let fitted = |extent: Extent| extent.shrunk_to(frame.width, page_height);
+        match picture.shown() {
+            Shown::File(file) => {
+                let extent = fitted(picture_size::extent_of(file.size, &picture.style, lengths));
+                let drawing = Drawing::File(file.href.clone());
+                self.push_block_picture(extent, extent, drawing, style, frame, start);
             }
-            (None, Some(description)) => self.add_grey_centred_text(description, frame, start),
-            (None, None) => return,
+            Shown::Frame => {
+                let extent = fitted(Extent {
+                    width: sides.width.unwrap_or(Pixels::ZERO),
+                    height: sides.height.unwrap_or(Pixels::ZERO),
+                });
+                self.push_block_picture(extent, extent, Drawing::Frame, style, frame, start);
+            }
+            Shown::Rectangle => {
+                let rectangle = self.line_breaker.rectangle_of(picture, block_style);
+                let space = fitted(Extent {
+                    width: sides.width.unwrap_or(rectangle.width),
+                    height: sides.height.unwrap_or(rectangle.height),
+                });
+                let rectangle_in_space = Extent {
+                    width: rectangle.width.min(space.width),
+                    height: rectangle.height.min(space.height),
+                };
+                self.push_block_picture(
+                    space,
+                    rectangle_in_space,
+                    Drawing::Frame,
+                    style,
+                    frame,
+                    start,
+                );
+            }
+            Shown::Space => {
+                if let Some(height) = sides.height {
+                    self.commit_margin();
+                    self.push_space(height.min(page_height));
+                }
+            }
+            Shown::Words(description) => {
+                self.add_description_box(picture, description, style, block_style, frame, start);
+            }
         }
         self.characters = start + picture.length();
+    }
+
+    fn push_block_picture(
+        &mut self,
+        space: Extent,
+        drawn: Extent,
+        drawing: Drawing,
+        style: &BlockStyle,
+        frame: Frame,
+        start: CharacterCount,
+    ) {
+        self.push(Item::Line(Line {
+            top: Pixels::ZERO,
+            height: space.height,
+            baseline: space.height,
+            text_top: Pixels::ZERO,
+            text_height: space.height,
+            start,
+            starts_block: true,
+            words: Vec::new(),
+            pictures: vec![Picture {
+                left: left_in(frame, space.width, style),
+                top: Pixels::ZERO,
+                width: drawn.width,
+                height: drawn.height,
+                drawing,
+                character_in_chapter: start,
+            }],
+        }));
+    }
+
+    fn add_description_box(
+        &mut self,
+        picture: &content::Picture,
+        description: &str,
+        style: &BlockStyle,
+        block_style: TextStyle,
+        frame: Frame,
+        start: CharacterCount,
+    ) {
+        let room = PictureRoom {
+            widths: LineWidths {
+                first: frame.width,
+                rest: frame.width,
+            },
+            page_height: self.geometry.page_height(),
+            strut: self.strut_of(block_style, style.line_height),
+            percent_base: frame.percent_base,
+        };
+        let described = self.line_breaker.description_box(
+            picture,
+            description,
+            block_style,
+            start,
+            frame.width,
+            room,
+        );
+        let line_frame = LineFrame {
+            left: left_in(frame, described.width, style),
+            width: described.width,
+        };
+        self.commit_margin();
+        let height_before_words = self.stacked_height;
+        let description_lines = described.lines;
+        let mut starts_block = true;
+        for line in description_lines.lines {
+            let Some(line_start) = line.words.first().map(|word| word.start) else {
+                continue;
+            };
+            let positioned = position_words(
+                line,
+                line_frame,
+                LineAlignment::Start,
+                description_lines.space_width,
+                description_lines.direction,
+            );
+            self.push_line(
+                positioned,
+                description_lines.strut,
+                picture.style.line_height,
+                line_start,
+                std::mem::take(&mut starts_block),
+            );
+        }
+        let words_height = self.stacked_height - height_before_words;
+        if described.height > words_height {
+            self.push_space(described.height - words_height);
+        }
     }
 
     fn grey_style(&self) -> TextStyle {
         TextStyle {
             tone: Tone::Grey,
             ..TextStyle::reading(self.geometry.text_size)
-        }
-    }
-
-    fn one_grey_centred_line(
-        &self,
-        text: &str,
-        frame: Frame,
-        start: CharacterCount,
-        room_height: Pixels,
-    ) -> Line {
-        let style = self.grey_style();
-        let inlines = [grey_text(text, style)];
-        let strut = self.strut_of(style, LineHeight::Normal);
-        let picture_room = PictureRoom {
-            widths: LineWidths {
-                first: frame.width,
-                rest: frame.width,
-            },
-            page_height: self.geometry.page_height(),
-            strut,
-            percent_base: frame.percent_base,
-        };
-        let line = BrokenLine {
-            words: self.line_breaker.words_of(
-                &inlines,
-                style,
-                start,
-                picture_room,
-                WhiteSpace::Collapsed,
-            ),
-            is_last_in_block: true,
-        };
-        let line_frame = LineFrame {
-            left: frame.left,
-            width: frame.width,
-        };
-        let space_width = self.line_breaker.measurer.width_of(" ", style);
-        let direction = block_direction([text]);
-        let mut words = position_words(
-            line,
-            line_frame,
-            LineAlignment::Centred,
-            space_width,
-            direction,
-        )
-        .words;
-        hold_no_chapter_characters(&mut words);
-        let top = (room_height - strut.line_height()) / 2.0;
-        Line {
-            top,
-            height: strut.line_height(),
-            baseline: top + strut.above_baseline,
-            text_top: top,
-            text_height: strut.line_height(),
-            start,
-            starts_block: true,
-            words,
-            pictures: Vec::new(),
         }
     }
 
@@ -1026,8 +1138,16 @@ fn pages_of(items: Vec<Item>, geometry: &Geometry) -> Vec<Page> {
     let mut used = Pixels::ZERO;
     let mut space_before = Pixels::ZERO;
     let mut keeps_space_at_top = true;
+    let mut last_line_top = Pixels::ZERO;
     for item in items {
         let height = item.height();
+        if let Item::Beside(mut line) = item {
+            if let Some(page) = &mut open_page {
+                line.move_down(last_line_top);
+                page.lines.push(line);
+            }
+            continue;
+        }
         let start = match &item {
             Item::Space(space) => {
                 space_before += *space;
@@ -1039,7 +1159,7 @@ fn pages_of(items: Vec<Item>, geometry: &Geometry) -> Vec<Page> {
                 keeps_space_at_top = true;
                 continue;
             }
-            Item::Line(line) => line.start,
+            Item::Line(line) | Item::Beside(line) => line.start,
             Item::Rule { start, .. } => *start,
         };
         if open_page.is_some() && used + space_before + height > page_height {
@@ -1063,7 +1183,7 @@ fn pages_of(items: Vec<Item>, geometry: &Geometry) -> Vec<Page> {
         };
         let top = geometry.first_row_top + (used + space_before).max(Pixels::ZERO);
         match item {
-            Item::Space(_) | Item::PageBreak => {}
+            Item::Space(_) | Item::PageBreak | Item::Beside(_) => {}
             Item::Rule { left, width, .. } => page.horizontal_rules.push(HorizontalRule {
                 left,
                 vertical_centre: top + height / 2.0,
@@ -1071,6 +1191,7 @@ fn pages_of(items: Vec<Item>, geometry: &Geometry) -> Vec<Page> {
             }),
             Item::Line(mut line) => {
                 line.move_down(top);
+                last_line_top = top;
                 page.lines.push(line);
             }
         }

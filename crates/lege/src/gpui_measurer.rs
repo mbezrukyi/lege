@@ -104,6 +104,9 @@ impl Measurer for GpuiMeasurer {
             x_height: Pixels(f32::from(
                 self.text_system.x_height(font_id, px(style.size.0)),
             )),
+            cap_height: Pixels(f32::from(
+                self.text_system.cap_height(font_id, px(style.size.0)),
+            )),
         };
         self.font_metrics.borrow_mut().insert(look, metrics);
         metrics

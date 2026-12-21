@@ -97,6 +97,7 @@ pub enum TextAlign {
 pub enum Display {
     #[default]
     Inline,
+    InlineBlock,
     Block,
     Contents,
 }

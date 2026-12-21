@@ -17,6 +17,12 @@ pub(crate) struct Lengths {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct GivenSides {
+    pub(crate) width: Option<Pixels>,
+    pub(crate) height: Option<Pixels>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Limits {
     min_width: Pixels,
     max_width: Pixels,
@@ -29,20 +35,7 @@ pub(crate) fn extent_of(own_size: PictureSize, style: &PictureStyle, lengths: Le
         width: Pixels(own_size.width.max(1) as f32),
         height: Pixels(own_size.height.max(1) as f32),
     };
-    let min_width = lengths.width(style.min_width).unwrap_or(Pixels::ZERO);
-    let min_height = lengths.height(style.min_height).unwrap_or(Pixels::ZERO);
-    let limits = Limits {
-        min_width,
-        max_width: style
-            .max_width
-            .and_then(|width| lengths.width(width))
-            .map_or(NO_LIMIT, |width| width.max(min_width)),
-        min_height,
-        max_height: style
-            .max_height
-            .and_then(|height| lengths.height(height))
-            .map_or(NO_LIMIT, |height| height.max(min_height)),
-    };
+    let limits = Limits::of(style, lengths);
     match (lengths.width(style.width), lengths.height(style.height)) {
         (Some(width), Some(height)) => Extent {
             width: limits.width(width),
@@ -63,6 +56,16 @@ pub(crate) fn extent_of(own_size: PictureSize, style: &PictureStyle, lengths: Le
             }
         }
         (None, None) => limits.keeping_shape_of(own),
+    }
+}
+
+pub(crate) fn given_sides(style: &PictureStyle, lengths: Lengths) -> GivenSides {
+    let limits = Limits::of(style, lengths);
+    GivenSides {
+        width: lengths.width(style.width).map(|width| limits.width(width)),
+        height: lengths
+            .height(style.height)
+            .map(|height| limits.height(height)),
     }
 }
 
@@ -99,6 +102,23 @@ impl Lengths {
 }
 
 impl Limits {
+    fn of(style: &PictureStyle, lengths: Lengths) -> Limits {
+        let min_width = lengths.width(style.min_width).unwrap_or(Pixels::ZERO);
+        let min_height = lengths.height(style.min_height).unwrap_or(Pixels::ZERO);
+        Limits {
+            min_width,
+            max_width: style
+                .max_width
+                .and_then(|width| lengths.width(width))
+                .map_or(NO_LIMIT, |width| width.max(min_width)),
+            min_height,
+            max_height: style
+                .max_height
+                .and_then(|height| lengths.height(height))
+                .map_or(NO_LIMIT, |height| height.max(min_height)),
+        }
+    }
+
     fn width(self, width: Pixels) -> Pixels {
         width.min(self.max_width).max(self.min_width)
     }

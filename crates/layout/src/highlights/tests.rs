@@ -1,6 +1,6 @@
 use content::{
-    Block, BlockStyle, Chapter, CharacterCount, Inline, Inside, LanguageTag, Picture, PictureFile,
-    PictureHref, PictureSize, PictureStyle, Size, Span,
+    Block, BlockStyle, Chapter, CharacterCount, Description, Inline, Inside, LanguageTag, Picture,
+    PictureFile, PictureHref, PictureSize, PictureStyle, Size, Span,
 };
 
 use super::{Height, Highlight, highlights_of};
@@ -171,7 +171,7 @@ fn page_with_title_and_sign() -> Page {
                 height: 30,
             },
         }),
-        description: None,
+        description: Description::Absent,
         style: PictureStyle::default(),
     });
     let chapter = Chapter {

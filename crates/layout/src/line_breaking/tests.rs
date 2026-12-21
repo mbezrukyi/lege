@@ -1,6 +1,6 @@
 use content::{
-    CharacterCount, Inline, LanguageTag, Picture, PictureFile, PictureHref, PictureSize,
-    PictureStyle, Size, Span, WhiteSpace,
+    CharacterCount, Description, Inline, LanguageTag, Picture, PictureFile, PictureHref,
+    PictureSize, PictureStyle, Size, Span, WhiteSpace,
 };
 
 use super::{LineBreaker, LineWidths, PictureRoom, Segment, segments_of};
@@ -52,7 +52,7 @@ fn sign(width: u32, height: u32) -> Inline {
             href: PictureHref(format!("{width}x{height}.png")),
             size: PictureSize { width, height },
         }),
-        description: None,
+        description: Description::Absent,
         style: PictureStyle::default(),
     })
 }

@@ -31,7 +31,7 @@ fn pictures_named<'a>(pages: &'a [Page], name: &str) -> Vec<(&'a Page, &'a Pictu
     pages
         .iter()
         .flat_map(|page| page.pictures().map(move |picture| (page, picture)))
-        .filter(|(_, picture)| picture.href.0.ends_with(name))
+        .filter(|(_, picture)| picture.href().is_some_and(|href| href.0.ends_with(name)))
         .collect()
 }
 
@@ -227,7 +227,10 @@ fn pages_show_signs_in_their_lines() {
                 picture.left.0,
                 right_of(picture).0,
                 picture.height.0,
-                picture.href.0.rsplit('/').next().unwrap_or_default()
+                picture
+                    .href()
+                    .and_then(|href| href.0.rsplit('/').next())
+                    .unwrap_or("frame")
             ));
         }
     }
