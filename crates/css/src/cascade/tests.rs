@@ -720,6 +720,49 @@ fn stylesheet_for_another_medium_gives_no_rule() {
 }
 
 #[test]
+fn extra_closing_brace_loses_only_next_rule() {
+    let style = |css_text| style_of(css_text, "<p ask></p>");
+    let after_rule = style("b{color:red}} p{font-weight:bold} p{font-style:italic}");
+    assert!(!after_rule.is_bold());
+    assert!(after_rule.is_italic);
+    let at_start = style("} p{font-weight:bold} p{font-style:italic}");
+    assert!(!at_start.is_bold());
+    assert!(at_start.is_italic);
+    let before_two_rules = style("b{color:red} } i{color:red} p{font-weight:bold}");
+    assert!(before_two_rules.is_bold());
+    assert!(!before_two_rules.is_italic);
+    let after_media_rule = style("@media screen{b{color:red}}} i{color:red} p{font-weight:bold}");
+    assert!(after_media_rule.is_bold());
+    assert!(!after_media_rule.is_italic);
+}
+
+#[test]
+fn quote_never_closed_ends_at_end_of_its_line_and_loses_its_declaration() {
+    let style = |css_text| style_of(css_text, "<p ask></p>");
+    let in_declaration = style("p{font-family:\"Times;\nfont-weight:bold} p{font-style:italic}");
+    assert!(!in_declaration.is_bold());
+    assert!(in_declaration.is_italic);
+    let before_next_declaration =
+        style("pre{font-family:monospace} p{font-family:\"Times\n; font-weight:bold}");
+    assert!(!before_next_declaration.is_monospace);
+    assert!(before_next_declaration.is_bold());
+    assert!(
+        style("p{font-family:monospace; font-family:\"Times\r\n; font-weight:bold}").is_monospace
+    );
+    let in_selector = style("[title=\"x\n]{font-weight:bold} p{font-style:italic}");
+    assert!(!in_selector.is_bold());
+    assert!(in_selector.is_italic);
+}
+
+#[test]
+fn escaped_line_end_goes_on_with_its_string() {
+    for line_end in ["\n", "\r\n", "\r", "\u{c}"] {
+        let css_text = format!("p{{font-family:\"Times\\{line_end}New\"; font-weight:bold}}");
+        assert!(is_bold(&css_text, "<p ask></p>"), "{line_end:?}");
+    }
+}
+
+#[test]
 fn escapes_comments_and_upper_case_are_read() {
     assert!(is_italic(
         ".caf\\e9 { font-style: italic }",

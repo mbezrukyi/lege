@@ -211,7 +211,7 @@ fn parse_attribute(scanner: &mut Scanner<'_>) -> Option<Part> {
         value = match scanner.peek()? {
             quote @ ('"' | '\'') => {
                 scanner.advance();
-                scanner.string(quote)
+                scanner.string(quote).ok()?
             }
             _ => scanner.name()?,
         };

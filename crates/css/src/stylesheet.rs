@@ -31,6 +31,28 @@ pub(crate) struct Rule {
     pub(crate) declarations: Vec<Declaration>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Nesting {
+    TopLevel,
+    InBlock,
+}
+
+impl Nesting {
+    fn rule_prelude_ends(self) -> &'static [char] {
+        match self {
+            Nesting::TopLevel => &['{'],
+            Nesting::InBlock => &['{', '}'],
+        }
+    }
+
+    fn at_rule_prelude_ends(self) -> &'static [char] {
+        match self {
+            Nesting::TopLevel => &[';', '{'],
+            Nesting::InBlock => &[';', '{', '}'],
+        }
+    }
+}
+
 struct Reader<'a> {
     href: &'a str,
     imports: &'a dyn Imports,
@@ -60,21 +82,22 @@ fn read_at_depth(
         holds: media_hold(&stylesheet.media),
         rules,
     };
-    reader.read_rules(&mut Scanner::new(&stylesheet.css_text));
+    reader.read_rules(&mut Scanner::new(&stylesheet.css_text), Nesting::TopLevel);
 }
 
 impl Reader<'_> {
-    fn read_rules(&mut self, scanner: &mut Scanner<'_>) {
+    fn read_rules(&mut self, scanner: &mut Scanner<'_>, nesting: Nesting) {
         loop {
             scanner.skip_space();
             match scanner.peek() {
-                None | Some('}') => return,
+                None => return,
+                Some('}') if nesting == Nesting::InBlock => return,
                 Some('@') => {
                     scanner.advance();
-                    self.read_at_rule(scanner);
+                    self.read_at_rule(scanner, nesting);
                 }
                 Some(_) => {
-                    let prelude = scanner.until(&['{', '}']);
+                    let prelude = scanner.until(nesting.rule_prelude_ends());
                     if !scanner.eat("{") {
                         continue;
                     }
@@ -88,9 +111,9 @@ impl Reader<'_> {
         }
     }
 
-    fn read_at_rule(&mut self, scanner: &mut Scanner<'_>) {
+    fn read_at_rule(&mut self, scanner: &mut Scanner<'_>, nesting: Nesting) {
         let name = scanner.name().unwrap_or_default().to_ascii_lowercase();
-        let prelude = scanner.until(&[';', '{', '}']).trim();
+        let prelude = scanner.until(nesting.at_rule_prelude_ends()).trim();
         if !scanner.eat("{") {
             scanner.eat(";");
             if name == "import" {
@@ -102,11 +125,11 @@ impl Reader<'_> {
         match name.as_str() {
             "media" => {
                 self.holds &= media_hold(prelude);
-                self.read_rules(scanner);
+                self.read_rules(scanner, Nesting::InBlock);
             }
             "supports" => {
                 self.holds &= supports_holds(prelude);
-                self.read_rules(scanner);
+                self.read_rules(scanner, Nesting::InBlock);
             }
             _ => {
                 scanner.until(&['}']);
@@ -120,7 +143,9 @@ impl Reader<'_> {
         if !self.holds || self.import_depth >= DEEPEST_IMPORT {
             return;
         }
-        let (url, media) = url_and_media(prelude);
+        let Some((url, media)) = url_and_media(prelude) else {
+            return;
+        };
         if let Some(imported) = self.imports.stylesheet(self.href, &url) {
             read_at_depth(
                 &Stylesheet { media, ..imported },
@@ -152,14 +177,14 @@ impl Reader<'_> {
     }
 }
 
-fn url_and_media(prelude: &str) -> (String, String) {
+fn url_and_media(prelude: &str) -> Option<(String, String)> {
     let mut scanner = Scanner::new(prelude.trim());
     let is_in_function = scanner.eat("url(");
     scanner.skip_space();
     let url = match scanner.peek() {
         Some(quote @ ('"' | '\'')) => {
             scanner.advance();
-            scanner.string(quote)
+            scanner.string(quote).ok()?
         }
         _ => scanner.until(&[')', ' ']).to_string(),
     };
@@ -167,5 +192,5 @@ fn url_and_media(prelude: &str) -> (String, String) {
     if is_in_function {
         scanner.eat(")");
     }
-    (url, scanner.rest().trim().to_string())
+    Some((url, scanner.rest().trim().to_string()))
 }

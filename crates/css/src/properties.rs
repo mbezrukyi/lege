@@ -366,9 +366,9 @@ pub(crate) fn declarations_of(block: &str) -> Vec<Declaration> {
         let name = scanner.name();
         scanner.skip_space();
         let has_colon = scanner.eat(":");
-        let value = scanner.until(&[';']);
+        let value = scanner.checked_until(&[';']);
         scanner.eat(";");
-        let (Some(name), true) = (name, has_colon) else {
+        let (Some(name), true, Ok(value)) = (name, has_colon, value) else {
             continue;
         };
         let value = without_comments(value).trim().to_ascii_lowercase();
