@@ -159,7 +159,7 @@ One row of text that the application breaks from one block, such as a paragraph,
 _Avoid_: Line box, visual line, screen line
 
 **Text direction**:
-The way a text runs, from left to right as English or from right to left as Hebrew and Arabic. The book sets it, and it decides at which side a line, its indent and the marker of a list start.
+The way a text runs, from left to right as English or from right to left as Hebrew and Arabic. The book sets it, and it decides at which side a line, its indent, the marker of a list and an entry of the table of contents start.
 
 _Avoid_: Direction alone, writing direction, base direction
 
