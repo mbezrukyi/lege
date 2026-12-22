@@ -1,8 +1,10 @@
+use std::num::NonZeroUsize;
+
 use content::{
     AnchorName, Block, BlockStyle, Border, BorderModel, Break, CellVerticalAlign, Chapter,
     ChapterIndex, CharacterCount, Decoration, Inline, Inside, LanguageTag, Length, LineHeight,
     LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref, PictureSize,
-    PictureStyle, Pixels, Sides, Size, Table, TextSizes, VerticalAlign, WebAddress,
+    PictureStyle, Pixels, RowSpan, Sides, Size, Table, TextSizes, VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
@@ -556,7 +558,7 @@ fn rows_and_columns_outside_any_group_stand_in_group_with_no_look() {
              <colgroup style=\"background: red\"/>\
              <tr><td>Gull</td></tr><tr><td>Tern</td></tr>\
              <tbody style=\"background: red\"><tr><td>Auk</td></tr></tbody>\
-             <tfoot><tr></tr></tfoot><tr><td>Skua</td></tr></table>"
+             <tfoot></tfoot><tr><td>Skua</td></tr></table>"
         ),
         "table separated by 2px 2px\n  \
            columns\n    \
@@ -595,13 +597,64 @@ fn hidden_part_of_table_shows_no_line_and_no_ground() {
     );
 }
 
+#[test]
+fn cell_spans_rows_and_columns_that_its_attributes_ask_for() {
+    let spans_with = |attribute: &str, value: &str| {
+        let (_, table) = table_in(&format!(
+            "<table><tr><td {attribute}=\"{value}\">Gull</td></tr></table>"
+        ));
+        let cell = table.cells().next().unwrap();
+        (cell.column_span.0.get(), cell.row_span)
+    };
+    let rows = |count: usize| RowSpan::Rows(NonZeroUsize::new(count).unwrap());
+    for (value, column_count, row_span) in [
+        ("1", 1, rows(1)),
+        ("3", 3, rows(3)),
+        (" +2 rows", 2, rows(2)),
+        ("0", 1, RowSpan::ToGroupEnd),
+        ("-2", 1, rows(1)),
+        ("two", 1, rows(1)),
+        ("", 1, rows(1)),
+        ("1001", 1000, rows(1001)),
+        ("70000", 1000, rows(65534)),
+    ] {
+        assert_eq!(
+            spans_with("colspan", value),
+            (column_count, rows(1)),
+            "colspan {value}"
+        );
+        assert_eq!(
+            spans_with("rowspan", value),
+            (1, row_span),
+            "rowspan {value}"
+        );
+    }
+}
+
+#[test]
+fn row_with_no_cells_stays_since_cells_from_above_span_it() {
+    let row_lengths_of = |body: &str| -> Vec<usize> {
+        let (_, table) = table_in(body);
+        table.rows().map(|row| row.cells.len()).collect()
+    };
+    assert_eq!(
+        row_lengths_of(
+            "<table><tr><td rowspan=\"2\">Gull</td><td>Tern</td></tr><tr></tr>\
+             <tr style=\"display: none\"><td>Auk</td></tr>\
+             <tr><td>Skua</td></tr></table>"
+        ),
+        [2, 0, 1]
+    );
+    assert!(
+        chapter_of("", "<table><tr></tr><tr></tr></table>")
+            .blocks
+            .is_empty()
+    );
+}
+
 fn cell_vertical_aligns_of(body: &str) -> Vec<CellVerticalAlign> {
     let (_, table) = table_in(body);
-    table
-        .rows()
-        .flat_map(|row| &row.cells)
-        .map(|cell| cell.vertical_align)
-        .collect()
+    table.cells().map(|cell| cell.vertical_align).collect()
 }
 
 #[test]

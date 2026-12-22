@@ -1,6 +1,8 @@
 use layout::Pixels;
 
-use crate::test_session::{BOOK_WITH_WIDE_TABLES, NARROW_WINDOW, TestSession, WINDOW};
+use crate::test_session::{
+    BOOK_WITH_SPANNING_CELLS, BOOK_WITH_WIDE_TABLES, NARROW_WINDOW, TestSession, WINDOW,
+};
 use crate::{Event, HeldKey, Key, WheelDirection, view};
 
 fn open() -> TestSession {
@@ -68,6 +70,32 @@ fn h_brings_previous_table_column_whole_until_table_starts() {
     assert_eq!(first_table(&session), FIRST_TABLE_AT_ITS_START);
     session.press("h");
     assert_eq!(first_table(&session), FIRST_TABLE_AT_ITS_START);
+}
+
+#[test]
+fn l_brings_next_table_column_whole_and_cuts_title_over_several() {
+    let mut session = TestSession::open_book(BOOK_WITH_SPANNING_CELLS);
+    session.press("]]]]");
+    let rows = |session: &TestSession| {
+        ["left", "Boat", "Heron"].map(|word| session.whole_words_beside(word))
+    };
+    assert_eq!(
+        rows(&session),
+        [
+            "Boats that left before the storm came in from the Boats \u{203a}",
+            "Boat Harbourmaster Registration Destination Lighthouse",
+            "Heron KW-0093 Lerwick Neither of",
+        ]
+    );
+    session.press("ll");
+    assert_eq!(
+        rows(&session),
+        [
+            "left before the storm came in from the Boats that came \u{2039} \u{203a}",
+            "Registration Destination Lighthouse Breakwater",
+            "KW-0093 Lerwick Neither of the two",
+        ]
+    );
 }
 
 #[test]

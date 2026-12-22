@@ -1,8 +1,10 @@
+use std::num::NonZeroUsize;
+
 use content::{
     Alignment, Block, BlockStyle, Border, BorderModel, BorderStyle, Break, Chapter, CharacterCount,
-    Decoration, Description, Inline, Inside, LanguageTag, Length, LineHeight, ListItem, Marker,
-    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, RowGroup, Sides, Size, Span,
-    Table, TableCell, TableRow, WhiteSpace,
+    ColumnSpan, Decoration, Description, Inline, Inside, LanguageTag, Length, LineHeight, ListItem,
+    Marker, Picture, PictureFile, PictureHref, PictureSize, PictureStyle, RowGroup, RowSpan, Sides,
+    Size, Span, Table, TableCell, TableRow, WhiteSpace,
 };
 
 use super::{
@@ -227,17 +229,40 @@ fn code(text_in_block: &str) -> Block {
     )
 }
 
+fn over_rows(count: usize, cell: TableCell) -> TableCell {
+    TableCell {
+        row_span: RowSpan::Rows(NonZeroUsize::new(count).unwrap()),
+        ..cell
+    }
+}
+
+fn over_columns(count: usize, cell: TableCell) -> TableCell {
+    TableCell {
+        column_span: ColumnSpan(NonZeroUsize::new(count).unwrap()),
+        ..cell
+    }
+}
+
+fn cell_holding(blocks: Vec<Block>) -> TableCell {
+    TableCell {
+        blocks,
+        ..TableCell::default()
+    }
+}
+
 fn table_of(rows: Vec<Vec<Vec<Block>>>) -> Block {
+    table_with_cells(
+        rows.into_iter()
+            .map(|cells| cells.into_iter().map(cell_holding).collect())
+            .collect(),
+    )
+}
+
+fn table_with_cells(rows: Vec<Vec<TableCell>>) -> Block {
     let rows = rows
         .into_iter()
         .map(|cells| TableRow {
-            cells: cells
-                .into_iter()
-                .map(|blocks| TableCell {
-                    blocks,
-                    ..TableCell::default()
-                })
-                .collect(),
+            cells,
             ..TableRow::default()
         })
         .collect();

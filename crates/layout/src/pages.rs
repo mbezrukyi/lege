@@ -600,10 +600,13 @@ impl Frame {
         }
     }
 
-    fn inside_cell(self, grid: &TableGrid, row: usize, column: usize) -> Frame {
-        let insets = grid.cell_insets(row, column);
-        let height_beside =
-            grid.space_above(row) + insets.top + insets.bottom + grid.space_below(row);
+    fn inside_cell(self, grid: &TableGrid, cell: &table_grid::Cell) -> Frame {
+        let insets = cell.insets;
+        let rows = &cell.area.rows;
+        let height_beside = grid.space_above(rows.start)
+            + insets.top
+            + insets.bottom
+            + grid.space_below(rows.end - 1);
         Frame {
             height: (self.height - height_beside).max(Pixels::ZERO),
             ..self.inset_by(insets.left, insets.right)
@@ -1220,37 +1223,53 @@ impl<'a> Flow<'a> {
         let hidden_width = wide_table
             .as_ref()
             .map_or(Pixels::ZERO, |wide_table| wide_table.greatest_offset());
+        let wide_table_part = match &wide_table {
+            Some(wide_table) => Some(wide_table.part()),
+            None => self.wide_table_cell.as_ref().map(|cell| cell.part.clone()),
+        };
+        let look = TableLook {
+            grid,
+            edges,
+            table_columns,
+            wide_table_part,
+        };
+        let grid = &look.grid;
+        let half_gap = grid.gap_between_columns / 2.0;
+        let mut grid_cells = grid.cells.iter();
         let mut rows = Vec::new();
         for (row_index, row) in table.rows().enumerate() {
             let mut cells = Vec::new();
-            let mut lane_left = self.lane.left;
-            for (index, (cell, table_column)) in row.cells.iter().zip(&table_columns).enumerate() {
-                let is_last = index + 1 == row.cells.len();
+            for (cell, grid_cell) in row.cells.iter().zip(&mut grid_cells) {
+                let columns = &grid_cell.area.columns;
+                let sides = look.sides_of(columns);
                 let lane = Lane {
-                    left: lane_left,
-                    right: match is_last {
+                    left: match columns.start.checked_sub(1) {
+                        Some(before) => look.table_columns[before].end + half_gap,
+                        None => self.lane.left,
+                    },
+                    right: match grid.is_last_in_its_rows(&grid_cell.area) {
                         true => self.lane.right + hidden_width,
-                        false => table_column.end + grid.gap_between_columns / 2.0,
+                        false => sides.end + half_gap,
                     },
                 };
                 let wide_table_cell = match &wide_table {
-                    Some(wide_table) => Some(wide_table.cell(index)),
+                    Some(wide_table) => Some(wide_table.cell(columns)),
                     None => self.wide_table_cell.clone(),
                 };
                 let cell_frame = Frame {
-                    left: table_column.start,
-                    width: table_column.end - table_column.start,
-                    percent_base: Some(table_column.end - table_column.start),
+                    left: sides.start,
+                    width: sides.end - sides.start,
+                    percent_base: Some(sides.end - sides.start),
                     ..frame
                 }
-                .inside_cell(&grid, row_index, index);
+                .inside_cell(grid, grid_cell);
                 let stack = self.stack_beside(&cell.blocks, cell_frame, lane, wide_table_cell);
                 cells.push(table_rows::Cell::of(
                     stack,
-                    grid.cell_insets(row_index, index),
+                    grid_cell.area.rows.clone(),
+                    grid_cell.insets,
                     cell.vertical_align,
                 ));
-                lane_left = lane.right;
             }
             rows.push(table_rows::Row::of(
                 cells,
@@ -1258,19 +1277,7 @@ impl<'a> Flow<'a> {
                 grid.space_below(row_index),
             ));
         }
-        let wide_table_part = match &wide_table {
-            Some(wide_table) => Some(wide_table.part()),
-            None => self.wide_table_cell.as_ref().map(|cell| cell.part.clone()),
-        };
-        let mut rows = table_rows::Rows {
-            rows,
-            look: TableLook {
-                grid,
-                edges,
-                table_columns,
-                wide_table_part,
-            },
-        };
+        let mut rows = table_rows::Rows::of(rows, look);
         if let Some(height) = height {
             rows.stretch_to(height);
         }
@@ -1288,19 +1295,19 @@ impl<'a> Flow<'a> {
         if self.wide_table_cell.is_some() {
             return None;
         }
-        let holds_blocks = |column: usize| {
-            table
-                .rows()
-                .filter_map(|row| row.cells.get(column))
-                .any(|cell| !cell.blocks.is_empty())
-        };
-        let first_filled = (0..table_columns.len()).find(|column| holds_blocks(*column))?;
-        let last_filled = (0..table_columns.len()).rfind(|column| holds_blocks(*column))?;
+        let mut are_filled = vec![false; grid.column_count];
+        for (cell, grid_cell) in table.cells().zip(&grid.cells) {
+            if !cell.blocks.is_empty() {
+                are_filled[grid_cell.area.columns.clone()].fill(true);
+            }
+        }
+        let first_filled = are_filled.iter().position(|is_filled| *is_filled)?;
+        let last_filled = are_filled.iter().rposition(|is_filled| *is_filled)?;
         let table_columns = table_columns
             .iter()
             .enumerate()
             .map(|(column, table_column)| {
-                if !holds_blocks(column) {
+                if !are_filled[column] {
                     return table_column.start..table_column.start;
                 }
                 let with_borders = grid.with_borders(column, table_column);

@@ -21,6 +21,7 @@ mod recent_books;
 mod reference_picture;
 mod saved_state;
 mod search;
+mod spanning_cells;
 mod starts;
 mod test_window;
 mod visual_mode;

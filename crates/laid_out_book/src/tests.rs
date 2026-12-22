@@ -7,6 +7,7 @@ mod inline_pictures;
 mod list_markers;
 mod picture_sizes;
 mod pictures_that_cannot_be_shown;
+mod spanning_cells;
 mod table_cells;
 mod table_rows;
 

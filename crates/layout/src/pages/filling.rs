@@ -1,9 +1,10 @@
+mod tables;
+
 use std::ops::Range;
 
 use content::CharacterCount;
 
-use super::table_look::{RowSlice, Slice, TableLook};
-use super::table_rows::{Row, Rows, kept_below_each_of};
+use super::table_rows::kept_below_each_of;
 use super::{Geometry, HorizontalRule, Item, Line, Page, Stack};
 use crate::Pixels;
 
@@ -18,6 +19,12 @@ struct Position {
     last_line_top: Pixels,
 }
 
+#[derive(Clone, Copy)]
+struct PagePoint {
+    page: usize,
+    top: Pixels,
+}
+
 struct CharacterRun {
     start: CharacterCount,
     page: usize,
@@ -27,6 +34,7 @@ struct PagesInWork<'a> {
     geometry: &'a Geometry,
     pages: Vec<Page>,
     runs: Vec<CharacterRun>,
+    points_left_by_pictures: Vec<PagePoint>,
 }
 
 pub(super) fn pages_of(stack: Stack, geometry: &Geometry) -> Vec<Page> {
@@ -34,6 +42,7 @@ pub(super) fn pages_of(stack: Stack, geometry: &Geometry) -> Vec<Page> {
         geometry,
         pages: Vec::new(),
         runs: Vec::new(),
+        points_left_by_pictures: Vec::new(),
     };
     in_work.place(stack.items, Position::CHAPTER_START, None);
     in_work.with_characters()
@@ -62,11 +71,18 @@ impl Position {
             true => self.next_top(),
             false => Pixels::ZERO,
         };
-        page_height - used + ROUNDING_ERROR
+        page_height - used
     }
 
     fn next_top(&self) -> Pixels {
         (self.used + self.space_before).max(Pixels::ZERO)
+    }
+
+    fn point(&self) -> PagePoint {
+        PagePoint {
+            page: self.page,
+            top: self.next_top(),
+        }
     }
 
     fn after_space(self, space: Pixels) -> Position {
@@ -85,7 +101,7 @@ impl Position {
     }
 
     fn keep_space_that_fits_above(&mut self, height: Pixels, page_height: Pixels) {
-        if !self.is_on_page && self.next_top() + height > self.room_on_page(page_height) {
+        if !self.is_on_page && !fits(self.next_top() + height, page_height) {
             self.space_before = (page_height - height).max(Pixels::ZERO) - self.used;
         }
     }
@@ -96,9 +112,15 @@ impl Position {
         self.space_before = Pixels::ZERO;
     }
 
-    fn is_before(&self, other: &Position) -> bool {
-        (self.page, self.next_top(), self.is_on_page)
-            < (other.page, other.next_top(), other.is_on_page)
+    fn later(self, other: Position) -> Position {
+        if self.page != other.page {
+            return if self.page < other.page { other } else { self };
+        }
+        Position {
+            is_on_page: self.is_on_page || other.is_on_page,
+            space_before: self.next_top().max(other.next_top()) - self.used,
+            ..self
+        }
     }
 }
 
@@ -112,7 +134,11 @@ impl PagesInWork<'_> {
                 Item::Space(space) => position.space_before += space,
                 Item::PageBreak => position.go_to_next_page(),
                 Item::Line(line) | Item::BlockPicture(line) => {
+                    let before = position;
                     position.last_line_top = self.take_room(line.height, kept_below, &mut position);
+                    if position.page > before.page && line.holds_tall_picture() {
+                        self.points_left_by_pictures.push(before.point());
+                    }
                     self.put_line(line, position.page, position.last_line_top);
                 }
                 Item::Beside(line) => self.put_line(line, position.page, position.last_line_top),
@@ -129,110 +155,6 @@ impl PagesInWork<'_> {
         position
     }
 
-    fn place_rows(&mut self, rows: Rows, start: Position, kept_below: Option<Pixels>) -> Position {
-        let kept_below_rows: Vec<Option<Pixels>> = (0..rows.rows.len())
-            .map(|row| rows.kept_below(row, kept_below))
-            .collect();
-        let Rows { rows, look } = rows;
-        let mut position = start;
-        let mut slices = Vec::new();
-        let mut space_below = Pixels::ZERO;
-        for ((index, row), kept_below) in rows.into_iter().enumerate().zip(kept_below_rows) {
-            if index > 0 {
-                position.space_before += look.grid.gap_between_rows;
-            }
-            space_below = row.space_below;
-            position = self.place_row(row, index, position, kept_below, &mut slices);
-            if look.grid.is_visible {
-                position.use_space_before(self.geometry.page_height());
-            }
-        }
-        position.space_before += space_below;
-        if look.grid.is_visible {
-            position.use_space_before(self.geometry.page_height());
-            self.draw(&look, &slices);
-        }
-        position
-    }
-
-    fn place_row(
-        &mut self,
-        row: Row,
-        index: usize,
-        start: Position,
-        kept_below: Option<Pixels>,
-        slices: &mut Vec<RowSlice>,
-    ) -> Position {
-        let page_height = self.geometry.page_height();
-        let space_above = |position: &Position| match index > 0 && position.is_on_page {
-            true => Pixels::ZERO,
-            false => row.space_above,
-        };
-        if kept_below.is_none() && row.is_only_space() {
-            return start.after_space(space_above(&start) + row.height);
-        }
-        let mut row_start = start;
-        let room = start.room_on_page(page_height) - space_above(&start);
-        let room_on_next_page = page_height + ROUNDING_ERROR - row.space_above;
-        if start.is_on_page && moves_to_next_page(&row, room..room_on_next_page, kept_below) {
-            row_start.go_to_next_page();
-        }
-        let space_above = space_above(&row_start);
-        let mut row_end = row_start;
-        let room = row_start.room_on_page(page_height) - space_above;
-        if let Some(needed) = row
-            .room_when_whole(kept_below)
-            .filter(|needed| fits(*needed, kept_below, room))
-        {
-            let top = space_above + self.take_room(space_above + needed, kept_below, &mut row_end);
-            row_end.space_before = row.height - needed;
-            slices.push(RowSlice {
-                row: index,
-                page: row_end.page,
-                slice: Slice::whole(top, row.height),
-            });
-            self.put_row(row, row_end.page, top);
-            return row_end;
-        }
-        let room_for_first_lines = row
-            .rooms_for_first_lines(kept_below)
-            .fold(Pixels::ZERO, Pixels::max);
-        row_start.keep_space_that_fits_above(space_above + room_for_first_lines, page_height);
-        let row_start = row_start.after_space(space_above);
-        for cell in row.cells {
-            let kept_below = cell.kept_below_lines(kept_below);
-            let cell_start = row_start.inside_cell(cell.insets.top);
-            let cell_end = self
-                .place(cell.stack.items, cell_start, kept_below)
-                .after_space(cell.insets.bottom);
-            if row_end.is_before(&cell_end) {
-                row_end = cell_end;
-            }
-        }
-        let page_edges = self.geometry.page_edges();
-        slices.extend((row_start.page..=row_end.page).map(|page| {
-            let is_cut_above = page > row_start.page;
-            let is_cut_below = page < row_end.page;
-            RowSlice {
-                row: index,
-                page,
-                slice: Slice {
-                    top: match is_cut_above {
-                        true => page_edges.start,
-                        false => page_edges.start + row_start.next_top(),
-                    },
-                    bottom: match is_cut_below {
-                        true => page_edges.end,
-                        false => page_edges.end.min(page_edges.start + row_end.next_top()),
-                    },
-                    is_cut_above,
-                    is_cut_below,
-                },
-            }
-        }));
-        row_end
-    }
-
     fn take_room(
         &mut self,
         height: Pixels,
@@ -241,20 +163,18 @@ impl PagesInWork<'_> {
     ) -> Pixels {
         let page_height = self.geometry.page_height();
         let most_room = match page_height - position.used {
-            room_in_cell if !position.is_on_page && height <= room_in_cell => room_in_cell,
+            room_in_cell if !position.is_on_page && fits(height, room_in_cell) => room_in_cell,
             _ => page_height,
         };
         let needed = Some(height + kept_below.unwrap_or(Pixels::ZERO))
             .filter(|needed| *needed <= most_room)
             .unwrap_or(height);
-        if position.is_on_page && needed > position.room_on_page(page_height) {
+        if position.is_on_page && !fits(needed, position.room_on_page(page_height)) {
             position.go_to_next_page();
         }
-        if !position.is_on_page {
-            position.keep_space_that_fits_above(needed, page_height);
-            position.is_on_page = true;
-            self.add_pages_up_to(position.page);
-        }
+        position.keep_space_that_fits_above(needed, page_height);
+        position.is_on_page = true;
+        self.add_pages_up_to(position.page);
         let top_on_page = position.next_top();
         position.used = top_on_page + height;
         position.space_before = Pixels::ZERO;
@@ -267,59 +187,23 @@ impl PagesInWork<'_> {
         }
     }
 
-    fn put_rows(&mut self, rows: Rows, page: usize, table_top: Pixels) {
-        let Rows { rows, look } = rows;
-        let mut slices = Vec::new();
-        let mut bottom = table_top;
-        for (index, row) in rows.into_iter().enumerate() {
-            let top = bottom
-                + match index {
-                    0 => row.space_above,
-                    _ => look.grid.gap_between_rows,
-                };
-            let slice = Slice::whole(top, row.height);
-            bottom = slice.bottom;
-            slices.push(RowSlice {
-                row: index,
-                page,
-                slice,
-            });
-            self.put_row(row, page, top);
-        }
-        if look.grid.is_visible {
-            self.draw(&look, &slices);
-        }
-    }
-
-    fn put_row(&mut self, row: Row, page: usize, row_top: Pixels) {
-        for cell in row.cells {
-            let mut top = row_top + cell.top_of_lines(row.height);
-            let mut last_line_top = top;
-            for item in cell.stack.items {
-                let height = item.height();
-                match item {
-                    Item::Space(_) | Item::PageBreak => {}
-                    Item::Line(line) | Item::BlockPicture(line) => {
-                        last_line_top = top;
-                        self.put_line(line, page, top);
-                    }
-                    Item::Beside(line) => self.put_line(line, page, last_line_top),
-                    Item::Rule {
-                        horizontal_rule, ..
-                    } => self.put_rule(horizontal_rule, page, top),
-                    Item::Table(rows) => self.put_rows(rows, page, top),
+    fn put_items(&mut self, items: Vec<Item>, page: usize, mut top: Pixels) {
+        let mut last_line_top = top;
+        for item in items {
+            let height = item.height();
+            match item {
+                Item::Space(_) | Item::PageBreak => {}
+                Item::Line(line) | Item::BlockPicture(line) => {
+                    last_line_top = top;
+                    self.put_line(line, page, top);
                 }
-                top += height;
+                Item::Beside(line) => self.put_line(line, page, last_line_top),
+                Item::Rule {
+                    horizontal_rule, ..
+                } => self.put_rule(horizontal_rule, page, top),
+                Item::Table(rows) => self.put_rows(rows, page, top),
             }
-        }
-    }
-
-    fn draw(&mut self, look: &TableLook, slices: &[RowSlice]) {
-        let page_edges = self.geometry.page_edges();
-        for rows_on_page in slices.chunk_by(|one, next| one.page == next.page) {
-            let page = rows_on_page[0].page;
-            self.add_pages_up_to(page);
-            look.draw_on(&mut self.pages[page], rows_on_page, &page_edges);
+            top += height;
         }
     }
 
@@ -361,19 +245,8 @@ impl PagesInWork<'_> {
     }
 }
 
-fn moves_to_next_page(row: &Row, rooms: Range<Pixels>, kept_below: Option<Pixels>) -> bool {
-    let room = rooms.start;
-    let fits_whole = row
-        .room_when_whole(kept_below)
-        .is_some_and(|needed| fits(needed, kept_below, room));
-    let fits_some_line = row
-        .rooms_for_first_lines(kept_below)
-        .any(|needed| needed <= room);
-    !fits_whole && (!fits_some_line || row.holds_tall_picture_that_ends_in(&rooms))
-}
-
-fn fits(height: Pixels, kept_below: Option<Pixels>, room: Pixels) -> bool {
-    height + kept_below.unwrap_or(Pixels::ZERO) <= room
+pub(super) fn fits(height: Pixels, room: Pixels) -> bool {
+    height <= room + ROUNDING_ERROR
 }
 
 fn add_run(characters: &mut Vec<Range<CharacterCount>>, run: Range<CharacterCount>) {

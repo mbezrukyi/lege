@@ -1,11 +1,12 @@
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, Break,
-    CellVerticalAlign, Chapter, CharacterCount, ColumnGroup, Decoration, Description, Inline,
-    Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker, Picture,
-    PictureDisplay, PictureFile, PictureStyle, Pixels, RowGroup, Sides, Size, Span, Table,
-    TableCell, TableRow, TextSizes, VerticalAlign, WhiteSpace,
+    CellVerticalAlign, Chapter, CharacterCount, ColumnGroup, ColumnSpan, Decoration, Description,
+    Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker,
+    Picture, PictureDisplay, PictureFile, PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size,
+    Span, Table, TableCell, TableRow, TextSizes, VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::rc::Rc;
 
 use css::cascade::{
@@ -22,8 +23,10 @@ const ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES: &[&str] = &["html", "body"];
 const ELEMENTS_THAT_DROP_FIRST_LINE_BREAK: &[&str] = &["pre", "listing", "textarea"];
 const TABLE_CELL_ELEMENTS: &[&str] = &["td", "th"];
 const COLUMN_COUNT_ATTRIBUTE: &str = "span";
-const FEWEST_COLUMNS: i64 = 1;
-const MOST_COLUMNS: i64 = 1000;
+const COLUMN_SPAN_ATTRIBUTE: &str = "colspan";
+const ROW_SPAN_ATTRIBUTE: &str = "rowspan";
+const MOST_COLUMNS: usize = 1000;
+const MOST_SPANNED_ROWS: usize = 65534;
 const TAB_SPACES: &str = "    ";
 const LINE_BREAK: char = '\n';
 const CARRIAGE_RETURN: char = '\r';
@@ -807,7 +810,7 @@ impl ContentBuilder<'_> {
             .column_groups
             .retain(|group| !group.columns.is_empty());
         table.row_groups.retain(|group| !group.rows.is_empty());
-        if !table.row_groups.is_empty() {
+        if table.cells().next().is_some() {
             let style = block_style_of(style, name, self.open_block().inline_block_width);
             self.add_block(Block {
                 style,
@@ -835,9 +838,7 @@ impl ContentBuilder<'_> {
             match name {
                 "tr" => {
                     let cells = self.visited_cells(*child);
-                    if let Some(group) = table.row_groups.last_mut()
-                        && !cells.is_empty()
-                    {
+                    if let Some(group) = table.row_groups.last_mut() {
                         group.rows.push(TableRow { decoration, cells });
                     }
                 }
@@ -875,14 +876,25 @@ impl ContentBuilder<'_> {
     }
 
     fn columns_with(&self, decoration: Decoration, id: NodeId) -> Vec<Decoration> {
-        let count = self
-            .tree
-            .attribute(id, COLUMN_COUNT_ATTRIBUTE)
-            .and_then(integer_in)
-            .map_or(FEWEST_COLUMNS, |count| {
-                count.clamp(FEWEST_COLUMNS, MOST_COLUMNS)
-            });
-        (0..count).map(|_| decoration).collect()
+        vec![decoration; self.column_count_in(id, COLUMN_COUNT_ATTRIBUTE).get()]
+    }
+
+    fn column_count_in(&self, id: NodeId, attribute: &str) -> NonZeroUsize {
+        self.count_in(id, attribute, MOST_COLUMNS)
+            .and_then(NonZeroUsize::new)
+            .unwrap_or(NonZeroUsize::MIN)
+    }
+
+    fn row_span_of(&self, cell: NodeId) -> RowSpan {
+        self.count_in(cell, ROW_SPAN_ATTRIBUTE, MOST_SPANNED_ROWS)
+            .map_or(RowSpan::default(), |count| {
+                NonZeroUsize::new(count).map_or(RowSpan::ToGroupEnd, RowSpan::Rows)
+            })
+    }
+
+    fn count_in(&self, id: NodeId, attribute: &str, most: usize) -> Option<usize> {
+        let count = self.tree.attribute(id, attribute).and_then(integer_in)?;
+        usize::try_from(count).ok().map(|count| count.min(most))
     }
 
     fn visited_cells(&mut self, row: NodeId) -> Vec<TableCell> {
@@ -903,6 +915,8 @@ impl ContentBuilder<'_> {
             let visited = self.visited_block(*child, &style, name);
             self.counters.truncate(counters_outside);
             cells.push(TableCell {
+                column_span: ColumnSpan(self.column_count_in(*child, COLUMN_SPAN_ATTRIBUTE)),
+                row_span: self.row_span_of(*child),
                 decoration: visited.style.decoration,
                 padding: visited.style.padding,
                 vertical_align: cell_vertical_align_of(&style),

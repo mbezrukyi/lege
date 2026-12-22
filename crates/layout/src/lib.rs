@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+mod cell_areas;
 mod character_widths;
 mod content_width;
 mod direction;

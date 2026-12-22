@@ -8,7 +8,9 @@ use layout::{CharacterWidths, LineHeights, Pixels, pages};
 
 use super::{HighlightedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
-use crate::test_session::{TestSession, WINDOW, one_thread_resources, test_book, test_folder};
+use crate::test_session::{
+    BOOK_WITH_SPANNING_CELLS, TestSession, WINDOW, one_thread_resources, test_book, test_folder,
+};
 use crate::{Event, HeldKey, Key, Start, WheelDirection, WindowSize};
 
 const TEXT_WITH_MATCH_IN_FIRST_TWO_CHAPTERS: &str = "Paragraph 14 of the";
@@ -437,6 +439,20 @@ fn n_and_capital_n_turn_pages_of_cut_row_to_each_match_in_text_order() {
     assert_eq!(session.highlighted_matches(), in_second_cell_on_first_page);
     session.press("N");
     assert_eq!(session.highlighted_matches(), in_first_cell_on_last_page);
+}
+
+#[test]
+fn n_meets_text_in_cut_spanning_cell_once_and_before_that_beside_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_SPANNING_CELLS);
+    session.search("whale");
+    assert_eq!(session.command_box(), "/whale, match 1 of 3");
+    assert_eq!(session.highlighted_matches(), ["whale., current", "whale"]);
+    session.press("n");
+    assert_eq!(session.highlighted_matches(), ["whale., current"]);
+    assert_eq!(session.first_line(), "The keeper wrote down every night.");
+    session.press("n");
+    assert_eq!(session.command_box(), "/whale, match 3 of 3");
+    assert_eq!(session.highlighted_matches(), ["whale.", "whale, current"]);
 }
 
 #[test]

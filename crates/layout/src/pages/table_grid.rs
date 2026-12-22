@@ -1,9 +1,10 @@
 use std::ops::Range;
 
-use content::{BorderModel, BorderStyle, Decoration, RowGroup, Sides, Table, TableRow};
+use content::{BorderModel, BorderStyle, Decoration, RowGroup, Sides, Table};
 
 use super::{Geometry, Insets};
 use crate::Pixels;
+use crate::cell_areas::{CellArea, CellAreas};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Edge {
@@ -12,16 +13,20 @@ pub(super) struct Edge {
 }
 
 pub(super) enum Borders {
-    Separated {
-        around_table: Sides<Edge>,
-        around_cells: Vec<Vec<Sides<Edge>>>,
-    },
+    Separated { around_table: Sides<Edge> },
     Collapsed(CollapsedBorders),
 }
 
 pub(super) struct CollapsedBorders {
     pub(super) beside_columns: Vec<Vec<Edge>>,
     pub(super) between_rows: Vec<Vec<Edge>>,
+}
+
+pub(super) struct Cell {
+    pub(super) area: CellArea,
+    pub(super) insets: Sides<Pixels>,
+    pub(super) edges: Sides<Edge>,
+    pub(super) has_ground: bool,
 }
 
 pub(super) struct TableGrid {
@@ -32,13 +37,14 @@ pub(super) struct TableGrid {
     pub(super) space_around_cells: Sides<Pixels>,
     pub(super) borders: Borders,
     pub(super) has_ground: bool,
-    pub(super) cells_with_ground: Vec<Vec<bool>>,
+    pub(super) cells: Vec<Cell>,
     pub(super) is_visible: bool,
-    cell_insets: Vec<Vec<Sides<Pixels>>>,
+    longest_row_span: usize,
+    row_ends: Vec<usize>,
 }
 
-struct GroupedRow<'a> {
-    row: &'a TableRow,
+struct GroupedRow {
+    row: Decoration,
     group: Decoration,
     starts_group: bool,
     ends_group: bool,
@@ -97,31 +103,10 @@ impl Edge {
     }
 }
 
-impl Borders {
-    fn are_drawn(&self) -> bool {
-        match self {
-            Borders::Separated {
-                around_table,
-                around_cells,
-            } => around_cells
-                .iter()
-                .flatten()
-                .chain([around_table])
-                .flat_map(|edges| [edges.top, edges.right, edges.bottom, edges.left])
-                .any(Edge::is_drawn),
-            Borders::Collapsed(borders) => borders
-                .beside_columns
-                .iter()
-                .chain(&borders.between_rows)
-                .flatten()
-                .any(|edge| edge.is_drawn()),
-        }
-    }
-}
-
 impl CollapsedBorders {
     fn of(
-        rows: &[GroupedRow<'_>],
+        cells: &[(Decoration, CellArea)],
+        rows: &[GroupedRow],
         columns: &[GroupedColumn],
         around_table: Sides<Edge>,
         geometry: &Geometry,
@@ -137,23 +122,23 @@ impl CollapsedBorders {
             between_rows[0][column].contend(around_table.top);
             between_rows[rows.len()][column].contend(around_table.bottom);
         }
-        for (row, grouped_row) in rows.iter().enumerate() {
-            for column in 0..grouped_row.row.cells.len() {
-                for layer in layers_at(rows, columns, row, column) {
+        for (decoration, area) in cells {
+            for (row, column) in slots_of(area) {
+                for layer in layers_at(*decoration, rows, columns, row, column) {
                     let edges = layer
                         .decoration
                         .border
                         .map(|border| Edge::of(border, geometry));
-                    if layer.reaches.top {
+                    if layer.reaches.top && row == area.rows.start {
                         between_rows[row][column].contend(edges.top);
                     }
-                    if layer.reaches.right {
+                    if layer.reaches.right && column + 1 == area.columns.end {
                         beside_columns[row][column + 1].contend(edges.right);
                     }
-                    if layer.reaches.bottom {
+                    if layer.reaches.bottom && row + 1 == area.rows.end {
                         between_rows[row + 1][column].contend(edges.bottom);
                     }
-                    if layer.reaches.left {
+                    if layer.reaches.left && column == area.columns.start {
                         beside_columns[row][column].contend(edges.left);
                     }
                 }
@@ -168,18 +153,32 @@ impl CollapsedBorders {
         }
     }
 
-    fn around_cell(&self, row: usize, column: usize) -> Sides<Pixels> {
+    fn widths_inside(&self, area: &CellArea) -> Sides<Pixels> {
+        let widest_between_rows =
+            |boundary: usize| widest(&self.between_rows[boundary][area.columns.clone()]);
+        let widest_beside_column = |boundary: usize| {
+            let rows = &self.beside_columns[area.rows.clone()];
+            widest(rows.iter().map(|row| &row[boundary]))
+        };
         Sides {
-            top: self.between_rows[row][column],
-            right: self.beside_columns[row][column + 1],
-            bottom: self.between_rows[row + 1][column],
-            left: self.beside_columns[row][column],
+            top: widest_between_rows(area.rows.start),
+            right: widest_beside_column(area.columns.end),
+            bottom: widest_between_rows(area.rows.end),
+            left: widest_beside_column(area.columns.start),
         }
-        .map(|edge| edge.width / 2.0)
+        .map(|width| width / 2.0)
+    }
+
+    fn are_drawn(&self) -> bool {
+        self.beside_columns
+            .iter()
+            .chain(&self.between_rows)
+            .flatten()
+            .any(|edge| edge.is_drawn())
     }
 
     pub(super) fn widest_between_rows(&self, boundary: usize) -> Pixels {
-        widest(self.between_rows[boundary].iter())
+        widest(&self.between_rows[boundary])
     }
 
     pub(super) fn widest_beside_column(&self, boundary: usize) -> Pixels {
@@ -195,39 +194,37 @@ impl TableGrid {
         room: Pixels,
         geometry: &Geometry,
     ) -> TableGrid {
-        let rows: Vec<GroupedRow<'_>> = table.row_groups.iter().flat_map(grouped_rows).collect();
-        let column_count = rows
-            .iter()
-            .map(|grouped_row| grouped_row.row.cells.len())
-            .max()
-            .unwrap_or(0);
-        let columns = grouped_columns(table, column_count);
-        let around_table = decoration.border.map(|border| Edge::of(border, geometry));
-        let cells_with_ground = of_each_cell(&rows, |row, column| {
-            layers_at(&rows, &columns, row, column)
-                .iter()
-                .any(|layer| layer.decoration.has_ground)
-        });
+        let CellAreas {
+            areas,
+            slots_in_columns,
+        } = CellAreas::of(table);
+        let rows: Vec<GroupedRow> = table.row_groups.iter().flat_map(grouped_rows).collect();
+        let columns = grouped_columns(table, &slots_in_columns);
+        let column_count = columns.len();
+        let cells: Vec<(Decoration, CellArea)> = table
+            .cells()
+            .map(|cell| cell.decoration)
+            .zip(areas)
+            .collect();
+        let edges_of =
+            |decoration: Decoration| decoration.border.map(|border| Edge::of(border, geometry));
         let (borders, gap_between_columns, gap_between_rows) = match table.border_model {
             BorderModel::Separated {
                 space_between_columns,
                 space_between_rows,
             } => (
                 Borders::Separated {
-                    around_table,
-                    around_cells: of_each_cell(&rows, |row, column| {
-                        let decoration = rows[row].row.cells[column].decoration;
-                        decoration.border.map(|border| Edge::of(border, geometry))
-                    }),
+                    around_table: edges_of(decoration),
                 },
                 geometry.pixels_of(space_between_columns),
                 geometry.pixels_of(space_between_rows),
             ),
             BorderModel::Collapsing => (
                 Borders::Collapsed(CollapsedBorders::of(
+                    &cells,
                     &rows,
                     &columns,
-                    around_table,
+                    edges_of(decoration),
                     geometry,
                 )),
                 Pixels::ZERO,
@@ -249,29 +246,52 @@ impl TableGrid {
             }
             .map(|width| width / 2.0),
         };
-        let cell_insets = of_each_cell(&rows, |row, column| {
-            let border = match &borders {
-                Borders::Separated { around_cells, .. } => {
-                    around_cells[row][column].map(|edge| edge.width)
-                }
-                Borders::Collapsed(borders) => borders.around_cell(row, column),
-            };
-            let padding = rows[row].row.cells[column]
-                .padding
-                .map(|side| geometry.resolved(side, room));
-            Sides {
-                top: border.top + padding.top,
-                right: border.right + padding.right,
-                bottom: border.bottom + padding.bottom,
-                left: border.left + padding.left,
+        let mut row_ends = vec![0; rows.len()];
+        for (_, area) in &cells {
+            for row_end in &mut row_ends[area.rows.clone()] {
+                *row_end = area.columns.end.max(*row_end);
             }
-        });
-        let is_visible = borders.are_drawn()
-            || decoration.has_ground
-            || cells_with_ground
+        }
+        let cells: Vec<Cell> = table
+            .cells()
+            .zip(cells)
+            .map(|(cell, (decoration, area))| {
+                let (edges, border) = match &borders {
+                    Borders::Separated { .. } => {
+                        let edges = edges_of(decoration);
+                        (edges, edges.map(|edge| edge.width))
+                    }
+                    Borders::Collapsed(borders) => {
+                        (Sides::all(Edge::NONE), borders.widths_inside(&area))
+                    }
+                };
+                let padding = cell.padding.map(|side| geometry.resolved(side, room));
+                let Range { start: row, .. } = area.rows;
+                let Range { start: column, .. } = area.columns;
+                Cell {
+                    insets: Sides {
+                        top: border.top + padding.top,
+                        right: border.right + padding.right,
+                        bottom: border.bottom + padding.bottom,
+                        left: border.left + padding.left,
+                    },
+                    edges,
+                    has_ground: layers_at(decoration, &rows, &columns, row, column)
+                        .iter()
+                        .any(|layer| layer.decoration.has_ground),
+                    area,
+                }
+            })
+            .collect();
+        let has_lines = match &borders {
+            Borders::Separated { around_table } => cells
                 .iter()
-                .flatten()
-                .any(|has_ground| *has_ground);
+                .map(|cell| &cell.edges)
+                .chain([around_table])
+                .flat_map(|edges| [edges.top, edges.right, edges.bottom, edges.left])
+                .any(Edge::is_drawn),
+            Borders::Collapsed(borders) => borders.are_drawn(),
+        };
         TableGrid {
             column_count,
             row_count: rows.len(),
@@ -280,14 +300,40 @@ impl TableGrid {
             space_around_cells,
             borders,
             has_ground: decoration.has_ground,
-            cells_with_ground,
-            is_visible,
-            cell_insets,
+            is_visible: has_lines
+                || decoration.has_ground
+                || cells.iter().any(|cell| cell.has_ground),
+            longest_row_span: cells
+                .iter()
+                .map(|cell| cell.area.rows.len())
+                .max()
+                .unwrap_or(0),
+            cells,
+            row_ends,
         }
     }
 
-    pub(super) fn cell_insets(&self, row: usize, column: usize) -> Sides<Pixels> {
-        self.cell_insets[row][column]
+    pub(super) fn cells_in(&self, rows: Range<usize>) -> impl Iterator<Item = &Cell> {
+        let first = self
+            .cells
+            .partition_point(|cell| cell.area.rows.start + self.longest_row_span <= rows.start);
+        let end = self
+            .cells
+            .partition_point(|cell| cell.area.rows.start < rows.end);
+        self.cells[first..end]
+            .iter()
+            .filter(move |cell| rows.start < cell.area.rows.end)
+    }
+
+    pub(super) fn cells_across(&self, row_boundary: usize) -> impl Iterator<Item = &Cell> {
+        self.cells_in(row_boundary..row_boundary + 1)
+            .filter(move |cell| cell.area.rows.start < row_boundary)
+    }
+
+    pub(super) fn is_last_in_its_rows(&self, area: &CellArea) -> bool {
+        self.row_ends[area.rows.clone()]
+            .iter()
+            .all(|row_end| *row_end <= area.columns.end)
     }
 
     pub(super) fn width_beside_cells(&self) -> Pixels {
@@ -350,54 +396,65 @@ fn strength_of(style: BorderStyle) -> u8 {
     }
 }
 
-fn widest<'a>(edges: impl Iterator<Item = &'a Edge>) -> Pixels {
-    edges.map(|edge| edge.width).fold(Pixels::ZERO, Pixels::max)
+fn widest<'a>(edges: impl IntoIterator<Item = &'a Edge>) -> Pixels {
+    edges
+        .into_iter()
+        .map(|edge| edge.width)
+        .fold(Pixels::ZERO, Pixels::max)
 }
 
-fn of_each_cell<T>(rows: &[GroupedRow<'_>], value_of: impl Fn(usize, usize) -> T) -> Vec<Vec<T>> {
-    rows.iter()
-        .enumerate()
-        .map(|(row, grouped_row)| {
-            (0..grouped_row.row.cells.len())
-                .map(|column| value_of(row, column))
-                .collect()
-        })
-        .collect()
+fn slots_of(area: &CellArea) -> impl Iterator<Item = (usize, usize)> {
+    area.rows
+        .clone()
+        .flat_map(|row| area.columns.clone().map(move |column| (row, column)))
 }
 
-fn grouped_rows(group: &RowGroup) -> impl Iterator<Item = GroupedRow<'_>> {
+fn grouped_rows(group: &RowGroup) -> impl Iterator<Item = GroupedRow> {
     group
         .rows
         .iter()
         .enumerate()
         .map(|(index, row)| GroupedRow {
-            row,
+            row: row.decoration,
             group: group.decoration,
             starts_group: index == 0,
             ends_group: index + 1 == group.rows.len(),
         })
 }
 
-fn grouped_columns(table: &Table, column_count: usize) -> Vec<GroupedColumn> {
-    let given = table.column_groups.iter().flat_map(|group| {
-        group
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| GroupedColumn {
-                column: *column,
-                group: group.decoration,
-                starts_group: index == 0,
-                ends_group: index + 1 == group.columns.len(),
-            })
-    });
-    let mut columns: Vec<GroupedColumn> = given.take(column_count).collect();
-    columns.resize(column_count, GroupedColumn::default());
-    columns
+fn grouped_columns(table: &Table, slots_in_columns: &[Range<usize>]) -> Vec<GroupedColumn> {
+    let given: Vec<GroupedColumn> = table
+        .column_groups
+        .iter()
+        .flat_map(|group| {
+            group
+                .columns
+                .iter()
+                .enumerate()
+                .map(|(index, column)| GroupedColumn {
+                    column: *column,
+                    group: group.decoration,
+                    starts_group: index == 0,
+                    ends_group: index + 1 == group.columns.len(),
+                })
+        })
+        .collect();
+    slots_in_columns
+        .iter()
+        .map(|slots| {
+            let mut given = given.iter().take(slots.end).skip(slots.start).copied();
+            let first = given.next().unwrap_or_default();
+            GroupedColumn {
+                ends_group: first.ends_group || given.any(|column| column.ends_group),
+                ..first
+            }
+        })
+        .collect()
 }
 
 fn layers_at(
-    rows: &[GroupedRow<'_>],
+    cell: Decoration,
+    rows: &[GroupedRow],
     columns: &[GroupedColumn],
     row: usize,
     column: usize,
@@ -410,11 +467,11 @@ fn layers_at(
     let is_last_column = column + 1 == columns.len();
     [
         Layer {
-            decoration: grouped_row.row.cells[column].decoration,
+            decoration: cell,
             reaches: Sides::all(true),
         },
         Layer {
-            decoration: grouped_row.row.decoration,
+            decoration: grouped_row.row,
             reaches: Sides {
                 top: true,
                 right: is_last_column,

@@ -1,9 +1,10 @@
+use std::num::NonZeroUsize;
 use std::ops::Range;
 
 use content::{
     Block, BlockStyle, Border, BorderModel, BorderStyle, Chapter, ChapterIndex, CharacterCount,
-    Decoration, Inline, Inside, LanguageTag, Length, LinkIndex, LinkTarget, ListItem, Marker,
-    RowGroup, Sides, Size, Span, Table, TableCell, TableRow,
+    ColumnSpan, Decoration, Inline, Inside, LanguageTag, Length, LinkIndex, LinkTarget, ListItem,
+    Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow,
 };
 
 use super::{Cut, Positions, Scroll};
@@ -61,17 +62,33 @@ fn paragraph(text: &str, link: Option<LinkIndex>) -> Block {
     block(Inside::Lines(vec![Inline::Text(span(text, link))]))
 }
 
+fn cell_with(block: Block) -> TableCell {
+    TableCell {
+        blocks: vec![block],
+        ..TableCell::default()
+    }
+}
+
+fn over_columns(count: usize, cell: TableCell) -> TableCell {
+    TableCell {
+        column_span: ColumnSpan(NonZeroUsize::new(count).unwrap()),
+        ..cell
+    }
+}
+
 fn table_of(rows: Vec<Vec<Block>>) -> Block {
+    table_with_cells(
+        rows.into_iter()
+            .map(|cells| cells.into_iter().map(cell_with).collect())
+            .collect(),
+    )
+}
+
+fn table_with_cells(rows: Vec<Vec<TableCell>>) -> Block {
     let rows = rows
         .into_iter()
         .map(|cells| TableRow {
-            cells: cells
-                .into_iter()
-                .map(|cell| TableCell {
-                    blocks: vec![cell],
-                    ..TableCell::default()
-                })
-                .collect(),
+            cells,
             ..TableRow::default()
         })
         .collect();
@@ -105,6 +122,15 @@ fn table_with_long_words(rows: &[&str]) -> Block {
             .map(|letters| cells_with_long_words(letters))
             .collect(),
     )
+}
+
+fn table_under_title_over_three_columns(title: &str) -> Block {
+    let title = over_columns(3, cell_with(paragraph(title, None)));
+    let cells = cells_with_long_words(FOUR_WORDS);
+    table_with_cells(vec![
+        vec![title],
+        cells.into_iter().map(cell_with).collect(),
+    ])
 }
 
 fn page_in(column: Column, language: Option<&str>, blocks: Vec<Block>) -> Page {
@@ -229,6 +255,86 @@ fn next_table_column_comes_whole_until_table_stops_at_its_end() {
     let at_end = ["b 125-140", "c 145-205", "d 210-270", "\u{2039} 114-121"];
     assert_eq!(after(2), at_end);
     assert_eq!(after(3), at_end);
+}
+
+#[test]
+fn edge_cuts_cell_over_several_table_columns_while_next_one_comes_whole() {
+    let title = "tttttttttt uuuuuuuuuu vvvvvvvvvv";
+    let page = page_of(vec![table_under_title_over_three_columns(title)]);
+    assert_eq!(
+        shown_words(&scrolled_by(&page, &[])),
+        [
+            "t 130-180",
+            "u 185-235",
+            "v 240-275",
+            "a 130-190",
+            "b 195-255",
+            "c 260-275",
+            "\u{203a} 279-286",
+        ]
+    );
+    assert_eq!(
+        shown_words(&scrolled_by(&page, &[to_next(1)])),
+        [
+            "t 125-135",
+            "u 140-190",
+            "v 195-245",
+            "a 125-145",
+            "b 150-210",
+            "c 215-275",
+            "\u{2039} 114-121",
+            "\u{203a} 279-286",
+        ]
+    );
+}
+
+#[test]
+fn table_scrolls_to_title_over_empty_table_column_whole() {
+    let words = |text: &str| cell_with(paragraph(text, None));
+    let empty = TableCell {
+        padding: Sides::all(Length::Pixels(Pixels(10.0))),
+        ..TableCell::default()
+    };
+    let page = page_of(vec![table_with_cells(vec![
+        vec![
+            words("a"),
+            words("b"),
+            over_columns(2, words(&long_word("t"))),
+        ],
+        vec![
+            words(&long_word("c")),
+            words(&long_word("d")),
+            words("e"),
+            empty,
+        ],
+    ])]);
+    let title = Scroll::ToShow(characters_of(&page, "t"));
+    assert_eq!(
+        shown_words(&scrolled_by(&page, &[title])),
+        [
+            "b 145-150",
+            "t 210-270",
+            "c 125-140",
+            "d 145-205",
+            "e 210-215",
+            "\u{2039} 114-121",
+        ]
+    );
+}
+
+#[test]
+fn table_scrolls_to_word_itself_in_spanning_cell_wider_than_column() {
+    let page = page_of(vec![table_under_title_over_three_columns(
+        "tttttttttt uuuuuuuuuu vvvvvvvvvv",
+    )]);
+    let shown_after_search_for = |first_letter: &str| {
+        let characters = characters_of(&page, first_letter);
+        let shown = scrolled_by(&page, &[Scroll::ToShow(characters)]);
+        let word = line_and_word(&shown, first_letter).1;
+        (word.left.0, (word.left + word.width).0)
+    };
+    assert_eq!(shown_after_search_for("u"), (185.0, 235.0));
+    assert_eq!(shown_after_search_for("v"), (225.0, 275.0));
 }
 
 #[test]

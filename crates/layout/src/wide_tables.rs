@@ -28,7 +28,7 @@ pub struct Part {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     pub(crate) part: Part,
-    table_column: Range<Pixels>,
+    sides: Range<Pixels>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -100,8 +100,8 @@ impl Part {
 }
 
 impl Cell {
-    pub fn does_table_column_show_whole(&self) -> bool {
-        self.part.cut.shows_whole(&self.table_column)
+    pub fn is_shown_whole(&self) -> bool {
+        self.part.cut.shows_whole(&self.sides)
     }
 
     fn is_in(&self, table: &Arc<WideTable>) -> bool {
@@ -154,10 +154,10 @@ impl WideTable {
         }
     }
 
-    pub(crate) fn cell(self: &Arc<WideTable>, table_column: usize) -> Cell {
+    pub(crate) fn cell(self: &Arc<WideTable>, columns: &Range<usize>) -> Cell {
         Cell {
             part: self.part(),
-            table_column: self.table_columns[table_column].clone(),
+            sides: self.table_columns[columns.start].start..self.table_columns[columns.end - 1].end,
         }
     }
 
@@ -255,10 +255,10 @@ impl WideTable {
             let strip = strip_in(line, characters)?;
             cell.is_in(self).then_some((cell, strip))
         })?;
-        let table_column = &cell.table_column;
-        let fits = table_column.end - table_column.start <= self.room() + LEAST_SHOWN_WIDTH;
+        let sides = &cell.sides;
+        let fits = sides.end - sides.start <= self.room() + LEAST_SHOWN_WIDTH;
         Some(match fits {
-            true => table_column.clone(),
+            true => sides.clone(),
             false => strip,
         })
     }
@@ -270,7 +270,7 @@ impl WideTable {
                 continue;
             };
             cell.part.cut = cut;
-            cell.table_column = cell.table_column.start - offset..cell.table_column.end - offset;
+            cell.sides = cell.sides.start - offset..cell.sides.end - offset;
             line.move_left(offset);
             line.lane = self.lane_after(line.lane, offset);
         }

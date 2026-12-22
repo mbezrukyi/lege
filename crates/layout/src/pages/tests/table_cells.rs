@@ -2,9 +2,10 @@ use content::{Block, BlockStyle, Inline, Inside, Length, Picture, PictureStyle};
 
 use super::{
     COLUMN, COLUMN_LEFT, DIMENSIONS, SENTENCE, SPACE_BETWEEN_TABLE_COLUMNS, TALL_WINDOW, bulleted,
-    drawn, drawn_in_tall_window, drawn_with_word_positions, em, english, holding, lines_with,
-    page_break, pages_in_tall_window, paragraph, picture, picture_of, plain, px, quote, sign, span,
-    table, table_of, text, tops_from_first_row,
+    cell_holding, drawn, drawn_in_tall_window, drawn_with_word_positions, em, english, holding,
+    lines_with, over_columns, over_rows, page_break, pages_in_tall_window, paragraph, picture,
+    picture_of, plain, px, quote, sign, span, table, table_of, table_with_cells, text,
+    tops_from_first_row,
 };
 use crate::pages::{Column, Dimensions, Lane, Line, Page, Word, lay_out};
 use crate::{FixedWidthMeasurer, Pixels};
@@ -15,6 +16,13 @@ const WHOLE_WIDTH: Length = Length::Percent(1.0);
 
 fn row(cells: Vec<Vec<Block>>) -> Block {
     table_of(vec![cells])
+}
+
+fn row_under_title_over_two_columns(title: Block, cells: Vec<Vec<Block>>) -> Block {
+    table_with_cells(vec![
+        vec![over_columns(2, cell_holding(vec![title]))],
+        cells.into_iter().map(cell_holding).collect(),
+    ])
 }
 
 fn picture_with(width: u32, height: u32, style: PictureStyle) -> Block {
@@ -244,6 +252,66 @@ fn words_stay_on_one_line_when_their_table_column_has_its_natural_width() {
 }
 
 #[test]
+fn what_cell_needs_more_than_its_table_columns_and_space_between_them_makes_them_wider() {
+    let lefts_under = |title: &str| {
+        let cells = ["aa", "bbbb", "c"].map(|word| vec![plain(word)]);
+        let table = row_under_title_over_two_columns(plain(title), cells.to_vec());
+        let pages = pages_in_tall_window(vec![table]);
+        ["aa", "bbbb", "c"].map(|word| (left_of(&pages, word) - COLUMN_LEFT).0)
+    };
+    assert_eq!(lefts_under("eight in"), [10.0, 30.0, 60.0]);
+    assert_eq!(lefts_under("fourteen marks"), [10.0, 40.0, 90.0]);
+}
+
+#[test]
+fn cell_over_fewer_table_columns_makes_them_wider_first() {
+    let word = |text: &str| cell_holding(vec![plain(text)]);
+    let pages = pages_in_tall_window(vec![table_with_cells(vec![
+        vec![over_columns(3, word("harbour wall notes"))],
+        vec![over_columns(2, word("fourteen marks"))],
+        ["aa", "bb", "cc", "dd"].map(word).to_vec(),
+    ])]);
+    let lefts = ["bb", "cc", "dd"].map(|word| (left_of(&pages, word) - COLUMN_LEFT).0);
+    assert_eq!(lefts, [50.0, 90.0, 110.0]);
+}
+
+#[test]
+fn table_columns_leave_room_for_longest_word_in_cell_over_them() {
+    let table = row_under_title_over_two_columns(
+        plain("extraordinarily so"),
+        vec![
+            vec![plain("aa")],
+            vec![plain("bbbb")],
+            vec![plain(SENTENCE)],
+        ],
+    );
+    let pages = pages_in_tall_window(vec![table]);
+    let title_end = left_of(&pages, "The") - SPACE_BETWEEN_TABLE_COLUMNS;
+    let long_word = line_and_word(&pages, "extraordinarily").1;
+    assert!(title_end >= long_word.left + long_word.width);
+    assert!(left_of(&pages, "bbbb") > left_of(&pages, "aa") + Pixels(20.0));
+}
+
+#[test]
+fn width_in_percent_counts_from_all_table_columns_that_cell_spans() {
+    let wide_picture = picture_with(
+        100,
+        50,
+        PictureStyle {
+            width: WHOLE_WIDTH,
+            ..PictureStyle::default()
+        },
+    );
+    let cells = ["Rope", "Sail", "Day"].map(|word| vec![plain(word)]);
+    let table = row_under_title_over_two_columns(wide_picture, cells.to_vec());
+    let pages = pages_in_tall_window(vec![table]);
+    assert_near(
+        first_picture_width(&pages),
+        left_of(&pages, "Day") - SPACE_BETWEEN_TABLE_COLUMNS * 2.0 - COLUMN_LEFT,
+    );
+}
+
+#[test]
 fn table_in_cell_counts_with_all_its_table_columns() {
     let pages = pages_in_tall_window(vec![row(vec![
         vec![table(&[&["Rope", "Sail"]])],
@@ -354,6 +422,27 @@ fn lanes_of_cells_meet_halfway_and_reach_edges_around_table() {
             right: column_right,
         }
     );
+}
+
+#[test]
+fn spanning_cell_lane_covers_its_table_columns() {
+    let word = |text: &str| cell_holding(vec![plain(text)]);
+    let pages = pages_in_tall_window(vec![table_with_cells(vec![
+        vec![over_columns(2, word("Rope")), over_rows(2, word("Sail"))],
+        vec![word("Gull"), word("Tern")],
+    ])]);
+    let column_right = COLUMN_LEFT + COLUMN.width;
+    let after_gull = COLUMN_LEFT + Pixels(20.0) + SPACE_BETWEEN_TABLE_COLUMNS * 1.5;
+    let after_tern = after_gull + Pixels(20.0) + SPACE_BETWEEN_TABLE_COLUMNS;
+    for (word_text, left, right) in [
+        ("Rope", COLUMN_LEFT, after_tern),
+        ("Sail", after_tern, column_right),
+        ("Gull", COLUMN_LEFT, after_gull),
+        ("Tern", after_gull, after_tern),
+    ] {
+        let lane = line_and_word(&pages, word_text).0.lane;
+        assert_eq!(lane, Lane { left, right }, "{word_text}");
+    }
 }
 
 #[test]

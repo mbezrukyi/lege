@@ -59,7 +59,7 @@ struct ShownLine {
     height: Pixels,
     lane: Lane,
     cut: Cut,
-    does_table_column_show_whole: bool,
+    is_cell_shown_whole: bool,
     characters: Range<CharacterCount>,
     words: Range<usize>,
     starts_block: bool,
@@ -196,10 +196,10 @@ impl ShownText {
                 height: line.height,
                 lane: line.lane,
                 cut: line.cut(),
-                does_table_column_show_whole: line
+                is_cell_shown_whole: line
                     .wide_table_cell
                     .as_ref()
-                    .is_none_or(Cell::does_table_column_show_whole),
+                    .is_none_or(Cell::is_shown_whole),
                 characters: characters_on(line),
                 words: first_word..text.words.len(),
                 starts_block: does_block_start,
@@ -407,7 +407,7 @@ impl ShownText {
                 let line = &self.lines[word.line];
                 let edges = (word.left, word.left + word.width);
                 (
-                    !line.does_table_column_show_whole,
+                    !line.is_cell_shown_whole,
                     line.cut.shown_part_of(edges).is_none(),
                 )
             })?;

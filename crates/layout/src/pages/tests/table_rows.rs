@@ -541,3 +541,5 @@ fn page_that_no_place_leads_to_is_left_out() {
     assert_eq!(page_and_top(&pages, "Part"), (1, 0.0));
     assert_eq!(page_holding(&pages, pages[1].start()), 1);
 }
+
+mod spanning_cells;

@@ -34,6 +34,7 @@ pub(crate) const NARROW_WINDOW: WindowSize = WindowSize {
 };
 pub(crate) const BOOK_WITH_EMPTY_CHAPTERS: &str = "empty-chapters";
 pub(crate) const BOOK_WITH_WIDE_TABLES: &str = "wide-tables";
+pub(crate) const BOOK_WITH_SPANNING_CELLS: &str = "spanning-cells";
 pub(crate) const HARBOUR_AFTER_EMPTY_CHAPTER: usize = 1;
 pub(crate) const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
 

@@ -4,7 +4,8 @@ use content::{
 };
 
 use super::{
-    COLUMN, DIMENSIONS, empty_block, english, holding, pages_in_tall_window, picture, plain, px,
+    COLUMN, DIMENSIONS, empty_block, english, holding, over_columns, over_rows,
+    pages_in_tall_window, picture, plain, px,
 };
 use crate::pages::{Page, Side, lay_out};
 use crate::{FixedWidthMeasurer, Pixels};
@@ -458,6 +459,32 @@ fn collapsed_lines_of_rows_groups_and_table_columns_stand_at_their_edges() {
 }
 
 #[test]
+fn column_group_line_stands_past_table_column_where_no_cell_starts() {
+    let group = ColumnGroup {
+        decoration: lines(2.0, BorderStyle::Solid),
+        columns: vec![NO_LINES, NO_LINES],
+    };
+    let cells = vec![
+        over_columns(2, cell(NO_LINES, "Rope")),
+        cell(NO_LINES, "Sail"),
+    ];
+    let table = Table {
+        column_groups: vec![group],
+        ..table_of(BorderModel::Collapsing, vec![row(NO_LINES, cells)])
+    };
+    let page = page_with(NO_LINES, table);
+    assert_eq!(
+        lines_on(&page),
+        [
+            "Top Solid 125-149 by 20-22",
+            "Bottom Solid 125-149 by 42-44",
+            "Left Solid 125-127 by 20-44",
+            "Left Solid 147-149 by 20-44",
+        ]
+    );
+}
+
+#[test]
 fn lines_of_rows_and_groups_do_not_show_when_cells_stand_apart() {
     let solid = lines(3.0, BorderStyle::Solid);
     let table = Table {
@@ -623,11 +650,17 @@ fn row_of_empty_cells_keeps_its_lines_and_padding() {
 #[test]
 fn height_that_book_gives_table_goes_to_its_rows_inside_frame() {
     let solid = lines(1.0, BorderStyle::Solid);
-    let table = table_of(separated_by(2.0), numbered_cells(solid, 2));
+    let table = table_of(
+        separated_by(2.0),
+        vec![
+            row(NO_LINES, vec![cell(solid, "Rope")]),
+            row(NO_LINES, vec![cell_with(solid, numbered_lines(2))]),
+        ],
+    );
     let tall_table = Block {
         style: BlockStyle {
             decoration: solid,
-            height: px(100.0),
+            height: px(104.0),
             ..BlockStyle::default()
         },
         inside: Inside::Table(table),
@@ -635,14 +668,15 @@ fn height_that_book_gives_table_goes_to_its_rows_inside_frame() {
     let pages = pages_in_tall_window(vec![tall_table, plain("After")]);
     assert_eq!(
         heights_of_lines(&pages[0], Side::Left),
-        [(20.0, 120.0), (23.0, 69.0), (71.0, 117.0)]
+        [(20.0, 124.0), (23.0, 56.0), (58.0, 121.0)]
     );
     assert_eq!(
         words_on(&pages[0]),
         [
-            ("r1", 129.0, 24.0),
-            ("r2", 129.0, 72.0),
-            ("After", 125.0, 120.0),
+            ("Rope", 129.0, 24.0),
+            ("a1", 129.0, 59.0),
+            ("a2", 129.0, 79.0),
+            ("After", 125.0, 124.0),
         ]
     );
 }
@@ -834,6 +868,34 @@ fn line_stays_on_page_that_padding_above_it_fills() {
 }
 
 #[test]
+fn last_line_in_spanning_cell_goes_to_next_page_when_lines_under_its_last_row_do_not_fit() {
+    let solid = lines(1.0, BorderStyle::Solid);
+    let spanning_cell = over_rows(2, cell_with(solid, numbered_lines(7)));
+    let table = table_of(
+        separated_by(2.0),
+        vec![
+            row(NO_LINES, vec![spanning_cell, cell(solid, "Rope")]),
+            row(NO_LINES, vec![cell(solid, "Sail")]),
+        ],
+    );
+    let pages = pages_in_low_window(vec![empty_block(px(14.0)), shown(solid, table)]);
+    assert_eq!(words_on(&pages[1]), [("a7", 129.0, 20.0)]);
+}
+
+#[test]
+fn last_row_in_inner_table_goes_to_next_page_when_space_under_it_does_not_fit() {
+    let inner = shown(
+        NO_LINES,
+        table_of(separated_by(6.0), numbered_cells(NO_LINES, 6)),
+    );
+    let outer_cell = cell_with(lines(1.0, BorderStyle::Solid), vec![inner]);
+    let table = table_of(separated_by(0.0), vec![row(NO_LINES, vec![outer_cell])]);
+    let pages = pages_in_low_window(vec![shown(NO_LINES, table)]);
+    assert_eq!(pages[0].lines.len(), 5);
+    assert_eq!(words_on(&pages[1]), [("r6", 132.0, 20.0)]);
+}
+
+#[test]
 fn row_that_does_not_fit_with_its_lines_goes_to_next_page_whole() {
     let solid = lines(1.0, BorderStyle::Solid);
     let mut blocks = numbered_lines(7);
@@ -869,15 +931,14 @@ fn table_with_no_lines_lets_page_end_take_space_after_its_last_line() {
 #[test]
 fn picture_taller_than_page_shrinks_until_lines_of_its_cell_fit_too() {
     let solid = lines(1.0, BorderStyle::Solid);
-    let page_of = |blocks: Vec<Block>| {
-        let table = table_of(
-            separated_by(2.0),
-            vec![row(NO_LINES, vec![cell_with(solid, blocks)])],
-        );
+    let page_with_rows = |rows: Vec<TableRow>| {
+        let table = table_of(separated_by(2.0), rows);
         let mut pages = pages_in_low_window(vec![shown(solid, table)]);
         assert_eq!(pages.len(), 1);
         pages.remove(0)
     };
+    let page_of =
+        |blocks: Vec<Block>| page_with_rows(vec![row(NO_LINES, vec![cell_with(solid, blocks)])]);
     let edges_of_picture = |page: &Page| {
         let picture = page.pictures().next().unwrap();
         (picture.top.0, (picture.top + picture.height).0)
@@ -895,12 +956,37 @@ fn picture_taller_than_page_shrinks_until_lines_of_its_cell_fit_too() {
         },
         vec![picture(50, 400)],
     );
+    let in_spanning_cell = page_with_rows(vec![
+        row(
+            NO_LINES,
+            vec![over_rows(2, cell_with(solid, vec![picture(50, 400)]))],
+        ),
+        row(NO_LINES, Vec::new()),
+    ]);
+    assert_eq!(edges_of_picture(&in_spanning_cell), (24.0, 176.0));
     let with_margin = page_of(vec![in_block_with_margin]);
     assert_eq!(edges_of_picture(&with_margin), (28.0, 180.0));
     assert_eq!(
         heights_of_lines(&with_margin, Side::Left),
         [(20.0, 180.0), (23.0, 180.0)]
     );
+}
+
+#[test]
+fn picture_that_fits_only_without_space_and_line_below_it_takes_its_row_to_next_page() {
+    let solid = lines(1.0, BorderStyle::Solid);
+    let padded_picture = TableCell {
+        padding: Sides::all(px(10.0)),
+        ..cell_with(solid, vec![picture(60, 45)])
+    };
+    let cells = vec![padded_picture, cell(solid, "Beside")];
+    let table = table_of(separated_by(0.0), vec![row(NO_LINES, cells)]);
+    let mut blocks = vec![plain("Before"); 5];
+    blocks.push(shown(NO_LINES, table));
+    let pages = pages_in_low_window(blocks);
+    assert_eq!((pages[0].lines.len(), pages[0].borders.len()), (5, 0));
+    assert_eq!(pages[1].pictures().next().unwrap().top, Pixels(31.0));
+    assert_eq!(words_on(&pages[1])[0].0, "Beside");
 }
 
 #[test]
@@ -932,4 +1018,277 @@ fn table_inside_cell_shows_its_own_lines_there() {
         ]
     );
     assert_eq!(grounds_on(&page), ["131-151 by 26-46"]);
+}
+
+fn table_with_spanning_cells(border_model: BorderModel, decoration: Decoration) -> Table {
+    table_of(
+        border_model,
+        vec![
+            row(
+                NO_LINES,
+                vec![
+                    over_rows(2, cell(decoration, "Rope")),
+                    over_columns(2, cell(decoration, "Sail")),
+                ],
+            ),
+            row(
+                NO_LINES,
+                vec![cell(decoration, "Gull"), cell(decoration, "Tern")],
+            ),
+        ],
+    )
+}
+
+#[test]
+fn lines_go_around_all_that_spanning_cell_covers_when_cells_stand_apart() {
+    let page = page_with(
+        NO_LINES,
+        table_with_spanning_cells(separated_by(2.0), lines(1.0, BorderStyle::Solid)),
+    );
+    assert_eq!(
+        lines_on(&page)[..8],
+        [
+            "Top Solid 127-149 by 22-23",
+            "Bottom Solid 127-149 by 67-68",
+            "Left Solid 127-128 by 22-68",
+            "Right Solid 148-149 by 22-68",
+            "Top Solid 151-197 by 22-23",
+            "Bottom Solid 151-197 by 43-44",
+            "Left Solid 151-152 by 22-44",
+            "Right Solid 196-197 by 22-44",
+        ]
+    );
+}
+
+#[test]
+fn no_collapsed_line_runs_inside_spanning_cell() {
+    let page = page_with(
+        NO_LINES,
+        table_with_spanning_cells(BorderModel::Collapsing, lines(2.0, BorderStyle::Solid)),
+    );
+    assert_eq!(
+        lines_on(&page),
+        [
+            "Top Solid 125-193 by 20-22",
+            "Top Solid 149-191 by 42-44",
+            "Bottom Solid 125-193 by 64-66",
+            "Left Solid 125-127 by 20-66",
+            "Left Solid 147-149 by 22-64",
+            "Left Solid 169-171 by 44-64",
+            "Right Solid 191-193 by 20-66",
+        ]
+    );
+}
+
+#[test]
+fn spanning_cell_ground_covers_all_it_spans_and_row_ground_only_cells_that_start_in_it() {
+    let table = |row_decorations: [Decoration; 2], cell_decoration: Decoration| {
+        table_of(
+            separated_by(2.0),
+            vec![
+                row(
+                    row_decorations[0],
+                    vec![
+                        over_rows(2, cell(cell_decoration, "Rope")),
+                        cell(NO_LINES, "Sail"),
+                    ],
+                ),
+                row(row_decorations[1], vec![cell(NO_LINES, "Gull")]),
+            ],
+        )
+    };
+    let spanning_cell = "127-147 by 22-64";
+    assert_eq!(
+        grounds_on(&page_with(NO_LINES, table([NO_LINES; 2], GROUND))),
+        [spanning_cell]
+    );
+    assert_eq!(
+        grounds_on(&page_with(NO_LINES, table([GROUND, NO_LINES], NO_LINES))),
+        [spanning_cell, "149-169 by 22-42"]
+    );
+    assert_eq!(
+        grounds_on(&page_with(NO_LINES, table([NO_LINES, GROUND], NO_LINES))),
+        ["149-169 by 44-64"]
+    );
+}
+
+#[test]
+fn short_row_has_no_line_and_no_ground_where_no_cell_stands() {
+    let short = |border_model: BorderModel| {
+        let decoration = Decoration {
+            has_ground: true,
+            ..lines(2.0, BorderStyle::Solid)
+        };
+        let rows = vec![
+            row(
+                NO_LINES,
+                vec![cell(decoration, "Rope"), cell(decoration, "Sail")],
+            ),
+            row(NO_LINES, vec![cell(decoration, "Gull")]),
+        ];
+        page_with(NO_LINES, table_of(border_model, rows))
+    };
+    let apart = short(separated_by(0.0));
+    assert_eq!(
+        grounds_on(&apart),
+        ["125-149 by 20-44", "149-173 by 20-44", "125-149 by 44-68"]
+    );
+    assert_eq!(heights_of_lines(&apart, Side::Right).len(), 3);
+    assert_eq!(
+        lines_on(&short(BorderModel::Collapsing)),
+        [
+            "Top Solid 125-171 by 20-22",
+            "Top Solid 127-171 by 42-44",
+            "Bottom Solid 125-149 by 64-66",
+            "Left Solid 125-127 by 20-66",
+            "Left Solid 147-149 by 22-42",
+            "Left Solid 147-149 by 44-66",
+            "Right Solid 169-171 by 20-44",
+        ]
+    );
+}
+
+fn table_cut_inside_spanning_cell(border_model: BorderModel, decoration: Decoration) -> Vec<Page> {
+    let table = table_of(
+        border_model,
+        vec![
+            row(
+                NO_LINES,
+                vec![
+                    over_rows(3, cell_with(decoration, numbered_lines(5))),
+                    cell_with(decoration, numbered_lines(2)),
+                ],
+            ),
+            row(NO_LINES, vec![cell_with(decoration, numbered_lines(2))]),
+            row(NO_LINES, vec![cell(decoration, "d1")]),
+        ],
+    );
+    let mut blocks: Vec<Block> = (0..5).map(|_| plain("Before")).collect();
+    blocks.push(shown(GROUND, table));
+    pages_in_low_window(blocks)
+}
+
+#[test]
+fn spanning_cell_that_stands_apart_stays_open_where_page_cuts_it() {
+    let decoration = Decoration {
+        has_ground: true,
+        ..lines(1.0, BorderStyle::Solid)
+    };
+    let pages = table_cut_inside_spanning_cell(separated_by(2.0), decoration);
+    assert_eq!(
+        grounds_on(&pages[0]),
+        [
+            "125-155 by 120-180",
+            "127-139 by 122-180",
+            "141-153 by 122-164"
+        ]
+    );
+    assert_eq!(
+        lines_on(&pages[0])[..3],
+        [
+            "Top Solid 127-139 by 122-123",
+            "Left Solid 127-128 by 122-180",
+            "Right Solid 138-139 by 122-180",
+        ]
+    );
+    assert_eq!(
+        grounds_on(&pages[1]),
+        [
+            "125-155 by 20-88",
+            "127-139 by 20-86",
+            "141-153 by 20-62",
+            "141-153 by 64-86"
+        ]
+    );
+    assert_eq!(
+        lines_on(&pages[1])[..4],
+        [
+            "Bottom Solid 127-139 by 85-86",
+            "Left Solid 127-128 by 20-86",
+            "Right Solid 138-139 by 20-86",
+            "Top Solid 141-153 by 20-21",
+        ]
+    );
+}
+
+#[test]
+fn collapsed_lines_beside_cut_spanning_cell_run_to_page_end() {
+    let decoration = Decoration {
+        has_ground: true,
+        ..lines(2.0, BorderStyle::Solid)
+    };
+    let pages = table_cut_inside_spanning_cell(BorderModel::Collapsing, decoration);
+    assert_eq!(
+        grounds_on(&pages[0]),
+        [
+            "125-151 by 120-180",
+            "126-138 by 121-180",
+            "138-150 by 121-163"
+        ]
+    );
+    assert_eq!(
+        lines_on(&pages[0]),
+        [
+            "Top Solid 125-151 by 120-122",
+            "Bottom Solid 139-151 by 162-164",
+            "Left Solid 125-127 by 120-180",
+            "Left Solid 137-139 by 122-180",
+            "Right Solid 149-151 by 120-164",
+        ]
+    );
+    assert_eq!(
+        grounds_on(&pages[1]),
+        [
+            "125-151 by 20-86",
+            "126-138 by 20-85",
+            "138-150 by 21-63",
+            "138-150 by 63-85"
+        ]
+    );
+    assert_eq!(
+        lines_on(&pages[1]),
+        [
+            "Top Solid 139-151 by 20-22",
+            "Top Solid 139-149 by 62-64",
+            "Bottom Solid 125-151 by 84-86",
+            "Left Solid 125-127 by 20-86",
+            "Left Solid 137-139 by 20-84",
+            "Right Solid 149-151 by 20-86",
+        ]
+    );
+}
+
+#[test]
+fn row_that_fills_page_has_its_bottom_line_on_it() {
+    let page_end = 180.0;
+    let decoration = lines(4.0, BorderStyle::Solid);
+    let pages_with = |blocks_beside: Vec<Block>| {
+        let table = table_of(
+            BorderModel::Collapsing,
+            vec![
+                row(
+                    NO_LINES,
+                    vec![
+                        over_rows(2, cell_with(decoration, numbered_lines(14))),
+                        cell_with(decoration, blocks_beside),
+                    ],
+                ),
+                row(NO_LINES, vec![cell(decoration, "c1")]),
+            ],
+        );
+        let mut blocks = vec![plain("Before"); 5];
+        blocks.push(shown(NO_LINES, table));
+        pages_in_low_window(blocks)
+    };
+    let whole = pages_with(vec![plain("b1")]);
+    assert_eq!(
+        heights_of_lines(&whole[0], Side::Bottom),
+        [(page_end - 4.0, page_end)]
+    );
+    let cut = pages_with(numbered_lines(6));
+    assert_eq!(heights_of_lines(&cut[0], Side::Bottom), []);
+    assert_eq!(
+        heights_of_lines(&cut[1], Side::Bottom),
+        [(page_end - 4.0, page_end)]
+    );
 }

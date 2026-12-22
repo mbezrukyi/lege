@@ -2,6 +2,7 @@ mod pixels;
 mod text_sizes;
 
 use std::iter::Sum;
+use std::num::NonZeroUsize;
 use std::ops::{Add, AddAssign, Range};
 
 pub use pixels::Pixels;
@@ -218,10 +219,21 @@ pub struct TableRow {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableCell {
+    pub column_span: ColumnSpan,
+    pub row_span: RowSpan,
     pub decoration: Decoration,
     pub padding: Sides<Length>,
     pub vertical_align: CellVerticalAlign,
     pub blocks: Vec<Block>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColumnSpan(pub NonZeroUsize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowSpan {
+    Rows(NonZeroUsize),
+    ToGroupEnd,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -427,9 +439,23 @@ impl Default for BlockStyle {
     }
 }
 
+impl Default for ColumnSpan {
+    fn default() -> Self {
+        ColumnSpan(NonZeroUsize::MIN)
+    }
+}
+
+impl Default for RowSpan {
+    fn default() -> Self {
+        RowSpan::Rows(NonZeroUsize::MIN)
+    }
+}
+
 impl Default for TableCell {
     fn default() -> Self {
         TableCell {
+            column_span: ColumnSpan::default(),
+            row_span: RowSpan::default(),
             decoration: Decoration::default(),
             padding: Sides::all(Length::ZERO),
             vertical_align: CellVerticalAlign::default(),
@@ -497,11 +523,12 @@ impl Table {
         self.row_groups.iter().flat_map(|group| &group.rows)
     }
 
+    pub fn cells(&self) -> impl Iterator<Item = &TableCell> {
+        self.rows().flat_map(|row| &row.cells)
+    }
+
     pub fn length(&self) -> CharacterCount {
-        self.rows()
-            .flat_map(|row| &row.cells)
-            .map(|cell| blocks_length(&cell.blocks))
-            .sum()
+        self.cells().map(|cell| blocks_length(&cell.blocks)).sum()
     }
 }
 
@@ -646,7 +673,7 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
             Inside::Lines(inlines) => add_inlines_text(inlines, characters, texts),
             Inside::ListItem(item) => add_block_texts(&item.blocks, characters, texts),
             Inside::Table(table) => {
-                for cell in table.rows().flat_map(|row| &row.cells) {
+                for cell in table.cells() {
                     add_block_texts(&cell.blocks, characters, texts);
                 }
             }
