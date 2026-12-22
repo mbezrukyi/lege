@@ -928,6 +928,25 @@ fn picture_that_does_not_fit_below_text_moves_to_next_page() {
 }
 
 #[test]
+fn space_above_picture_at_top_of_page_keeps_as_much_as_fits_over_picture() {
+    let top_below = |space: f32| {
+        let mut picture = picture(60, 150);
+        picture.style.margin.top = px(space);
+        let pages = lay_out(
+            &english(vec![picture]),
+            COLUMN,
+            &DIMENSIONS,
+            &FixedWidthMeasurer,
+        );
+        assert_eq!(pages.len(), 1);
+        pages[0].pictures().next().unwrap().top
+    };
+    assert_eq!(top_below(5.0), Pixels(25.0));
+    assert_eq!(top_below(10.0), Pixels(30.0));
+    assert_eq!(top_below(40.0), Pixels(30.0));
+}
+
+#[test]
 fn page_with_only_picture_has_its_own_place() {
     let pages = lay_out(
         &english(vec![paragraph("abc"), picture(60, 150), paragraph("def")]),

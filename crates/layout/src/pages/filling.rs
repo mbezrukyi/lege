@@ -130,7 +130,7 @@ impl PagesInWork<'_> {
         }
         if !position.is_on_page {
             if position.space_before + height > position.room_on_page(page_height) {
-                position.space_before = Pixels::ZERO;
+                position.space_before = (page_height - height).max(Pixels::ZERO);
             }
             position.is_on_page = true;
             if position.page == self.pages.len() {
