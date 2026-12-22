@@ -3,7 +3,9 @@ use content::{
     Decoration, Inside, Length, RowGroup, Sides, Size, Table, TableCell, TableRow, TextSizes,
 };
 
-use super::{COLUMN, DIMENSIONS, english, holding, pages_in_tall_window, picture, plain, px};
+use super::{
+    COLUMN, DIMENSIONS, empty_block, english, holding, pages_in_tall_window, picture, plain, px,
+};
 use crate::pages::{Page, Side, lay_out};
 use crate::{FixedWidthMeasurer, Pixels};
 
@@ -801,6 +803,34 @@ fn last_line_of_cell_goes_to_next_page_when_line_under_it_does_not_fit() {
         heights_of_lines(&pages[1], Side::Bottom),
         [(53.0, 54.0), (50.0, 51.0)]
     );
+}
+
+#[test]
+fn line_stays_inside_its_cell_when_space_below_it_does_not_fit_on_page() {
+    let padded = TableCell {
+        padding: Sides::all(px(10.0)),
+        ..cell_with(
+            lines(1.0, BorderStyle::Solid),
+            vec![plain("Rope"), empty_block(px(120.0))],
+        )
+    };
+    let table = table_of(separated_by(0.0), vec![row(NO_LINES, vec![padded])]);
+    let pages = pages_in_low_window(vec![shown(NO_LINES, table)]);
+    assert_eq!(words_on(&pages[0]), [("Rope", 136.0, 31.0)]);
+}
+
+#[test]
+fn line_stays_on_page_that_padding_above_it_fills() {
+    let padded = TableCell {
+        padding: Sides {
+            top: px(150.0),
+            ..Sides::all(Length::ZERO)
+        },
+        ..cell_with(lines(1.0, BorderStyle::Solid), vec![plain("Rope")])
+    };
+    let table = table_of(separated_by(0.0), vec![row(NO_LINES, vec![padded])]);
+    let pages = pages_in_low_window(vec![shown(NO_LINES, table)]);
+    assert_eq!(words_on(&pages[0]), [("Rope", 126.0, 159.0)]);
 }
 
 #[test]

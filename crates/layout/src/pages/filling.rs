@@ -76,9 +76,17 @@ impl Position {
         }
     }
 
+    fn inside_cell(self, inset: Pixels) -> Position {
+        Position {
+            used: self.next_top() + inset,
+            space_before: Pixels::ZERO,
+            ..self
+        }
+    }
+
     fn keep_space_that_fits_above(&mut self, height: Pixels, page_height: Pixels) {
-        if !self.is_on_page && self.space_before + height > self.room_on_page(page_height) {
-            self.space_before = (page_height - height).max(Pixels::ZERO);
+        if !self.is_on_page && self.next_top() + height > self.room_on_page(page_height) {
+            self.space_before = (page_height - height).max(Pixels::ZERO) - self.used;
         }
     }
 
@@ -193,7 +201,7 @@ impl PagesInWork<'_> {
         let row_start = row_start.after_space(space_above);
         for cell in row.cells {
             let kept_below = cell.kept_below_lines(kept_below);
-            let cell_start = row_start.after_space(cell.insets.top);
+            let cell_start = row_start.inside_cell(cell.insets.top);
             let cell_end = self
                 .place(cell.stack.items, cell_start, kept_below)
                 .after_space(cell.insets.bottom);
@@ -232,8 +240,12 @@ impl PagesInWork<'_> {
         position: &mut Position,
     ) -> Pixels {
         let page_height = self.geometry.page_height();
+        let most_room = match page_height - position.used {
+            room_in_cell if !position.is_on_page && height <= room_in_cell => room_in_cell,
+            _ => page_height,
+        };
         let needed = Some(height + kept_below.unwrap_or(Pixels::ZERO))
-            .filter(|needed| *needed <= page_height)
+            .filter(|needed| *needed <= most_room)
             .unwrap_or(height);
         if position.is_on_page && needed > position.room_on_page(page_height) {
             position.go_to_next_page();
