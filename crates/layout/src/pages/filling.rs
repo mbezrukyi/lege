@@ -3,6 +3,8 @@ use content::CharacterCount;
 use super::{Geometry, HorizontalRule, Item, Page, Stack};
 use crate::Pixels;
 
+const ROUNDING_ERROR: Pixels = Pixels(0.01);
+
 #[derive(Clone, Copy)]
 struct Position {
     page: usize,
@@ -114,7 +116,7 @@ impl PagesInWork<'_> {
         start: CharacterCount,
         position: &mut Position,
     ) -> Pixels {
-        let page_height = self.geometry.page_height();
+        let page_height = self.geometry.page_height() + ROUNDING_ERROR;
         if position.is_on_page && position.used + position.space_before + height > page_height {
             position.go_to_next_page();
             position.keeps_space_at_top = false;

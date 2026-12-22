@@ -6,7 +6,7 @@ use content::{
 
 use super::{
     Column, Dimensions, Drawing, Flow, Geometry, Lane, Line, LineKind, Page, Word, lay_out,
-    lay_out_notice, page_holding, window_column,
+    lay_out_notice, page_holding, rows_on_page, window_column,
 };
 use crate::{
     CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, TextSizes, TextStyle, Tone, Typeface,
@@ -1005,6 +1005,26 @@ fn page_break_starts_new_page_and_keeps_margin_after_it() {
         pages[0].lines[0].top - Pixels(10.0) + Pixels(13.4)
     );
     insta::assert_snapshot!(drawn(&pages));
+}
+
+#[test]
+fn full_page_holds_as_many_lines_as_it_has_room_for_at_every_text_size() {
+    let dimensions = Dimensions {
+        window_width: Pixels(900.0),
+        window_height: Pixels(650.0),
+        line_spacing: 1.45,
+        vertical_margin: LineHeights(2.0),
+    };
+    for text_size in (8..=40).map(|size| Pixels(size as f32)) {
+        let column = Column {
+            width: Pixels(600.0),
+            text_size,
+        };
+        let room = rows_on_page(text_size, &dimensions);
+        let blocks = (0..=room).map(|_| plain("A full row.")).collect();
+        let pages = lay_out(&english(blocks), column, &dimensions, &FixedWidthMeasurer);
+        assert_eq!(pages[0].lines.len(), room, "{text_size:?}");
+    }
 }
 
 #[test]
