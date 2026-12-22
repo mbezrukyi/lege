@@ -96,6 +96,16 @@ fn shown(decoration: Decoration, table: Table) -> Block {
     }
 }
 
+fn with_height(height: f32, block: Block) -> Block {
+    Block {
+        style: BlockStyle {
+            height: px(height),
+            ..block.style
+        },
+        inside: block.inside,
+    }
+}
+
 fn pages_in_low_window(blocks: Vec<Block>) -> Vec<Page> {
     lay_out(&english(blocks), COLUMN, &DIMENSIONS, &FixedWidthMeasurer)
 }
@@ -657,14 +667,7 @@ fn height_that_book_gives_table_goes_to_its_rows_inside_frame() {
             row(NO_LINES, vec![cell_with(solid, numbered_lines(2))]),
         ],
     );
-    let tall_table = Block {
-        style: BlockStyle {
-            decoration: solid,
-            height: px(104.0),
-            ..BlockStyle::default()
-        },
-        inside: Inside::Table(table),
-    };
+    let tall_table = with_height(104.0, shown(solid, table));
     let pages = pages_in_tall_window(vec![tall_table, plain("After")]);
     assert_eq!(
         heights_of_lines(&pages[0], Side::Left),
@@ -678,6 +681,46 @@ fn height_that_book_gives_table_goes_to_its_rows_inside_frame() {
             ("a2", 129.0, 79.0),
             ("After", 125.0, 124.0),
         ]
+    );
+}
+
+#[test]
+fn height_that_book_gives_table_goes_evenly_to_its_rows_when_all_are_empty() {
+    let empty_cell = TableCell {
+        padding: Sides {
+            left: px(10.0),
+            ..Sides::all(Length::ZERO)
+        },
+        ..cell_with(GROUND, Vec::new())
+    };
+    let table = table_of(
+        separated_by(0.0),
+        vec![
+            row(NO_LINES, vec![empty_cell.clone()]),
+            row(NO_LINES, Vec::new()),
+            row(NO_LINES, vec![empty_cell]),
+        ],
+    );
+    let tall_table = with_height(90.0, shown(NO_LINES, table));
+    let pages = pages_in_tall_window(vec![tall_table, plain("After")]);
+    assert_eq!(
+        grounds_on(&pages[0]),
+        ["125-135 by 20-50", "125-135 by 80-110"]
+    );
+    assert_eq!(words_on(&pages[0]), [("After", 125.0, 110.0)]);
+}
+
+#[test]
+fn height_that_book_gives_table_never_makes_its_rows_lower() {
+    let table = table_of(
+        separated_by(0.0),
+        vec![row(NO_LINES, vec![cell(NO_LINES, "Rope")])],
+    );
+    let low_table = with_height(10.0, shown(NO_LINES, table));
+    let pages = pages_in_tall_window(vec![low_table, plain("After")]);
+    assert_eq!(
+        words_on(&pages[0]),
+        [("Rope", 125.0, 20.0), ("After", 125.0, 40.0)]
     );
 }
 

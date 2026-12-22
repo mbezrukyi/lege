@@ -843,6 +843,20 @@ impl Choices {
         }
     }
 
+    fn shown(&mut self, table: Table) -> Block {
+        let height = match self.is_one_in(4) {
+            true => px(self.below(400) as f32),
+            false => Length::Auto,
+        };
+        Block {
+            style: BlockStyle {
+                height,
+                ..BlockStyle::default()
+            },
+            inside: Inside::Table(table),
+        }
+    }
+
     fn cell(&mut self, name: usize) -> TableCell {
         let line_count = match self.below(8) {
             0 => 0,
@@ -857,7 +871,8 @@ impl Choices {
             2 if line_count > 1 => blocks.insert(1, page_break()),
             3 | 4 if name < FIRST_INNER_CELL => {
                 let look = self.look();
-                blocks.push(shown(self.table(&look, name * FIRST_INNER_CELL)));
+                let table = self.table(&look, name * FIRST_INNER_CELL);
+                blocks.push(self.shown(table));
             }
             _ => {}
         }
@@ -974,7 +989,7 @@ fn lines_in_any_table_stand_on_their_pages_one_below_other() {
         let look = choices.look();
         let table = choices.table(&look, 1);
         let areas = CellAreas::of(&table).areas;
-        let table = shown(table);
+        let table = choices.shown(table);
         let line_count = line_count_in(std::slice::from_ref(&table));
         for lines_on_page in [3, 5, 8, 13, 40] {
             let first_top = 20.0;

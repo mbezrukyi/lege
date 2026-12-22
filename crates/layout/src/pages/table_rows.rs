@@ -70,12 +70,14 @@ impl Rows {
     }
 
     pub(super) fn stretch_to(&mut self, height: Pixels) {
-        let missing = height - self.height();
+        let missing = (height - self.height()).max(Pixels::ZERO);
         let rows_height = total_height(&self.rows);
-        if missing > Pixels::ZERO && rows_height > Pixels::ZERO {
-            for row in &mut self.rows {
-                row.height += missing * (row.height / rows_height);
-            }
+        let even_share = missing / self.rows.len() as f32;
+        for row in &mut self.rows {
+            row.height += match rows_height > Pixels::ZERO {
+                true => missing * (row.height / rows_height),
+                false => even_share,
+            };
         }
     }
 
