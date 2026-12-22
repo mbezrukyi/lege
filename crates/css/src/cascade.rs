@@ -30,6 +30,8 @@ const HTML_DEFAULT_STYLES: &str = "
     i, cite, em, var, address, dfn { font-style: italic }
     b, strong, h1, h2, h3, h4, h5, h6, th { font-weight: bold }
     caption, th { text-align: center }
+    thead, tbody, tfoot, table > tr { vertical-align: middle }
+    tr, td, th { vertical-align: inherit }
     rt { text-align: start }
     input, textarea, select, button { font-style: normal; font-weight: normal; text-align: start }
     button { text-align: center }
@@ -78,7 +80,8 @@ const BULLETED_LIST_TYPES: [(&str, Option<CounterStyle>); 4] = [
     ("circle", Some(CounterStyle::Circle)),
     ("square", Some(CounterStyle::Square)),
 ];
-const ELEMENTS_WITH_ALIGN_ATTRIBUTE: [&str; 6] = ["td", "th", "tr", "thead", "tbody", "tfoot"];
+const ELEMENTS_WITH_ALIGN_AND_VALIGN_ATTRIBUTES: [&str; 6] =
+    ["td", "th", "tr", "thead", "tbody", "tfoot"];
 const ELEMENTS_WITH_SIZE_ATTRIBUTES: [&str; 1] = ["img"];
 const SIZE_ATTRIBUTES: [(&str, Property); 2] =
     [("width", Property::Width), ("height", Property::Height)];
@@ -897,6 +900,7 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
 fn presentational_hints(element: &impl Element) -> Vec<Declaration> {
     let mut hints: Vec<Declaration> = align_attribute_declaration(element)
         .into_iter()
+        .chain(valign_attribute_declaration(element))
         .chain(type_attribute_declaration(element))
         .collect();
     if ELEMENTS_WITH_SIZE_ATTRIBUTES.contains(&element.name()) {
@@ -917,7 +921,7 @@ fn presentational_hints(element: &impl Element) -> Vec<Declaration> {
 }
 
 fn align_attribute_declaration(element: &impl Element) -> Option<Declaration> {
-    if !ELEMENTS_WITH_ALIGN_ATTRIBUTE.contains(&element.name()) {
+    if !ELEMENTS_WITH_ALIGN_AND_VALIGN_ATTRIBUTES.contains(&element.name()) {
         return None;
     }
     let text_align = match element.attribute("align")?.to_ascii_lowercase().as_str() {
@@ -930,6 +934,24 @@ fn align_attribute_declaration(element: &impl Element) -> Option<Declaration> {
     Some(Declaration {
         property: Property::TextAlign,
         specified: Specified::TextAlign(text_align),
+        is_important: false,
+    })
+}
+
+fn valign_attribute_declaration(element: &impl Element) -> Option<Declaration> {
+    if !ELEMENTS_WITH_ALIGN_AND_VALIGN_ATTRIBUTES.contains(&element.name()) {
+        return None;
+    }
+    let vertical_align = match element.attribute("valign")?.to_ascii_lowercase().as_str() {
+        "top" => VerticalAlign::Top,
+        "middle" => VerticalAlign::Middle,
+        "bottom" => VerticalAlign::Bottom,
+        "baseline" => VerticalAlign::Baseline,
+        _ => return None,
+    };
+    Some(Declaration {
+        property: Property::VerticalAlign,
+        specified: Specified::VerticalAlign(vertical_align),
         is_important: false,
     })
 }

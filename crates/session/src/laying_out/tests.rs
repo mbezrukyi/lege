@@ -7,14 +7,14 @@ use crate::{Event, WindowSize};
 fn resize_keeps_text_that_was_at_page_top() {
     let mut session = TestSession::open();
     session.press("jj");
-    let start_before = session.view().page.unwrap().start;
+    let start_before = session.view().page.unwrap().start();
     session.send(Event::Resized(WindowSize {
         width: Pixels(500.0),
         height: Pixels(400.0),
     }));
-    assert!(session.view().page.unwrap().start <= start_before);
+    assert!(session.view().page.unwrap().start() <= start_before);
     session.press("j");
-    assert!(session.view().page.unwrap().start > start_before);
+    assert!(session.view().page.unwrap().start() > start_before);
 }
 
 fn widest_line_right_edge(session: &TestSession) -> Pixels {
@@ -45,7 +45,7 @@ fn chapter_that_cannot_be_read_is_one_page_that_says_so() {
     session.turn_to_page_starting_with("The Log");
     session.turn_to_page_starting_with("this chapter cannot be read");
     assert_eq!(session.lines().len(), 1);
-    let chapter_start = session.view().page.unwrap().start;
+    let chapter_start = session.view().page.unwrap().start();
     assert_eq!(chapter_start.0, 0);
     session.press("j");
     assert_ne!(session.first_line(), "this chapter cannot be read");
@@ -78,9 +78,9 @@ fn chapter_with_mistake_in_xml_is_one_page_that_says_so() {
 fn every_page_text(session: &mut TestSession) -> String {
     let mut text = session.lines().join(" ");
     loop {
-        let start = session.view().page.unwrap().start;
+        let start = session.view().page.unwrap().start();
         session.press("j");
-        if session.view().page.unwrap().start == start {
+        if session.view().page.unwrap().start() == start {
             return text;
         }
         text.push(' ');
@@ -178,11 +178,11 @@ fn new_text_size_keeps_place() {
     let lines_before = session.lines().len();
     session.press("++++");
     assert_eq!(session.place(), place);
-    assert!(session.view().page.unwrap().start <= place.distance_from_chapter_start);
+    assert!(session.view().page.unwrap().start() <= place.distance_from_chapter_start);
     assert!(session.lines().len() < lines_before);
     session.press("----");
     assert_eq!(
-        session.view().page.unwrap().start,
+        session.view().page.unwrap().start(),
         place.distance_from_chapter_start
     );
 }

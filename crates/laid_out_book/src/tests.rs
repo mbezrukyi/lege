@@ -8,6 +8,7 @@ mod list_markers;
 mod picture_sizes;
 mod pictures_that_cannot_be_shown;
 mod table_cells;
+mod table_rows;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -37,6 +38,7 @@ const ONE_PAGE: PageCount = PageCount(1);
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const ONE_WORKER: ThreadCount = ThreadCount(1);
 const FOUR_WORKERS: ThreadCount = ThreadCount(4);
+const ROUNDING_ERROR: Pixels = Pixels(0.01);
 
 struct BookOnOneThread {
     laid_out_book: LaidOutBook,
@@ -58,6 +60,13 @@ fn setup_with(text_size: Pixels) -> PageSetup {
             code: "A Code Font".to_string(),
         },
     }
+}
+
+fn assert_near(one: Pixels, other: Pixels) {
+    assert!(
+        (one - other).0.abs() <= ROUNDING_ERROR.0,
+        "{one:?} is not {other:?}"
+    );
 }
 
 fn start_of(chapter: usize) -> Place {
@@ -134,11 +143,7 @@ impl BookOnOneThread {
             chapter: ChapterIndex(chapter),
             distance_from_chapter_start: CharacterCount(usize::MAX),
         };
-        let last_page = self.page_holding(chapter_end);
-        Place {
-            chapter: last_page.chapter,
-            distance_from_chapter_start: last_page.characters.start,
-        }
+        self.page_holding(chapter_end).start()
     }
 
     fn empty_chapter_between_non_empty_ones(&self) -> usize {
@@ -168,7 +173,7 @@ fn page_holding_place_is_laid_out_on_calling_thread() {
     book.laid_out_book.lay_out_for(setup_with(TEXT_SIZE));
     let page = book.page_holding(start_of(0));
     assert_eq!(page.chapter, ChapterIndex(0));
-    assert_eq!(page.characters.start, CharacterCount(0));
+    assert_eq!(page.page.start(), CharacterCount(0));
     assert!(!page.page.lines.is_empty());
 }
 
@@ -219,17 +224,13 @@ fn place_in_empty_chapter_is_on_first_page_in_next_non_empty_chapter() {
     let empty_chapter = book.empty_chapter_between_non_empty_ones();
     let page = book.page_holding(start_of(empty_chapter));
     assert_eq!(page.chapter, ChapterIndex(empty_chapter + 1));
-    assert_eq!(page.characters.start, CharacterCount(0));
+    assert_eq!(page.page.start(), CharacterCount(0));
 }
 
 #[test]
 fn turn_stops_at_both_book_ends() {
     let book = BookOnOneThread::laid_out_whole("three-chapters");
-    let first_page = book.page_holding(start_of(0));
-    let book_start = Place {
-        chapter: first_page.chapter,
-        distance_from_chapter_start: first_page.characters.start,
-    };
+    let book_start = book.page_holding(start_of(0)).start();
     assert_eq!(book.place_one_page(Direction::Back, book_start), book_start);
     let last_page = book.last_page_start_of(book.chapter_count - 1);
     assert_eq!(
@@ -252,8 +253,7 @@ fn place_past_last_chapter_is_on_last_page_in_book() {
     let book = BookOnOneThread::laid_out_whole("three-chapters");
     let last_page = book.last_page_start_of(book.chapter_count - 1);
     let page = book.page_holding(start_of(book.chapter_count + 5));
-    assert_eq!(page.chapter, last_page.chapter);
-    assert_eq!(page.characters.start, last_page.distance_from_chapter_start);
+    assert_eq!(page.start(), last_page);
 }
 
 #[test]

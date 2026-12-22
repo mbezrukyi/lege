@@ -98,7 +98,7 @@ impl Session {
                 .map(|open_book| Pictures {
                     book: open_book.book.clone(),
                 }),
-            matches_on_page: highlighted_matches.on_page.to_vec(),
+            matches_on_page: highlighted_matches.on_page.into_iter().cloned().collect(),
             current_match: highlighted_matches.current.cloned(),
             link_labels: self
                 .link_labels

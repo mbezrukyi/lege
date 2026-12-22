@@ -144,7 +144,7 @@ fn step_highlights_matches_again_after_highlights_are_removed() {
     assert_eq!(search.highlighted_on(&page), HighlightedMatches::default());
     search.step(forward(1), Origin::ShownPage(&page));
     let highlighted = search.highlighted_on(&page);
-    assert_eq!(highlighted.current, highlighted.on_page.last());
+    assert_eq!(highlighted.current, highlighted.on_page.last().copied());
 }
 
 #[test]
@@ -400,6 +400,43 @@ fn right_characters_are_highlighted_after_column_change() {
     );
     assert_eq!(session.highlighted_matches(), ["pi- lot, current"]);
     assert_eq!(session.command_box(), "/pilot, match 1 of 1");
+}
+
+const BOOK_WITH_TABLE_ROWS: &str = "table-rows";
+const LINE_ABOVE_CUT_ROW: &str = "Two keepers wrote side by side.";
+
+#[test]
+fn match_in_second_cell_of_cut_row_opens_page_that_shows_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_TABLE_ROWS);
+    session.search("Night 2. A");
+    assert_eq!(session.highlighted_matches(), ["Night 2. A, current"]);
+    assert_eq!(session.first_line(), LINE_ABOVE_CUT_ROW);
+    let page_with_match = session.lines();
+    session.press("j");
+    assert_ne!(session.lines(), page_with_match);
+    assert!(session.highlighted_matches().is_empty());
+    session.press("k");
+    assert_eq!(session.lines(), page_with_match);
+}
+
+#[test]
+fn n_and_capital_n_turn_pages_of_cut_row_to_each_match_in_text_order() {
+    let mut session = TestSession::open_book(BOOK_WITH_TABLE_ROWS);
+    let in_first_cell_on_last_page = ["whale., current", "whale."];
+    let in_second_cell_on_first_page = ["whale., current"];
+    let in_second_cell_on_last_page = ["whale.", "whale., current"];
+    session.search("whale");
+    assert_eq!(session.highlighted_matches(), in_first_cell_on_last_page);
+    session.press("n");
+    assert_eq!(session.highlighted_matches(), in_second_cell_on_first_page);
+    assert_eq!(session.first_line(), LINE_ABOVE_CUT_ROW);
+    session.press("n");
+    assert_eq!(session.highlighted_matches(), in_second_cell_on_last_page);
+    assert_eq!(session.command_box(), "/whale, match 3 of 3");
+    session.press("N");
+    assert_eq!(session.highlighted_matches(), in_second_cell_on_first_page);
+    session.press("N");
+    assert_eq!(session.highlighted_matches(), in_first_cell_on_last_page);
 }
 
 #[test]

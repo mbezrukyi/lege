@@ -1111,6 +1111,79 @@ fn vertical_align_takes_every_keyword_length_and_percent_and_is_not_inherited() 
 }
 
 #[test]
+fn table_cell_stands_in_middle_until_book_says_otherwise_of_it_or_of_what_holds_it() {
+    let vertical_align = |css_text: &str, markup: &str| style_of(css_text, markup).vertical_align;
+    let cell_in_row = "<table><tr><td ask></td></tr></table>";
+    let cell_in_table_body = "<table><tbody><tr><td ask></td></tr></tbody></table>";
+    for markup in [
+        cell_in_row,
+        cell_in_table_body,
+        "<table><tr><th ask></th></tr></table>",
+        "<table><thead><tr><th ask></th></tr></thead></table>",
+        "<table><tfoot><tr><td ask></td></tr></tfoot></table>",
+    ] {
+        assert_eq!(
+            vertical_align("", markup),
+            VerticalAlign::Middle,
+            "{markup}"
+        );
+    }
+    for css_text in [
+        "td { vertical-align: top }",
+        "tr { vertical-align: top }",
+        "table { vertical-align: bottom } tr { vertical-align: top }",
+    ] {
+        assert_eq!(vertical_align(css_text, cell_in_row), VerticalAlign::Top);
+    }
+    assert_eq!(
+        vertical_align("tbody { vertical-align: bottom }", cell_in_table_body),
+        VerticalAlign::Bottom
+    );
+    assert_eq!(
+        vertical_align("table { vertical-align: top }", cell_in_row),
+        VerticalAlign::Middle
+    );
+    assert_eq!(
+        vertical_align("", "<table><tr><td><p ask></p></td></tr></table>"),
+        VerticalAlign::Baseline
+    );
+}
+
+#[test]
+fn valign_attribute_of_table_parts_counts_below_every_rule_of_book() {
+    let vertical_align = |css_text: &str, markup: &str| style_of(css_text, markup).vertical_align;
+    for (value, expected) in [
+        ("top", VerticalAlign::Top),
+        ("middle", VerticalAlign::Middle),
+        ("BOTTOM", VerticalAlign::Bottom),
+        ("baseline", VerticalAlign::Baseline),
+        ("center", VerticalAlign::Middle),
+    ] {
+        for markup in [
+            format!("<table><tr><td valign=\"{value}\" ask></td></tr></table>"),
+            format!("<table><tr><th valign=\"{value}\" ask></th></tr></table>"),
+            format!("<table><tr valign=\"{value}\"><td ask></td></tr></table>"),
+            format!("<table><tbody valign=\"{value}\"><tr><td ask></td></tr></tbody></table>"),
+        ] {
+            assert_eq!(vertical_align("", &markup), expected, "{markup}");
+        }
+    }
+    let cell_at_top = "<table><tr><td valign=\"top\" ask></td></tr></table>";
+    assert_eq!(
+        vertical_align("td { vertical-align: bottom }", cell_at_top),
+        VerticalAlign::Bottom
+    );
+    assert_eq!(
+        vertical_align("tr { vertical-align: bottom }", cell_at_top),
+        VerticalAlign::Top
+    );
+    assert_eq!(
+        vertical_align("", "<p><img valign=\"top\" ask/></p>"),
+        VerticalAlign::Baseline
+    );
+}
+
+#[test]
 fn width_and_height_of_img_in_html_count_below_every_rule_of_book() {
     let size = |css_text: &str, markup: &str| {
         let style = style_of(css_text, markup);

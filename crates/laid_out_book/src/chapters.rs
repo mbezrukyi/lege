@@ -38,7 +38,7 @@ impl ChapterPage {
     pub(crate) fn start(&self) -> CharacterCount {
         self.pages
             .get(self.index)
-            .map_or(CharacterCount(0), |page| page.start)
+            .map_or(CharacterCount(0), Page::start)
     }
 
     fn last_index(&self) -> usize {

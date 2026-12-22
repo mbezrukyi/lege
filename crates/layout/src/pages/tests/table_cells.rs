@@ -86,7 +86,7 @@ fn margins_in_cell_stay_inside_it() {
             row(vec![vec![paragraph("b")], vec![plain("c")]]),
             paragraph("d"),
         ]),
-        [10.0, 50.0, 40.0, 90.0]
+        [10.0, 50.0, 50.0, 90.0]
     );
 }
 
@@ -358,10 +358,10 @@ fn point_beside_words_finds_word_in_cell_under_it() {
     let pages = pages_in_tall_window(vec![table(&[&["Rope", SENTENCE]])]);
     let page = &pages[0];
     let (rope_line, rope) = line_and_word(&pages, "Rope");
-    let (gulls_line, gulls) = line_and_word(&pages, "gulls");
-    assert_eq!(gulls_line.top, rope_line.top);
+    let (harbour_line, harbour) = line_and_word(&pages, "harbour");
+    assert_eq!(harbour_line.top, rope_line.top);
     assert_eq!(page.word_at(rope.left, rope_line.top), Some(rope));
-    assert_eq!(page.word_at(gulls.left, rope_line.top), Some(gulls));
+    assert_eq!(page.word_at(harbour.left, rope_line.top), Some(harbour));
     let (last_line, last_word) = line_and_word(&pages, "it.");
     assert!(last_line.top > rope_line.top);
     let last_line_middle = last_line.top + last_line.height / 2.0;

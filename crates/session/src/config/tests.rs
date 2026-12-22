@@ -375,7 +375,7 @@ fn reload_reads_config_file_again_and_keeps_place() {
     session.run("reload");
     assert_eq!(session.command_box(), "closed");
     assert_eq!(session.place(), place);
-    assert!(session.view().page.unwrap().start <= place.distance_from_chapter_start);
+    assert!(session.view().page.unwrap().start() <= place.distance_from_chapter_start);
     assert!(session.lines().len() < lines_before.len());
     std::fs::remove_file(config_folder_of(&session.data_folder).join("config.toml")).unwrap();
     session.run("reload");

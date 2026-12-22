@@ -4,7 +4,7 @@ use content::ChapterIndex;
 use layout::pages::{Drawing, Line, Page, Picture, Word};
 use layout::{Pixels, Tone};
 
-use super::{BookOnOneThread, TEXT_SIZE, setup_with};
+use super::{BookOnOneThread, ROUNDING_ERROR, TEXT_SIZE, assert_near, setup_with};
 use crate::PageSetup;
 
 const BOOK: &str = "pictures-that-cannot-be-shown";
@@ -28,7 +28,6 @@ const NARROW_BLOCK_WIDTH: Pixels = Pixels(100.0);
 const BLOCK_HEIGHT: Pixels = Pixels(100.0);
 const HALF_HARBOUR_WIDTH: Pixels = Pixels(60.0);
 const HALF_HARBOUR_HEIGHT: Pixels = Pixels(40.0);
-const ROUNDING_ERROR: f32 = 0.01;
 
 fn tall_setup() -> PageSetup {
     let mut setup = setup_with(TEXT_SIZE);
@@ -93,13 +92,6 @@ fn only_picture(line: &Line) -> &Picture {
         panic!("the line holds {} pictures", line.pictures.len());
     };
     picture
-}
-
-fn assert_near(one: Pixels, other: Pixels) {
-    assert!(
-        (one - other).0.abs() <= ROUNDING_ERROR,
-        "{one:?} is not {other:?}"
-    );
 }
 
 fn assert_frame(picture: &Picture, width: Pixels, height: Pixels) {
@@ -212,7 +204,7 @@ fn place_grows_until_every_word_of_description_shows() {
         "achartofthewholeharbour"
     );
     let last = rows.last().unwrap();
-    assert!(last.top + last.height <= grown.top + grown.height + Pixels(ROUNDING_ERROR));
+    assert!(last.top + last.height <= grown.top + grown.height + ROUNDING_ERROR);
     assert!(
         rows.iter()
             .flat_map(|row| &row.words)

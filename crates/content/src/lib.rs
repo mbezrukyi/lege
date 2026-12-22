@@ -168,6 +168,16 @@ pub struct TableRow {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TableCell {
     pub blocks: Vec<Block>,
+    pub vertical_align: CellVerticalAlign,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CellVerticalAlign {
+    Top,
+    #[default]
+    Middle,
+    Bottom,
+    Baseline,
 }
 
 #[derive(Debug, Clone, PartialEq)]

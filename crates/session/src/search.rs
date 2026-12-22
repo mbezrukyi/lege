@@ -36,9 +36,9 @@ pub(crate) struct Stepped {
     pub(crate) has_passed_end: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct HighlightedMatches<'a> {
-    pub(crate) on_page: &'a [Match],
+    pub(crate) on_page: Vec<&'a Match>,
     pub(crate) current: Option<&'a Match>,
 }
 
@@ -57,10 +57,6 @@ impl CurrentMatch {
             number: index + 1,
             match_count: matches.count(),
         })
-    }
-
-    fn starts_on(&self, page: &BookPage) -> bool {
-        self.found.chapter == page.chapter && page.characters.contains(&self.found.characters.start)
     }
 }
 
@@ -93,7 +89,7 @@ impl Search {
     pub(crate) fn step(&mut self, step: Step, origin: Origin) -> Option<Stepped> {
         let (place, is_on_match) = match origin {
             Origin::Cursor(cursor) => (cursor, self.is_match_at(cursor)),
-            Origin::ShownPage(page) if self.current.starts_on(page) => {
+            Origin::ShownPage(page) if page.holds(self.current.found.place()) => {
                 (self.current.found.place(), true)
             }
             Origin::ShownPage(page) => (page.start(), false),
@@ -128,14 +124,15 @@ impl Search {
             return HighlightedMatches::default();
         }
         let in_chapter = self.matches.in_chapter(page.chapter);
-        let first =
-            in_chapter.partition_point(|found| found.characters.end <= page.characters.start);
-        let after_last =
-            in_chapter.partition_point(|found| found.characters.start < page.characters.end);
-        let on_page = &in_chapter[first..after_last.max(first)];
+        let mut on_page = Vec::new();
+        for run in &page.page.characters {
+            let first = in_chapter.partition_point(|found| found.characters.end <= run.start);
+            let after_last = in_chapter.partition_point(|found| found.characters.start < run.end);
+            on_page.extend(&in_chapter[first..after_last.max(first)]);
+        }
         HighlightedMatches {
-            on_page,
             current: Some(&self.current.found).filter(|current| on_page.contains(current)),
+            on_page,
         }
     }
 }

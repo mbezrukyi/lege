@@ -4,7 +4,7 @@ use content::{ChapterIndex, CharacterCount, Place};
 use layout::Pixels;
 use layout::pages::{Line, Page, Picture, Word};
 
-use super::{BookOnOneThread, LARGER_TEXT_SIZE, TEXT_SIZE, setup_with, start_of};
+use super::{BookOnOneThread, LARGER_TEXT_SIZE, TEXT_SIZE, assert_near, setup_with, start_of};
 
 const BOOK_WITH_TABLE_CELLS: &str = "table-cells";
 const BLOCKS: ChapterIndex = ChapterIndex(0);
@@ -20,7 +20,6 @@ const COAST_SHAPE: f32 = 90.0 / 1600.0;
 const SIGN: &str = "sign.png";
 const SIGN_SHAPE: f32 = 12.0 / 9.0;
 const FIXED_WIDTH: Pixels = Pixels(90.0);
-const ROUNDING_ERROR: Pixels = Pixels(0.01);
 
 fn pages_at(text_size: Pixels, chapter: ChapterIndex) -> Arc<[Page]> {
     let book = BookOnOneThread::open(BOOK_WITH_TABLE_CELLS);
@@ -63,13 +62,6 @@ fn pictures_named<'a>(pages: &'a [Page], name: &str) -> Vec<&'a Picture> {
         .collect()
 }
 
-fn assert_near(one: Pixels, other: Pixels) {
-    assert!(
-        (one - other).0.abs() <= ROUNDING_ERROR.0,
-        "{one:?} is not {other:?}"
-    );
-}
-
 #[test]
 fn each_paragraph_list_item_and_line_break_in_cell_starts_line_of_its_own() {
     let pages = pages_at(TEXT_SIZE, BLOCKS);
@@ -77,18 +69,16 @@ fn each_paragraph_list_item_and_line_break_in_cell_starts_line_of_its_own() {
         .map(|line| (chapter_text_of(line), line.top.0))
         .collect();
     let line_height = TEXT_SIZE * setup_with(TEXT_SIZE).dimensions.line_spacing;
-    let row_top = line_and_word(&pages, "Above").0.top;
-    let first_paragraph_top = row_top + PARAGRAPH_MARGIN;
+    let first_paragraph_top = line_and_word(&pages, "Lit").0.top;
+    let last_paragraph_top = first_paragraph_top + line_height + PARAGRAPH_MARGIN;
+    let row_middle = (first_paragraph_top + last_paragraph_top + line_height) / 2.0;
     let expected = [
         ("Lit at dusk.", first_paragraph_top),
-        (
-            "Out at dawn.",
-            first_paragraph_top + line_height + PARAGRAPH_MARGIN,
-        ),
-        ("Rope", first_paragraph_top),
-        ("Sail", first_paragraph_top + line_height),
-        ("Above", row_top),
-        ("Below", row_top + line_height),
+        ("Out at dawn.", last_paragraph_top),
+        ("Rope", row_middle - line_height),
+        ("Sail", row_middle),
+        ("Above", row_middle - line_height),
+        ("Below", row_middle),
     ]
     .map(|(text, top)| (text.to_string(), top.0));
     assert_eq!(lines, expected);

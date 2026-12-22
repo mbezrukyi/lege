@@ -1,5 +1,6 @@
 mod cell_widths;
 mod filling;
+mod table_rows;
 
 use std::cmp::Ordering;
 use std::ops::Range;
@@ -116,7 +117,7 @@ pub struct HorizontalRule {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {
-    pub start: CharacterCount,
+    pub characters: Vec<Range<CharacterCount>>,
     pub lines: Vec<Line>,
     pub horizontal_rules: Vec<HorizontalRule>,
     pub links: Vec<Link>,
@@ -126,15 +127,13 @@ enum Item {
     Space(Pixels),
     PageBreak,
     Line(Line),
+    BlockPicture(Line),
     Beside(Line),
     Rule {
-        start: CharacterCount,
-        left: Pixels,
-        width: Pixels,
+        horizontal_rule: HorizontalRule,
         height: Pixels,
-        wide_table_cell: Option<wide_tables::Cell>,
     },
-    Row(Vec<Stack>),
+    Row(table_rows::Row),
 }
 
 #[derive(Default)]
@@ -238,18 +237,18 @@ pub fn lay_out_notice(
 ) -> Vec<Page> {
     let geometry = Geometry::new(column, dimensions);
     let mut flow = Flow::new(dimensions, &geometry, measurer, None, &[]);
-    flow.add_grey_centred_text(notice, geometry.column(), CharacterCount(0));
+    flow.add_grey_centred_text(notice, geometry.column());
     let notice_height = flow.stack.height.min(geometry.page_height());
-    let mut pages = pages_of(flow.stack, &geometry);
-    pages.truncate(1);
+    let mut page = pages_of(flow.stack, &geometry)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    page.characters = vec![CharacterCount(0)..CharacterCount(usize::MAX)];
     let shift = ((geometry.page_height() - notice_height) / 2.0).max(Pixels::ZERO);
-    for line in pages.iter_mut().flat_map(|page| &mut page.lines) {
+    for line in &mut page.lines {
         line.move_down(shift);
     }
-    if pages.is_empty() {
-        pages.push(Page::default());
-    }
-    pages
+    vec![page]
 }
 
 pub fn rows_on_page(text_size: Pixels, dimensions: &Dimensions) -> usize {
@@ -261,11 +260,24 @@ pub fn rows_on_page(text_size: Pixels, dimensions: &Dimensions) -> usize {
 pub fn page_holding(pages: &[Page], distance_from_chapter_start: CharacterCount) -> usize {
     pages
         .iter()
-        .rposition(|page| page.start <= distance_from_chapter_start)
-        .unwrap_or(0)
+        .enumerate()
+        .flat_map(|(index, page)| page.characters.iter().map(move |run| (run.start, index)))
+        .filter(|(start, _)| *start <= distance_from_chapter_start)
+        .max()
+        .map_or(0, |(_, index)| index)
 }
 
 impl Page {
+    pub fn start(&self) -> CharacterCount {
+        self.characters
+            .first()
+            .map_or(CharacterCount(0), |run| run.start)
+    }
+
+    pub fn holds(&self, character: CharacterCount) -> bool {
+        self.characters.iter().any(|run| run.contains(&character))
+    }
+
     pub fn pictures(&self) -> impl Iterator<Item = &Picture> {
         self.lines.iter().flat_map(|line| &line.pictures)
     }
@@ -544,10 +556,8 @@ impl Item {
         match self {
             Item::Space(height) | Item::Rule { height, .. } => *height,
             Item::PageBreak | Item::Beside(_) => Pixels::ZERO,
-            Item::Line(line) => line.height,
-            Item::Row(cells) => cells
-                .iter()
-                .fold(Pixels::ZERO, |height, cell| height.max(cell.height)),
+            Item::Line(line) | Item::BlockPicture(line) => line.height,
+            Item::Row(row) => row.height,
         }
     }
 }
@@ -564,6 +574,15 @@ impl Stack {
     fn push_space(&mut self, height: Pixels) {
         if height != Pixels::ZERO {
             self.push(Item::Space(height));
+        }
+    }
+
+    fn push_row(&mut self, row: table_rows::Row) {
+        if row.holds_only_space() {
+            self.commit_margin();
+            self.push_space(row.height);
+        } else {
+            self.push(Item::Row(row));
         }
     }
 
@@ -677,10 +696,11 @@ fn texts_of(inlines: &[Inline]) -> impl Iterator<Item = &str> {
 
 fn first_line(items: &mut [Item]) -> Option<&mut Line> {
     items.iter_mut().find_map(|item| match item {
-        Item::Line(line) => Some(line),
-        Item::Row(cells) => cells
+        Item::Line(line) | Item::BlockPicture(line) => Some(line),
+        Item::Row(row) => row
+            .cells
             .iter_mut()
-            .find_map(|cell| first_line(&mut cell.items)),
+            .find_map(|cell| first_line(&mut cell.stack.items)),
         Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Rule { .. } => None,
     })
 }
@@ -691,10 +711,10 @@ fn insert_beside_first_line(items: &mut Vec<Item>, beside: Line) {
         return;
     };
     match &mut items[index] {
-        Item::Row(cells) => {
-            for cell in cells {
-                if first_line(&mut cell.items).is_some() {
-                    return insert_beside_first_line(&mut cell.items, beside);
+        Item::Row(row) => {
+            for cell in &mut row.cells {
+                if first_line(&mut cell.stack.items).is_some() {
+                    return insert_beside_first_line(&mut cell.stack.items, beside);
                 }
             }
         }
@@ -785,11 +805,13 @@ impl<'a> Flow<'a> {
             let box_height = space_above + height.unwrap_or(Pixels::ZERO) + space_below;
             if border.top > Pixels::ZERO || border.bottom > Pixels::ZERO {
                 self.stack.push(Item::Rule {
-                    start: self.characters,
-                    left: containing.left + margin.left,
-                    width: (containing.width - margin.left - margin.right).max(Pixels::ZERO),
+                    horizontal_rule: HorizontalRule {
+                        left: containing.left + margin.left,
+                        vertical_centre: box_height / 2.0,
+                        width: (containing.width - margin.left - margin.right).max(Pixels::ZERO),
+                        wide_table_cell: self.wide_table_cell.clone(),
+                    },
                     height: box_height,
-                    wide_table_cell: self.wide_table_cell.clone(),
                 });
             } else if box_height > Pixels::ZERO {
                 self.stack.commit_margin();
@@ -1131,11 +1153,12 @@ impl<'a> Flow<'a> {
                     width,
                     percent_base: Some(width),
                 };
-                cells.push(self.stack_beside(&cell.blocks, cell_frame, lane, wide_table_cell));
+                let stack = self.stack_beside(&cell.blocks, cell_frame, lane, wide_table_cell);
+                cells.push((stack, cell.vertical_align));
                 lane_left = lane.right;
             }
-            if cells.iter().any(|cell| !cell.items.is_empty()) {
-                self.stack.push(Item::Row(cells));
+            if cells.iter().any(|(stack, _)| !stack.items.is_empty()) {
+                self.stack.push_row(table_rows::Row::of(cells));
             }
         }
     }
@@ -1240,7 +1263,7 @@ impl<'a> Flow<'a> {
     ) {
         let text_style = TextStyle::reading(self.geometry.pixels_of(style.font_size));
         let strut = self.strut_of(text_style, style.line_height);
-        self.stack.push(Item::Line(Line {
+        self.stack.push(Item::BlockPicture(Line {
             top: Pixels::ZERO,
             height: space.height,
             baseline: space.height,
@@ -1347,7 +1370,7 @@ impl<'a> Flow<'a> {
         }
     }
 
-    fn add_grey_centred_text(&mut self, text: &str, frame: Frame, start: CharacterCount) {
+    fn add_grey_centred_text(&mut self, text: &str, frame: Frame) {
         let style = BlockStyle {
             alignment: Alignment::Centred,
             ..BlockStyle::default()
@@ -1358,10 +1381,9 @@ impl<'a> Flow<'a> {
         };
         let inlines = [grey_text(text, lines_style.text_style)];
         let item_count_before = self.stack.items.len();
-        self.add_segments(&inlines, start, &lines_style, frame);
+        self.add_segments(&inlines, self.characters, &lines_style, frame);
         for item in &mut self.stack.items[item_count_before..] {
             if let Item::Line(line) = item {
-                line.start = start;
                 hold_no_chapter_characters(&mut line.words);
                 for word in &mut line.words {
                     word.style.tone = Tone::Grey;

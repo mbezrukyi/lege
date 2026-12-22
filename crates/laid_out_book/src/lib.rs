@@ -95,7 +95,7 @@ impl Deref for SharedPage {
 #[derive(Clone)]
 pub struct BookPage {
     pub chapter: ChapterIndex,
-    pub characters: Range<CharacterCount>,
+    pub next_page_start: CharacterCount,
     pub page: SharedPage,
 }
 
@@ -103,8 +103,12 @@ impl BookPage {
     pub fn start(&self) -> Place {
         Place {
             chapter: self.chapter,
-            distance_from_chapter_start: self.characters.start,
+            distance_from_chapter_start: self.page.start(),
         }
+    }
+
+    pub fn holds(&self, place: Place) -> bool {
+        place.chapter == self.chapter && self.page.holds(place.distance_from_chapter_start)
     }
 }
 
@@ -307,10 +311,10 @@ impl LaidOutBook {
             let next_page_start = page
                 .pages
                 .get(page.index + 1)
-                .map_or(CharacterCount(usize::MAX), |next_page| next_page.start);
+                .map_or(CharacterCount(usize::MAX), Page::start);
             Ok(Ok(BookPage {
                 chapter: page.chapter,
-                characters: page.start()..next_page_start,
+                next_page_start,
                 page: SharedPage {
                     pages: page.pages,
                     index: page.index,

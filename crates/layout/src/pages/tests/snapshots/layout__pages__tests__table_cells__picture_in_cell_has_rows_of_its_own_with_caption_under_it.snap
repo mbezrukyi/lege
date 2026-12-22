@@ -5,5 +5,5 @@ expression: "drawn_in_tall_window(vec![row(vec![vec![picture(60, 50), plain(\"Bo
 page 0, from character 0
   top    20 high   50 from     0 to     0  
   top    70 high   20 from   125 to   150  Board
-  top    20 high   20 from   195 to   225  Beside
+  top    45 high   20 from   195 to   225  Beside
   top    20 from   125 to   185  picture 50 high, pictures/60x50.png

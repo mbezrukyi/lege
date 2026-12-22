@@ -364,14 +364,14 @@ impl VisualMode {
 
     pub(crate) fn rest_on(&mut self, shown: &BookPage, text: &ShownText) -> Option<CharacterCount> {
         let cursor = match self.cursor_to_land_on.take() {
-            Some(cursor_to_land_on) => text.landing(cursor_to_land_on, shown.characters.start),
+            Some(cursor_to_land_on) => text.landing(cursor_to_land_on, shown.page.start()),
             None if self.cursor.chapter == shown.chapter => {
                 text.at_or_after(self.cursor.distance_from_chapter_start)
             }
             None if self.cursor.chapter > shown.chapter => {
-                text.landing(CursorToLandOn::LastCharacter, shown.characters.start)
+                text.landing(CursorToLandOn::LastCharacter, shown.page.start())
             }
-            None => text.first_on_page(shown.characters.start),
+            None => text.first_on_page(shown.page.start()),
         };
         match cursor {
             Some(cursor) => self.put_cursor(shown.chapter, text, cursor),
@@ -423,7 +423,7 @@ impl Session {
         };
         let first_cursor = current_match
             .and_then(|place| text.at_or_after(place.distance_from_chapter_start))
-            .or_else(|| text.first_on_page(shown.characters.start));
+            .or_else(|| text.first_on_page(shown.page.start()));
         let Some(cursor) = first_cursor else {
             return;
         };
@@ -534,7 +534,7 @@ impl Session {
         let chapter = shown.chapter;
         let page_start = |page: Option<&Page>| Place {
             chapter,
-            distance_from_chapter_start: page.map_or(CharacterCount(0), |page| page.start),
+            distance_from_chapter_start: page.map_or(CharacterCount(0), Page::start),
         };
         let first_page_start = page_start(pages.first());
         let last_page_start = page_start(pages.last());

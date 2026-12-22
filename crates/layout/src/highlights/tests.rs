@@ -246,6 +246,7 @@ fn highlight_of_line_height_fills_line_that_picture_made_taller() {
 fn cells_side_by_side_have_highlight_each_and_none_over_gap() {
     let cells = ["Rope", "Sail"].map(|text| TableCell {
         blocks: vec![lines(vec![span(text, false)])],
+        ..TableCell::default()
     });
     let chapter = Chapter {
         blocks: vec![Block {

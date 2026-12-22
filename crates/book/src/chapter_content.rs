@@ -1,8 +1,8 @@
 use content::{
-    Alignment, Anchor, AnchorName, Block, BlockStyle, Break, Chapter, CharacterCount, Description,
-    Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker,
-    Picture, PictureDisplay, PictureFile, PictureStyle, Pixels, Sides, Size, Span, Table,
-    TableCell, TableRow, TextSizes, VerticalAlign, WhiteSpace,
+    Alignment, Anchor, AnchorName, Block, BlockStyle, Break, CellVerticalAlign, Chapter,
+    CharacterCount, Description, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex,
+    LinkTarget, ListItem, Marker, Picture, PictureDisplay, PictureFile, PictureStyle, Pixels,
+    Sides, Size, Span, Table, TableCell, TableRow, TextSizes, VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -848,7 +848,10 @@ impl ContentBuilder<'_> {
             let counters_outside = self.enter_counter_scope(*child, &style);
             let blocks = self.visited_block(*child, &style, name).into_blocks();
             self.counters.truncate(counters_outside);
-            cells.push(TableCell { blocks });
+            cells.push(TableCell {
+                blocks,
+                vertical_align: cell_vertical_align_of(&style),
+            });
         }
         cells
     }
@@ -1118,6 +1121,20 @@ fn picture_style_of(style: &Style, inline_block_width: Length) -> PictureStyle {
             Display::InlineBlock => PictureDisplay::InlineBlock,
             Display::Inline | Display::Contents => PictureDisplay::Inline,
         },
+    }
+}
+
+fn cell_vertical_align_of(style: &Style) -> CellVerticalAlign {
+    match style.vertical_align {
+        cascade::VerticalAlign::Top => CellVerticalAlign::Top,
+        cascade::VerticalAlign::Middle => CellVerticalAlign::Middle,
+        cascade::VerticalAlign::Bottom => CellVerticalAlign::Bottom,
+        cascade::VerticalAlign::Baseline
+        | cascade::VerticalAlign::Sub
+        | cascade::VerticalAlign::Super
+        | cascade::VerticalAlign::TextTop
+        | cascade::VerticalAlign::TextBottom
+        | cascade::VerticalAlign::Raised(_) => CellVerticalAlign::Baseline,
     }
 }
 

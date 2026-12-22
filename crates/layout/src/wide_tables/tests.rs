@@ -61,7 +61,10 @@ fn table_of(rows: Vec<Vec<Block>>) -> Block {
         .map(|cells| TableRow {
             cells: cells
                 .into_iter()
-                .map(|cell| TableCell { blocks: vec![cell] })
+                .map(|cell| TableCell {
+                    blocks: vec![cell],
+                    ..TableCell::default()
+                })
                 .collect(),
         })
         .collect();
@@ -382,12 +385,26 @@ fn position_holds_only_while_its_table_is_on_page() {
     let at_start = Positions::default().scrolled(&page);
     let scrolled = positions.scrolled(&page);
     assert_ne!(scrolled, at_start);
-    positions.keep_those_on(&(characters_of(&page, "c").start..CharacterCount(usize::MAX)));
+    let page_holding = |runs: &[Range<CharacterCount>]| Page {
+        characters: runs.to_vec(),
+        ..Page::default()
+    };
+    let chapter_start = CharacterCount(0);
+    let chapter_end = CharacterCount(usize::MAX);
+    let third_cell_start = characters_of(&page, "c").start;
+    positions.keep_those_on(&page_holding(&[third_cell_start..chapter_end]));
+    positions.keep_those_on(&page_holding(&[
+        chapter_start..table_start,
+        third_cell_start..table_end,
+    ]));
     assert_eq!(positions.scrolled(&page), scrolled);
     let mut after_page_before = positions.clone();
-    after_page_before.keep_those_on(&(CharacterCount(0)..table_start));
+    after_page_before.keep_those_on(&page_holding(&[chapter_start..table_start]));
     assert_eq!(after_page_before.scrolled(&page), at_start);
-    positions.keep_those_on(&(table_end..CharacterCount(usize::MAX)));
+    positions.keep_those_on(&page_holding(&[
+        chapter_start..table_start,
+        table_end..chapter_end,
+    ]));
     assert_eq!(positions.scrolled(&page), at_start);
 }
 

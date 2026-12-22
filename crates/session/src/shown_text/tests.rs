@@ -82,10 +82,11 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
                 wide_table_cell: None,
             });
         }
+        let page_start = lines
+            .first()
+            .map_or(CharacterCount(characters), |line: &Line| line.start);
         pages.push(Page {
-            start: lines
-                .first()
-                .map_or(CharacterCount(characters), |line: &Line| line.start),
+            characters: vec![page_start..CharacterCount(characters)],
             lines,
             ..Page::default()
         });
@@ -124,7 +125,7 @@ fn moved(from: &str, motion: Motion, repeats: usize) -> Moved {
 }
 
 fn page_start(page: usize) -> CharacterCount {
-    pages_of(CHAPTER)[page].start
+    pages_of(CHAPTER)[page].start()
 }
 
 fn to(word: &str, page: usize) -> Moved {
@@ -351,6 +352,7 @@ fn cell(name: char) -> TableCell {
     };
     TableCell {
         blocks: (0..LINES_IN_CELL).map(line).collect(),
+        ..TableCell::default()
     }
 }
 
@@ -392,7 +394,7 @@ fn motions_follow_each_cell_of_cut_row_to_next_page_and_back() {
     let on_page = |character: CharacterCount, page: usize| {
         Moved::To(PageCursor {
             character,
-            page_start: pages[page].start,
+            page_start: pages[page].start(),
         })
     };
     for cell in 0..2 {
@@ -577,7 +579,7 @@ fn place_on_space_in_code_rests_on_letter_on_its_line() {
 fn nearest_letter_to_line_with_spaces_alone_is_on_shown_page() {
     let pages = pages_of(&[&[">Rope"], &[">\u{a0}", ">Sail", ">\u{a0}", ">Mast"]]);
     let text = ShownText::of(&pages);
-    let shown_page_start = pages[1].start;
+    let shown_page_start = pages[1].start();
     let nearest = |space: usize| {
         text.landing(
             CursorToLandOn::NearestTo(CharacterCount(space)),

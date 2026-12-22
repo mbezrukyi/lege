@@ -171,8 +171,7 @@ impl OpenBook {
             .as_ref()
             .is_some_and(|shown| shown.chapter == laid_out.chapter);
         if is_in_shown_chapter {
-            self.wide_table_positions
-                .keep_those_on(&laid_out.characters);
+            self.wide_table_positions.keep_those_on(&laid_out.page);
         } else {
             self.wide_table_positions = Positions::default();
         }
@@ -213,7 +212,7 @@ impl OpenBook {
         let Some(shown) = self
             .shown
             .as_ref()
-            .filter(|shown| shown.characters.start != start)
+            .filter(|shown| shown.page.start() != start)
         else {
             return;
         };
@@ -251,17 +250,12 @@ impl OpenBook {
     }
 
     pub(crate) fn shown_page_end(&self) -> Place {
-        let Some(shown) = self.shown.as_ref().filter(|shown| {
-            shown.chapter == self.place.chapter
-                && shown
-                    .characters
-                    .contains(&self.place.distance_from_chapter_start)
-        }) else {
-            return self.place;
-        };
-        Place {
-            chapter: shown.chapter,
-            distance_from_chapter_start: shown.characters.end,
+        match self.shown.as_ref().filter(|shown| shown.holds(self.place)) {
+            Some(shown) => Place {
+                chapter: shown.chapter,
+                distance_from_chapter_start: shown.next_page_start,
+            },
+            None => self.place,
         }
     }
 
@@ -269,7 +263,7 @@ impl OpenBook {
         match self.laid_out_book.page_holding(place) {
             Ok(page) => Place {
                 chapter: page.chapter,
-                distance_from_chapter_start: page.characters.end,
+                distance_from_chapter_start: page.next_page_start,
             },
             Err(EveryChapterIsEmpty) => place,
         }

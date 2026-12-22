@@ -191,7 +191,7 @@ impl ShownText {
             }
             text.lines.push(ShownLine {
                 page: page_index,
-                page_start: pages[page_index].start,
+                page_start: pages[page_index].start(),
                 top: line.top,
                 height: line.height,
                 lane: line.lane,

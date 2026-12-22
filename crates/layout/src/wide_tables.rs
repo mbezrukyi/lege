@@ -329,9 +329,12 @@ impl WideTable {
 }
 
 impl Positions {
-    pub fn keep_those_on(&mut self, page_characters: &Range<CharacterCount>) {
-        self.0
-            .retain(|position| links::intersect(&position.table, page_characters));
+    pub fn keep_those_on(&mut self, page: &Page) {
+        self.0.retain(|position| {
+            page.characters
+                .iter()
+                .any(|run| links::intersect(run, &position.table))
+        });
     }
 
     pub fn scroll(&mut self, page: &Page, scroll: &Scroll) {

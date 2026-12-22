@@ -228,7 +228,10 @@ fn table_of(rows: Vec<Vec<Vec<Block>>>) -> Block {
                 .map(|cells| TableRow {
                     cells: cells
                         .into_iter()
-                        .map(|blocks| TableCell { blocks })
+                        .map(|blocks| TableCell {
+                            blocks,
+                            ..TableCell::default()
+                        })
                         .collect(),
                 })
                 .collect(),
@@ -314,7 +317,10 @@ fn chapter() -> Chapter {
 fn drawn(pages: &[Page]) -> String {
     let mut text = String::new();
     for (index, page) in pages.iter().enumerate() {
-        text.push_str(&format!("page {index}, from character {}\n", page.start.0));
+        text.push_str(&format!(
+            "page {index}, from character {}\n",
+            page.start().0
+        ));
         for line in &page.lines {
             let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
             let left = line.words.first().map_or(0.0, |word| word.left.0);
@@ -773,9 +779,9 @@ fn page_holding_place_is_last_one_that_starts_before_it() {
     let pages = lay_out(&chapter(), COLUMN, &DIMENSIONS, &FixedWidthMeasurer);
     assert!(pages.len() >= 3);
     assert_eq!(page_holding(&pages, CharacterCount(0)), 0);
-    assert_eq!(page_holding(&pages, pages[1].start), 1);
+    assert_eq!(page_holding(&pages, pages[1].start()), 1);
     assert_eq!(
-        page_holding(&pages, CharacterCount(pages[2].start.0 - 1)),
+        page_holding(&pages, CharacterCount(pages[2].start().0 - 1)),
         1
     );
     assert_eq!(
@@ -929,7 +935,7 @@ fn page_with_only_picture_has_its_own_place() {
         &DIMENSIONS,
         &FixedWidthMeasurer,
     );
-    let starts: Vec<usize> = pages.iter().map(|page| page.start.0).collect();
+    let starts: Vec<usize> = pages.iter().map(|page| page.start().0).collect();
     assert_eq!(starts, vec![0, 3, 4]);
 }
 
@@ -1315,3 +1321,4 @@ fn line_with_picture_taller_than_text_grows_to_hold_it_on_baseline() {
 }
 
 mod table_cells;
+mod table_rows;

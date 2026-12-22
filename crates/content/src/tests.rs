@@ -200,7 +200,10 @@ fn picture_that_book_makes_block_gives_block_text_of_its_own() {
 
 #[test]
 fn each_block_in_table_cell_gives_block_text_of_its_own() {
-    let cell = |blocks: Vec<Block>| TableCell { blocks };
+    let cell = |blocks: Vec<Block>| TableCell {
+        blocks,
+        ..TableCell::default()
+    };
     let picture_block = Block {
         style: BlockStyle::default(),
         inside: Inside::Picture(picture(words("A coil of rope"))),

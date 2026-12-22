@@ -1,8 +1,8 @@
 use content::{
-    AnchorName, Block, BlockStyle, Break, Chapter, ChapterIndex, CharacterCount, Inline, Inside,
-    LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile,
-    PictureHref, PictureSize, PictureStyle, Pixels, Sides, Size, TextSizes, VerticalAlign,
-    WebAddress,
+    AnchorName, Block, BlockStyle, Break, CellVerticalAlign, Chapter, ChapterIndex, CharacterCount,
+    Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, Marker, PictureDisplay,
+    PictureFile, PictureHref, PictureSize, PictureStyle, Pixels, Sides, Size, TextSizes,
+    VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
@@ -427,6 +427,65 @@ fn table_keeps_rows_and_blocks_in_each_cell() {
          <tbody><tr><td><p>The <em>Arrow</em></p><p>of the north</p></td><td class=\"verse\">Thursday</td></tr>\
          <tr><td><ul><li>Gull</li><li>Tern</li></ul></td><td></td></tr></tbody></table><p>After.</p>"
     ));
+}
+
+fn cell_vertical_aligns_of(body: &str) -> Vec<CellVerticalAlign> {
+    chapter_of("", body)
+        .blocks
+        .iter()
+        .filter_map(|block| match &block.inside {
+            Inside::Table(table) => Some(table),
+            Inside::Blocks(_) | Inside::Lines(_) | Inside::ListItem(_) | Inside::Picture(_) => None,
+        })
+        .flat_map(|table| &table.rows)
+        .flat_map(|row| &row.cells)
+        .map(|cell| cell.vertical_align)
+        .collect()
+}
+
+#[test]
+fn cell_takes_its_place_in_row_from_book_and_every_value_not_for_cells_means_baseline() {
+    let values = [
+        ("top", CellVerticalAlign::Top),
+        ("middle", CellVerticalAlign::Middle),
+        ("bottom", CellVerticalAlign::Bottom),
+        ("baseline", CellVerticalAlign::Baseline),
+        ("sub", CellVerticalAlign::Baseline),
+        ("super", CellVerticalAlign::Baseline),
+        ("text-top", CellVerticalAlign::Baseline),
+        ("text-bottom", CellVerticalAlign::Baseline),
+        ("0.5em", CellVerticalAlign::Baseline),
+        ("50%", CellVerticalAlign::Baseline),
+    ];
+    for (value, expected) in values {
+        assert_eq!(
+            cell_vertical_aligns_of(&format!(
+                "<table><tr style=\"vertical-align: {value}\"><td>Gull</td></tr>\
+                 <tr><th style=\"vertical-align: {value}\">Tern</th><td>Auk</td></tr></table>"
+            )),
+            [expected, expected, CellVerticalAlign::Middle],
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn valign_attribute_of_cell_or_of_what_holds_it_counts_until_stylesheet_says_otherwise() {
+    assert_eq!(
+        cell_vertical_aligns_of(
+            "<table><tr valign=\"top\"><td>Gull</td><td valign=\"BOTTOM\">Tern</td>\
+             <td valign=\"baseline\">Auk</td>\
+             <td valign=\"bottom\" style=\"vertical-align: middle\">Skua</td>\
+             <td valign=\"sideways\">Fulmar</td></tr></table>"
+        ),
+        [
+            CellVerticalAlign::Top,
+            CellVerticalAlign::Bottom,
+            CellVerticalAlign::Baseline,
+            CellVerticalAlign::Middle,
+            CellVerticalAlign::Top,
+        ]
+    );
 }
 
 #[test]
