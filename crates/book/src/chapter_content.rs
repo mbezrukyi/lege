@@ -17,9 +17,11 @@ use css::cascade::{
 };
 use css::counter_style::CounterStyle;
 use css::directionality::attribute_text_direction;
-use css::{Child, Element, Stylesheet, stylesheet};
+use css::{Element, Stylesheet, stylesheet};
 
 use crate::tree::{NodeId, NodeKind, Tree};
+use crate::tree_element::{TreeElement, text_direction_from};
+use crate::with_single_spaces;
 
 const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template", "title"];
 const ELEMENTS_WHOSE_SPACE_COLUMN_TAKES: &[&str] = &["html", "body"];
@@ -73,54 +75,6 @@ struct ImportsFrom<'a> {
 impl stylesheet::Imports for ImportsFrom<'_> {
     fn stylesheet(&self, importer_href: &str, url: &str) -> Option<Stylesheet> {
         self.files.stylesheet(importer_href, url)
-    }
-}
-
-#[derive(Clone, Copy)]
-struct TreeElement<'a> {
-    tree: &'a Tree,
-    id: NodeId,
-}
-
-impl Element for TreeElement<'_> {
-    fn name(&self) -> &str {
-        self.tree.name(self.id).unwrap_or("")
-    }
-
-    fn attribute(&self, name: &str) -> Option<&str> {
-        self.tree.attribute(self.id, name)
-    }
-
-    fn parent(&self) -> Option<Self> {
-        let parent = self.tree.node(self.id).parent?;
-        (parent != self.tree.root()).then_some(self.at(parent))
-    }
-
-    fn previous_sibling(&self) -> Option<Self> {
-        Some(self.at(self.tree.element_before(self.id)?))
-    }
-
-    fn next_sibling(&self) -> Option<Self> {
-        Some(self.at(self.tree.element_after(self.id)?))
-    }
-
-    fn children(&self) -> impl Iterator<Item = Child<'_, Self>> {
-        let children = &self.tree.node(self.id).children;
-        children
-            .iter()
-            .map(|child| match &self.tree.node(*child).kind {
-                NodeKind::Element { .. } => Child::Element(self.at(*child)),
-                NodeKind::Text(text) => Child::Text(text),
-            })
-    }
-}
-
-impl<'a> TreeElement<'a> {
-    fn at(&self, id: NodeId) -> TreeElement<'a> {
-        TreeElement {
-            tree: self.tree,
-            id,
-        }
     }
 }
 
@@ -1140,10 +1094,7 @@ impl ContentBuilder<'_> {
         let description = match self.tree.attribute(id, DESCRIPTION_ATTRIBUTE) {
             None => Description::Absent,
             Some(description) => {
-                let words = description
-                    .split_whitespace()
-                    .collect::<Vec<&str>>()
-                    .join(" ");
+                let words = with_single_spaces(description);
                 match words.is_empty() {
                     true => Description::Empty,
                     false => Description::Words(words),
@@ -1568,13 +1519,6 @@ fn length_from(length: cascade::Length) -> Length {
         cascade::Length::TextSizes(text_sizes) => Length::TextSizes(TextSizes(text_sizes)),
         cascade::Length::Percent(percent) => Length::Percent(percent / PERCENT),
         cascade::Length::Auto => Length::Auto,
-    }
-}
-
-fn text_direction_from(direction: Direction) -> TextDirection {
-    match direction {
-        Direction::LeftToRight => TextDirection::LeftToRight,
-        Direction::RightToLeft => TextDirection::RightToLeft,
     }
 }
 

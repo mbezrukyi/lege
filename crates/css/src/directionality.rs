@@ -35,7 +35,7 @@ pub fn attribute_text_direction(
     }
 }
 
-pub(crate) fn directionality_of<E: Element>(element: &E) -> Direction {
+pub fn directionality_of<E: Element>(element: &E) -> Direction {
     match AttributeState::on(element) {
         Some(AttributeState::Set(direction)) => direction,
         Some(AttributeState::Auto) => contained_directionality(element).unwrap_or_default(),

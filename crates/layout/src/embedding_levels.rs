@@ -1,5 +1,5 @@
 use content::{DirectedRun, Inline, Marker, TextDirection};
-use unicode_bidi::{BidiClass, BidiInfo, Direction, Level, bidi_class, get_base_direction};
+use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 
 const FIRST_HEBREW_CHARACTER: char = '\u{590}';
 const PICTURE: &str = "\u{fffc}";
@@ -65,11 +65,7 @@ pub(crate) fn levels_by_inline(
 
 pub(crate) fn first_letter_direction(inlines: &[Inline]) -> Option<TextDirection> {
     let text: String = inlines.iter().map(ordered_text_of).collect();
-    match get_base_direction(text.as_str()) {
-        Direction::Ltr => Some(TextDirection::LeftToRight),
-        Direction::Rtl => Some(TextDirection::RightToLeft),
-        Direction::Mixed => None,
-    }
+    TextDirection::by_first_letter(&text)
 }
 
 pub(crate) fn order_from_left(levels: &[Level]) -> Vec<usize> {

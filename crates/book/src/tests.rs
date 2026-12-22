@@ -5,7 +5,7 @@ mod test_folder;
 
 use content::{
     Alignment, AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Inline, Inside, LinkTarget,
-    Picture, PictureHref, Span, TableCell, WebAddress, WhiteSpace,
+    Name, Picture, PictureHref, Span, TableCell, TextDirection, WebAddress, WhiteSpace,
 };
 
 use crate::{Book, ContentsTarget, TableOfContents, open_error, scheme_of};
@@ -83,7 +83,7 @@ fn pictures_in(blocks: Vec<Block>) -> Vec<Picture> {
 #[test]
 fn test_book_opens_with_title_and_chapters() {
     let book = Book::open(&test_book::zipped("three-chapters")).unwrap();
-    assert_eq!(book.title().as_deref(), Some("Three Chapters"));
+    assert_eq!(book.title().unwrap().text, "Three Chapters");
     assert_eq!(book.chapter_count(), 3);
 }
 
@@ -94,19 +94,17 @@ fn contents_lines(book_name: &str) -> Vec<String> {
         .iter()
         .map(|entry| {
             let indent = "  ".repeat(entry.level.0);
+            let name = &entry.name.text;
             match &entry.target {
                 Some(ContentsTarget {
                     chapter,
                     anchor: None,
-                }) => format!("{indent}{} in chapter {}", entry.name, chapter.0),
+                }) => format!("{indent}{name} in chapter {}", chapter.0),
                 Some(ContentsTarget {
                     chapter,
                     anchor: Some(anchor),
-                }) => format!(
-                    "{indent}{} in chapter {} at {}",
-                    entry.name, chapter.0, anchor.0
-                ),
-                None => format!("{indent}{} in no chapter", entry.name),
+                }) => format!("{indent}{name} in chapter {} at {}", chapter.0, anchor.0),
+                None => format!("{indent}{name} in no chapter"),
             }
         })
         .collect()
@@ -186,9 +184,10 @@ fn damage_reason_of(book_name: &str) -> String {
 fn book_whose_table_of_contents_has_entry_never_closed_opens_with_damaged_one() {
     let book = Book::open(&test_book::zipped("contents-entry-never-closed")).unwrap();
     assert_eq!(book.chapter_count(), 2);
-    assert!(
-        damage_reason_of("contents-entry-never-closed")
-            .starts_with("/EPUB/toc.ncx: ill-formed document: expected `</navPoint>`")
+    assert_eq!(
+        damage_reason_of("contents-entry-never-closed"),
+        "/EPUB/toc.ncx, line 15: ill-formed document: \
+         expected `</navPoint>`, but `</navMap>` was found"
     );
 }
 
@@ -207,9 +206,98 @@ fn contents_entry_name_with_unknown_entity_shows_it_as_written() {
         .table_of_contents()
         .entries()
         .iter()
-        .map(|entry| entry.name.clone())
+        .map(|entry| entry.name.text.clone())
         .collect();
     assert_eq!(names, ["The Harbour &nosuch; Gate"]);
+}
+
+const BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT: &str = "names-from-right-to-left";
+const EPUB_2_WITH_NAMES_FROM_RIGHT_TO_LEFT: &str = "names-from-right-to-left-in-epub-2";
+
+fn with_arrow(name: &Name) -> String {
+    let arrow = match name.text_direction {
+        TextDirection::LeftToRight => "→",
+        TextDirection::RightToLeft => "←",
+    };
+    format!("{arrow} {}", name.text)
+}
+
+fn title_with_arrow(book_name: &str) -> String {
+    let book = Book::open(&test_book::zipped(book_name)).unwrap();
+    with_arrow(&book.title().unwrap())
+}
+
+fn entries_with_arrows(book_name: &str) -> Vec<String> {
+    let book = Book::open(&test_book::zipped(book_name)).unwrap();
+    book.table_of_contents()
+        .entries()
+        .iter()
+        .map(|entry| with_arrow(&entry.name))
+        .collect()
+}
+
+#[test]
+fn title_runs_as_package_file_sets() {
+    assert_eq!(
+        title_with_arrow(BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT),
+        "← Harbour, נמל."
+    );
+    assert_eq!(title_with_arrow("three-chapters"), "→ Three Chapters");
+}
+
+#[test]
+fn epub_2_title_runs_by_its_first_letter_whatever_package_file_sets() {
+    assert_eq!(
+        title_with_arrow(EPUB_2_WITH_NAMES_FROM_RIGHT_TO_LEFT),
+        "← נמל: The Harbour"
+    );
+}
+
+#[test]
+fn contents_entries_run_as_navigation_document_sets() {
+    assert_eq!(
+        entries_with_arrows(BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT),
+        [
+            "← נמל ים.",
+            "← ספינה, 3 עוגנים?",
+            "← Seal Rock.",
+            "→ The Crossing, נמל.",
+            "→ מגדלור.",
+            "← 1633",
+            "← רוח חבל מפרש נמל ים ספינה עוגן מגדלור רוח חבל מפרש נמל ים ספינה עוגן מגדלור \
+             רוח חבל מפרש.",
+            "← חבל מפרש.",
+            "← נמל.",
+        ]
+    );
+}
+
+#[test]
+fn contents_entries_run_as_ncx_sets() {
+    assert_eq!(
+        entries_with_arrows(EPUB_2_WITH_NAMES_FROM_RIGHT_TO_LEFT),
+        ["← נמל ים.", "→ The Quay, נמל.", "← The Crossing."]
+    );
+}
+
+#[test]
+fn ncx_keeps_every_level_with_chapter_for_each_entry() {
+    assert_eq!(
+        contents_lines(EPUB_2_WITH_NAMES_FROM_RIGHT_TO_LEFT),
+        [
+            "נמל ים. in chapter 0",
+            "  The Quay, נמל. in chapter 0 at quay",
+            "The Crossing. in chapter 1",
+        ]
+    );
+}
+
+#[test]
+fn contents_entry_that_names_no_file_leads_to_navigation_document_itself() {
+    assert_eq!(
+        contents_lines(BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT).last(),
+        Some(&"נמל. in chapter 2 at contents".to_string())
+    );
 }
 
 #[test]

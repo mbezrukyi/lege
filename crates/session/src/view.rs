@@ -88,7 +88,7 @@ impl Session {
             title: self
                 .open_book
                 .as_ref()
-                .map_or(EMPTY_WINDOW_TITLE, |open_book| &open_book.title)
+                .map_or(EMPTY_WINDOW_TITLE, |open_book| &open_book.title.text)
                 .to_string(),
             page: shown.map(|shown| shown.page.clone()),
             pictures: self

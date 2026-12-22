@@ -1,6 +1,8 @@
+use content::TextDirection;
 use gpui::{Div, ParentElement, Pixels, Size, Styled, div, px, size};
 use session::contents_box::{Row, View};
 
+use super::directed_name::characters_of;
 use super::{book_edge, row_name, selectable_row};
 use crate::theme::Colours;
 use crate::window::ROW_HEIGHT;
@@ -23,7 +25,12 @@ pub(super) fn drawn(table_of_contents: &View, colours: &Colours, widest: Pixels)
 }
 
 fn drawn_row(row: &Row, colours: &Colours) -> Div {
-    let name = row_name(&row.name).pl(LEVEL_INDENT * row.level.0);
+    let name = row_name(&characters_of(&row.name));
+    let inset = LEVEL_INDENT * row.level.0;
+    let name = match row.name.text_direction {
+        TextDirection::LeftToRight => name.pl(inset),
+        TextDirection::RightToLeft => name.pr(inset).text_right(),
+    };
     let name = if row.leads_to_chapter {
         name
     } else {

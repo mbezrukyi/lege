@@ -1,8 +1,10 @@
+use content::Name;
 use gpui::{Div, ParentElement, Pixels, Rems, SharedString, Size, Styled, div, px, rems, size};
 use session::Percent;
 use session::mark_list;
 use session::position_box::{Inside, View};
 
+use super::directed_name::characters_of;
 use super::{ICON_GAP, book_edge, row, row_name};
 use crate::theme::Colours;
 use crate::window::ROW_HEIGHT;
@@ -32,7 +34,7 @@ pub(super) fn drawn(position_box: &View, colours: &Colours, widest: Pixels) -> D
     book_edge::framed(inside, &position_box.book_edge, box_size, colours)
 }
 
-fn drawn_place(percent: Percent, chapter_name: &str, colours: &Colours) -> Div {
+fn drawn_place(percent: Percent, chapter_name: &Name, colours: &Colours) -> Div {
     let percent = div()
         .text_size(PERCENT_SIZE)
         .child(SharedString::new(percent.to_string()));
@@ -40,7 +42,7 @@ fn drawn_place(percent: Percent, chapter_name: &str, colours: &Colours) -> Div {
         .max_w_full()
         .truncate()
         .text_color(colours.grey_text)
-        .child(SharedString::new(chapter_name));
+        .child(SharedString::from(characters_of(chapter_name)));
     div()
         .flex_1()
         .min_h_0()
@@ -78,7 +80,7 @@ fn drawn_row(shown_row: &mark_list::Row, is_pale: bool, colours: &Colours) -> Di
     let drawn = row()
         .gap(ICON_GAP)
         .child(book_edge::mark_circle(shown_row.letter, colours))
-        .child(row_name(&shown_row.chapter_name))
+        .child(row_name(&characters_of(&shown_row.chapter_name)))
         .child(percent);
     if is_pale {
         drawn.opacity(PALE_ROW_OPACITY)

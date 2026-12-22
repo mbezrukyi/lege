@@ -1,7 +1,10 @@
+use content::{Name, TextDirection};
 use layout::Pixels;
 
 use crate::position_box::Inside;
-use crate::test_session::{BOOK_WITH_EMPTY_CHAPTERS, TestSession, WINDOW};
+use crate::test_session::{
+    BOOK_WITH_EMPTY_CHAPTERS, BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT, TestSession, WINDOW,
+};
 use crate::{Event, Key, Percent, WindowSize, boxes, contents_box};
 
 const EXCERPT: &str = "excerpt-contents";
@@ -14,7 +17,7 @@ fn shown_contents_rows(session: &TestSession) -> Vec<String> {
             .map(|row| {
                 let selection_sign = if row.is_selected { "> " } else { "" };
                 let grey_sign = if row.leads_to_chapter { "" } else { ", grey" };
-                format!("{selection_sign}{}{grey_sign}", row.name)
+                format!("{selection_sign}{}{grey_sign}", row.name.text)
             })
             .collect(),
         Some(
@@ -38,7 +41,63 @@ fn shown_place(session: &TestSession) -> (String, Percent) {
     else {
         panic!("the position box lists marks");
     };
-    (chapter_name, percent)
+    (chapter_name.text, percent)
+}
+
+fn shown_names(session: &TestSession) -> Vec<Name> {
+    match session.view().shown_box {
+        Some(boxes::View::TableOfContents(table_of_contents)) => table_of_contents
+            .shown_rows
+            .into_iter()
+            .map(|row| row.name)
+            .collect(),
+        Some(boxes::View::Position(position_box)) => match position_box.inside {
+            Inside::Place { chapter_name, .. } => vec![chapter_name],
+            Inside::Marks(mark_list) => mark_list
+                .shown_rows
+                .into_iter()
+                .map(|row| row.chapter_name)
+                .collect(),
+        },
+        Some(boxes::View::RecentBooks(recent_books)) => recent_books
+            .shown_rows
+            .into_iter()
+            .map(|row| row.name)
+            .collect(),
+        Some(boxes::View::FilePicker(_) | boxes::View::Keys(_)) | None => Vec::new(),
+    }
+}
+
+#[test]
+fn name_keeps_text_direction_that_its_book_sets_in_every_box() {
+    let from_right_to_left = |text: &str| Name {
+        text: text.to_string(),
+        text_direction: TextDirection::RightToLeft,
+    };
+    let mut session = TestSession::open_book(BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT);
+    session.press("t");
+    let names = shown_names(&session);
+    assert_eq!(names[2], from_right_to_left("Seal Rock."));
+    assert_eq!(
+        names[3],
+        Name {
+            text: "The Crossing, נמל.".to_string(),
+            text_direction: TextDirection::LeftToRight,
+        }
+    );
+    session.press_key(Key::Escape);
+    session.press_control('g');
+    assert_eq!(shown_names(&session), [from_right_to_left("Seal Rock.")]);
+    session.press("ma'");
+    assert_eq!(shown_names(&session), [from_right_to_left("Seal Rock.")]);
+    session.press_key(Key::Escape);
+    session.press("q");
+    let mut started_again = session.start_again();
+    started_again.press("b");
+    assert_eq!(
+        shown_names(&started_again),
+        [from_right_to_left("Harbour, נמל.")]
+    );
 }
 
 #[test]

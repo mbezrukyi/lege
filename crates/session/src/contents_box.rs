@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 
 use book::{ContentsEntry, ContentsLevel, ContentsTarget};
-use content::{CharacterCount, Place};
+use content::{CharacterCount, Name, Place};
 
 use crate::book_edge::BookEdge;
 use crate::list_box::{ListBox, Motion, RowCounts};
@@ -15,7 +15,7 @@ pub struct View {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
-    pub name: String,
+    pub name: Name,
     pub level: ContentsLevel,
     pub is_selected: bool,
     pub leads_to_chapter: bool,
@@ -105,7 +105,7 @@ impl OpenBook {
         self.entry_holding_page(self.place, self.shown_page_end())
     }
 
-    pub(crate) fn entry_name_or_title(&self, entry: Option<usize>) -> String {
+    pub(crate) fn entry_name_or_title(&self, entry: Option<usize>) -> Name {
         entry
             .and_then(|index| self.table_of_contents.entries().get(index))
             .map_or(&self.title, |entry| &entry.name)

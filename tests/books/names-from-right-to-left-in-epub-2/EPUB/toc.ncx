@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" dir="rtl">
+  <head>
+    <meta name="dtb:uid" content="urn:uuid:b8f7b1a4-5a0f-4a5e-8f3c-2f1f7f0f6d15"/>
+  </head>
+  <docTitle><text>נמל: The Harbour</text></docTitle>
+  <navMap>
+    <navPoint id="harbour" playOrder="1">
+      <navLabel><text>נמל ים.</text></navLabel>
+      <content src="text/harbour.xhtml"/>
+      <navPoint id="quay" playOrder="2">
+        <navLabel dir="ltr"><text>The Quay, נמל.</text></navLabel>
+        <content src="text/harbour.xhtml#quay"/>
+      </navPoint>
+    </navPoint>
+    <navPoint id="crossing" playOrder="3">
+      <navLabel><text>The Crossing.</text></navLabel>
+      <content src="text/crossing.xhtml"/>
+    </navPoint>
+  </navMap>
+</ncx>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" dir="rtl">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:3f0c6f0e-8a53-4c1b-9a62-6f1f0c7d2b41</dc:identifier>
+    <dc:title>Harbour, נמל.</dc:title>
+    <dc:language>he</dc:language>
+    <meta property="dcterms:modified">2026-12-22T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="harbour" href="text/harbour.xhtml" media-type="application/xhtml+xml"/>
+    <item id="crossing" href="text/crossing.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="harbour"/>
+    <itemref idref="crossing"/>
+    <itemref idref="nav"/>
+  </spine>
+</package>

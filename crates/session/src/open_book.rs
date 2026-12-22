@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use book::{Book, TableOfContents, open_error};
-use content::{CharacterCount, Place};
+use content::{CharacterCount, Name, Place};
 use laid_out_book::{BookPage, EveryChapterIsEmpty, LaidOutBook, SharedPage};
 use layout::pages::Page;
 use layout::wide_tables::{Positions, Scroll};
@@ -33,7 +33,7 @@ const ROW_AFTER_LAST_BOOK: usize = 1;
 pub(crate) struct OpenBook {
     pub(crate) book: Arc<Book>,
     pub(crate) laid_out_book: LaidOutBook,
-    pub(crate) title: String,
+    pub(crate) title: Name,
     pub(crate) table_of_contents: TableOfContents,
     pieces: OnceCell<Pieces>,
     pub(crate) shown: Option<BookPage>,
@@ -84,11 +84,8 @@ impl OpenBook {
             }
         };
         let title = book.title().unwrap_or_else(|| {
-            real_path
-                .file_name()
-                .unwrap_or(real_path.as_os_str())
-                .to_string_lossy()
-                .into_owned()
+            let file_name = real_path.file_name().unwrap_or(real_path.as_os_str());
+            Name::new(file_name.to_string_lossy().into_owned(), None)
         });
         let saved_book = match moved_book {
             Some(moved_book) => moved_book.found_at(&real_path, book.fingerprint(), &title),

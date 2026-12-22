@@ -1,3 +1,5 @@
+use content::Name;
+
 use crate::book_edge::BookEdge;
 use crate::mark_list::{self, MarkList};
 use crate::open_book::OpenBook;
@@ -13,7 +15,7 @@ pub struct View {
 pub enum Inside {
     Place {
         percent: Percent,
-        chapter_name: String,
+        chapter_name: Name,
     },
     Marks(mark_list::View),
 }

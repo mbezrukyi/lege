@@ -37,6 +37,7 @@ pub(crate) const BOOK_WITH_WIDE_TABLES: &str = "wide-tables";
 pub(crate) const BOOK_WITH_SPANNING_CELLS: &str = "spanning-cells";
 pub(crate) const BOOK_WITH_REPEATED_HEADS: &str = "repeated-heads";
 pub(crate) const BOOK_WITH_TEXT_DIRECTION: &str = "text-direction";
+pub(crate) const BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT: &str = "names-from-right-to-left";
 pub(crate) const HARBOUR_AFTER_EMPTY_CHAPTER: usize = 1;
 pub(crate) const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
 

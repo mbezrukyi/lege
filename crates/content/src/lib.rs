@@ -1,3 +1,4 @@
+mod name;
 mod pixels;
 mod text_sizes;
 
@@ -5,6 +6,9 @@ use std::iter::Sum;
 use std::num::NonZeroUsize;
 use std::ops::{Add, AddAssign, Range};
 
+use unicode_bidi::{Direction, get_base_direction};
+
+pub use name::Name;
 pub use pixels::Pixels;
 pub use text_sizes::TextSizes;
 
@@ -93,6 +97,11 @@ pub struct BlockStyle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "kebab-case")
+)]
 pub enum TextDirection {
     #[default]
     LeftToRight,
@@ -381,6 +390,16 @@ pub struct CharacterCount(pub usize);
 pub struct Place {
     pub chapter: ChapterIndex,
     pub distance_from_chapter_start: CharacterCount,
+}
+
+impl TextDirection {
+    pub fn by_first_letter(text: &str) -> Option<TextDirection> {
+        match get_base_direction(text) {
+            Direction::Ltr => Some(TextDirection::LeftToRight),
+            Direction::Rtl => Some(TextDirection::RightToLeft),
+            Direction::Mixed => None,
+        }
+    }
 }
 
 impl Size {

@@ -102,6 +102,12 @@ impl Tree {
         NodeId(0)
     }
 
+    pub(crate) fn elements(&self) -> impl Iterator<Item = NodeId> {
+        (0..self.nodes.len())
+            .map(NodeId)
+            .filter(|id| self.name(*id).is_some())
+    }
+
     pub(crate) fn node(&self, id: NodeId) -> &Node {
         &self.nodes[id.0]
     }

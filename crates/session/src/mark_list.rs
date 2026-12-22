@@ -1,4 +1,4 @@
-use content::Place;
+use content::{Name, Place};
 
 use crate::chapter_lengths::ChapterLengths;
 use crate::list_box::{self, Motion, RowCounts};
@@ -21,7 +21,7 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub letter: char,
-    pub chapter_name: String,
+    pub chapter_name: Name,
     pub percent: Percent,
 }
 

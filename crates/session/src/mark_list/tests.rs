@@ -37,7 +37,7 @@ fn shown_place(session: &TestSession) -> (String, Percent) {
     else {
         panic!("the position box lists marks");
     };
-    (chapter_name, percent)
+    (chapter_name.text, percent)
 }
 
 fn mark_list_of(session: &TestSession) -> Option<mark_list::View> {
@@ -93,7 +93,7 @@ fn list_holds_marks_in_book_order_with_chapter_and_percent() {
         .expect("the position box lists no marks")
         .shown_rows
         .iter()
-        .map(|row| format!("{} {}, {}", row.letter, row.chapter_name, row.percent))
+        .map(|row| format!("{} {}, {}", row.letter, row.chapter_name.text, row.percent))
         .collect();
     assert_eq!(
         rows,
@@ -118,7 +118,7 @@ fn mark_row_shows_chapter_and_percent_that_ctrl_g_shows_on_its_page() {
                 .shown_rows
                 .remove(0);
             assert_eq!(
-                (row.chapter_name, row.percent),
+                (row.chapter_name.text, row.percent),
                 shown_by_ctrl_g,
                 "{book} on the page that starts with {}",
                 session.first_line()

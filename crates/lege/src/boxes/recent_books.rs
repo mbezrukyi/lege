@@ -1,6 +1,7 @@
 use gpui::{Div, ParentElement, Styled};
 use session::recent_books::{Row, StateMark, View};
 
+use super::directed_name::characters_of;
 use super::{ICON_GAP, icon_colours, narrowing_line, row_name, selectable_row};
 use crate::icons::{self, Icon};
 use crate::theme::Colours;
@@ -35,6 +36,6 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
     };
     selectable_row(row.is_selected, colours)
         .gap(ICON_GAP)
-        .child(row_name(&row.name))
+        .child(row_name(&characters_of(&row.name)))
         .child(icons::drawn(icon, icon_colours(colour, colours)))
 }

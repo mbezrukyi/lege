@@ -1,5 +1,6 @@
 mod book_edge;
 mod contents;
+mod directed_name;
 mod file_picker;
 mod keys_box;
 mod opening;

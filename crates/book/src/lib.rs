@@ -1,10 +1,13 @@
 mod chapter_content;
+mod contents_file;
 mod encryption;
 mod file_lookup;
 mod fingerprint;
 pub mod open_error;
+mod package_file;
 mod svg_size;
 mod tree;
+mod tree_element;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -12,8 +15,8 @@ use std::path::Path;
 
 use content::{
     AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Description, Inside, LanguageTag, Length,
-    LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle,
-    Sides, WebAddress,
+    LinkTarget, Name, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle,
+    Sides, TextDirection, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
@@ -41,7 +44,6 @@ const NAVIGATION_DOCUMENT_PROPERTY: &str = "nav";
 const NCX_MEDIA_TYPE: &str = "application/x-dtbncx+xml";
 const ARCHIVE_ROOT: &str = "/";
 const ENCRYPTION_FILE: &str = "/META-INF/encryption.xml";
-const TOP_LEVEL_DEPTH: usize = 1;
 const WEB_ADDRESS_SCHEMES: [&str; 2] = ["http", "https"];
 const SIGN_BEFORE_ANCHOR: char = '#';
 const SIGN_BEFORE_QUERY: char = '?';
@@ -67,7 +69,6 @@ struct FilesBesideChapter<'a> {
 pub struct Book {
     epub: Epub,
     fingerprint: Fingerprint,
-    table_of_contents_refusal: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +80,7 @@ pub enum TableOfContents {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentsEntry {
-    pub name: String,
+    pub name: Name,
     pub level: ContentsLevel,
     pub target: Option<ContentsTarget>,
 }
@@ -105,23 +106,13 @@ pub struct ChapterError {
 impl Book {
     pub fn open(path: &Path) -> Result<Book, OpenError> {
         open_error::check_readable(path)?;
-        let (epub, table_of_contents_refusal) = match Epub::open(path) {
-            Ok(epub) => (epub, None),
-            Err(refusal) => {
-                let epub = Epub::options()
-                    .skip_toc(true)
-                    .open(path)
-                    .map_err(|error| OpenError::for_refused_file(path, error.to_string()))?;
-                (epub, Some(refusal.to_string()))
-            }
-        };
+        let epub = Epub::options()
+            .skip_toc(true)
+            .open(path)
+            .map_err(|error| OpenError::for_refused_file(path, error.to_string()))?;
         let fingerprint = Fingerprint::of(path)
             .map_err(|error| OpenError::new(open_error::Failure::FileCannotBeRead, error))?;
-        let book = Book {
-            epub,
-            fingerprint,
-            table_of_contents_refusal,
-        };
+        let book = Book { epub, fingerprint };
         if let Some(href) = book.chapter_locked_by_drm() {
             return Err(OpenError::new(
                 open_error::Failure::LockedByDrm,
@@ -161,11 +152,19 @@ impl Book {
         &self.fingerprint
     }
 
-    pub fn title(&self) -> Option<String> {
-        self.epub
-            .metadata()
-            .title()
-            .map(|title| title.value().to_string())
+    pub fn title(&self) -> Option<Name> {
+        let text = self.epub.metadata().title()?.value().to_string();
+        let text_direction = self.title_text_direction(&text);
+        Some(Name::new(text, text_direction))
+    }
+
+    fn title_text_direction(&self, title: &str) -> Option<TextDirection> {
+        let package = self.epub.package();
+        if package.version().is_epub2() {
+            return None;
+        }
+        let package_file = self.epub.read_resource_str(package.location()).ok()?;
+        package_file::title_text_direction(&Tree::parse(&package_file).ok()?, title)
     }
 
     pub fn language(&self) -> Option<LanguageTag> {
@@ -184,69 +183,61 @@ impl Book {
     }
 
     pub fn table_of_contents(&self) -> TableOfContents {
-        let file = self
-            .table_of_contents_file()
-            .map(|file| file.href().decode().into_owned());
-        if let Some(refusal) = &self.table_of_contents_refusal {
-            let reason = match file {
-                Some(file) => format!("{file}: {refusal}"),
-                None => refusal.clone(),
-            };
-            return TableOfContents::Damaged { reason };
-        }
-        let entries = self.contents_entries();
-        match file {
-            _ if !entries.is_empty() => TableOfContents::Entries(entries),
-            Some(file) => TableOfContents::Damaged {
-                reason: format!("{file} gives no entry"),
-            },
-            None => TableOfContents::Absent,
-        }
-    }
-
-    fn table_of_contents_file(&self) -> Option<EpubManifestEntry<'_>> {
-        let manifest = self.epub.manifest();
-        manifest
-            .by_property(NAVIGATION_DOCUMENT_PROPERTY)
-            .next()
-            .or_else(|| {
-                manifest
-                    .iter()
-                    .find(|file| file.media_type().eq_ignore_ascii_case(NCX_MEDIA_TYPE))
-            })
-    }
-
-    fn contents_entries(&self) -> Vec<ContentsEntry> {
-        let Some(root) = self.epub.toc().contents() else {
-            return Vec::new();
+        let Some((file, format)) = self.contents_file() else {
+            return TableOfContents::Absent;
         };
+        let tree = match tree_in(&file) {
+            Ok(tree) => tree,
+            Err(reason) => return TableOfContents::Damaged { reason },
+        };
+        let entries = self.contents_entries(&file, &tree, format);
+        match entries.is_empty() {
+            true => TableOfContents::Damaged {
+                reason: format!("{} gives no entry", file.href().decode()),
+            },
+            false => TableOfContents::Entries(entries),
+        }
+    }
+
+    fn contents_file(&self) -> Option<(EpubManifestEntry<'_>, contents_file::Format)> {
+        let manifest = self.epub.manifest();
+        let navigation_document = manifest.by_property(NAVIGATION_DOCUMENT_PROPERTY).next();
+        match navigation_document {
+            Some(file) => Some((file, contents_file::Format::NavigationDocument)),
+            None => manifest
+                .iter()
+                .find(|file| file.media_type().eq_ignore_ascii_case(NCX_MEDIA_TYPE))
+                .map(|file| (file, contents_file::Format::Ncx)),
+        }
+    }
+
+    fn contents_entries(
+        &self,
+        file: &EpubManifestEntry<'_>,
+        tree: &Tree,
+        format: contents_file::Format,
+    ) -> Vec<ContentsEntry> {
         let mut chapters_by_href: HashMap<String, ChapterIndex> = HashMap::new();
         for (chapter, file) in self.chapters().files() {
             chapters_by_href
                 .entry(file.href().as_str().to_string())
                 .or_insert(chapter);
         }
-        let mut entries: Vec<ContentsEntry> = root
-            .flatten()
-            .map(|entry| {
-                let name = entry
-                    .label()
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let level = ContentsLevel(entry.depth().saturating_sub(TOP_LEVEL_DEPTH));
-                let chapter = entry
-                    .manifest_entry()
-                    .and_then(|file| chapters_by_href.get(file.href().as_str()).copied());
-                let target = chapter.map(|chapter| ContentsTarget {
-                    chapter,
-                    anchor: entry.href().and_then(|href| anchor_name(href.fragment()?)),
-                });
-                ContentsEntry {
-                    name,
-                    level,
-                    target,
-                }
+        let target_of = |href: &str| {
+            let href = href.trim();
+            let target_file =
+                file_lookup::find_link_target(&self.epub, file.href().as_str(), href)?;
+            Some(ContentsTarget {
+                chapter: *chapters_by_href.get(target_file.href().as_str())?,
+                anchor: anchor_in(href),
+            })
+        };
+        let mut entries: Vec<ContentsEntry> = contents_file::entries_in(tree, format)
+            .into_iter()
+            .map(|listed| ContentsEntry {
+                name: listed.name,
+                level: listed.level,
+                target: listed.href.and_then(target_of),
             })
             .collect();
         for heading in 0..entries.len() {
@@ -319,18 +310,7 @@ impl Book {
         if is_picture && let Some(file) = files.picture(&files.chapter_href, &files.chapter_href) {
             return Ok((files, ChapterSource::Picture(file)));
         }
-        let file_name = entry.href().decode().into_owned();
-        let markup = entry.read_str().map_err(|error| ChapterError {
-            reason: format!("{file_name}: {error}"),
-        })?;
-        if markup.contains(CHARACTER_THAT_NO_TEXT_HOLDS) {
-            return Err(ChapterError {
-                reason: format!("{file_name} is not text"),
-            });
-        }
-        let tree = Tree::parse(&markup).map_err(|mistake| ChapterError {
-            reason: format!("{file_name}, {mistake}"),
-        })?;
+        let tree = tree_in(&entry).map_err(|reason| ChapterError { reason })?;
         let default_style = match entry
             .properties()
             .has_property(NAVIGATION_DOCUMENT_PROPERTY)
@@ -400,20 +380,12 @@ impl BookFiles for FilesBesideChapter<'_> {
                 LinkTarget::Missing
             };
         }
-        let (file_and_query, anchor) = href.split_once(SIGN_BEFORE_ANCHOR).unwrap_or((href, ""));
-        let file = file_and_query
-            .split_once(SIGN_BEFORE_QUERY)
-            .map_or(file_and_query, |(file, _)| file);
-        let chapter = if file.is_empty() {
-            self.chapters.index_of(&self.chapter_href)
-        } else {
-            file_lookup::find(self.epub(), &self.chapter_href, file)
-                .and_then(|file| self.chapters.index_of(file.href().as_str()))
-        };
+        let chapter = file_lookup::find_link_target(self.epub(), &self.chapter_href, href)
+            .and_then(|file| self.chapters.index_of(file.href().as_str()));
         match chapter {
             Some(chapter) => LinkTarget::InBook {
                 chapter,
-                anchor: anchor_name(anchor),
+                anchor: anchor_in(href),
             },
             None => LinkTarget::Missing,
         }
@@ -454,11 +426,27 @@ fn pixel_picture_size(picture_type: ImageType, bytes: &[u8]) -> Option<PictureSi
     (size.width > 0 && size.height > 0).then_some(size)
 }
 
-fn anchor_name(encoded_anchor: &str) -> Option<AnchorName> {
+fn tree_in(file: &EpubManifestEntry<'_>) -> Result<Tree, String> {
+    let file_name = file.href().decode().into_owned();
+    let markup = file
+        .read_str()
+        .map_err(|error| format!("{file_name}: {error}"))?;
+    if markup.contains(CHARACTER_THAT_NO_TEXT_HOLDS) {
+        return Err(format!("{file_name} is not text"));
+    }
+    Tree::parse(&markup).map_err(|mistake| format!("{file_name}, {mistake}"))
+}
+
+fn anchor_in(href: &str) -> Option<AnchorName> {
+    let (_, encoded_anchor) = href.split_once(SIGN_BEFORE_ANCHOR)?;
     let name = percent_decode_str(encoded_anchor)
         .decode_utf8_lossy()
         .into_owned();
     (!name.is_empty()).then_some(AnchorName(name))
+}
+
+fn with_single_spaces(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<&str>>().join(" ")
 }
 
 fn scheme_of(href: &str) -> Option<&str> {

@@ -436,7 +436,7 @@ impl TestWindow {
                                 "{} {}{}{}\n",
                                 if row.is_selected { ">" } else { " " },
                                 "  ".repeat(row.level.0),
-                                row.name,
+                                row.name.text,
                                 if row.leads_to_chapter { "" } else { ", grey" }
                             ));
                         }
@@ -448,7 +448,8 @@ impl TestWindow {
                                 chapter_name,
                             } => {
                                 words.push_str(&format!(
-                                    "position box: {chapter_name}, {percent}\n"
+                                    "position box: {}, {percent}\n",
+                                    chapter_name.text
                                 ));
                             }
                             Inside::Marks(mark_list) => {
@@ -471,7 +472,7 @@ impl TestWindow {
                             words.push_str(&format!(
                                 "{} {}, {state_mark}\n",
                                 row_sign(row.is_selected),
-                                row.name
+                                row.name.text
                             ));
                         }
                     }
@@ -716,7 +717,7 @@ fn mark_list_words(mark_list: &mark_list::View) -> String {
     for row in &mark_list.shown_rows {
         words.push_str(&format!(
             "{} {}, {}\n",
-            row.letter, row.chapter_name, row.percent
+            row.letter, row.chapter_name.text, row.percent
         ));
     }
     if mark_list.hides_rows_below {
