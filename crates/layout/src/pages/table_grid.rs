@@ -283,7 +283,7 @@ impl TableGrid {
                 }
             })
             .collect();
-        let has_lines = match &borders {
+        let has_borders = match &borders {
             Borders::Separated { around_table } => cells
                 .iter()
                 .map(|cell| &cell.edges)
@@ -300,7 +300,7 @@ impl TableGrid {
             space_around_cells,
             borders,
             has_ground: decoration.has_ground,
-            is_visible: has_lines
+            is_visible: has_borders
                 || decoration.has_ground
                 || cells.iter().any(|cell| cell.has_ground),
             longest_row_span: cells

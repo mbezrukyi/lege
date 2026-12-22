@@ -47,7 +47,7 @@ enum Joint {
 }
 
 struct Run {
-    places: Range<usize>,
+    indices: Range<usize>,
     edge: Edge,
     start: RunEnd,
     end: RunEnd,
@@ -108,7 +108,7 @@ impl RunEnd {
         }
     }
 
-    fn meets_line(&self) -> bool {
+    fn meets_border(&self) -> bool {
         self.reach != Pixels::ZERO
     }
 }
@@ -280,8 +280,8 @@ impl TableLook {
                 }))
             };
             for run in runs_of(Boundary::BetweenRows, edges, crossing_at) {
-                let left = self.boundary(run.places.start) - run.start.reach;
-                let right = self.boundary(run.places.end) + run.end.reach;
+                let left = self.boundary(run.indices.start) - run.start.reach;
+                let right = self.boundary(run.indices.end) + run.end.reach;
                 let half_width = run.edge.width / 2.0;
                 let heights = centre - half_width..centre + half_width;
                 self.add_border(page, side, run.edge, run.corners(), left..right, heights);
@@ -306,8 +306,8 @@ impl TableLook {
                 .iter()
                 .map(|row_slice| borders.beside_columns[row_slice.row][boundary])
                 .collect();
-            let crossing_at = |place: usize| {
-                let crossing = match rows.get(place) {
+            let crossing_at = |index: usize| {
+                let crossing = match rows.get(index) {
                     Some(RowSlice { row, slice, .. }) => (!slice.is_cut_above).then_some(*row),
                     None => rows
                         .last()
@@ -324,16 +324,16 @@ impl TableLook {
             };
             for run in runs_of(Boundary::BesideColumn, &edges, crossing_at) {
                 let is_open_above =
-                    table.is_cut_above && run.places.start == 0 && !run.start.meets_line();
+                    table.is_cut_above && run.indices.start == 0 && !run.start.meets_border();
                 let is_open_below =
-                    table.is_cut_below && run.places.end == rows.len() && !run.end.meets_line();
+                    table.is_cut_below && run.indices.end == rows.len() && !run.end.meets_border();
                 let top = match is_open_above {
                     true => table.top,
-                    false => rows[run.places.start].slice.top - run.start.reach,
+                    false => rows[run.indices.start].slice.top - run.start.reach,
                 };
                 let bottom = match is_open_below {
                     true => table.bottom,
-                    false => rows[run.places.end - 1].slice.bottom + run.end.reach,
+                    false => rows[run.indices.end - 1].slice.bottom + run.end.reach,
                 };
                 let half_width = run.edge.width / 2.0;
                 let sides = centre - half_width..centre + half_width;
@@ -411,15 +411,15 @@ fn runs_of(
     edges: &[Edge],
     crossing_at: impl Fn(usize) -> Crossing,
 ) -> Vec<Run> {
-    let end_at = |place: usize, edge: Edge, next_edge: Option<Edge>| {
-        let crossing = crossing_at(place);
+    let end_at = |index: usize, edge: Edge, next_edge: Option<Edge>| {
+        let crossing = crossing_at(index);
         let goes_on = next_edge.is_some_and(Edge::is_drawn);
         RunEnd::of(Joint::of(boundary, edge, goes_on, crossing), crossing)
     };
-    let places: Vec<(usize, Edge)> = edges.iter().copied().enumerate().collect();
-    places
-        .chunk_by(|(_, edge), (next_place, next_edge)| {
-            let joint = Joint::of(boundary, *edge, true, crossing_at(*next_place));
+    let indices: Vec<(usize, Edge)> = edges.iter().copied().enumerate().collect();
+    indices
+        .chunk_by(|(_, edge), (next_index, next_edge)| {
+            let joint = Joint::of(boundary, *edge, true, crossing_at(*next_index));
             edge == next_edge && joint == Joint::Passes
         })
         .filter(|run| run[0].1.is_drawn())
@@ -428,7 +428,7 @@ fn runs_of(
             let end = start + run.len();
             let edge_before = start.checked_sub(1).map(|before| edges[before]);
             Run {
-                places: start..end,
+                indices: start..end,
                 edge,
                 start: end_at(start, edge, edge_before),
                 end: end_at(end, edge, edges.get(end).copied()),
