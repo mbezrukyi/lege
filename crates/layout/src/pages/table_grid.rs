@@ -325,11 +325,6 @@ impl TableGrid {
             .filter(move |cell| rows.start < cell.area.rows.end)
     }
 
-    pub(super) fn cells_across(&self, row_boundary: usize) -> impl Iterator<Item = &Cell> {
-        self.cells_in(row_boundary..row_boundary + 1)
-            .filter(move |cell| cell.area.rows.start < row_boundary)
-    }
-
     pub(super) fn is_last_in_its_rows(&self, area: &CellArea) -> bool {
         self.row_ends[area.rows.clone()]
             .iter()

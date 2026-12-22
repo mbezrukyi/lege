@@ -789,6 +789,48 @@ fn collapsed_line_between_rows_shows_on_both_pages_that_part_them() {
 }
 
 #[test]
+fn side_line_that_no_line_crosses_reaches_table_edge_only_where_page_cuts_table() {
+    let wide = lines(6.0, BorderStyle::Solid);
+    let line_at_left = Decoration {
+        border: Sides {
+            left: border(2.0, BorderStyle::Solid),
+            ..NO_LINES.border
+        },
+        has_ground: false,
+    };
+    let rows = [true, false, true, true, true, true, false, false, true].map(|has_line| {
+        let decoration = match has_line {
+            true => line_at_left,
+            false => NO_LINES,
+        };
+        row(NO_LINES, vec![cell(decoration, "a"), cell(wide, "b")])
+    });
+    let table = table_of(BorderModel::Collapsing, rows.into());
+    let pages = pages_in_low_window(vec![plain("Before"), shown(NO_LINES, table)]);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(
+        heights_of_lines(&pages[0], Side::Left),
+        [(43.0, 69.0), (95.0, 176.0), (40.0, 176.0)]
+    );
+    assert_eq!(
+        heights_of_lines(&pages[1], Side::Left),
+        [(20.0, 49.0), (101.0, 127.0), (20.0, 130.0)]
+    );
+}
+
+#[test]
+fn side_line_turns_corner_where_page_cuts_table_and_other_cells_have_wider_lines() {
+    let thin = lines(2.0, BorderStyle::Solid);
+    let wide = lines(6.0, BorderStyle::Solid);
+    let rows = vec![row(NO_LINES, vec![cell(thin, "a"), cell(wide, "b")]); 9];
+    let table = table_of(BorderModel::Collapsing, rows);
+    let pages = pages_in_low_window(vec![plain("Before"), shown(NO_LINES, table)]);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(heights_of_lines(&pages[0], Side::Left)[0], (42.0, 174.0));
+    assert_eq!(heights_of_lines(&pages[1], Side::Left)[0], (22.0, 128.0));
+}
+
+#[test]
 fn cut_cells_are_open_at_page_end_and_shorter_one_goes_on_empty() {
     let solid = Decoration {
         has_ground: true,
@@ -1255,7 +1297,7 @@ fn spanning_cell_that_stands_apart_stays_open_where_page_cuts_it() {
 }
 
 #[test]
-fn collapsed_lines_beside_cut_spanning_cell_run_to_page_end() {
+fn collapsed_lines_and_grounds_beside_cut_spanning_cell_end_with_last_whole_row() {
     let decoration = Decoration {
         has_ground: true,
         ..lines(2.0, BorderStyle::Solid)
@@ -1264,8 +1306,8 @@ fn collapsed_lines_beside_cut_spanning_cell_run_to_page_end() {
     assert_eq!(
         grounds_on(&pages[0]),
         [
-            "125-151 by 120-180",
-            "126-138 by 121-180",
+            "125-151 by 120-164",
+            "126-138 by 121-164",
             "138-150 by 121-163"
         ]
     );
@@ -1273,9 +1315,9 @@ fn collapsed_lines_beside_cut_spanning_cell_run_to_page_end() {
         lines_on(&pages[0]),
         [
             "Top Solid 125-151 by 120-122",
-            "Bottom Solid 139-151 by 162-164",
-            "Left Solid 125-127 by 120-180",
-            "Left Solid 137-139 by 122-180",
+            "Bottom Solid 137-151 by 162-164",
+            "Left Solid 125-127 by 120-164",
+            "Left Solid 137-139 by 122-164",
             "Right Solid 149-151 by 120-164",
         ]
     );
@@ -1291,7 +1333,7 @@ fn collapsed_lines_beside_cut_spanning_cell_run_to_page_end() {
     assert_eq!(
         lines_on(&pages[1]),
         [
-            "Top Solid 139-151 by 20-22",
+            "Top Solid 137-151 by 20-22",
             "Top Solid 139-149 by 62-64",
             "Bottom Solid 125-151 by 84-86",
             "Left Solid 125-127 by 20-86",
@@ -1299,6 +1341,90 @@ fn collapsed_lines_beside_cut_spanning_cell_run_to_page_end() {
             "Right Solid 149-151 by 20-86",
         ]
     );
+}
+
+#[test]
+fn grounds_cover_words_that_cut_spanning_cell_has_below_last_whole_row() {
+    let decoration = Decoration {
+        has_ground: true,
+        ..lines(2.0, BorderStyle::Solid)
+    };
+    let table = table_of(
+        BorderModel::Collapsing,
+        vec![
+            row(
+                NO_LINES,
+                vec![
+                    over_rows(2, cell_with(decoration, numbered_lines(3))),
+                    cell(decoration, "b1"),
+                ],
+            ),
+            row(
+                NO_LINES,
+                vec![cell_with(decoration, vec![picture(10, 100)])],
+            ),
+        ],
+    );
+    let mut blocks = vec![plain("Before"); 4];
+    blocks.push(shown(GROUND, table));
+    let pages = pages_in_low_window(blocks);
+    assert_eq!(
+        words_on(&pages[0])[4..],
+        [
+            ("a1", 127.0, 102.0),
+            ("a2", 127.0, 122.0),
+            ("a3", 127.0, 142.0),
+            ("b1", 139.0, 102.0),
+        ]
+    );
+    assert_eq!(
+        grounds_on(&pages[0]),
+        [
+            "125-151 by 100-162",
+            "126-138 by 101-162",
+            "138-150 by 101-123"
+        ]
+    );
+    assert_eq!(
+        heights_of_lines(&pages[0], Side::Left),
+        [(100.0, 124.0), (102.0, 124.0)]
+    );
+}
+
+#[test]
+fn cut_table_inside_cell_has_its_ground_end_with_its_rows_beside_longer_cell() {
+    let rows = vec![row(NO_LINES, vec![cell_with(NO_LINES, vec![picture(10, 100)])]); 2];
+    let inner = shown(GROUND, table_of(BorderModel::Collapsing, rows));
+    let cells = vec![
+        cell_with(NO_LINES, numbered_lines(8)),
+        cell_with(NO_LINES, vec![inner]),
+    ];
+    let outer = table_of(BorderModel::Collapsing, vec![row(NO_LINES, cells)]);
+    let pages = pages_in_low_window(vec![shown(NO_LINES, outer)]);
+    assert_eq!(words_on(&pages[0])[7], ("a8", 125.0, 160.0));
+    assert_eq!(grounds_on(&pages[0]), ["135-145 by 20-120"]);
+    assert_eq!(grounds_on(&pages[1]), ["135-145 by 20-120"]);
+}
+
+#[test]
+fn table_that_ends_on_page_has_its_ground_end_with_its_rows_when_words_go_lower() {
+    let raised = BlockStyle {
+        margin: Sides {
+            bottom: px(-10.0),
+            ..Sides::default()
+        },
+        ..BlockStyle::default()
+    };
+    let table = table_of(
+        BorderModel::Collapsing,
+        vec![row(
+            NO_LINES,
+            vec![cell_with(GROUND, vec![holding(raised, vec![plain("a1")])])],
+        )],
+    );
+    let page = page_with(GROUND, table);
+    assert_eq!(words_on(&page), [("a1", 125.0, 20.0)]);
+    assert_eq!(grounds_on(&page), ["125-135 by 20-30", "125-135 by 20-30"]);
 }
 
 #[test]

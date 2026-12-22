@@ -27,13 +27,6 @@ pub(super) struct RowSlice {
     pub(super) slice: Slice,
 }
 
-struct Strip {
-    heights: Range<Pixels>,
-    edges_beside_columns: Vec<Edge>,
-    boundary_above: Option<usize>,
-    boundary_below: Option<usize>,
-}
-
 #[derive(Clone, Copy)]
 enum Boundary {
     BetweenRows,
@@ -114,6 +107,10 @@ impl RunEnd {
             },
         }
     }
+
+    fn meets_line(&self) -> bool {
+        self.reach != Pixels::ZERO
+    }
 }
 
 impl Slice {
@@ -137,14 +134,21 @@ impl TableLook {
             return;
         };
         let table = self.slice_between(first, last, page_edges);
+        let ground_slice = match table.is_cut_below {
+            true => Slice {
+                bottom: table.bottom.max(lines_bottom(page, &self.edges)),
+                ..table
+            },
+            false => table,
+        };
         if self.grid.has_ground {
-            page.grounds.push(self.ground(&self.edges, table));
+            page.grounds.push(self.ground(&self.edges, ground_slice));
         }
         let cells: Vec<(&Cell, Range<Pixels>, Slice)> = self
             .grid
             .cells_in(first.row..last.row + 1)
             .map(|cell| {
-                let slice = slice_over(&cell.area.rows, rows, page_edges);
+                let slice = slice_over(&cell.area.rows, rows, &ground_slice);
                 (cell, self.sides_of(&cell.area.columns), slice)
             })
             .collect();
@@ -159,9 +163,8 @@ impl TableLook {
                 }
             }
             Borders::Collapsed(borders) => {
-                let strips = self.strips_of(rows, borders, page_edges);
-                self.add_borders_between_rows(page, &strips, borders);
-                self.add_borders_beside_columns(page, &strips, borders);
+                self.add_borders_between_rows(page, rows, borders);
+                self.add_borders_beside_columns(page, rows, &table, borders);
             }
         }
     }
@@ -176,10 +179,7 @@ impl TableLook {
         let ends_table = last.row + 1 == self.grid.row_count && !last.slice.is_cut_below;
         let ends_with_row = match &self.grid.borders {
             Borders::Separated { .. } => ends_table,
-            Borders::Collapsed(_) => {
-                let mut cells_that_go_on = self.grid.cells_across(last.row + 1);
-                !last.slice.is_cut_below && cells_that_go_on.next().is_none()
-            }
+            Borders::Collapsed(_) => !last.slice.is_cut_below,
         };
         Slice {
             top: match starts_table {
@@ -196,54 +196,6 @@ impl TableLook {
             is_cut_above: !starts_table,
             is_cut_below: !ends_table,
         }
-    }
-
-    fn strips_of(
-        &self,
-        rows: &[RowSlice],
-        borders: &CollapsedBorders,
-        page_edges: &Range<Pixels>,
-    ) -> Vec<Strip> {
-        let mut strips: Vec<Strip> = rows
-            .iter()
-            .map(|RowSlice { row, slice, .. }| Strip {
-                heights: slice.top..slice.bottom,
-                edges_beside_columns: borders.beside_columns[*row].clone(),
-                boundary_above: (!slice.is_cut_above).then_some(*row),
-                boundary_below: (!slice.is_cut_below).then_some(row + 1),
-            })
-            .collect();
-        let open_strip = |row: &Strip, row_boundary: Option<usize>, heights: Range<Pixels>| {
-            Some(Strip {
-                heights,
-                edges_beside_columns: self
-                    .edges_across(row_boundary?, &row.edges_beside_columns)?,
-                boundary_above: None,
-                boundary_below: None,
-            })
-        };
-        let above = strips.first().and_then(|first| {
-            let heights = page_edges.start..first.heights.start;
-            open_strip(first, first.boundary_above, heights)
-        });
-        let below = strips.last().and_then(|last| {
-            let heights = last.heights.end..page_edges.end;
-            open_strip(last, last.boundary_below, heights)
-        });
-        strips.splice(0..0, above);
-        strips.extend(below);
-        strips
-    }
-
-    fn edges_across(&self, row_boundary: usize, row_edges: &[Edge]) -> Option<Vec<Edge>> {
-        let mut cells = self.grid.cells_across(row_boundary).peekable();
-        cells.peek()?;
-        let mut edges = vec![Edge::NONE; row_edges.len()];
-        for Range { start, end } in cells.map(|cell| cell.area.columns.clone()) {
-            edges[start] = row_edges[start];
-            edges[end] = row_edges[end];
-        }
-        Some(edges)
     }
 
     fn ground(&self, sides: &Range<Pixels>, slice: Slice) -> Ground {
@@ -306,37 +258,27 @@ impl TableLook {
     fn add_borders_between_rows(
         &self,
         page: &mut Page,
-        strips: &[Strip],
+        rows: &[RowSlice],
         borders: &CollapsedBorders,
     ) {
-        for index in 0..=strips.len() {
-            let above = index.checked_sub(1).and_then(|above| strips.get(above));
-            let below = strips.get(index);
-            let (side, centre, row_boundary) = match (above, below) {
-                (
-                    _,
-                    Some(Strip {
-                        heights,
-                        boundary_above: Some(row_boundary),
-                        ..
-                    }),
-                ) => (Side::Top, heights.start, row_boundary),
-                (
-                    Some(Strip {
-                        heights,
-                        boundary_below: Some(row_boundary),
-                        ..
-                    }),
-                    _,
-                ) => (Side::Bottom, heights.end, row_boundary),
+        for boundary in 0..=rows.len() {
+            let row_above = boundary.checked_sub(1).and_then(|above| rows.get(above));
+            let row_below = rows.get(boundary);
+            let (side, centre, edges) = match (row_above, row_below) {
+                (_, Some(RowSlice { row, slice, .. })) if !slice.is_cut_above => {
+                    (Side::Top, slice.top, &borders.between_rows[*row])
+                }
+                (Some(RowSlice { row, slice, .. }), None) if !slice.is_cut_below => {
+                    (Side::Bottom, slice.bottom, &borders.between_rows[row + 1])
+                }
                 _ => continue,
             };
             let crossing_at = |column: usize| {
-                Crossing::of([above, below].map(|strip| {
-                    strip.map_or(Edge::NONE, |strip| strip.edges_beside_columns[column])
+                Crossing::of([row_above, row_below].map(|row_slice| match row_slice {
+                    Some(RowSlice { row, .. }) => borders.beside_columns[*row][column],
+                    None => Edge::NONE,
                 }))
             };
-            let edges = &borders.between_rows[*row_boundary];
             for run in runs_of(Boundary::BetweenRows, edges, crossing_at) {
                 let left = self.boundary(run.places.start) - run.start.reach;
                 let right = self.boundary(run.places.end) + run.end.reach;
@@ -350,7 +292,8 @@ impl TableLook {
     fn add_borders_beside_columns(
         &self,
         page: &mut Page,
-        strips: &[Strip],
+        rows: &[RowSlice],
+        table: &Slice,
         borders: &CollapsedBorders,
     ) {
         for boundary in 0..=self.grid.column_count {
@@ -359,16 +302,19 @@ impl TableLook {
                 false => Side::Left,
             };
             let centre = self.boundary(boundary);
-            let edges: Vec<Edge> = strips
+            let edges: Vec<Edge> = rows
                 .iter()
-                .map(|strip| strip.edges_beside_columns[boundary])
+                .map(|row_slice| borders.beside_columns[row_slice.row][boundary])
                 .collect();
             let crossing_at = |place: usize| {
-                let boundary_above = strips.get(place).and_then(|strip| strip.boundary_above);
-                let strip_above = place.checked_sub(1).and_then(|above| strips.get(above));
-                let crossing = boundary_above
-                    .or_else(|| strip_above?.boundary_below)
-                    .map(|row_boundary| &borders.between_rows[row_boundary]);
+                let crossing = match rows.get(place) {
+                    Some(RowSlice { row, slice, .. }) => (!slice.is_cut_above).then_some(*row),
+                    None => rows
+                        .last()
+                        .filter(|last| !last.slice.is_cut_below)
+                        .map(|last| last.row + 1),
+                }
+                .map(|row_boundary| &borders.between_rows[row_boundary]);
                 Crossing::of([boundary.checked_sub(1), Some(boundary)].map(|column| {
                     crossing
                         .zip(column)
@@ -377,8 +323,18 @@ impl TableLook {
                 }))
             };
             for run in runs_of(Boundary::BesideColumn, &edges, crossing_at) {
-                let top = strips[run.places.start].heights.start - run.start.reach;
-                let bottom = strips[run.places.end - 1].heights.end + run.end.reach;
+                let is_open_above =
+                    table.is_cut_above && run.places.start == 0 && !run.start.meets_line();
+                let is_open_below =
+                    table.is_cut_below && run.places.end == rows.len() && !run.end.meets_line();
+                let top = match is_open_above {
+                    true => table.top,
+                    false => rows[run.places.start].slice.top - run.start.reach,
+                };
+                let bottom = match is_open_below {
+                    true => table.bottom,
+                    false => rows[run.places.end - 1].slice.bottom + run.end.reach,
+                };
                 let half_width = run.edge.width / 2.0;
                 let sides = centre - half_width..centre + half_width;
                 self.add_border(page, side, run.edge, run.corners(), sides, top..bottom);
@@ -417,11 +373,18 @@ impl TableLook {
     }
 }
 
-fn slice_over(
-    spanned_rows: &Range<usize>,
-    rows_on_page: &[RowSlice],
-    page_edges: &Range<Pixels>,
-) -> Slice {
+fn lines_bottom(page: &Page, sides: &Range<Pixels>) -> Pixels {
+    page.lines
+        .iter()
+        .filter(|line| {
+            line.edges_of_what_it_holds()
+                .any(|(left, _)| sides.contains(&left))
+        })
+        .map(|line| line.top + line.height)
+        .fold(Pixels::ZERO, Pixels::max)
+}
+
+fn slice_over(spanned_rows: &Range<usize>, rows_on_page: &[RowSlice], table: &Slice) -> Slice {
     let first_on_page = rows_on_page[0].row;
     let end_on_page = first_on_page + rows_on_page.len();
     let first = spanned_rows.start.max(first_on_page);
@@ -431,11 +394,11 @@ fn slice_over(
     let is_cut_below = end < spanned_rows.end || slice_of(end - 1).is_cut_below;
     Slice {
         top: match is_cut_above {
-            true => page_edges.start,
+            true => table.top,
             false => slice_of(first).top,
         },
         bottom: match is_cut_below {
-            true => page_edges.end,
+            true => table.bottom,
             false => slice_of(end - 1).bottom,
         },
         is_cut_above,
