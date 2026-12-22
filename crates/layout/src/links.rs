@@ -39,14 +39,17 @@ pub enum LabelSide {
 
 pub(crate) struct ChapterLinks<'a> {
     targets: &'a [LinkTarget],
-    links: Vec<Link>,
-    last_index: Option<LinkIndex>,
+    parts: Vec<LinkPart>,
+}
+
+struct LinkPart {
+    link: LinkIndex,
+    characters: Range<CharacterCount>,
 }
 
 pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
     let picture_link = page
-        .lines
-        .iter()
+        .drawn_lines()
         .filter(|line| line.cut().shows(left))
         .flat_map(|line| &line.pictures)
         .filter(|picture| {
@@ -64,8 +67,7 @@ pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
         return picture_link;
     }
     let lines: Vec<&Line> = page
-        .lines
-        .iter()
+        .drawn_lines()
         .filter(|line| line.is_at_height(top) && line.cut().shows(left))
         .collect();
     page.links.iter().find(|link| {
@@ -77,8 +79,7 @@ pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
 }
 
 pub fn underlines_of(page: &Page, link: &Link, measurer: &dyn Measurer) -> Vec<Highlight> {
-    page.lines
-        .iter()
+    page.drawn_lines()
         .flat_map(|line| {
             underlined_characters(line, link)
                 .into_iter()
@@ -93,7 +94,7 @@ pub fn end_of(
     measurer: &dyn Measurer,
 ) -> Option<LinkEnd> {
     let mut end: Option<(CharacterCount, LastPart, &Line)> = None;
-    for line in &page.lines {
+    for line in page.drawn_lines() {
         let last_letter = line
             .words
             .iter()
@@ -204,8 +205,7 @@ impl<'a> ChapterLinks<'a> {
     pub(crate) fn of(targets: &'a [LinkTarget]) -> ChapterLinks<'a> {
         ChapterLinks {
             targets,
-            links: Vec::new(),
-            last_index: None,
+            parts: Vec::new(),
         }
     }
 
@@ -224,36 +224,34 @@ impl<'a> ChapterLinks<'a> {
     }
 
     pub(crate) fn add(&mut self, link: Option<LinkIndex>, characters: Range<CharacterCount>) {
-        let Some(index) = link else {
-            return;
-        };
-        let Some(target) = self.targets.get(index.0) else {
-            return;
-        };
-        if characters.is_empty() {
-            return;
-        }
-        match self.links.last_mut() {
-            Some(last)
-                if last.characters.end == characters.start && self.last_index == Some(index) =>
-            {
-                last.characters.end = characters.end;
-            }
-            _ => {
-                self.links.push(Link {
-                    characters,
-                    target: target.clone(),
-                });
-                self.last_index = Some(index);
-            }
+        if let Some(link) = link
+            && !characters.is_empty()
+        {
+            self.parts.push(LinkPart { link, characters });
         }
     }
 
-    pub(crate) fn put_on_their_pages(&self, pages: &mut [Page]) {
+    fn into_links(mut self) -> Vec<Link> {
+        self.parts.sort_by_key(|part| part.characters.start);
+        self.parts
+            .chunk_by(|part, next| {
+                part.link == next.link && part.characters.end == next.characters.start
+            })
+            .filter_map(|parts| {
+                let (first, last) = (parts.first()?, parts.last()?);
+                Some(Link {
+                    characters: first.characters.start..last.characters.end,
+                    target: self.targets.get(first.link.0)?.clone(),
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn put_on_their_pages(self, pages: &mut [Page]) {
+        let links = self.into_links();
         for page in pages {
             let shown = characters_shown_on(page);
-            page.links = self
-                .links
+            page.links = links
                 .iter()
                 .filter(|link| holds_any_of(&shown, &link.characters))
                 .cloned()
@@ -270,8 +268,7 @@ pub(crate) fn drop_hidden_links(page: &mut Page) {
 
 fn characters_shown_on(page: &Page) -> Vec<Range<CharacterCount>> {
     let mut shown: Vec<Range<CharacterCount>> = page
-        .lines
-        .iter()
+        .drawn_lines()
         .flat_map(|line| {
             let word_characters = line
                 .words

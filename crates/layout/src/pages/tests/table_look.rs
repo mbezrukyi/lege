@@ -78,7 +78,7 @@ fn row(decoration: Decoration, cells: Vec<TableCell>) -> TableRow {
 fn table_of(border_model: BorderModel, rows: Vec<TableRow>) -> Table {
     Table {
         border_model,
-        row_groups: vec![RowGroup {
+        bodies: vec![RowGroup {
             rows,
             ..RowGroup::default()
         }],
@@ -440,7 +440,7 @@ fn collapsed_lines_of_rows_groups_and_table_columns_stand_at_their_edges() {
     let table = Table {
         border_model: BorderModel::Collapsing,
         column_groups: vec![columns],
-        row_groups: vec![
+        bodies: vec![
             RowGroup {
                 decoration: above_and_below(4.0),
                 rows: vec![two_cells(NO_LINES), two_cells(NO_LINES)],
@@ -450,6 +450,7 @@ fn collapsed_lines_of_rows_groups_and_table_columns_stand_at_their_edges() {
                 rows: vec![two_cells(NO_LINES), two_cells(above_and_below(2.0))],
             },
         ],
+        ..Table::default()
     };
     let page = page_with(NO_LINES, table);
     assert_eq!(
@@ -502,11 +503,12 @@ fn lines_of_rows_and_groups_do_not_show_when_cells_stand_apart() {
             decoration: solid,
             columns: vec![solid],
         }],
-        row_groups: vec![RowGroup {
+        bodies: vec![RowGroup {
             decoration: solid,
             rows: vec![row(solid, vec![cell(NO_LINES, "Rope")])],
         }],
         border_model: separated_by(2.0),
+        ..Table::default()
     };
     let page = page_with(NO_LINES, table);
     assert_eq!(page.borders, []);
@@ -583,7 +585,7 @@ fn ground_of_table_fills_it_whole_and_one_of_group_or_table_column_fills_its_cel
     );
     let group = Table {
         border_model: BorderModel::Collapsing,
-        row_groups: two_rows()
+        bodies: two_rows()
             .into_iter()
             .zip([NO_LINES, GROUND])
             .map(|(row, decoration)| RowGroup {

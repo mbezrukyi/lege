@@ -187,7 +187,9 @@ pub enum Marker {
 pub struct Table {
     pub border_model: BorderModel,
     pub column_groups: Vec<ColumnGroup>,
-    pub row_groups: Vec<RowGroup>,
+    pub head: Option<RowGroup>,
+    pub bodies: Vec<RowGroup>,
+    pub foot: Option<RowGroup>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -519,8 +521,12 @@ impl Block {
 }
 
 impl Table {
+    pub fn row_groups(&self) -> impl Iterator<Item = &RowGroup> {
+        self.head.iter().chain(&self.bodies).chain(&self.foot)
+    }
+
     pub fn rows(&self) -> impl Iterator<Item = &TableRow> {
-        self.row_groups.iter().flat_map(|group| &group.rows)
+        self.row_groups().flat_map(|group| &group.rows)
     }
 
     pub fn cells(&self) -> impl Iterator<Item = &TableCell> {
@@ -528,7 +534,17 @@ impl Table {
     }
 
     pub fn length(&self) -> CharacterCount {
-        self.cells().map(|cell| blocks_length(&cell.blocks)).sum()
+        self.row_groups().map(RowGroup::length).sum()
+    }
+}
+
+impl RowGroup {
+    pub fn length(&self) -> CharacterCount {
+        self.rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .map(|cell| blocks_length(&cell.blocks))
+            .sum()
     }
 }
 

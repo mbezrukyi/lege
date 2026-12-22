@@ -88,7 +88,7 @@ pub(crate) fn measurer_with(fonts: &Fonts, cx: &gpui::App) -> GpuiMeasurer {
     GpuiMeasurer::new(cx.text_system().clone(), fonts.page.clone(), Arc::default())
 }
 
-pub(crate) fn holds(line: &Line, highlight: &Highlight) -> bool {
+fn holds(line: &Line, highlight: &Highlight) -> bool {
     let highlight_middle = highlight.top + highlight.height / 2.0;
     line.top <= highlight_middle && highlight_middle < line.top + line.height
 }
@@ -125,7 +125,7 @@ pub(crate) fn paint(
         window.paint_quad(fill(bounds_of(highlight), colours.other_matches));
     }
     paint_link_underlines(page, look, shaped_words, window, cx);
-    for line in &page.lines {
+    for line in page.drawn_lines() {
         paint_line(line, &tone_colour, fonts, shaped_words, window, cx);
     }
     let cursor_colour = if highlights.selection.is_empty() {
@@ -176,8 +176,7 @@ pub(crate) fn paint(
 }
 
 pub(crate) fn pictures_on(page: &Page) -> impl Iterator<Item = (&Line, &Picture)> {
-    page.lines
-        .iter()
+    page.drawn_lines()
         .flat_map(|line| line.pictures.iter().map(move |picture| (line, picture)))
 }
 
@@ -302,8 +301,7 @@ pub(crate) fn text_baseline(
     highlight: &Highlight,
     characters: &Range<CharacterCount>,
 ) -> Option<Baseline> {
-    page.lines
-        .iter()
+    page.drawn_lines()
         .filter(|line| holds(line, highlight))
         .find_map(|line| {
             let word = line.words.iter().find(|word| overlaps(word, characters))?;
@@ -351,7 +349,7 @@ fn paint_link_underlines(
             let ground_colour = |_: Tone| ground;
             window.paint_quad(fill(bounds, colours.grey_text));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                for line in page.lines.iter().filter(|line| holds(line, &underline)) {
+                for line in page.drawn_lines().filter(|line| holds(line, &underline)) {
                     let link_words: Vec<Word> = line
                         .words
                         .iter()

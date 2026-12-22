@@ -26,37 +26,46 @@ pub fn highlights_of(
     height: Height,
     measurer: &dyn Measurer,
 ) -> Vec<Highlight> {
-    let mut highlights = Vec::new();
-    for line in &page.lines {
-        let pictures = line
-            .pictures
-            .iter()
-            .filter(|picture| picture.is_among(characters));
-        match height {
-            Height::Letters => {
-                highlights.extend(letters_highlight_in(line, characters, measurer));
-                highlights.extend(
-                    pictures.filter_map(|picture| Highlight::over(picture).cut_at(line.cut())),
-                );
-            }
-            Height::Line => {
-                let edges = pictures
-                    .map(Picture::edges)
-                    .chain(letter_edges_in(line, characters, measurer))
-                    .reduce(|(leftmost, rightmost), (left, right)| {
-                        (leftmost.min(left), rightmost.max(right))
-                    });
-                let whole = edges.map(|(left, right)| Highlight {
-                    left,
-                    top: line.top,
-                    width: right - left,
-                    height: line.height,
-                });
-                highlights.extend(whole.and_then(|highlight| highlight.cut_at(line.cut())));
-            }
-        }
-    }
-    highlights
+    page.lines
+        .iter()
+        .flat_map(|line| highlights_in(line, characters, height, measurer))
+        .collect()
+}
+
+pub fn highlights_in(
+    line: &Line,
+    characters: &Range<CharacterCount>,
+    height: Height,
+    measurer: &dyn Measurer,
+) -> Vec<Highlight> {
+    let pictures = line
+        .pictures
+        .iter()
+        .filter(|picture| picture.is_among(characters));
+    let whole_highlights: Vec<Highlight> = match height {
+        Height::Letters => whole_letters_highlight_in(line, characters, measurer)
+            .into_iter()
+            .chain(pictures.map(Highlight::over))
+            .collect(),
+        Height::Line => pictures
+            .map(Picture::edges)
+            .chain(letter_edges_in(line, characters, measurer))
+            .reduce(|(leftmost, rightmost), (left, right)| {
+                (leftmost.min(left), rightmost.max(right))
+            })
+            .map(|(left, right)| Highlight {
+                left,
+                top: line.top,
+                width: right - left,
+                height: line.height,
+            })
+            .into_iter()
+            .collect(),
+    };
+    whole_highlights
+        .into_iter()
+        .filter_map(|highlight| highlight.cut_at(line.cut()))
+        .collect()
 }
 
 pub(crate) fn letters_highlight_in(

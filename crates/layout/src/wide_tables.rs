@@ -265,7 +265,7 @@ impl WideTable {
 
     fn scroll_to(self: &Arc<WideTable>, offset: Pixels, page: &mut Page) {
         let cut = self.cut_at(offset);
-        for line in &mut page.lines {
+        for line in page.drawn_lines_mut() {
             let Some(cell) = cell_in(self, &mut line.wide_table_cell) else {
                 continue;
             };
@@ -341,8 +341,7 @@ impl WideTable {
 
     fn arrows_beside(self: &Arc<WideTable>, cut: Cut, page: &Page) -> Option<Line> {
         let first_line = page
-            .lines
-            .iter()
+            .drawn_lines()
             .filter(|line| {
                 line.wide_table_cell
                     .as_ref()
@@ -421,8 +420,7 @@ impl Positions {
 }
 
 pub(crate) fn past_signs_beside(line: &Line, page: &Page) -> Cut {
-    page.lines
-        .iter()
+    page.drawn_lines()
         .filter(|other| other.wide_table_cell.is_none() && other.holds_no_characters())
         .filter(|other| other.top < line.top + line.height && line.top < other.top + other.height)
         .flat_map(Line::edges_of_what_it_holds)
@@ -451,7 +449,7 @@ fn filled(table_columns: &[Range<Pixels>]) -> impl DoubleEndedIterator<Item = &R
 }
 
 fn tables_on(page: &Page) -> Vec<&Arc<WideTable>> {
-    let cells_of_lines = page.lines.iter().map(|line| &line.wide_table_cell);
+    let cells_of_lines = page.drawn_lines().map(|line| &line.wide_table_cell);
     let cells_of_horizontal_rules = page
         .horizontal_rules
         .iter()

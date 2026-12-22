@@ -363,7 +363,7 @@ fn pages_with_row_cut_after_two_lines() -> Vec<Page> {
     };
     pages_with(Block {
         inside: Inside::Table(Table {
-            row_groups: vec![RowGroup {
+            bodies: vec![RowGroup {
                 rows: vec![row],
                 ..RowGroup::default()
             }],

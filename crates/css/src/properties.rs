@@ -351,12 +351,10 @@ const INLINE_DISPLAY_VALUES: [&str; 10] = [
     "inline list-item",
 ];
 const LIST_ITEM_DISPLAY_VALUES: [&str; 2] = ["list-item", "block list-item"];
-const BLOCK_DISPLAY_VALUES: [&str; 17] = [
+const BLOCK_DISPLAY_VALUES: [&str; 15] = [
     "block",
     "table",
     "table-row-group",
-    "table-header-group",
-    "table-footer-group",
     "table-row",
     "table-column-group",
     "table-column",
@@ -370,6 +368,8 @@ const BLOCK_DISPLAY_VALUES: [&str; 17] = [
     "block flow",
     "block flow-root",
 ];
+const TABLE_HEADER_GROUP_DISPLAY_VALUE: &str = "table-header-group";
+const TABLE_FOOTER_GROUP_DISPLAY_VALUE: &str = "table-footer-group";
 const CONTENTS_DISPLAY_VALUE: &str = "contents";
 const FONT_SIZE_KEYWORDS: [(&str, f32); 8] = [
     ("xx-small", 3.0 / 5.0),
@@ -1052,6 +1052,10 @@ fn display(value: &str) -> Option<Specified> {
         Some(Specified::Display(Some(Display::Block)))
     } else if LIST_ITEM_DISPLAY_VALUES.contains(&value) {
         Some(Specified::Display(Some(Display::ListItem)))
+    } else if value == TABLE_HEADER_GROUP_DISPLAY_VALUE {
+        Some(Specified::Display(Some(Display::TableHeaderGroup)))
+    } else if value == TABLE_FOOTER_GROUP_DISPLAY_VALUE {
+        Some(Specified::Display(Some(Display::TableFooterGroup)))
     } else if value == CONTENTS_DISPLAY_VALUE {
         Some(Specified::Display(Some(Display::Contents)))
     } else {

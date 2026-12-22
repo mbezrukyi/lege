@@ -5,7 +5,7 @@ use std::ops::Range;
 use content::CharacterCount;
 
 use super::table_rows::kept_below_each_of;
-use super::{Geometry, HorizontalRule, Item, Line, Page, Stack};
+use super::{Geometry, HorizontalRule, Item, Line, Page, Stack, Word};
 use crate::Pixels;
 
 const ROUNDING_ERROR: Pixels = Pixels(0.01);
@@ -14,6 +14,7 @@ const ROUNDING_ERROR: Pixels = Pixels(0.01);
 struct Position {
     page: usize,
     is_on_page: bool,
+    page_top: Pixels,
     used: Pixels,
     space_before: Pixels,
     last_line_top: Pixels,
@@ -25,6 +26,12 @@ struct PagePoint {
     top: Pixels,
 }
 
+#[derive(Clone, Copy)]
+struct Room {
+    top: Pixels,
+    bottom: Pixels,
+}
+
 struct CharacterRun {
     start: CharacterCount,
     page: usize,
@@ -32,18 +39,14 @@ struct CharacterRun {
 
 struct PagesInWork<'a> {
     geometry: &'a Geometry,
+    room: Room,
     pages: Vec<Page>,
     runs: Vec<CharacterRun>,
     points_left_by_pictures: Vec<PagePoint>,
 }
 
 pub(super) fn pages_of(stack: Stack, geometry: &Geometry) -> Vec<Page> {
-    let mut in_work = PagesInWork {
-        geometry,
-        pages: Vec::new(),
-        runs: Vec::new(),
-        points_left_by_pictures: Vec::new(),
-    };
+    let mut in_work = PagesInWork::with(geometry);
     in_work.place(stack.items, Position::CHAPTER_START, None);
     in_work.with_characters()
 }
@@ -52,30 +55,32 @@ impl Position {
     const CHAPTER_START: Position = Position {
         page: 0,
         is_on_page: false,
+        page_top: Pixels::ZERO,
         used: Pixels::ZERO,
         space_before: Pixels::ZERO,
         last_line_top: Pixels::ZERO,
     };
 
-    fn go_to_next_page(&mut self) {
+    fn go_to_next_page(&mut self, room: Room) {
         if self.is_on_page {
             self.page += 1;
             self.is_on_page = false;
-            self.used = Pixels::ZERO;
+            self.page_top = room.top;
+            self.used = room.top;
         }
         self.space_before = Pixels::ZERO;
     }
 
-    fn room_on_page(&self, page_height: Pixels) -> Pixels {
-        let used = match self.is_on_page {
+    fn room_on_page(&self, room: Room) -> Pixels {
+        let top = match self.is_on_page {
             true => self.next_top(),
-            false => Pixels::ZERO,
+            false => self.page_top,
         };
-        page_height - used
+        room.bottom - top
     }
 
     fn next_top(&self) -> Pixels {
-        (self.used + self.space_before).max(Pixels::ZERO)
+        (self.used + self.space_before).max(self.page_top)
     }
 
     fn point(&self) -> PagePoint {
@@ -86,8 +91,10 @@ impl Position {
     }
 
     fn after_space(self, space: Pixels) -> Position {
+        let top = self.next_top() + space;
         Position {
-            space_before: self.next_top() + space - self.used,
+            page_top: self.page_top.min(top),
+            space_before: top - self.used,
             ..self
         }
     }
@@ -100,15 +107,32 @@ impl Position {
         }
     }
 
-    fn keep_space_that_fits_above(&mut self, height: Pixels, page_height: Pixels) {
-        if !self.is_on_page && !fits(self.next_top() + height, page_height) {
-            self.space_before = (page_height - height).max(Pixels::ZERO) - self.used;
+    fn under_head(self, bottom: Pixels) -> Position {
+        Position {
+            page_top: match self.is_on_page {
+                true => self.page_top,
+                false => bottom,
+            },
+            used: bottom,
+            space_before: Pixels::ZERO,
+            ..self
         }
     }
 
-    fn use_space_before(&mut self, page_height: Pixels) {
+    fn leave_room_above(&mut self, room: Pixels) {
+        self.page_top = self.page_top - room;
+        self.used = self.used - room;
+    }
+
+    fn keep_space_that_fits_above(&mut self, height: Pixels, room: Room) {
+        if !self.is_on_page && !fits(self.next_top() + height, room.bottom) {
+            self.space_before = (room.bottom - height).max(self.page_top) - self.used;
+        }
+    }
+
+    fn use_space_before(&mut self, room: Room) {
         self.is_on_page = true;
-        self.used = self.next_top().min(page_height);
+        self.used = self.next_top().min(room.bottom);
         self.space_before = Pixels::ZERO;
     }
 
@@ -124,7 +148,26 @@ impl Position {
     }
 }
 
+impl Room {
+    fn height(&self) -> Pixels {
+        self.bottom - self.top
+    }
+}
+
 impl PagesInWork<'_> {
+    fn with(geometry: &Geometry) -> PagesInWork<'_> {
+        PagesInWork {
+            geometry,
+            room: Room {
+                top: Pixels::ZERO,
+                bottom: geometry.page_height(),
+            },
+            pages: Vec::new(),
+            runs: Vec::new(),
+            points_left_by_pictures: Vec::new(),
+        }
+    }
+
     fn place(&mut self, items: Vec<Item>, start: Position, kept_below: Option<Pixels>) -> Position {
         let kept_below_item = kept_below_each_of(&items, kept_below);
         let mut position = start;
@@ -132,7 +175,7 @@ impl PagesInWork<'_> {
             let kept_below = kept_below_item(index);
             match item {
                 Item::Space(space) => position.space_before += space,
-                Item::PageBreak => position.go_to_next_page(),
+                Item::PageBreak => position.go_to_next_page(self.room),
                 Item::Line(line) | Item::BlockPicture(line) => {
                     let before = position;
                     position.last_line_top = self.take_room(line.height, kept_below, &mut position);
@@ -149,7 +192,7 @@ impl PagesInWork<'_> {
                     let top = self.take_room(height, kept_below, &mut position);
                     self.put_rule(horizontal_rule, position.page, top);
                 }
-                Item::Table(rows) => position = self.place_rows(rows, position, kept_below),
+                Item::Table(rows) => position = self.place_rows(*rows, position, kept_below),
             }
         }
         position
@@ -161,18 +204,19 @@ impl PagesInWork<'_> {
         kept_below: Option<Pixels>,
         position: &mut Position,
     ) -> Pixels {
-        let page_height = self.geometry.page_height();
-        let most_room = match page_height - position.used {
+        let room = self.room;
+        let most_room = match room.bottom - position.used {
             room_in_cell if !position.is_on_page && fits(height, room_in_cell) => room_in_cell,
-            _ => page_height,
+            _ if position.is_on_page => room.height(),
+            _ => position.room_on_page(room),
         };
         let needed = Some(height + kept_below.unwrap_or(Pixels::ZERO))
             .filter(|needed| *needed <= most_room)
             .unwrap_or(height);
-        if position.is_on_page && !fits(needed, position.room_on_page(page_height)) {
-            position.go_to_next_page();
+        if position.is_on_page && !fits(needed, position.room_on_page(room)) {
+            position.go_to_next_page(room);
         }
-        position.keep_space_that_fits_above(needed, page_height);
+        position.keep_space_that_fits_above(needed, room);
         position.is_on_page = true;
         self.add_pages_up_to(position.page);
         let top_on_page = position.next_top();
@@ -201,7 +245,7 @@ impl PagesInWork<'_> {
                 Item::Rule {
                     horizontal_rule, ..
                 } => self.put_rule(horizontal_rule, page, top),
-                Item::Table(rows) => self.put_rows(rows, page, top),
+                Item::Table(rows) => self.put_rows(*rows, page, top),
             }
             top += height;
         }
@@ -257,10 +301,8 @@ fn add_run(characters: &mut Vec<Range<CharacterCount>>, run: Range<CharacterCoun
 }
 
 fn shows_something(page: &Page) -> bool {
-    page.pictures().next().is_some()
-        || page
-            .lines
-            .iter()
-            .flat_map(|line| &line.words)
-            .any(|word| !word.text.chars().all(char::is_whitespace))
+    page.lines.iter().any(|line| {
+        let shows_word = |word: &Word| !word.text.chars().all(char::is_whitespace);
+        !line.pictures.is_empty() || line.words.iter().any(shows_word)
+    })
 }

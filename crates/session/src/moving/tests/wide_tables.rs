@@ -1,7 +1,8 @@
 use layout::Pixels;
 
 use crate::test_session::{
-    BOOK_WITH_SPANNING_CELLS, BOOK_WITH_WIDE_TABLES, NARROW_WINDOW, TestSession, WINDOW,
+    BOOK_WITH_REPEATED_HEADS, BOOK_WITH_SPANNING_CELLS, BOOK_WITH_WIDE_TABLES, NARROW_WINDOW,
+    TestSession, WINDOW,
 };
 use crate::{Event, HeldKey, Key, WheelDirection, view};
 
@@ -191,6 +192,31 @@ fn position_holds_on_next_pages_of_same_table() {
     assert_eq!(session.left_of("40"), left_on_first_page);
     session.press("2k");
     assert_eq!(session.left_of("Number"), left_on_first_page);
+}
+
+#[test]
+fn repeated_head_moves_with_rows_under_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_REPEATED_HEADS);
+    session.press("]]]]j");
+    let first_row = session.first_line();
+    let first_month = first_row.split(' ').next().unwrap();
+    let head_and_row =
+        |session: &TestSession| ["Month", first_month].map(|word| session.whole_words_beside(word));
+    assert_eq!(
+        head_and_row(&session),
+        [
+            "\u{203a} Month Morningwind Eveningwind Morningwater",
+            "April Northerly Southwesterly Thunderstorm Calm",
+        ]
+    );
+    session.press("9l");
+    assert_eq!(
+        head_and_row(&session),
+        [
+            "\u{2039} Eveningwind Morningwater Eveningwater Barometer Lookout",
+            "Southwesterly Thunderstorm Calm 101555 Seal",
+        ]
+    );
 }
 
 #[test]

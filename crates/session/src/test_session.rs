@@ -35,6 +35,7 @@ pub(crate) const NARROW_WINDOW: WindowSize = WindowSize {
 pub(crate) const BOOK_WITH_EMPTY_CHAPTERS: &str = "empty-chapters";
 pub(crate) const BOOK_WITH_WIDE_TABLES: &str = "wide-tables";
 pub(crate) const BOOK_WITH_SPANNING_CELLS: &str = "spanning-cells";
+pub(crate) const BOOK_WITH_REPEATED_HEADS: &str = "repeated-heads";
 pub(crate) const HARBOUR_AFTER_EMPTY_CHAPTER: usize = 1;
 pub(crate) const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
 
@@ -71,8 +72,7 @@ pub(crate) fn write_config_file(data_folder: &Path, text: &str) {
 }
 
 fn line_and_word<'a>(page: &'a Page, text: &str) -> (&'a Line, &'a Word) {
-    page.lines
-        .iter()
+    page.drawn_lines()
         .find_map(|line| {
             let word = line.words.iter().find(|word| word.text == text)?;
             Some((line, word))
@@ -321,8 +321,7 @@ impl TestSession {
     fn words_and_pictures_holding_any_of(&self, characters: &Range<CharacterCount>) -> String {
         let page = self.view().page.unwrap();
         let mut shown: Vec<(CharacterCount, String)> = page
-            .lines
-            .iter()
+            .drawn_lines()
             .flat_map(|line| &line.words)
             .filter_map(|word| {
                 let word_characters = word.characters_in_chapter.as_ref()?;
@@ -406,8 +405,7 @@ impl TestSession {
         let page = self.view().page.unwrap();
         let top = line_and_word(&page, text).0.top;
         let words: Vec<&str> = page
-            .lines
-            .iter()
+            .drawn_lines()
             .filter(|line| line.top == top)
             .flat_map(|line| line.words.iter().filter(|word| shows_whole(line, word)))
             .map(|word| word.text.as_str())

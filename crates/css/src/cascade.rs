@@ -159,6 +159,8 @@ pub enum Display {
     InlineBlock,
     Block,
     ListItem,
+    TableHeaderGroup,
+    TableFooterGroup,
     Contents,
 }
 

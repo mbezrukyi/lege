@@ -219,13 +219,17 @@ fn each_block_in_table_cell_gives_block_text_of_its_own() {
         blocks: vec![Block {
             style: BlockStyle::default(),
             inside: Inside::Table(Table {
-                row_groups: vec![
-                    group_of_one_row(vec![
-                        cell(vec![lines(vec![text("Rope")]), lines(vec![text("Sail")])]),
-                        cell(vec![picture_block]),
-                    ]),
+                head: Some(group_of_one_row(vec![
+                    cell(vec![lines(vec![text("Rope")]), lines(vec![text("Sail")])]),
+                    cell(vec![picture_block]),
+                ])),
+                bodies: vec![
                     group_of_one_row(vec![cell(vec![lines(vec![text("Quay")])])]),
+                    group_of_one_row(vec![cell(vec![lines(vec![text("Pier")])])]),
                 ],
+                foot: Some(group_of_one_row(vec![cell(vec![lines(vec![text(
+                    "Lamp",
+                )])])])),
                 ..Table::default()
             }),
         }],
@@ -233,15 +237,15 @@ fn each_block_in_table_cell_gives_block_text_of_its_own() {
     };
     assert_eq!(
         whole_copy(&chapter),
-        ["Rope", "Sail", "A coil of rope", "Quay"]
+        ["Rope", "Sail", "A coil of rope", "Quay", "Pier", "Lamp"]
     );
     let starts: Vec<usize> = chapter
         .block_texts()
         .iter()
         .map(|block_text| block_text.start.0)
         .collect();
-    assert_eq!(starts, [0, 4, 8, 9]);
-    assert_eq!(chapter.length(), CharacterCount(13));
+    assert_eq!(starts, [0, 4, 8, 9, 13, 17]);
+    assert_eq!(chapter.length(), CharacterCount(21));
 }
 
 #[test]

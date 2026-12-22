@@ -19,6 +19,7 @@ mod page;
 mod page_turns;
 mod recent_books;
 mod reference_picture;
+mod repeated_heads;
 mod saved_state;
 mod search;
 mod spanning_cells;

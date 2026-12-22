@@ -273,7 +273,7 @@ fn table_with_cells(rows: Vec<Vec<TableCell>>) -> Block {
                 space_between_columns: Size::Pixels(SPACE_BETWEEN_TABLE_COLUMNS),
                 space_between_rows: Size::ZERO,
             },
-            row_groups: vec![RowGroup {
+            bodies: vec![RowGroup {
                 rows,
                 ..RowGroup::default()
             }],
@@ -1384,4 +1384,5 @@ fn line_with_picture_taller_than_text_grows_to_hold_it_on_baseline() {
 
 mod table_cells;
 mod table_look;
+mod table_repeats;
 mod table_rows;

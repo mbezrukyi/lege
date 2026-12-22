@@ -256,7 +256,7 @@ fn cells_side_by_side_have_highlight_each_and_none_over_gap() {
                     space_between_columns: Size::Pixels(Pixels(10.0)),
                     space_between_rows: Size::ZERO,
                 },
-                row_groups: vec![RowGroup {
+                bodies: vec![RowGroup {
                     rows: vec![TableRow {
                         cells: cells.to_vec(),
                         ..TableRow::default()

@@ -176,7 +176,7 @@ fn link_is_only_on_pages_that_show_it() {
 fn link_in_table_cell_is_on_page() {
     let pages = pages_of(vec![Block {
         inside: Inside::Table(Table {
-            row_groups: vec![RowGroup {
+            bodies: vec![RowGroup {
                 rows: vec![TableRow {
                     cells: [span("Port", None), span("Cray", Some(COAST_LINK))]
                         .map(|span| TableCell {
@@ -201,7 +201,7 @@ fn link_in_cut_row_is_only_on_page_that_shows_it() {
     let cell_with_link = vec![paragraph(vec![span("Cray", Some(COAST_LINK))])];
     let pages = pages_of(vec![Block {
         inside: Inside::Table(Table {
-            row_groups: vec![RowGroup {
+            bodies: vec![RowGroup {
                 rows: vec![TableRow {
                     cells: [long_cell, cell_with_link]
                         .map(|blocks| TableCell {
@@ -219,6 +219,106 @@ fn link_in_cut_row_is_only_on_page_that_shows_it() {
     }]);
     let links_on_pages: Vec<usize> = pages.iter().map(|page| page.links.len()).collect();
     assert_eq!(links_on_pages, [1, 0]);
+}
+
+fn cell(blocks: Vec<Block>) -> TableCell {
+    TableCell {
+        blocks,
+        ..TableCell::default()
+    }
+}
+
+fn group(rows: Vec<Vec<Block>>) -> RowGroup {
+    RowGroup {
+        rows: rows
+            .into_iter()
+            .map(|blocks| TableRow {
+                cells: vec![cell(blocks)],
+                ..TableRow::default()
+            })
+            .collect(),
+        ..RowGroup::default()
+    }
+}
+
+fn long_table(head: Vec<Block>, foot: Vec<Block>) -> Block {
+    let body = (0..12)
+        .map(|_| vec![paragraph(vec![span("Port", None)])])
+        .collect();
+    Block {
+        inside: Inside::Table(Table {
+            head: Some(group(vec![head])),
+            bodies: vec![group(body)],
+            foot: Some(group(vec![foot])),
+            ..Table::default()
+        }),
+        ..Block::default()
+    }
+}
+
+#[test]
+fn link_in_repeated_head_is_one_it_repeats() {
+    let pages = pages_of(vec![long_table(
+        vec![lines(vec![
+            text("See ", None),
+            text("(the coast)", Some(COAST_LINK)),
+            sign_as_high_as_letters(Some(ISLAND_LINK)),
+        ])],
+        Vec::new(),
+    )]);
+    let [first_page, next_page] = pages.as_slice() else {
+        panic!("{} pages", pages.len());
+    };
+    assert_eq!(first_page.repeated_lines, []);
+    let [repeat] = next_page.repeated_lines.as_slice() else {
+        panic!("{} lines are repeated", next_page.repeated_lines.len());
+    };
+    let expected_links = [(4, 15, &TO_COAST), (15, 16, &TO_ISLAND)];
+    assert_eq!(links_of(first_page), expected_links);
+    assert_eq!(links_of(next_page), expected_links);
+
+    let link_word = &repeat.words[1];
+    let middle = repeat.top + repeat.height / 2.0;
+    assert_eq!(
+        target_at(next_page, link_word.left, middle),
+        Some(&TO_COAST)
+    );
+    let picture = &repeat.pictures[0];
+    assert_eq!(
+        target_at(next_page, picture.left, picture.top),
+        Some(&TO_ISLAND)
+    );
+    assert_eq!(
+        underlines_of_first_link(next_page),
+        underlines_of_first_link(first_page)
+    );
+    let end_on = |page: &Page, link: usize| {
+        end_of(page, &page.links[link].characters, &FixedWidthMeasurer).unwrap()
+    };
+    let LastPart::Letters(last_letters) = end_on(next_page, 0).last_part else {
+        panic!("link does not end with letters");
+    };
+    assert_eq!(last_letters.top, repeat.text_top);
+    for link in [0, 1] {
+        assert_eq!(end_on(next_page, link), end_on(first_page, link));
+    }
+}
+
+#[test]
+fn head_and_foot_with_links_hold_each_link_once() {
+    let link = |name: &str, link: LinkIndex| paragraph(vec![span(name, Some(link))]);
+    let head_too_tall_to_repeat = vec![link("Cray", COAST_LINK), link("Skye", ISLAND_LINK)];
+    let foot = vec![link("Mull", OTHER_COAST_LINK)];
+    let pages = pages_of(vec![long_table(head_too_tall_to_repeat, foot)]);
+    let foot_start = 8 + 12 * 4;
+    let link_in_foot = (foot_start, foot_start + 4, &TO_COAST);
+    assert_eq!(
+        links_of(&pages[0]),
+        [(0, 4, &TO_COAST), (4, 8, &TO_ISLAND), link_in_foot]
+    );
+    for page in &pages[1..] {
+        assert_eq!(links_of(page), [link_in_foot]);
+    }
 }
 
 #[test]
@@ -330,12 +430,20 @@ fn bracket_of_link_from_right_to_left_is_left_out_at_its_own_side() {
 }
 
 fn sign(link: Option<LinkIndex>) -> Inline {
+    sign_with_height(SIGN_HEIGHT, link)
+}
+
+fn sign_as_high_as_letters(link: Option<LinkIndex>) -> Inline {
+    sign_with_height(10, link)
+}
+
+fn sign_with_height(height: u32, link: Option<LinkIndex>) -> Inline {
     Inline::Picture(Picture {
         file: Some(PictureFile {
             href: PictureHref("sign.png".to_string()),
             size: PictureSize {
                 width: SIGN_WIDTH,
-                height: SIGN_HEIGHT,
+                height,
             },
         }),
         description: Description::Words("sign".to_string()),

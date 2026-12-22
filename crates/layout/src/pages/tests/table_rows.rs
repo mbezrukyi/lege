@@ -33,7 +33,7 @@ fn row(cells: Vec<TableCell>) -> Block {
     Block {
         style: BlockStyle::default(),
         inside: Inside::Table(Table {
-            row_groups: vec![RowGroup {
+            bodies: vec![RowGroup {
                 rows: vec![TableRow {
                     cells,
                     ..TableRow::default()

@@ -33,19 +33,19 @@ fn group(rows: &[&[(usize, usize)]]) -> RowGroup {
     }
 }
 
-fn areas_in(row_groups: Vec<RowGroup>) -> CellAreas {
+fn areas_in(bodies: Vec<RowGroup>) -> CellAreas {
     CellAreas::of(&Table {
-        row_groups,
+        bodies,
         ..Table::default()
     })
 }
 
-fn picture_of(row_groups: Vec<RowGroup>) -> Vec<String> {
-    let row_count = row_groups.iter().map(|group| group.rows.len()).sum();
+fn picture_of(bodies: Vec<RowGroup>) -> Vec<String> {
+    let row_count = bodies.iter().map(|group| group.rows.len()).sum();
     let CellAreas {
         areas,
         slots_in_columns,
-    } = areas_in(row_groups);
+    } = areas_in(bodies);
     let mut slots = vec![vec!['.'; slots_in_columns.len()]; row_count];
     for (name, area) in ('a'..).zip(areas) {
         for row in &mut slots[area.rows] {

@@ -1,15 +1,23 @@
 use std::ops::Range;
 
-use super::{PagePoint, PagesInWork, Position, ROUNDING_ERROR, fits};
+use super::{PagePoint, PagesInWork, Position, ROUNDING_ERROR, Room, fits};
 use crate::Pixels;
 use crate::pages::Page;
 use crate::pages::table_look::{RowSlice, Slice, TableLook};
+use crate::pages::table_repeats::{RepeatedRows, Repeats};
 use crate::pages::table_rows::{Cell, Row, Rows};
 
 struct TableInWork {
     look: TableLook,
+    first_row: usize,
     kept_below_rows: Vec<Option<Pixels>>,
     spanning_cells: Vec<SpanningCell>,
+    slices: Vec<RowSlice>,
+}
+
+#[derive(Clone)]
+struct DrawnRepeat {
+    page: Page,
     slices: Vec<RowSlice>,
 }
 
@@ -44,6 +52,33 @@ impl TableInWork {
             .extract_if(.., |spanning_cell| spanning_cell.cell.rows.end == row + 1)
             .collect()
     }
+
+    fn space_above(&self, row: &Row, index: usize, start: &Position) -> Pixels {
+        match index > self.first_row && start.is_on_page {
+            true => Pixels::ZERO,
+            false => row.space_above,
+        }
+    }
+}
+
+impl DrawnRepeat {
+    fn lowered_by(&self, distance: Pixels) -> DrawnRepeat {
+        let mut lowered = self.clone();
+        let everything = PageLengths::default()..PageLengths::of(&lowered.page);
+        move_down(&mut lowered.page, &everything, distance);
+        for RowSlice { slice, .. } in &mut lowered.slices {
+            slice.top += distance;
+            slice.bottom += distance;
+        }
+        lowered
+    }
+
+    fn add_to(self, page: &mut Page) {
+        page.grounds.extend(self.page.grounds);
+        page.borders.extend(self.page.borders);
+        page.repeated_lines.extend(self.page.lines);
+        page.horizontal_rules.extend(self.page.horizontal_rules);
+    }
 }
 
 impl PageLengths {
@@ -64,28 +99,141 @@ impl PagesInWork<'_> {
         start: Position,
         kept_below: Option<Pixels>,
     ) -> Position {
-        let page_height = self.geometry.page_height();
-        let is_visible = rows.look.grid.is_visible;
-        let space_below = rows.rows.last().map_or(Pixels::ZERO, |row| row.space_below);
+        let room_around = self.room;
+        let kept_below_rows = rows.kept_below_rows(kept_below);
+        let rows_between_repeats = rows.rows_between_repeats();
+        let space_below_table = rows.rows.last().map_or(Pixels::ZERO, |row| row.space_below);
+        let Rows {
+            rows: mut head_rows,
+            look,
+            repeats,
+        } = rows;
+        let foot_rows = head_rows.split_off(rows_between_repeats.end);
+        let rows = head_rows.split_off(rows_between_repeats.start);
         let mut table = TableInWork {
-            kept_below_rows: rows.kept_below_rows(kept_below),
-            look: rows.look,
+            look,
+            first_row: rows_between_repeats.start,
+            kept_below_rows,
             spanning_cells: Vec::new(),
             slices: Vec::new(),
         };
+        self.room = Room {
+            top: room_around.top + repeats.room_above_rows(),
+            bottom: room_around.bottom - repeats.room_below_rows(),
+        };
         let mut position = start;
-        for (index, row) in rows.rows.into_iter().enumerate() {
-            position = self.place_row(row, index, position, &mut table);
-            if is_visible {
-                position.use_space_before(page_height);
-            }
+        if let Some(head) = &repeats.head {
+            position = self.place_head(head_rows, head, &rows, position, room_around, &mut table);
         }
-        position.space_before += space_below;
-        if is_visible {
-            position.use_space_before(page_height);
-            self.draw(&table.look, &table.slices);
+        let mut space_below_rows = Pixels::ZERO;
+        for (index, row) in rows_between_repeats.zip(rows) {
+            space_below_rows = row.space_below;
+            position = self.place_row(row, index, position, &mut table);
+        }
+        if let Some(foot) = &repeats.foot {
+            position.space_before += space_below_rows;
+            position = self.place_foot(foot_rows, foot, position, &mut table);
+        }
+        let rows_room = std::mem::replace(&mut self.room, room_around);
+        let first_page = table
+            .slices
+            .first()
+            .map_or(position.page, |first| first.page);
+        position.is_on_page |= repeats.head.is_some() && position.page == first_page;
+        if !position.is_on_page && position.page > first_page {
+            position.leave_room_above(repeats.room_above_rows());
+        }
+        let end_page = position.page + usize::from(position.is_on_page);
+        self.draw_table(&table, &repeats, first_page..end_page, rows_room);
+        position.space_before += space_below_table;
+        if table.look.grid.is_visible {
+            position.use_space_before(self.room);
         }
         position
+    }
+
+    fn place_head(
+        &mut self,
+        rows: Vec<Row>,
+        head: &RepeatedRows,
+        rows_below: &[Row],
+        mut start: Position,
+        room_around: Room,
+        table: &mut TableInWork,
+    ) -> Position {
+        let TableInWork {
+            look,
+            first_row,
+            kept_below_rows,
+            ..
+        } = &*table;
+        let space_above = rows.first().map_or(Pixels::ZERO, |row| row.space_above);
+        let empty_row_count = rows_below
+            .iter()
+            .zip(&kept_below_rows[*first_row..])
+            .take_while(|(row, kept_below)| row.is_only_space(**kept_below))
+            .count();
+        let (empty_rows, rows_below) = rows_below.split_at(empty_row_count);
+        let room_above_row = empty_rows.iter().fold(
+            space_above + head.height + head.space_below,
+            |room, empty_row| room + empty_row.height + look.grid.gap_between_rows,
+        );
+        let index = first_row + empty_row_count;
+        let row_below = rows_below.first();
+        let does_table_leave_page = start.is_on_page
+            && match row_below {
+                Some(row) => {
+                    let row_top = start.after_space(room_above_row + row.space_above);
+                    self.does_row_leave_page(row, index, &row_top, start.point(), kept_below_rows)
+                }
+                None => !fits(room_above_row, start.room_on_page(self.room)),
+            };
+        if does_table_leave_page {
+            start.go_to_next_page(room_around);
+        }
+        let room_for_row = row_below.map_or(Pixels::ZERO, |row| {
+            let room = start.room_on_page(self.room) - room_above_row - row.space_above;
+            let whole_row = row.whole_in(room, kept_below_rows[index]);
+            row.space_above + row.room_needed_at_start(whole_row.as_ref(), index, kept_below_rows)
+        });
+        start.keep_space_that_fits_above(room_above_row + room_for_row, self.room);
+        let top = start.next_top() + space_above;
+        self.put_repeated_rows(rows, head, start.page, top, table);
+        start.under_head(top + head.height + head.space_below)
+    }
+
+    fn place_foot(
+        &mut self,
+        rows: Vec<Row>,
+        foot: &RepeatedRows,
+        mut end_above: Position,
+        table: &mut TableInWork,
+    ) -> Position {
+        end_above.use_space_before(self.room);
+        let top = end_above.next_top() + foot.space_above;
+        self.put_repeated_rows(rows, foot, end_above.page, top, table);
+        Position {
+            used: top + foot.height,
+            ..end_above
+        }
+    }
+
+    fn put_repeated_rows(
+        &mut self,
+        rows: Vec<Row>,
+        repeated: &RepeatedRows,
+        page: usize,
+        top: Pixels,
+        table: &mut TableInWork,
+    ) {
+        self.add_pages_up_to(page);
+        let slices = repeated.slices_at(
+            page,
+            self.geometry.first_row_top + top,
+            table.look.grid.gap_between_rows,
+        );
+        self.put_cells(rows, &slices);
+        table.slices.extend(slices);
     }
 
     fn place_row(
@@ -95,6 +243,10 @@ impl PagesInWork<'_> {
         end_above: Position,
         table: &mut TableInWork,
     ) -> Position {
+        let room_with_border_below = Room {
+            bottom: self.room.bottom - row.space_below.min(Pixels::ZERO),
+            ..self.room
+        };
         let start = self.start_of_row(&row, index, end_above, table);
         let ending_cells = table.take_cells_that_end_in(index);
         let ending_cells_end = ending_cells
@@ -102,19 +254,22 @@ impl PagesInWork<'_> {
             .map(|spanning_cell| spanning_cell.end)
             .reduce(Position::later);
         let (top, end) = if row.is_only_space(table.kept_below_rows[index]) {
-            let top = start.after_space(space_above(&row, index, &start));
+            let top = start.after_space(table.space_above(&row, index, &start));
             (top, top.after_space(row.height))
         } else {
             self.place_cells(row, index, start, ending_cells_end, table)
         };
-        let end = ending_cells_end.map_or(end, |cells_end| end.later(cells_end));
+        let mut end = ending_cells_end.map_or(end, |cells_end| end.later(cells_end));
+        let bottom = end.next_top().min(room_with_border_below.bottom);
         for spanning_cell in &ending_cells {
-            self.align(spanning_cell, &end);
+            self.align(spanning_cell, end.page, bottom);
         }
-        let page_edges = self.geometry.page_edges();
         table
             .slices
-            .extend(slices_between(index, &top, &end, &page_edges));
+            .extend(self.slices_between(index, &top, end.page, bottom));
+        if table.look.grid.is_visible {
+            end.use_space_before(room_with_border_below);
+        }
         end
     }
 
@@ -126,34 +281,45 @@ impl PagesInWork<'_> {
         table: &TableInWork,
     ) -> Position {
         let mut start = end_above;
-        if index > 0 {
+        if index > table.first_row {
             start.space_before += table.look.grid.gap_between_rows;
         }
         if !start.is_on_page {
             return start;
         }
-        let kept_below_rows = &table.kept_below_rows;
-        let page_height = self.geometry.page_height();
-        let space_above = space_above(row, index, &start);
-        let bottom = start.next_top() + space_above + row.height;
-        let room = start.room_on_page(page_height) - space_above;
-        let room_on_next_page = page_height - row.space_above;
+        let row_top = start.after_space(table.space_above(row, index, &start));
+        let bottom = row_top.next_top() + row.height;
         let did_picture_above_leave =
             table.did_picture_leave(start.page, &(end_above.next_top()..bottom));
+        let does_row_leave_page =
+            self.does_row_leave_page(row, index, &row_top, start.point(), &table.kept_below_rows);
+        if did_picture_above_leave || does_row_leave_page {
+            start.go_to_next_page(self.room);
+        }
+        start
+    }
+
+    fn does_row_leave_page(
+        &mut self,
+        row: &Row,
+        index: usize,
+        row_top: &Position,
+        left_point: PagePoint,
+        kept_below_rows: &[Option<Pixels>],
+    ) -> bool {
+        let room = row_top.room_on_page(self.room);
+        let room_on_next_page = self.room.height() - row.space_above;
         let has_picture_for_next_page =
             row.has_tall_picture_for_next_page(room, room_on_next_page, kept_below_rows);
         if has_picture_for_next_page {
-            self.points_left_by_pictures.push(start.point());
+            self.points_left_by_pictures.push(left_point);
         }
         let does_part_fit = row.is_only_space(kept_below_rows[index])
             || row.whole_in(room, kept_below_rows[index]).is_some()
             || row
                 .rooms_for_first_lines(kept_below_rows)
                 .any(|needed| fits(needed, room));
-        if did_picture_above_leave || has_picture_for_next_page || !does_part_fit {
-            start.go_to_next_page();
-        }
-        start
+        has_picture_for_next_page || !does_part_fit
     }
 
     fn place_cells(
@@ -164,22 +330,17 @@ impl PagesInWork<'_> {
         ending_cells_end: Option<Position>,
         table: &mut TableInWork,
     ) -> (Position, Position) {
-        let page_height = self.geometry.page_height();
         let kept_below = table.kept_below_rows[index];
-        let space_above = space_above(&row, index, &start);
+        let space_above = table.space_above(&row, index, &start);
         if let Some(end) = ending_cells_end.filter(|end| end.page == start.page) {
             row.make_room_for(end.next_top() - start.next_top() - space_above);
         }
         let does_cell_above_go_on = ending_cells_end.is_some_and(|end| end.page > start.page);
         let whole_row = row
-            .whole_in(start.room_on_page(page_height) - space_above, kept_below)
+            .whole_in(start.room_on_page(self.room) - space_above, kept_below)
             .filter(|_| !does_cell_above_go_on);
-        let needed = whole_row
-            .iter()
-            .map(|whole_row| whole_row.room_for_lines + kept_below.unwrap_or(Pixels::ZERO))
-            .chain(row.rooms_for_first_lines(&table.kept_below_rows))
-            .fold(Pixels::ZERO, Pixels::max);
-        start.keep_space_that_fits_above(space_above + needed, page_height);
+        let needed = row.room_needed_at_start(whole_row.as_ref(), index, &table.kept_below_rows);
+        start.keep_space_that_fits_above(space_above + needed, self.room);
         let top = start.after_space(space_above);
         let mut end = top;
         if let Some(whole_row) = &whole_row {
@@ -199,10 +360,10 @@ impl PagesInWork<'_> {
             }
         }
         if whole_row.is_none() {
-            let height_on_pages_before = page_height * (end.page - top.page) as f32;
+            let height_on_pages_before = self.room.height() * (end.page - top.page) as f32;
             let height_passed = height_on_pages_before + end.next_top() - top.next_top();
             let height_left = row.height - height_passed.max(row.least_height);
-            let room_below = end.room_on_page(page_height) - kept_below.unwrap_or(Pixels::ZERO);
+            let room_below = end.room_on_page(self.room) - kept_below.unwrap_or(Pixels::ZERO);
             end = end.after_space(height_left.min(room_below).max(Pixels::ZERO));
         }
         (top, end)
@@ -240,42 +401,43 @@ impl PagesInWork<'_> {
         (cell, end)
     }
 
-    fn align(&mut self, spanning_cell: &SpanningCell, area_end: &Position) {
+    fn align(&mut self, spanning_cell: &SpanningCell, end_page: usize, area_bottom: Pixels) {
         let SpanningCell { cell, start, .. } = spanning_cell;
-        if start.page != area_end.page {
+        if start.page != end_page {
             return;
         }
-        let area_end = area_end.next_top().min(self.geometry.page_height());
-        let distance = cell.lines_top(area_end - start.next_top()) - cell.insets.top;
+        let distance = cell.lines_top(area_bottom - start.next_top()) - cell.insets.top;
         if let Some(page) = self.pages.get_mut(start.page) {
             move_down(page, &spanning_cell.on_first_page, distance);
         }
     }
 
     pub(super) fn put_rows(&mut self, rows: Rows, page: usize, table_top: Pixels) {
-        let tops: Vec<Pixels> = rows.with_tops().map(|(top, _)| table_top + top).collect();
-        let heights: Vec<Pixels> = rows
-            .cells()
-            .map(|cell| rows.height_of(&cell.rows))
+        let slices: Vec<RowSlice> = rows
+            .with_tops()
+            .enumerate()
+            .map(|(index, (top, row))| RowSlice {
+                row: index,
+                page,
+                slice: Slice::whole(table_top + top, row.height),
+                is_repeat: false,
+            })
             .collect();
         if rows.look.grid.is_visible {
-            let slices: Vec<RowSlice> = rows
-                .rows
-                .iter()
-                .zip(&tops)
-                .enumerate()
-                .map(|(index, (row, top))| RowSlice {
-                    row: index,
-                    page,
-                    slice: Slice::whole(*top, row.height),
-                })
-                .collect();
-            self.draw(&rows.look, &slices);
+            let edges = self.edges_of(self.room);
+            rows.look.draw_on(&mut self.pages[page], &slices, &edges);
         }
-        let cells = rows.rows.into_iter().flat_map(|row| row.cells);
-        for (cell, height) in cells.zip(heights) {
-            let top = tops[cell.rows.start];
-            self.put_cell(cell, page, top, height);
+        self.put_cells(rows.rows, &slices);
+    }
+
+    fn put_cells(&mut self, rows: Vec<Row>, slices: &[RowSlice]) {
+        let first_row = slices.first().map_or(0, |first| first.row);
+        for cell in rows.into_iter().flat_map(|row| row.cells) {
+            let spanned = &slices[cell.rows.start - first_row..cell.rows.end - first_row];
+            if let (Some(first), Some(last)) = (spanned.first(), spanned.last()) {
+                let height = last.slice.bottom - first.slice.top;
+                self.put_cell(cell, first.page, first.slice.top, height);
+            }
         }
     }
 
@@ -284,13 +446,109 @@ impl PagesInWork<'_> {
         self.put_items(cell.stack.items, page, lines_top);
     }
 
-    fn draw(&mut self, look: &TableLook, slices: &[RowSlice]) {
-        let page_edges = self.geometry.page_edges();
-        for rows_on_page in slices.chunk_by(|one, next| one.page == next.page) {
-            let page = rows_on_page[0].page;
-            self.add_pages_up_to(page);
-            look.draw_on(&mut self.pages[page], rows_on_page, &page_edges);
+    fn draw_table(
+        &mut self,
+        table: &TableInWork,
+        repeats: &Repeats,
+        pages: Range<usize>,
+        rows_room: Room,
+    ) {
+        let look = &table.look;
+        let edges = self.edges_of(self.room);
+        let rows_bottom = self.edges_of(rows_room).end;
+        let drawn = |repeated: &'_ Option<RepeatedRows>| {
+            let repeated = repeated.as_ref().filter(|_| pages.len() > 1)?;
+            Some(self.drawn_apart(repeated, look.grid.gap_between_rows))
+        };
+        let (head, foot) = (drawn(&repeats.head), drawn(&repeats.foot));
+        for rows_on_page in table
+            .slices
+            .chunk_by(|above, below| above.page == below.page)
+        {
+            let last = rows_on_page[rows_on_page.len() - 1];
+            self.add_pages_up_to(last.page);
+            let page = &mut self.pages[last.page];
+            let head_on_page = head
+                .as_ref()
+                .filter(|_| pages.start < last.page && last.page < pages.end)
+                .map(|head| head.lowered_by(edges.start));
+            let foot_on_page = foot
+                .as_ref()
+                .filter(|_| last.page + 1 < pages.end)
+                .map(|foot| {
+                    let space_below = match last.slice.is_cut_below {
+                        true => Pixels::ZERO,
+                        false => repeats.space_below(last.row, &look.grid),
+                    };
+                    let bottom = (last.slice.bottom + space_below).max(look.lines_bottom_on(page));
+                    foot.lowered_by(bottom.min(rows_bottom))
+                });
+            if look.grid.is_visible {
+                let head_slices = slices_of(head_on_page.as_ref());
+                let foot_slices = slices_of(foot_on_page.as_ref());
+                let slices = [head_slices, rows_on_page, foot_slices].concat();
+                look.draw_on(page, &slices, &edges);
+            }
+            for repeat in head_on_page.into_iter().chain(foot_on_page) {
+                repeat.add_to(page);
+            }
         }
+    }
+
+    fn drawn_apart(&self, repeated: &RepeatedRows, gap: Pixels) -> DrawnRepeat {
+        let mut apart = PagesInWork::with(self.geometry);
+        apart.add_pages_up_to(0);
+        let slices: Vec<RowSlice> = repeated
+            .slices_at(0, repeated.space_above, gap)
+            .into_iter()
+            .map(|row_slice| RowSlice {
+                is_repeat: true,
+                ..row_slice
+            })
+            .collect();
+        apart.put_cells(repeated.copied_rows(), &slices);
+        DrawnRepeat {
+            page: apart.pages.swap_remove(0),
+            slices,
+        }
+    }
+
+    fn edges_of(&self, room: Room) -> Range<Pixels> {
+        let first_row_top = self.geometry.first_row_top;
+        first_row_top + room.top..first_row_top + room.bottom
+    }
+
+    fn slices_between(
+        &self,
+        row: usize,
+        top: &Position,
+        end_page: usize,
+        bottom: Pixels,
+    ) -> impl Iterator<Item = RowSlice> + use<> {
+        let top = top.point();
+        let first_row_top = self.geometry.first_row_top;
+        let edges = self.edges_of(self.room);
+        (top.page..=end_page).map(move |page| {
+            let is_cut_above = page > top.page;
+            let is_cut_below = page < end_page;
+            RowSlice {
+                row,
+                page,
+                slice: Slice {
+                    top: match is_cut_above {
+                        true => edges.start,
+                        false => first_row_top + top.top,
+                    },
+                    bottom: match is_cut_below {
+                        true => edges.end,
+                        false => first_row_top + bottom,
+                    },
+                    is_cut_above,
+                    is_cut_below,
+                },
+                is_repeat: false,
+            }
+        })
     }
 
     fn lengths_of(&self, page: usize) -> PageLengths {
@@ -300,41 +558,8 @@ impl PagesInWork<'_> {
     }
 }
 
-fn space_above(row: &Row, index: usize, start: &Position) -> Pixels {
-    match index > 0 && start.is_on_page {
-        true => Pixels::ZERO,
-        false => row.space_above,
-    }
-}
-
-fn slices_between(
-    row: usize,
-    top: &Position,
-    end: &Position,
-    page_edges: &Range<Pixels>,
-) -> impl Iterator<Item = RowSlice> {
-    let (top, end) = (top.point(), end.point());
-    let page_edges = page_edges.clone();
-    (top.page..=end.page).map(move |page| {
-        let is_cut_above = page > top.page;
-        let is_cut_below = page < end.page;
-        RowSlice {
-            row,
-            page,
-            slice: Slice {
-                top: match is_cut_above {
-                    true => page_edges.start,
-                    false => page_edges.start + top.top,
-                },
-                bottom: match is_cut_below {
-                    true => page_edges.end,
-                    false => page_edges.end.min(page_edges.start + end.top),
-                },
-                is_cut_above,
-                is_cut_below,
-            },
-        }
-    })
+fn slices_of(repeat: Option<&DrawnRepeat>) -> &[RowSlice] {
+    repeat.map_or(&[], |repeat| &repeat.slices)
 }
 
 fn move_down(page: &mut Page, part: &Range<PageLengths>, distance: Pixels) {

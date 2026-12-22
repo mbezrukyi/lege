@@ -973,6 +973,29 @@ fn display_says_which_elements_are_blocks() {
     );
 }
 
+#[test]
+fn display_says_which_rows_are_table_head_and_foot() {
+    let display = |css_text, markup| style_of(css_text, markup).display;
+    let thead = "<table><thead ask></thead></table>";
+    let tbody = "<table><tbody ask></tbody></table>";
+    let tfoot = "<table><tfoot ask></tfoot></table>";
+    assert_eq!(display("", thead), Display::TableHeaderGroup);
+    assert_eq!(display("", tbody), Display::Block);
+    assert_eq!(display("", tfoot), Display::TableFooterGroup);
+    assert_eq!(
+        display("tbody { display: table-header-group }", tbody),
+        Display::TableHeaderGroup
+    );
+    assert_eq!(
+        display("tbody { display: table-footer-group }", tbody),
+        Display::TableFooterGroup
+    );
+    assert_eq!(
+        display("thead { display: table-row-group }", thead),
+        Display::Block
+    );
+}
+
 fn list_style_type(css_text: &str, markup: &str) -> Option<CounterStyle> {
     style_of(css_text, markup).list_style_type
 }

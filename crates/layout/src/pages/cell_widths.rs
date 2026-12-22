@@ -1,6 +1,7 @@
 use content::{Block, BlockStyle, CharacterCount, Inline, Inside, Shown, Table};
 
 use super::table_grid::TableGrid;
+use super::table_repeats::Repeats;
 use super::{Flow, Frame, Insets};
 use crate::content_width::ContentWidth;
 use crate::line_breaking::{LineWidths, segments_of};
@@ -35,7 +36,8 @@ impl Flow<'_> {
         let mut cells_over_columns = Vec::new();
         for (cell, grid_cell) in table.cells().zip(&grid.cells) {
             let insets = grid_cell.insets;
-            let frame = widest_cell.inside_cell(grid, grid_cell);
+            let height_beside = Repeats::default().height_beside(&grid_cell.area.rows, grid);
+            let frame = widest_cell.inside_cell(grid_cell, height_beside);
             let cell_widths = self
                 .widths_of_blocks(&cell.blocks, frame)
                 .wider_by(insets.left + insets.right);

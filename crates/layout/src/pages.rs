@@ -2,6 +2,7 @@ mod cell_widths;
 mod filling;
 mod table_grid;
 mod table_look;
+mod table_repeats;
 mod table_rows;
 
 use std::cmp::Ordering;
@@ -11,7 +12,7 @@ use std::sync::Arc;
 use content::{
     Alignment, Block, BlockStyle, BorderStyle, Break, Chapter, CharacterCount, Inline, Inside,
     LanguageTag, Length, LineHeight, LinkTarget, ListItem, Marker, PictureDisplay, PictureFile,
-    PictureHref, Shown, Sides, Size, Span, Table, WhiteSpace, length_of,
+    PictureHref, RowGroup, Shown, Sides, Size, Span, Table, TableCell, WhiteSpace, length_of,
 };
 
 use crate::content_width::ContentWidth;
@@ -31,6 +32,7 @@ use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextStyle, Tone};
 use filling::pages_of;
 use table_grid::TableGrid;
 use table_look::TableLook;
+use table_repeats::{RepeatedRows, Repeats};
 
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);
@@ -160,10 +162,12 @@ pub struct Page {
     pub grounds: Vec<Ground>,
     pub borders: Vec<Border>,
     pub lines: Vec<Line>,
+    pub repeated_lines: Vec<Line>,
     pub horizontal_rules: Vec<HorizontalRule>,
     pub links: Vec<Link>,
 }
 
+#[derive(Clone)]
 enum Item {
     Space(Pixels),
     PageBreak,
@@ -174,10 +178,10 @@ enum Item {
         horizontal_rule: HorizontalRule,
         height: Pixels,
     },
-    Table(table_rows::Rows),
+    Table(Box<table_rows::Rows>),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Stack {
     items: Vec<Item>,
     margin: CollapsingMargin,
@@ -212,6 +216,13 @@ struct Insets {
 struct CollapsingMargin {
     largest: Pixels,
     most_negative: Pixels,
+}
+
+struct TableInFrame<'a> {
+    table: &'a Table,
+    look: &'a TableLook,
+    wide_table: Option<&'a Arc<WideTable>>,
+    frame: Frame,
 }
 
 struct LinesStyle {
@@ -339,8 +350,16 @@ impl Page {
         self.characters.iter().any(|run| run.contains(&character))
     }
 
+    pub fn drawn_lines(&self) -> impl Iterator<Item = &Line> {
+        self.lines.iter().chain(&self.repeated_lines)
+    }
+
+    pub(crate) fn drawn_lines_mut(&mut self) -> impl Iterator<Item = &mut Line> {
+        self.lines.iter_mut().chain(&mut self.repeated_lines)
+    }
+
     pub fn pictures(&self) -> impl Iterator<Item = &Picture> {
-        self.lines.iter().flat_map(|line| &line.pictures)
+        self.drawn_lines().flat_map(|line| &line.pictures)
     }
 
     pub fn has_ground_at(&self, left: Pixels, top: Pixels) -> bool {
@@ -560,10 +579,6 @@ impl Geometry {
         self.row_height * self.rows_on_page as f32
     }
 
-    fn page_edges(&self) -> Range<Pixels> {
-        self.first_row_top..self.first_row_top + self.page_height()
-    }
-
     fn border_width(&self, size: Size) -> Pixels {
         match self.pixels_of(size) {
             Pixels(width) if width > 0.0 => Pixels(width.floor().max(THINNEST_BORDER)),
@@ -600,13 +615,9 @@ impl Frame {
         }
     }
 
-    fn inside_cell(self, grid: &TableGrid, cell: &table_grid::Cell) -> Frame {
+    fn inside_cell(self, cell: &table_grid::Cell, height_beside_rows: Pixels) -> Frame {
         let insets = cell.insets;
-        let rows = &cell.area.rows;
-        let height_beside = grid.space_above(rows.start)
-            + insets.top
-            + insets.bottom
-            + grid.space_below(rows.end - 1);
+        let height_beside = height_beside_rows + insets.top + insets.bottom;
         Frame {
             height: (self.height - height_beside).max(Pixels::ZERO),
             ..self.inset_by(insets.left, insets.right)
@@ -1220,9 +1231,6 @@ impl<'a> Flow<'a> {
         let last_right = table_columns.last().map_or(first_left, |last| last.end);
         let edges = frame.left..last_right + grid.space_around_cells.right;
         let wide_table = self.wide_table_of(table, &grid, &table_columns, &edges, frame);
-        let hidden_width = wide_table
-            .as_ref()
-            .map_or(Pixels::ZERO, |wide_table| wide_table.greatest_offset());
         let wide_table_part = match &wide_table {
             Some(wide_table) => Some(wide_table.part()),
             None => self.wide_table_cell.as_ref().map(|cell| cell.part.clone()),
@@ -1233,55 +1241,138 @@ impl<'a> Flow<'a> {
             table_columns,
             wide_table_part,
         };
-        let grid = &look.grid;
-        let half_gap = grid.gap_between_columns / 2.0;
-        let mut grid_cells = grid.cells.iter();
-        let mut rows = Vec::new();
-        for (row_index, row) in table.rows().enumerate() {
-            let mut cells = Vec::new();
-            for (cell, grid_cell) in row.cells.iter().zip(&mut grid_cells) {
-                let columns = &grid_cell.area.columns;
-                let sides = look.sides_of(columns);
-                let lane = Lane {
-                    left: match columns.start.checked_sub(1) {
-                        Some(before) => look.table_columns[before].end + half_gap,
-                        None => self.lane.left,
-                    },
-                    right: match grid.is_last_in_its_rows(&grid_cell.area) {
-                        true => self.lane.right + hidden_width,
-                        false => sides.end + half_gap,
-                    },
-                };
-                let wide_table_cell = match &wide_table {
-                    Some(wide_table) => Some(wide_table.cell(columns)),
-                    None => self.wide_table_cell.clone(),
-                };
-                let cell_frame = Frame {
-                    left: sides.start,
-                    width: sides.end - sides.start,
-                    percent_base: Some(sides.end - sides.start),
-                    ..frame
-                }
-                .inside_cell(grid, grid_cell);
-                let stack = self.stack_beside(&cell.blocks, cell_frame, lane, wide_table_cell);
-                cells.push(table_rows::Cell::of(
-                    stack,
-                    grid_cell.area.rows.clone(),
-                    grid_cell.insets,
-                    cell.vertical_align,
-                ));
-            }
-            rows.push(table_rows::Row::of(
-                cells,
-                grid.space_above(row_index),
-                grid.space_below(row_index),
-            ));
-        }
-        let mut rows = table_rows::Rows::of(rows, look);
+        let table_in_frame = TableInFrame {
+            table,
+            look: &look,
+            wide_table: wide_table.as_ref(),
+            frame,
+        };
+        let (rows, repeats) = self.rows_of(&table_in_frame);
+        let mut rows = table_rows::Rows::of(rows, look, repeats);
         if let Some(height) = height {
             rows.stretch_to(height);
         }
-        self.stack.push(Item::Table(rows));
+        self.stack.push(Item::Table(Box::new(rows)));
+    }
+
+    fn rows_of(&mut self, table_in_frame: &TableInFrame) -> (Vec<table_rows::Row>, Repeats) {
+        let TableInFrame { table, look, .. } = table_in_frame;
+        let grid = &look.grid;
+        let head_rows = 0..grid.body_rows.start;
+        let foot_rows = grid.body_rows.end..grid.row_count;
+        let start = self.characters;
+        let length_of =
+            |group: &Option<RowGroup>| group.as_ref().map_or(CharacterCount(0), RowGroup::length);
+        let bodies_start = start + length_of(&table.head);
+        let foot_start = bodies_start + table.bodies.iter().map(RowGroup::length).sum();
+        let page_height = table_in_frame.frame.height;
+        let mut repeats = Repeats {
+            head: None,
+            foot: RepeatedRows::tallest(foot_rows.clone(), grid, page_height),
+        };
+        let head = self.rows_in(head_rows.clone(), start, table_in_frame, &repeats);
+        repeats = Repeats {
+            head: RepeatedRows::of(&head, head_rows, grid, page_height),
+            foot: None,
+        };
+        let foot = self.rows_in(foot_rows.clone(), foot_start, table_in_frame, &repeats);
+        repeats.foot = RepeatedRows::of(&foot, foot_rows, grid, page_height);
+        let bodies = self.rows_in(
+            grid.body_rows.clone(),
+            bodies_start,
+            table_in_frame,
+            &repeats,
+        );
+        self.characters = foot_start + length_of(&table.foot);
+        (
+            head.into_iter().chain(bodies).chain(foot).collect(),
+            repeats,
+        )
+    }
+
+    fn rows_in(
+        &mut self,
+        rows: Range<usize>,
+        start: CharacterCount,
+        table_in_frame: &TableInFrame,
+        repeats: &Repeats,
+    ) -> Vec<table_rows::Row> {
+        self.characters = start;
+        let grid = &table_in_frame.look.grid;
+        let mut laid_out_rows: Vec<table_rows::Row> = table_in_frame
+            .table
+            .rows()
+            .enumerate()
+            .take(rows.end)
+            .skip(rows.start)
+            .map(|(index, row)| {
+                let cells = row
+                    .cells
+                    .iter()
+                    .zip(grid.cells_starting_in(index))
+                    .map(|(cell, grid_cell)| {
+                        let height_beside = repeats.height_beside(&grid_cell.area.rows, grid);
+                        self.cell_in(table_in_frame, cell, grid_cell, height_beside)
+                    })
+                    .collect();
+                table_rows::Row::of(cells)
+            })
+            .collect();
+        table_rows::make_room_for_spanning_cells(
+            &mut laid_out_rows,
+            rows.start,
+            grid.gap_between_rows,
+        );
+        laid_out_rows
+    }
+
+    fn cell_in(
+        &mut self,
+        table_in_frame: &TableInFrame,
+        cell: &TableCell,
+        grid_cell: &table_grid::Cell,
+        height_beside_rows: Pixels,
+    ) -> table_rows::Cell {
+        let TableInFrame {
+            look,
+            wide_table,
+            frame,
+            ..
+        } = table_in_frame;
+        let grid = &look.grid;
+        let half_gap = grid.gap_between_columns / 2.0;
+        let columns = &grid_cell.area.columns;
+        let sides = look.sides_of(columns);
+        let hidden_width =
+            wide_table.map_or(Pixels::ZERO, |wide_table| wide_table.greatest_offset());
+        let lane = Lane {
+            left: match columns.start.checked_sub(1) {
+                Some(before) => look.table_columns[before].end + half_gap,
+                None => self.lane.left,
+            },
+            right: match grid.is_last_in_its_rows(&grid_cell.area) {
+                true => self.lane.right + hidden_width,
+                false => sides.end + half_gap,
+            },
+        };
+        let wide_table_cell = match wide_table {
+            Some(wide_table) => Some(wide_table.cell(columns)),
+            None => self.wide_table_cell.clone(),
+        };
+        let cell_frame = Frame {
+            left: sides.start,
+            width: sides.end - sides.start,
+            percent_base: Some(sides.end - sides.start),
+            ..*frame
+        }
+        .inside_cell(grid_cell, height_beside_rows);
+        let stack = self.stack_beside(&cell.blocks, cell_frame, lane, wide_table_cell);
+        table_rows::Cell::of(
+            stack,
+            grid_cell.area.rows.clone(),
+            grid_cell.insets,
+            cell.vertical_align,
+        )
     }
 
     fn wide_table_of(

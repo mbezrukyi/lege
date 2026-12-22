@@ -4,7 +4,8 @@ use content::{
     AnchorName, Block, BlockStyle, Border, BorderModel, Break, CellVerticalAlign, Chapter,
     ChapterIndex, CharacterCount, Decoration, Inline, Inside, LanguageTag, Length, LineHeight,
     LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref, PictureSize,
-    PictureStyle, Pixels, RowSpan, Sides, Size, Table, TextSizes, VerticalAlign, WebAddress,
+    PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size, Table, TableCell, TextSizes,
+    VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
@@ -463,6 +464,32 @@ fn table_in(body: &str) -> (BlockStyle, Table) {
         .unwrap()
 }
 
+fn named_row_groups_of(table: &Table) -> impl Iterator<Item = (&'static str, &RowGroup)> {
+    (table.head.iter().map(|group| ("head", group)))
+        .chain(table.bodies.iter().map(|group| ("rows", group)))
+        .chain(table.foot.iter().map(|group| ("foot", group)))
+}
+
+fn rows_shown_by(body: &str) -> Vec<String> {
+    let text_of = |cell: &TableCell| {
+        let mut outline = String::new();
+        write_outline(&cell.blocks, 0, &mut outline);
+        let texts: Vec<&str> = outline
+            .lines()
+            .filter_map(|line| Some(line.split_once(": ")?.1))
+            .collect();
+        texts.join(" ")
+    };
+    let (_, table) = table_in(body);
+    named_row_groups_of(&table)
+        .map(|(name, group)| {
+            let cells = group.rows.iter().flat_map(|row| &row.cells);
+            let texts: Vec<String> = cells.map(text_of).collect();
+            format!("{name}: {}", texts.join(", "))
+        })
+        .collect()
+}
+
 fn table_parts_of(body: &str) -> String {
     let (style, table) = table_in(body);
     let border_model = match table.border_model {
@@ -484,8 +511,8 @@ fn table_parts_of(body: &str) -> String {
             parts += &format!("    column{}\n", decorated(column));
         }
     }
-    for group in &table.row_groups {
-        parts += &format!("  rows{}\n", decorated(&group.decoration));
+    for (name, group) in named_row_groups_of(&table) {
+        parts += &format!("  {name}{}\n", decorated(&group.decoration));
         for row in &group.rows {
             parts += &format!("    row{}\n", decorated(&row.decoration));
             for cell in &row.cells {
@@ -520,7 +547,7 @@ fn table_and_each_of_its_parts_keep_lines_space_and_ground_that_book_gives() {
              <tbody><tr class=\"stripe\"><td>Gull</td></tr></tbody></table>"
         ),
         "table separated by 0.5em 0 (padding 3px, border 2px solid)\n  \
-           rows (ground)\n    \
+           head (ground)\n    \
              row\n      \
                cell (padding 1px, border 0 0 1px dotted 0)\n  \
            rows\n    \
@@ -544,7 +571,7 @@ fn attributes_of_table_give_lines_and_space_to_its_parts() {
            columns (border 0 1px solid 0 1px solid)\n    \
              column\n    \
              column\n  \
-           rows (border 1px solid 0 1px solid 0)\n    \
+           head (border 1px solid 0 1px solid 0)\n    \
              row\n      \
                cell (padding 0)\n"
     );
@@ -574,6 +601,97 @@ fn rows_and_columns_outside_any_group_stand_in_group_with_no_look() {
                cell (padding 1px)\n  \
            rows (ground)\n    \
              row\n      \
+               cell (padding 1px)\n  \
+           rows\n    \
+             row\n      \
+               cell (padding 1px)\n"
+    );
+}
+
+#[test]
+fn table_head_and_foot_show_around_its_bodies_wherever_book_writes_them() {
+    assert_eq!(
+        rows_shown_by(
+            "<table><tfoot><tr><td>Sum</td></tr></tfoot><tbody><tr><td>Gull</td></tr></tbody>\
+             <thead><tr><td>Ship</td></tr><tr><td>Name</td></tr></thead><tr><td>Tern</td></tr>\
+             </table>"
+        ),
+        ["head: Ship, Name", "rows: Gull", "rows: Tern", "foot: Sum"]
+    );
+}
+
+#[test]
+fn first_element_shown_as_header_group_is_head_and_first_as_footer_group_is_foot() {
+    let cases: [(&str, &str, &[&str]); 9] = [
+        (
+            "",
+            "<tr><th>Ship</th></tr><tr><td>Gull</td></tr>",
+            &["rows: Ship, Gull"],
+        ),
+        (
+            "thead { display: table-row-group }",
+            "<thead><tr><td>Ship</td></tr></thead><tbody><tr><td>Gull</td></tr></tbody>",
+            &["rows: Ship", "rows: Gull"],
+        ),
+        (
+            ".top { display: table-header-group } .sum { display: table-footer-group }",
+            "<tbody class=\"sum\"><tr><td>Sum</td></tr></tbody>\
+             <tbody class=\"top\"><tr><td>Ship</td></tr></tbody><tbody><tr><td>Gull</td></tr></tbody>",
+            &["head: Ship", "rows: Gull", "foot: Sum"],
+        ),
+        (
+            "",
+            "<thead><tr><td>Ship</td></tr></thead><tbody><tr><td>Gull</td></tr></tbody>\
+             <thead><tr><td>Boat</td></tr></thead><tbody><tr><td>Tern</td></tr></tbody>",
+            &["head: Ship", "rows: Gull", "rows: Boat", "rows: Tern"],
+        ),
+        (
+            "",
+            "<thead></thead><tbody><tr><td>Gull</td></tr></tbody><thead><tr><td>Ship</td></tr></thead>",
+            &["rows: Gull", "rows: Ship"],
+        ),
+        (
+            ".gone { display: none }",
+            "<thead class=\"gone\"><tr><td>Boat</td></tr></thead>\
+             <thead><tr><td>Ship</td></tr></thead>",
+            &["head: Ship"],
+        ),
+        (
+            ".top { display: table-header-group }",
+            "<tr><td>Gull</td></tr><tr class=\"top\"><td>Ship</td></tr><tr><td>Tern</td></tr>",
+            &["head: Ship", "rows: Gull", "rows: Tern"],
+        ),
+        (
+            ".top { display: table-header-group }",
+            "<tbody><tr><td>Gull</td></tr><tr class=\"top\"><td>Ship</td></tr></tbody>",
+            &["rows: Gull, Ship"],
+        ),
+        (
+            "",
+            "<tbody><tr><td>Gull</td></tr></tbody><tfoot><tr><td>Sum</td></tr></tfoot>\
+             <tfoot><tr><td>Mean</td></tr></tfoot>",
+            &["rows: Gull", "rows: Mean", "foot: Sum"],
+        ),
+    ];
+    for (css_text, rows, shown) in cases {
+        assert_eq!(
+            rows_shown_by(&format!("<style>{css_text}</style><table>{rows}</table>")),
+            shown,
+            "{css_text} {rows}"
+        );
+    }
+}
+
+#[test]
+fn row_shown_as_header_group_keeps_its_own_ground() {
+    assert_eq!(
+        table_parts_of(
+            "<table><tr style=\"display: table-header-group; background: red\"><td>Ship</td></tr>\
+             <tr><td>Gull</td></tr></table>"
+        ),
+        "table separated by 2px 2px\n  \
+           head\n    \
+             row (ground)\n      \
                cell (padding 1px)\n  \
            rows\n    \
              row\n      \
@@ -1061,6 +1179,53 @@ fn table_and_its_rows_and_cells_can_be_anchors() {
     );
 }
 
+#[test]
+fn anchor_counts_characters_in_order_in_which_table_shows_its_rows() {
+    let anchors = anchors_of(
+        "<p>Ships</p><table id=\"ships\">\
+         <tfoot id=\"sums\"><tr><td id=\"sum\">Sum</td><td id=\"empty\"></td></tr></tfoot>\
+         <tbody id=\"north\"><tr><td>Gull</td></tr><tr><td>Auk \
+         <table><tfoot><tr><td id=\"egg\">Egg</td></tr></tfoot><tr><td id=\"nest\">Nest</td></tr>\
+         </table></td></tr></tbody>\
+         <thead><tr><td>Ship</td><td id=\"day\">Day</td></tr></thead>\
+         <caption id=\"fleet\">Fleet</caption></table><p id=\"after\">After</p>",
+    );
+    let text = "ShipsFleetShipDayGullAukNestEggSumAfter";
+    let starts_of = |name: &str| {
+        let (_, distance) = anchors.iter().find(|(anchor, _)| anchor == name).unwrap();
+        &text[*distance..]
+    };
+    for (name, start) in [
+        ("ships", "Fleet"),
+        ("fleet", "Fleet"),
+        ("day", "Day"),
+        ("north", "Gull"),
+        ("nest", "Nest"),
+        ("egg", "Egg"),
+        ("sums", "Sum"),
+        ("sum", "Sum"),
+        ("empty", "After"),
+        ("after", "After"),
+    ] {
+        assert!(
+            starts_of(name).starts_with(start),
+            "{name}: {}",
+            starts_of(name)
+        );
+    }
+}
+
+#[test]
+fn space_after_caption_in_line_counts_for_no_anchor() {
+    assert_eq!(
+        anchors_of(
+            "<table><caption style=\"display: inline\">Fleet </caption>\
+             <tr><td id=\"gull\">Gull</td></tr></table>"
+        ),
+        [("gull".to_string(), 5)]
+    );
+}
+
 fn picture_styles_of(body: &str) -> Vec<PictureStyle> {
     fn add_styles(blocks: &[Block], styles: &mut Vec<PictureStyle>) {
         for block in blocks {
@@ -1372,6 +1537,19 @@ fn counter_with_no_reset_starts_at_zero_where_it_is_first_used() {
          lines: ⟨1 ⟩Quay\n\
          lines: ⟨1 ⟩Lighthouse\n\
          lines: ⟨0 ⟩Island\n"
+    );
+}
+
+#[test]
+fn table_rows_count_in_order_in_which_book_writes_them() {
+    assert_eq!(
+        rows_shown_by(
+            "<style>table { counter-reset: row } tr { counter-increment: row }\
+             td::before { content: counter(row) ' ' }</style>\
+             <table><tfoot><tr><td>Sum</td></tr></tfoot><tbody><tr><td>Gull</td></tr></tbody>\
+             <thead><tr><td>Ship</td></tr></thead></table>"
+        ),
+        ["head: ⟨3 ⟩Ship", "rows: ⟨2 ⟩Gull", "foot: ⟨1 ⟩Sum"]
     );
 }
 

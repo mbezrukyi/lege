@@ -97,7 +97,7 @@ fn table_with_cells(rows: Vec<Vec<TableCell>>) -> Block {
             space_between_columns: Size::Pixels(SPACE_BETWEEN_TABLE_COLUMNS),
             space_between_rows: Size::ZERO,
         },
-        row_groups: vec![RowGroup {
+        bodies: vec![RowGroup {
             rows,
             ..RowGroup::default()
         }],
@@ -133,13 +133,17 @@ fn table_under_title_over_three_columns(title: &str) -> Block {
     ])
 }
 
-fn page_in(column: Column, language: Option<&str>, blocks: Vec<Block>) -> Page {
-    let chapter = Chapter {
+fn chapter_of(language: Option<&str>, blocks: Vec<Block>) -> Chapter {
+    Chapter {
         language: language.map(|tag| LanguageTag(tag.to_string())),
         blocks,
         anchors: Vec::new(),
         links: vec![LINK_TARGET],
-    };
+    }
+}
+
+fn page_in(column: Column, language: Option<&str>, blocks: Vec<Block>) -> Page {
+    let chapter = chapter_of(language, blocks);
     lay_out(&chapter, column, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
 }
 
@@ -168,6 +172,10 @@ fn to_previous(times: usize) -> Scroll {
 }
 
 fn shown_words(page: &Page) -> Vec<String> {
+    shown_words_in(&page.lines)
+}
+
+fn shown_words_in(lines: &[Line]) -> Vec<String> {
     let shown_on = |line: &Line| -> Vec<String> {
         line.words
             .iter()
@@ -178,7 +186,7 @@ fn shown_words(page: &Page) -> Vec<String> {
             })
             .collect()
     };
-    page.lines.iter().flat_map(shown_on).collect()
+    lines.iter().flat_map(shown_on).collect()
 }
 
 fn line_and_word<'a>(page: &'a Page, first_letter: &str) -> (&'a Line, &'a Word) {
@@ -228,6 +236,51 @@ fn too_wide_table_is_cut_at_edge_of_column_with_arrow_beside_its_first_line() {
         line_and_word(&shown, "\u{203a}").0.baseline,
         line_and_word(&shown, "a").0.baseline
     );
+}
+
+#[test]
+fn repeated_head_moves_with_its_table_and_has_arrows_beside_it() {
+    let low_window = Dimensions {
+        window_height: Pixels(200.0),
+        ..DIMENSIONS
+    };
+    let mut head = cells_with_long_words("a b c");
+    head.push(paragraph(&long_word("d"), Some(LINK)));
+    let row_of = |blocks: Vec<Block>| TableRow {
+        cells: blocks.into_iter().map(cell_with).collect(),
+        ..TableRow::default()
+    };
+    let group_of = |rows: Vec<TableRow>| RowGroup {
+        rows,
+        ..RowGroup::default()
+    };
+    let rows = (0..8).map(|_| row_of(cells_with_long_words("e f g h")));
+    let table = block(Inside::Table(Table {
+        head: Some(group_of(vec![row_of(head)])),
+        bodies: vec![group_of(rows.collect())],
+        ..Table::default()
+    }));
+    let chapter = chapter_of(None, vec![table]);
+    let pages = lay_out(&chapter, COLUMN, &low_window, &FixedWidthMeasurer);
+    let next_page = &pages[1];
+
+    let at_start = scrolled_by(next_page, &[]);
+    assert_eq!(
+        shown_words_in(&at_start.repeated_lines),
+        ["a 125-185", "b 185-245", "c 245-275"]
+    );
+    assert_eq!(at_start.links, []);
+    let at_end = scrolled_by(next_page, &[to_next(3)]);
+    assert_eq!(
+        shown_words_in(&at_end.repeated_lines),
+        ["b 125-155", "c 155-215", "d 215-275"]
+    );
+    assert_eq!(at_end.links.len(), 1);
+    assert_eq!(label_side(&at_end), LabelSide::RightOf(Pixels(275.0)));
+    for page in [&at_start, &at_end] {
+        let arrow = page.lines.last().unwrap();
+        assert_eq!(arrow.baseline, page.repeated_lines[0].baseline);
+    }
 }
 
 #[test]
@@ -754,11 +807,7 @@ fn with_lines_and_grounds(
     };
     if let Inside::Table(table) = &mut table_block.inside {
         table.border_model = border_model;
-        for row in table
-            .row_groups
-            .iter_mut()
-            .flat_map(|group| &mut group.rows)
-        {
+        for row in table.bodies.iter_mut().flat_map(|group| &mut group.rows) {
             for cell in &mut row.cells {
                 cell.decoration = decoration;
             }

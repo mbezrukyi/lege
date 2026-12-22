@@ -37,9 +37,9 @@ fn shown(table: Table) -> Block {
     }
 }
 
-fn table_with(row_groups: Vec<RowGroup>) -> Block {
+fn table_with(bodies: Vec<RowGroup>) -> Block {
     shown(Table {
-        row_groups,
+        bodies,
         ..Table::default()
     })
 }
@@ -149,7 +149,7 @@ fn space_between_rows_is_room_for_cell_over_them() {
             space_between_columns: Size::ZERO,
             space_between_rows: Size::Pixels(Pixels(10.0)),
         },
-        row_groups: vec![group(vec![
+        bodies: vec![group(vec![
             vec![over_rows(2, top(numbered_lines('a', 3))), word("b1")],
             vec![word("c1")],
             vec![word("d1"), word("d2")],
@@ -838,7 +838,7 @@ impl Choices {
         }
         Table {
             border_model: look.border_model,
-            row_groups: vec![group(rows)],
+            bodies: vec![group(rows)],
             ..Table::default()
         }
     }

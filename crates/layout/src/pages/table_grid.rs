@@ -12,16 +12,19 @@ pub(super) struct Edge {
     pub(super) style: BorderStyle,
 }
 
+#[derive(Clone)]
 pub(super) enum Borders {
     Separated { around_table: Sides<Edge> },
     Collapsed(CollapsedBorders),
 }
 
+#[derive(Clone)]
 pub(super) struct CollapsedBorders {
     pub(super) beside_columns: Vec<Vec<Edge>>,
     pub(super) between_rows: Vec<Vec<Edge>>,
 }
 
+#[derive(Clone)]
 pub(super) struct Cell {
     pub(super) area: CellArea,
     pub(super) insets: Sides<Pixels>,
@@ -29,9 +32,11 @@ pub(super) struct Cell {
     pub(super) has_ground: bool,
 }
 
+#[derive(Clone)]
 pub(super) struct TableGrid {
     pub(super) column_count: usize,
     pub(super) row_count: usize,
+    pub(super) body_rows: Range<usize>,
     pub(super) gap_between_columns: Pixels,
     pub(super) gap_between_rows: Pixels,
     pub(super) space_around_cells: Sides<Pixels>,
@@ -80,7 +85,7 @@ impl Edge {
         self.width > Pixels::ZERO
     }
 
-    fn contend(&mut self, other: Edge) {
+    pub(super) fn contend(&mut self, other: Edge) {
         let is_hidden = |edge: Edge| edge.style == BorderStyle::Hidden;
         let order = is_hidden(other)
             .cmp(&is_hidden(*self))
@@ -198,7 +203,7 @@ impl TableGrid {
             areas,
             slots_in_columns,
         } = CellAreas::of(table);
-        let rows: Vec<GroupedRow> = table.row_groups.iter().flat_map(grouped_rows).collect();
+        let rows: Vec<GroupedRow> = table.row_groups().flat_map(grouped_rows).collect();
         let columns = grouped_columns(table, &slots_in_columns);
         let column_count = columns.len();
         let cells: Vec<(Decoration, CellArea)> = table
@@ -283,6 +288,8 @@ impl TableGrid {
                 }
             })
             .collect();
+        let first_body_row = table.head.iter().map(|head| head.rows.len()).sum();
+        let body_row_count: usize = table.bodies.iter().map(|body| body.rows.len()).sum();
         let has_borders = match &borders {
             Borders::Separated { around_table } => cells
                 .iter()
@@ -295,6 +302,7 @@ impl TableGrid {
         TableGrid {
             column_count,
             row_count: rows.len(),
+            body_rows: first_body_row..first_body_row + body_row_count,
             gap_between_columns,
             gap_between_rows,
             space_around_cells,
@@ -311,6 +319,13 @@ impl TableGrid {
             cells,
             row_ends,
         }
+    }
+
+    pub(super) fn cells_starting_in(&self, row: usize) -> &[Cell] {
+        let start_of = |cell: &Cell| cell.area.rows.start;
+        let first = self.cells.partition_point(|cell| start_of(cell) < row);
+        let end = self.cells.partition_point(|cell| start_of(cell) <= row);
+        &self.cells[first..end]
     }
 
     pub(super) fn cells_in(&self, rows: Range<usize>) -> impl Iterator<Item = &Cell> {
@@ -338,18 +353,23 @@ impl TableGrid {
     }
 
     pub(super) fn space_above(&self, row: usize) -> Pixels {
-        match &self.borders {
-            _ if row == 0 => self.space_around_cells.top,
-            Borders::Separated { .. } => Pixels::ZERO,
-            Borders::Collapsed(borders) => borders.widest_between_rows(row) / 2.0,
+        match row {
+            0 => self.space_around_cells.top,
+            _ => self.half_border_at(row),
         }
     }
 
     pub(super) fn space_below(&self, row: usize) -> Pixels {
+        match row + 1 == self.row_count {
+            true => self.space_around_cells.bottom,
+            false => self.half_border_at(row + 1),
+        }
+    }
+
+    pub(super) fn half_border_at(&self, row_boundary: usize) -> Pixels {
         match &self.borders {
-            _ if row + 1 == self.row_count => self.space_around_cells.bottom,
             Borders::Separated { .. } => Pixels::ZERO,
-            Borders::Collapsed(borders) => borders.widest_between_rows(row + 1) / 2.0,
+            Borders::Collapsed(borders) => borders.widest_between_rows(row_boundary) / 2.0,
         }
     }
 

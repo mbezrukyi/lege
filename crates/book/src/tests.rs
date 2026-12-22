@@ -456,7 +456,9 @@ fn table_texts_in(blocks: Vec<Block>) -> Vec<Vec<String>> {
     every_block_in(blocks)
         .into_iter()
         .filter_map(|block| match block.inside {
-            Inside::Table(table) => Some(table.row_groups),
+            Inside::Table(table) => {
+                Some(table.head.into_iter().chain(table.bodies).chain(table.foot))
+            }
             _ => None,
         })
         .flatten()

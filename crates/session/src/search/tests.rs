@@ -9,7 +9,8 @@ use layout::{CharacterWidths, LineHeights, Pixels, pages};
 use super::{HighlightedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
 use crate::test_session::{
-    BOOK_WITH_SPANNING_CELLS, TestSession, WINDOW, one_thread_resources, test_book, test_folder,
+    BOOK_WITH_REPEATED_HEADS, BOOK_WITH_SPANNING_CELLS, TestSession, WINDOW, one_thread_resources,
+    test_book, test_folder,
 };
 use crate::{Event, HeldKey, Key, Start, WheelDirection, WindowSize};
 
@@ -453,6 +454,23 @@ fn n_meets_text_in_cut_spanning_cell_once_and_before_that_beside_it() {
     session.press("n");
     assert_eq!(session.command_box(), "/whale, match 3 of 3");
     assert_eq!(session.highlighted_matches(), ["whale.", "whale, current"]);
+}
+
+#[test]
+fn search_finds_head_and_foot_once_and_highlights_no_repeat() {
+    let mut session = TestSession::open_book(BOOK_WITH_REPEATED_HEADS);
+    session.search("sky");
+    assert_eq!(session.command_box(), "/sky, match 1 of 1");
+    assert_eq!(session.highlighted_matches(), ["sky, current"]);
+    session.press("j");
+    assert_eq!(
+        session.whole_words_beside("sky"),
+        "Hour Water Keeper\u{2019}s sky"
+    );
+    assert_eq!(session.highlighted_matches(), [""; 0]);
+    session.search("measured");
+    assert_eq!(session.command_box(), "/measured, match 1 of 1");
+    assert_eq!(session.lines().last().unwrap(), "Nobody read it.");
 }
 
 #[test]

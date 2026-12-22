@@ -38,20 +38,16 @@ pub(crate) fn paint_with_links(
     let Look { colours, fonts } = look;
     let measurer = page::measurer_with(fonts, cx);
     let tone_colour = |tone: Tone| colours.colour_of(tone);
-    let link_highlights = link_labels.iter().flat_map(|link_label| {
-        highlights::highlights_of(page, &link_label.characters, Height::Letters, &measurer)
-    });
-    for highlight in link_highlights {
-        let bounds = page::bounds_of(&highlight);
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for line in page
-                .lines
-                .iter()
-                .filter(|line| page::holds(line, &highlight))
-            {
-                page::paint_line(line, &tone_colour, fonts, shaped_words, window, cx);
-            }
+    for line in page.drawn_lines() {
+        let link_highlights = link_labels.iter().flat_map(|link_label| {
+            highlights::highlights_in(line, &link_label.characters, Height::Letters, &measurer)
         });
+        for highlight in link_highlights {
+            let bounds = page::bounds_of(&highlight);
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                page::paint_line(line, &tone_colour, fonts, shaped_words, window, cx);
+            });
+        }
     }
     let link_pictures = page::pictures_on(page).filter(|(_, picture)| {
         link_labels

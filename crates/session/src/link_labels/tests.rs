@@ -2,8 +2,10 @@ use content::{ChapterIndex, CharacterCount, LinkTarget, WebAddress};
 use layout::links::Link;
 
 use super::{AfterLetter, LinkLabels};
-use crate::test_session::{NARROW_WINDOW, TestSession, test_folder};
+use crate::test_session::{BOOK_WITH_REPEATED_HEADS, NARROW_WINDOW, TestSession, test_folder};
 use crate::{Event, Key, Start};
+
+const KEEPERS_FIRST_LINE: &str = "Three keepers shared the lamp.";
 
 fn links(count: usize) -> Vec<Link> {
     (0..count)
@@ -333,4 +335,32 @@ fn click_anywhere_on_picture_in_link_follows_it() {
     );
     session.click_on_picture(HARBOUR_BOARD_PICTURE);
     assert_eq!(session.chapter(), HARBOUR_BOARD_CHAPTER);
+}
+
+#[test]
+fn link_in_repeated_head_or_foot_is_followed_by_its_link_label_or_click() {
+    let next_page = || {
+        let mut session = TestSession::open_book(BOOK_WITH_REPEATED_HEADS);
+        session.press("j");
+        assert!(session.first_line().starts_with("Hour"));
+        session
+    };
+    let mut session = next_page();
+    let first_line = session.first_line();
+    session.press("f");
+    assert_eq!(
+        session.link_labels().unwrap(),
+        ["a Keeper\u{2019}s sky", "b by hand"]
+    );
+    session.press("a");
+    assert_eq!(session.first_line(), KEEPERS_FIRST_LINE);
+    session.press_control('o');
+    assert_eq!(session.first_line(), first_line);
+    session.follow("b");
+    assert_eq!(session.first_line(), KEEPERS_FIRST_LINE);
+    for word_in_link in ["sky", "hand"] {
+        let mut session = next_page();
+        session.click_on_word(word_in_link);
+        assert_eq!(session.first_line(), KEEPERS_FIRST_LINE);
+    }
 }

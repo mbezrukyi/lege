@@ -7,6 +7,7 @@ use content::{
 };
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
+use std::ops::Range;
 use std::rc::Rc;
 
 use css::cascade::{
@@ -21,6 +22,7 @@ use crate::tree::{NodeId, NodeKind, Tree};
 const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template", "title"];
 const ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES: &[&str] = &["html", "body"];
 const ELEMENTS_THAT_DROP_FIRST_LINE_BREAK: &[&str] = &["pre", "listing", "textarea"];
+const ROW_GROUP_ELEMENTS: &[&str] = &["thead", "tbody", "tfoot"];
 const TABLE_CELL_ELEMENTS: &[&str] = &["td", "th"];
 const COLUMN_COUNT_ATTRIBUTE: &str = "span";
 const COLUMN_SPAN_ATTRIBUTE: &str = "colspan";
@@ -130,6 +132,34 @@ enum Trimmed {
     Empty,
     NotEmpty,
     NoText,
+}
+
+struct VisitedText {
+    characters: Range<CharacterCount>,
+    anchors: Range<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+enum RowGroupKind {
+    Head,
+    #[default]
+    Body,
+    Foot,
+}
+
+#[derive(Default)]
+struct VisitedRowGroup {
+    kind: RowGroupKind,
+    group: RowGroup,
+    texts: Vec<VisitedText>,
+}
+
+struct TableParts {
+    head: Option<NodeId>,
+    foot: Option<NodeId>,
+    captions: Vec<VisitedText>,
+    column_groups: Vec<ColumnGroup>,
+    row_groups: Vec<VisitedRowGroup>,
 }
 
 struct OpenBlock {
@@ -246,6 +276,49 @@ fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn Boo
     }
 }
 
+impl TableParts {
+    fn kind_of(&self, element: NodeId) -> RowGroupKind {
+        if self.head == Some(element) {
+            RowGroupKind::Head
+        } else if self.foot == Some(element) {
+            RowGroupKind::Foot
+        } else {
+            RowGroupKind::Body
+        }
+    }
+
+    fn sort_row_groups_as_shown(&mut self) {
+        self.row_groups.sort_by_key(|visited| visited.kind);
+    }
+
+    fn texts(&self) -> impl Iterator<Item = &VisitedText> {
+        let rows = self.row_groups.iter().flat_map(|visited| &visited.texts);
+        self.captions.iter().chain(rows)
+    }
+
+    fn into_table(self, border_model: BorderModel) -> Table {
+        let mut table = Table {
+            border_model,
+            column_groups: self.column_groups,
+            ..Table::default()
+        };
+        table
+            .column_groups
+            .retain(|group| !group.columns.is_empty());
+        for visited in self.row_groups {
+            if visited.group.rows.is_empty() {
+                continue;
+            }
+            match visited.kind {
+                RowGroupKind::Head => table.head = Some(visited.group),
+                RowGroupKind::Body => table.bodies.push(visited.group),
+                RowGroupKind::Foot => table.foot = Some(visited.group),
+            }
+        }
+        table
+    }
+}
+
 impl OpenBlock {
     fn with(style: BlockStyle, lines_style: BlockStyle) -> OpenBlock {
         OpenBlock {
@@ -298,7 +371,9 @@ impl ContentBuilder<'_> {
                     (LINE_BREAK_ELEMENT, _) => self.visit_line_break(),
                     ("table", Display::Block) => self.visit_table(id, &style, name),
                     (_, Display::ListItem) => self.visit_list_item(id, &style, name),
-                    (_, Display::Block) => self.visit_block(id, &style, name),
+                    (_, Display::Block | Display::TableHeaderGroup | Display::TableFooterGroup) => {
+                        self.visit_block(id, &style, name)
+                    }
                     (_, Display::InlineBlock) => self.visit_inline_block(id, &style),
                     (_, Display::Inline | Display::Contents) => self.visit_inside(id, &style),
                 }
@@ -398,7 +473,10 @@ impl ContentBuilder<'_> {
         self.apply_counter_changes(id, &added_style);
         let text = self.added_text_of(id, &added_style);
         match added_style.display {
-            Display::Block | Display::ListItem => {
+            Display::Block
+            | Display::ListItem
+            | Display::TableHeaderGroup
+            | Display::TableFooterGroup => {
                 self.close_lines();
                 let open = self.new_block(&added_style, PSEUDO_ELEMENT_NAME);
                 self.open_blocks.push(open);
@@ -800,16 +878,19 @@ impl ContentBuilder<'_> {
 
     fn visit_table(&mut self, id: NodeId, style: &Style, name: &str) {
         self.close_lines();
-        let mut table = Table {
-            border_model: border_model_of(style),
+        self.add_waiting_anchors_at(self.characters);
+        let table_start = self.characters;
+        let mut parts = TableParts {
+            head: self.first_child_displayed_as(Display::TableHeaderGroup, id),
+            foot: self.first_child_displayed_as(Display::TableFooterGroup, id),
+            captions: Vec::new(),
             column_groups: vec![ColumnGroup::default()],
-            row_groups: vec![RowGroup::default()],
+            row_groups: vec![VisitedRowGroup::default()],
         };
-        self.collect_table_parts(id, &mut table);
-        table
-            .column_groups
-            .retain(|group| !group.columns.is_empty());
-        table.row_groups.retain(|group| !group.rows.is_empty());
+        self.collect_table_parts(id, &mut parts);
+        parts.sort_row_groups_as_shown();
+        self.move_anchors_with(parts.texts(), table_start);
+        let table = parts.into_table(border_model_of(style));
         if table.cells().next().is_some() {
             let style = block_style_of(style, name, self.open_block().inline_block_width);
             self.add_block(Block {
@@ -819,13 +900,58 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn collect_table_parts(&mut self, id: NodeId, table: &mut Table) {
+    fn first_child_displayed_as(&mut self, display: Display, id: NodeId) -> Option<NodeId> {
+        let tree = self.tree;
+        tree.node(id).children.iter().copied().find(|child| {
+            tree.name(*child).is_some() && {
+                let style = self.style_of(*child);
+                style.is_displayed && style.display == display
+            }
+        })
+    }
+
+    fn move_anchors_with<'a>(
+        &mut self,
+        texts: impl Iterator<Item = &'a VisitedText>,
+        start: CharacterCount,
+    ) {
+        let mut shown_start = start;
+        for text in texts {
+            for anchor in &mut self.anchors[text.anchors.clone()] {
+                let distance_in_text =
+                    anchor.distance_from_chapter_start.0 - text.characters.start.0;
+                anchor.distance_from_chapter_start = shown_start + CharacterCount(distance_in_text);
+            }
+            shown_start += CharacterCount(text.characters.end.0 - text.characters.start.0);
+        }
+    }
+
+    fn visit_text_with<Visited>(
+        &mut self,
+        visit: impl FnOnce(&mut Self) -> Visited,
+    ) -> (Visited, VisitedText) {
+        let first_character = self.characters;
+        let first_anchor = self.anchors.len();
+        let visited = visit(self);
+        self.add_waiting_anchors_at(self.characters);
+        let text = VisitedText {
+            characters: first_character..self.characters,
+            anchors: first_anchor..self.anchors.len(),
+        };
+        (visited, text)
+    }
+
+    fn collect_table_parts(&mut self, id: NodeId, parts: &mut TableParts) {
         for child in &self.tree.node(id).children {
             let Some(name) = self.tree.name(*child) else {
                 continue;
             };
             if name == "caption" {
-                self.visit(*child);
+                let ((), text) = self.visit_text_with(|builder| {
+                    builder.visit(*child);
+                    builder.close_lines();
+                });
+                parts.captions.push(text);
                 continue;
             }
             self.note_anchors_of(*child, name);
@@ -835,41 +961,53 @@ impl ContentBuilder<'_> {
             }
             let counters_outside = self.enter_counter_scope(*child, &style);
             let decoration = decoration_of(&style);
+            let kind = parts.kind_of(*child);
+            let is_row_group = ROW_GROUP_ELEMENTS.contains(&name) || kind != RowGroupKind::Body;
+            if is_row_group {
+                parts.row_groups.push(VisitedRowGroup {
+                    kind,
+                    group: RowGroup {
+                        decoration: match name {
+                            "tr" => Decoration::default(),
+                            _ => decoration,
+                        },
+                        rows: Vec::new(),
+                    },
+                    texts: Vec::new(),
+                });
+            }
             match name {
                 "tr" => {
-                    let cells = self.visited_cells(*child);
-                    if let Some(group) = table.row_groups.last_mut() {
-                        group.rows.push(TableRow { decoration, cells });
+                    let (cells, text) =
+                        self.visit_text_with(|builder| builder.visited_cells(*child));
+                    if let Some(visited) = parts.row_groups.last_mut() {
+                        visited.group.rows.push(TableRow { decoration, cells });
+                        visited.texts.push(text);
                     }
                 }
                 "col" => {
                     let columns = self.columns_with(decoration, *child);
-                    if let Some(group) = table.column_groups.last_mut() {
+                    if let Some(group) = parts.column_groups.last_mut() {
                         group.columns.extend(columns);
                     }
                 }
-                "thead" | "tbody" | "tfoot" => {
-                    table.row_groups.push(RowGroup {
-                        decoration,
-                        rows: Vec::new(),
-                    });
-                    self.collect_table_parts(*child, table);
-                    table.row_groups.push(RowGroup::default());
-                }
                 "colgroup" => {
-                    table.column_groups.push(ColumnGroup {
+                    parts.column_groups.push(ColumnGroup {
                         decoration,
                         columns: Vec::new(),
                     });
-                    self.collect_table_parts(*child, table);
-                    if let Some(group) = table.column_groups.last_mut()
+                    self.collect_table_parts(*child, parts);
+                    if let Some(group) = parts.column_groups.last_mut()
                         && group.columns.is_empty()
                     {
                         group.columns = self.columns_with(Decoration::default(), *child);
                     }
-                    table.column_groups.push(ColumnGroup::default());
+                    parts.column_groups.push(ColumnGroup::default());
                 }
-                _ => self.collect_table_parts(*child, table),
+                _ => self.collect_table_parts(*child, parts),
+            }
+            if is_row_group {
+                parts.row_groups.push(VisitedRowGroup::default());
             }
             self.counters.truncate(counters_outside);
         }
@@ -1203,7 +1341,10 @@ fn picture_style_of(style: &Style, inline_block_width: Length) -> PictureStyle {
         font_size: size_from(style.font_size),
         line_height: line_height_from(style.line_height),
         display: match style.display {
-            Display::Block | Display::ListItem => PictureDisplay::Block,
+            Display::Block
+            | Display::ListItem
+            | Display::TableHeaderGroup
+            | Display::TableFooterGroup => PictureDisplay::Block,
             Display::InlineBlock => PictureDisplay::InlineBlock,
             Display::Inline | Display::Contents => PictureDisplay::Inline,
         },

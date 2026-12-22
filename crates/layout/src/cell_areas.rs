@@ -17,7 +17,7 @@ impl CellAreas {
     pub(crate) fn of(table: &Table) -> CellAreas {
         let mut areas = Vec::new();
         let mut first_row = 0;
-        for group in &table.row_groups {
+        for group in table.row_groups() {
             add_areas_in(group, first_row, &mut areas);
             first_row += group.rows.len();
         }

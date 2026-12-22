@@ -82,4 +82,5 @@ fn double_click_on_word_before_line_break_selects_it_alone() {
     assert_eq!(session.selected_on_page().as_deref(), Some("Above"));
 }
 
+mod repeated_heads;
 mod spanning_cells;
