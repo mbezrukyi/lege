@@ -49,7 +49,7 @@ fn j_and_k_leave_cell_shorter_than_its_row_for_cell_below_and_above() {
 }
 
 #[test]
-fn line_keys_stay_in_line_of_cell() {
+fn line_keys_stay_in_cell_line() {
     let mut session = session_on("walked");
     assert_eq!(words_after_each(&mut session, "$0"), ["if", "The"]);
     session.press("V");
@@ -60,7 +60,7 @@ fn line_keys_stay_in_line_of_cell() {
 }
 
 #[test]
-fn w_and_b_go_through_cells_in_order_of_text() {
+fn w_and_b_go_through_cells_in_text_order() {
     let mut session = session_on("wall.");
     assert_eq!(
         words_after_each(&mut session, "wwwbbb"),
@@ -69,7 +69,7 @@ fn w_and_b_go_through_cells_in_order_of_text() {
 }
 
 #[test]
-fn copy_over_several_cells_gives_each_line_of_its_own() {
+fn copy_over_several_cells_gives_each_its_own_line() {
     let mut session = session_on("Tuesday");
     session.press("v2we");
     assert_eq!(session.copy().as_deref(), Some("Tuesday\nRain.\nFrom"));

@@ -89,7 +89,7 @@ fn assert_near(one: Pixels, other: Pixels) {
 }
 
 #[test]
-fn margins_and_padding_of_html_and_body_do_not_count_but_their_indent_does() {
+fn html_and_body_margins_and_padding_do_not_count_but_their_indent_does() {
     let pages = pages_of(HTML_AND_BODY);
     let line = &pages[0].lines[0];
     assert_near(line.top, first_row_top() + PARAGRAPH_MARGIN);
@@ -233,7 +233,7 @@ fn pre_keeps_its_spaces_and_line_breaks_in_code_font() {
 }
 
 #[test]
-fn line_of_spaces_and_lone_line_break_are_blank_lines() {
+fn spaces_alone_or_lone_line_break_make_blank_line() {
     let pages = pages_of(BLANK_LINES);
     let lines = &pages[0].lines;
     let tops: Vec<Pixels> = lines
@@ -252,7 +252,7 @@ fn line_of_spaces_and_lone_line_break_are_blank_lines() {
 }
 
 #[test]
-fn page_break_starts_next_page_with_margin_of_title_after_it() {
+fn title_after_page_break_keeps_its_margin_at_page_top() {
     let pages = pages_of(PAGE_BREAK);
     assert_eq!(pages.len(), 2);
     let second_title_margin = TEXT_SIZE * TITLE_SIZES[1] * TITLE_MARGINS[1];

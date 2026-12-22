@@ -8,8 +8,8 @@ use super::{BookOnOneThread, ROUNDING_ERROR, TEXT_SIZE, assert_near, setup_with}
 use crate::PageSetup;
 
 const BOOK: &str = "pictures-that-cannot-be-shown";
-const HALF_A_FILE: ChapterIndex = ChapterIndex(1);
-const IN_A_LINE: ChapterIndex = ChapterIndex(2);
+const HALF_FILE: ChapterIndex = ChapterIndex(1);
+const IN_LINE: ChapterIndex = ChapterIndex(2);
 const ALONE: ChapterIndex = ChapterIndex(3);
 const ONLY_FRAME: ChapterIndex = ChapterIndex(4);
 const ONLY_RECTANGLE: ChapterIndex = ChapterIndex(5);
@@ -114,8 +114,8 @@ fn grey_words(lines: &[Line]) -> Vec<String> {
 }
 
 #[test]
-fn description_of_picture_that_cannot_be_shown_is_grey_words_of_its_line() {
-    let lines = lines_of(IN_A_LINE);
+fn description_stands_in_line_as_grey_words() {
+    let lines = lines_of(IN_LINE);
     for (first_word, description) in [("Words", "xor"), ("Unknown", "tif"), ("Spoiled", "bad")] {
         let line = line_starting(&lines, first_word);
         let grey = word(&line, description);
@@ -128,8 +128,8 @@ fn description_of_picture_that_cannot_be_shown_is_grey_words_of_its_line() {
 }
 
 #[test]
-fn picture_with_both_sides_and_no_words_is_empty_frame_of_that_size() {
-    let lines = lines_of(IN_A_LINE);
+fn picture_with_both_sides_and_no_words_is_empty_frame_with_those_sides() {
+    let lines = lines_of(IN_LINE);
     for first_word in ["Framed", "Outlined"] {
         let line = line_starting(&lines, first_word);
         assert_frame(only_picture(&line), GIVEN_WIDTH, GIVEN_HEIGHT);
@@ -139,7 +139,7 @@ fn picture_with_both_sides_and_no_words_is_empty_frame_of_that_size() {
 
 #[test]
 fn one_side_stays_as_empty_space_or_with_small_rectangle_in_it() {
-    let lines = lines_of(IN_A_LINE);
+    let lines = lines_of(IN_LINE);
     let row_height = line_starting(&lines, "Words").height;
     let gap = line_starting(&lines, "Gap");
     assert!(gap.pictures.is_empty());
@@ -160,7 +160,7 @@ fn one_side_stays_as_empty_space_or_with_small_rectangle_in_it() {
 
 #[test]
 fn picture_with_no_side_shows_nothing_with_empty_description_and_rectangle_with_none() {
-    let lines = lines_of(IN_A_LINE);
+    let lines = lines_of(IN_LINE);
     for first_word in ["Closed", "Limited"] {
         let line = line_starting(&lines, first_word);
         assert!(line.pictures.is_empty());
@@ -176,7 +176,7 @@ fn picture_with_no_side_shows_nothing_with_empty_description_and_rectangle_with_
 
 #[test]
 fn picture_that_keeps_its_place_shows_its_words_at_its_top() {
-    let lines = lines_of(IN_A_LINE);
+    let lines = lines_of(IN_LINE);
     let boxed = line_starting(&lines, "Boxed");
     assert!(boxed.pictures.is_empty());
     assert_near(gap_between_a_and_b(&boxed), BOX_WIDTH);
@@ -188,8 +188,8 @@ fn picture_that_keeps_its_place_shows_its_words_at_its_top() {
 }
 
 #[test]
-fn place_grows_until_every_word_of_description_shows() {
-    let lines = lines_of(IN_A_LINE);
+fn picture_space_grows_until_whole_description_shows() {
+    let lines = lines_of(IN_LINE);
     let grown = line_starting(&lines, "Grown");
     let box_left = right_of(word(&grown, "a"));
     let rows: Vec<Line> = lines
@@ -265,7 +265,7 @@ fn picture_alone_shows_words_or_rectangle_in_middle_and_empty_one_leaves_one_row
 
 #[test]
 fn picture_whose_file_holds_mistake_further_on_keeps_its_space() {
-    let lines = lines_of(HALF_A_FILE);
+    let lines = lines_of(HALF_FILE);
     let pictures: Vec<&Picture> = lines.iter().flat_map(|line| &line.pictures).collect();
     assert_eq!(pictures.len(), 2);
     for picture in pictures {

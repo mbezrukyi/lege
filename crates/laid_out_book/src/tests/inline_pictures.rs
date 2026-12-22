@@ -95,7 +95,7 @@ fn sign_in_sentence_stands_in_its_line_at_own_size_with_bottom_on_baseline() {
 }
 
 #[test]
-fn letters_of_formula_touch_signs_between_them() {
+fn formula_letters_touch_signs_between_them() {
     let pages = pages();
     let signs = pictures_named(&pages, SIGN);
     let touching: Vec<(String, String)> = signs[1..4]

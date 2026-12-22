@@ -70,7 +70,7 @@ fn links_of(page: &Page) -> Vec<(usize, usize, &LinkTarget)> {
         .collect()
 }
 
-fn underlines_of_first_link(page: &Page) -> Vec<String> {
+fn first_link_underlines(page: &Page) -> Vec<String> {
     underlines_of(page, &page.links[0], &FixedWidthMeasurer)
         .iter()
         .map(|underline| {
@@ -83,19 +83,19 @@ fn underlines_of_first_link(page: &Page) -> Vec<String> {
         .collect()
 }
 
-fn last_part_of_first_link(page: &Page) -> LastPart {
+fn first_link_last_part(page: &Page) -> LastPart {
     end_of(page, &page.links[0].characters, &FixedWidthMeasurer)
         .unwrap()
         .last_part
 }
 
-fn underlines_of_link_in_sentence(link_text: &str) -> Vec<String> {
+fn link_underlines_in_sentence(link_text: &str) -> Vec<String> {
     let pages = pages_of(vec![paragraph(vec![
         span("See ", None),
         span(link_text, Some(COAST_LINK)),
         span(" today.", None),
     ])]);
-    underlines_of_first_link(&pages[0])
+    first_link_underlines(&pages[0])
 }
 
 fn word_middle(page: &Page, word_text: &str) -> (Pixels, Pixels) {
@@ -289,8 +289,8 @@ fn link_in_repeated_head_is_one_it_repeats() {
         Some(&TO_ISLAND)
     );
     assert_eq!(
-        underlines_of_first_link(next_page),
-        underlines_of_first_link(first_page)
+        first_link_underlines(next_page),
+        first_link_underlines(first_page)
     );
     let end_on = |page: &Page, link: usize| {
         end_of(page, &page.links[link].characters, &FixedWidthMeasurer).unwrap()
@@ -350,17 +350,17 @@ fn point_on_link_word_or_between_two_link_words_finds_link() {
 #[test]
 fn link_with_no_bracket_at_its_ends_is_underlined_whole() {
     assert_eq!(
-        underlines_of_link_in_sentence("the coast"),
+        link_underlines_in_sentence("the coast"),
         ["from 145 to 190"]
     );
     assert_eq!(
-        underlines_of_link_in_sentence("see (5) there"),
+        link_underlines_in_sentence("see (5) there"),
         ["from 145 to 210"]
     );
 }
 
 #[test]
-fn bracket_at_end_of_link_is_left_out_of_underline() {
+fn underline_leaves_out_bracket_at_link_end() {
     for (link_text, underline) in [
         ("[5]", "from 150 to 155"),
         ("(see)", "from 150 to 165"),
@@ -371,7 +371,7 @@ fn bracket_at_end_of_link_is_left_out_of_underline() {
         ("see (5)", "from 145 to 175"),
     ] {
         assert_eq!(
-            underlines_of_link_in_sentence(link_text),
+            link_underlines_in_sentence(link_text),
             [underline],
             "{link_text}"
         );
@@ -379,9 +379,9 @@ fn bracket_at_end_of_link_is_left_out_of_underline() {
 }
 
 #[test]
-fn link_of_brackets_alone_is_underlined_whole() {
-    assert_eq!(underlines_of_link_in_sentence("[]"), ["from 145 to 155"]);
-    assert_eq!(underlines_of_link_in_sentence("( )"), ["from 145 to 160"]);
+fn link_with_only_brackets_is_underlined_whole() {
+    assert_eq!(link_underlines_in_sentence("[]"), ["from 145 to 155"]);
+    assert_eq!(link_underlines_in_sentence("( )"), ["from 145 to 160"]);
 }
 
 #[test]
@@ -405,11 +405,11 @@ fn link_over_several_lines_leaves_out_bracket_only_where_it_shows() {
         })
         .collect();
     assert!(page.lines.len() > 2);
-    assert_eq!(underlines_of_first_link(page), expected);
+    assert_eq!(first_link_underlines(page), expected);
 }
 
 #[test]
-fn bracket_of_link_from_right_to_left_is_left_out_at_its_own_side() {
+fn underline_leaves_out_bracket_in_right_to_left_link_at_its_own_side() {
     let hebrew_word = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
     let pages = pages_of(vec![paragraph(vec![
         span(&format!("{hebrew_word} "), None),
@@ -424,7 +424,7 @@ fn bracket_of_link_from_right_to_left_is_left_out_at_its_own_side() {
         .unwrap();
     let right = (link_word.left + link_word.width).0;
     assert_eq!(
-        underlines_of_first_link(page),
+        first_link_underlines(page),
         [format!("from {} to {}", link_word.left.0, right - 5.0)]
     );
 }
@@ -515,7 +515,7 @@ fn picture_alone_in_link_is_followed_anywhere_on_it_and_ends_its_link() {
                 },
                 line_height: Pixels(20.0),
             },
-            label_side: LabelSide::RightOf(right),
+            label_side: LabelSide::Right(right),
         })
     );
 }
@@ -542,7 +542,7 @@ fn picture_in_sentence_is_link_with_no_underline_and_words_beside_it_are_no_link
     );
     assert_eq!(target_at(page, word_before_left, top), None);
     assert!(matches!(
-        last_part_of_first_link(page),
+        first_link_last_part(page),
         LastPart::Picture { .. }
     ));
 }
@@ -560,14 +560,14 @@ fn words_and_picture_in_one_link_are_one_link_underlined_beside_picture_only() {
     let picture = only_picture(page);
     assert_eq!(links_of(page), [(7, 19, &TO_COAST)]);
     assert_eq!(
-        underlines_of_first_link(page),
+        first_link_underlines(page),
         [word_edges(page, "the"), word_edges(page, "beacon")]
     );
     for underline in underlines_of(page, &page.links[0], &FixedWidthMeasurer) {
         let underline_right = underline.left + underline.width;
         assert!(underline_right <= picture.left || picture.left + picture.width <= underline.left);
     }
-    let LastPart::Letters(end) = last_part_of_first_link(page) else {
+    let LastPart::Letters(end) = first_link_last_part(page) else {
         panic!("the link ends in letters");
     };
     let beacon = word_of(page, "beacon");
@@ -576,7 +576,7 @@ fn words_and_picture_in_one_link_are_one_link_underlined_beside_picture_only() {
 }
 
 #[test]
-fn links_with_one_target_that_touch_stay_apart_also_over_end_of_paragraph() {
+fn touching_links_with_one_target_stay_apart_also_across_paragraphs() {
     let pages = pages_of(vec![
         lines(vec![text("12 Quay Street", Some(COAST_LINK))]),
         lines(vec![
@@ -591,7 +591,7 @@ fn links_with_one_target_that_touch_stay_apart_also_over_end_of_paragraph() {
 }
 
 #[test]
-fn spans_of_one_link_over_end_of_paragraph_are_one_link() {
+fn link_whose_spans_cross_paragraph_end_is_one_link() {
     let pages = pages_of(vec![
         lines(vec![text("the coast", Some(COAST_LINK))]),
         lines(vec![sign(Some(COAST_LINK))]),
@@ -629,7 +629,7 @@ fn block_picture_in_link_puts_link_on_page_that_shows_only_it() {
         Some(&TO_ISLAND)
     );
     assert!(matches!(
-        last_part_of_first_link(page),
+        first_link_last_part(page),
         LastPart::Picture {
             line_height: Pixels(20.0),
             ..
@@ -638,7 +638,7 @@ fn block_picture_in_link_puts_link_on_page_that_shows_only_it() {
 }
 
 #[test]
-fn words_of_picture_that_cannot_be_shown_are_underlined_and_end_link() {
+fn description_that_replaces_picture_is_underlined_and_ends_link() {
     let lost_chart = Inline::Picture(Picture {
         file: None,
         description: Description::Words("the lost chart".to_string()),
@@ -648,9 +648,6 @@ fn words_of_picture_that_cannot_be_shown_are_underlined_and_end_link() {
     let pages = pages_of(vec![lines(vec![text("See ", None), lost_chart])]);
     let page = &pages[0];
     assert_eq!(links_of(page), [(4, 18, &TO_COAST)]);
-    assert_eq!(underlines_of_first_link(page), ["from 145 to 215"]);
-    assert!(matches!(
-        last_part_of_first_link(page),
-        LastPart::Letters(_)
-    ));
+    assert_eq!(first_link_underlines(page), ["from 145 to 215"]);
+    assert!(matches!(first_link_last_part(page), LastPart::Letters(_)));
 }

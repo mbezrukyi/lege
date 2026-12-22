@@ -95,7 +95,7 @@ fn chosen_contents_entry_is_jump() {
 }
 
 #[test]
-fn contents_entry_for_middle_of_chapter_lands_on_page_with_its_anchor() {
+fn contents_entry_for_chapter_middle_lands_on_page_with_its_anchor() {
     let mut session = TestSession::open_book("links");
     session.press("t2j");
     assert_eq!(
@@ -276,7 +276,7 @@ fn enter_on_grey_entry_shows_error_and_keeps_box_open_and_place() {
 }
 
 #[test]
-fn enter_on_heading_with_chapters_below_opens_first_of_them() {
+fn enter_on_heading_with_chapters_below_opens_first_chapter() {
     let mut session = TestSession::open_book(EXCERPT);
     session.press("tj");
     session.press_key(Key::Enter);
@@ -285,7 +285,7 @@ fn enter_on_heading_with_chapters_below_opens_first_of_them() {
 }
 
 #[test]
-fn grey_entry_has_no_piece_of_book_edge_and_selects_none() {
+fn grey_entry_has_no_book_edge_piece_and_selects_none() {
     let mut session = TestSession::open_book(EXCERPT);
     session.press("t");
     let piece_count = shown_contents_box(&session).book_edge.pieces.len();
@@ -321,7 +321,7 @@ fn grey_entry_has_no_piece_of_book_edge_and_selects_none() {
 }
 
 #[test]
-fn entry_below_heading_at_same_place_is_followed_in_place_of_heading() {
+fn entry_below_heading_at_same_place_is_followed_instead() {
     let mut session = TestSession::open_book(EXCERPT);
     session.press("tj");
     session.press_key(Key::Enter);

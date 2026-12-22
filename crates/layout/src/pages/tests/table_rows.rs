@@ -96,7 +96,7 @@ fn pages_and_tops<const COUNT: usize>(
     word_texts.map(|word_text| page_and_top(pages, word_text))
 }
 
-fn page_and_top_of_picture(pages: &[Page]) -> (usize, f32) {
+fn picture_page_and_top(pages: &[Page]) -> (usize, f32) {
     pages
         .iter()
         .enumerate()
@@ -145,7 +145,7 @@ fn cell_stands_where_book_asks_and_in_middle_when_book_says_nothing() {
 }
 
 #[test]
-fn lines_of_cell_in_middle_stand_between_lines_beside_them() {
+fn lines_in_middle_aligned_cell_stand_between_lines_beside_them() {
     let pages = pages_of(vec![row(vec![
         silent_cell(numbered_lines('a', 3)),
         silent_cell(numbered_lines('b', 2)),
@@ -157,7 +157,7 @@ fn lines_of_cell_in_middle_stand_between_lines_beside_them() {
 }
 
 #[test]
-fn cells_on_baseline_share_that_of_their_first_lines_and_can_make_row_taller() {
+fn cells_on_baseline_share_first_line_baseline_and_can_make_row_taller() {
     let pages = pages_of(vec![
         row(vec![
             cell(CellVerticalAlign::Baseline, vec![large("Big")]),
@@ -186,7 +186,7 @@ fn cells_on_baseline_share_that_of_their_first_lines_and_can_make_row_taller() {
 }
 
 #[test]
-fn cell_takes_its_baseline_from_first_line_of_text_and_with_none_from_its_bottom() {
+fn cell_takes_its_baseline_from_first_text_line_and_with_none_from_its_bottom() {
     let baseline_beside = |blocks: Vec<Block>| {
         let pages = pages_of(vec![row(vec![
             cell(CellVerticalAlign::Baseline, blocks),
@@ -252,7 +252,7 @@ fn everything_in_cell_moves_down_with_it() {
 }
 
 #[test]
-fn tall_picture_that_does_not_fit_on_rest_of_page_takes_its_whole_row_to_next_page() {
+fn tall_picture_that_does_not_fit_in_remaining_room_takes_its_whole_row_to_next_page() {
     let pages = pages_after_lines(
         6,
         vec![
@@ -264,7 +264,7 @@ fn tall_picture_that_does_not_fit_on_rest_of_page_takes_its_whole_row_to_next_pa
         ],
     );
     assert_eq!(pages[0].lines.len(), 6);
-    assert_eq!(page_and_top_of_picture(&pages), (1, 0.0));
+    assert_eq!(picture_page_and_top(&pages), (1, 0.0));
     assert_eq!(
         pages_and_tops(&pages, ["a1", "a2", "After"]),
         [(1, 5.0), (1, 25.0), (1, 50.0)]
@@ -287,7 +287,7 @@ fn picture_under_words_or_in_table_inside_cell_takes_whole_row_with_it_too() {
             ])],
         );
         assert_eq!(pages[0].lines.len(), 6);
-        assert_eq!(page_and_top_of_picture(&pages).0, 1);
+        assert_eq!(picture_page_and_top(&pages).0, 1);
         assert_eq!(page_and_top(&pages, "Above").0, 1);
         assert_eq!(page_and_top(&pages, "a1").0, 1);
     }
@@ -315,7 +315,7 @@ fn picture_no_taller_than_its_line_moves_no_row() {
 }
 
 #[test]
-fn picture_that_fits_on_rest_of_page_stays_while_words_beside_it_go_on() {
+fn picture_that_fits_in_remaining_room_stays_while_words_beside_it_go_on() {
     let pages = pages_after_lines(
         5,
         vec![row(vec![
@@ -323,7 +323,7 @@ fn picture_that_fits_on_rest_of_page_stays_while_words_beside_it_go_on() {
             silent_cell(numbered_lines('a', 5)),
         ])],
     );
-    assert_eq!(page_and_top_of_picture(&pages), (0, 100.0));
+    assert_eq!(picture_page_and_top(&pages), (0, 100.0));
     assert_eq!(
         pages_and_tops(&pages, ["a1", "a3", "a4", "a5"]),
         [(0, 100.0), (0, 140.0), (1, 0.0), (1, 20.0)]
@@ -340,7 +340,7 @@ fn row_longer_than_page_moves_for_its_picture_and_is_cut_on_next_page() {
         ])],
     );
     assert_eq!(pages[0].lines.len(), 6);
-    assert_eq!(page_and_top_of_picture(&pages), (1, 0.0));
+    assert_eq!(picture_page_and_top(&pages), (1, 0.0));
     assert_eq!(
         pages_and_tops(&pages, ["a1", "a8", "a9", "a10"]),
         [(1, 0.0), (1, 140.0), (2, 0.0), (2, 20.0)]
@@ -348,7 +348,7 @@ fn row_longer_than_page_moves_for_its_picture_and_is_cut_on_next_page() {
 }
 
 #[test]
-fn picture_that_fits_on_no_page_with_start_of_its_row_goes_on_alone() {
+fn picture_that_fits_on_no_page_with_its_row_start_goes_on_alone() {
     let mut words_then_picture = numbered_lines('a', 7);
     words_then_picture.push(picture(60, 50));
     let row = || {
@@ -358,13 +358,13 @@ fn picture_that_fits_on_no_page_with_start_of_its_row_goes_on_alone() {
         ])
     };
     let pages = pages_of(vec![row()]);
-    assert_eq!(page_and_top_of_picture(&pages), (1, 0.0));
+    assert_eq!(picture_page_and_top(&pages), (1, 0.0));
     assert_eq!(
         pages_and_tops(&pages, ["a1", "a7", "b1", "b8", "b9"]),
         [(0, 0.0), (0, 120.0), (0, 0.0), (0, 140.0), (1, 0.0)]
     );
     let pages = pages_after_lines(2, vec![row()]);
-    assert_eq!(page_and_top_of_picture(&pages), (1, 20.0));
+    assert_eq!(picture_page_and_top(&pages), (1, 20.0));
     assert_eq!(
         pages_and_tops(&pages, ["a1", "a6", "a7", "b1", "b7"]),
         [(0, 40.0), (0, 140.0), (1, 0.0), (0, 40.0), (1, 0.0)]
@@ -372,7 +372,7 @@ fn picture_that_fits_on_no_page_with_start_of_its_row_goes_on_alone() {
 }
 
 #[test]
-fn cells_of_cut_row_start_at_top_whatever_book_asks() {
+fn cut_row_cells_start_at_top_whatever_book_asks() {
     let pages = pages_after_lines(
         6,
         vec![row(vec![
@@ -394,7 +394,7 @@ fn cells_of_cut_row_start_at_top_whatever_book_asks() {
 }
 
 #[test]
-fn row_with_no_line_on_rest_of_page_is_whole_on_next_one() {
+fn row_with_no_line_in_remaining_room_is_whole_on_next_page() {
     let row = || {
         row(vec![
             silent_cell(numbered_lines('a', 3)),
@@ -414,7 +414,7 @@ fn row_with_no_line_on_rest_of_page_is_whole_on_next_one() {
 }
 
 #[test]
-fn row_as_high_as_rest_of_page_stays_whole() {
+fn row_as_high_as_remaining_room_stays_whole() {
     let pages = pages_after_lines(
         LINES_ON_PAGE - 3,
         vec![row(vec![
@@ -435,7 +435,7 @@ fn row_as_high_as_rest_of_page_stays_whole() {
 }
 
 #[test]
-fn space_above_first_line_of_cell_stays_at_top_of_page_and_goes_when_page_ends_under_it() {
+fn space_above_first_cell_line_stays_at_page_top_and_goes_when_page_ends_under_it() {
     let row = || {
         row(vec![
             silent_cell(numbered_lines('a', LINES_ON_PAGE + 1)),
@@ -456,7 +456,7 @@ fn space_above_first_line_of_cell_stays_at_top_of_page_and_goes_when_page_ends_u
 }
 
 #[test]
-fn page_of_cut_row_holds_characters_of_each_cell_it_shows() {
+fn page_with_cut_row_holds_characters_from_each_cell_it_shows() {
     let pages = pages_after_lines(
         6,
         vec![
@@ -501,7 +501,7 @@ fn blank_line_on_next_page_takes_no_character_from_cell_beside_it() {
 }
 
 #[test]
-fn every_character_of_mixed_rows_leads_to_page_that_shows_it_in_any_window() {
+fn every_character_in_mixed_rows_leads_to_page_that_shows_it_in_any_window() {
     let blocks = || {
         vec![
             paragraph(SENTENCE),

@@ -423,7 +423,7 @@ pub(crate) fn past_signs_beside(line: &Line, page: &Page) -> Cut {
     page.drawn_lines()
         .filter(|other| other.wide_table_cell.is_none() && other.holds_no_characters())
         .filter(|other| other.top < line.top + line.height && line.top < other.top + other.height)
-        .flat_map(Line::edges_of_what_it_holds)
+        .flat_map(Line::word_and_picture_edges)
         .fold(line.cut(), |cut, (left, right)| Cut {
             left: cut.left.min(left),
             right: cut.right.max(right),
@@ -449,18 +449,18 @@ fn filled(table_columns: &[Range<Pixels>]) -> impl DoubleEndedIterator<Item = &R
 }
 
 fn tables_on(page: &Page) -> Vec<&Arc<WideTable>> {
-    let cells_of_lines = page.drawn_lines().map(|line| &line.wide_table_cell);
-    let cells_of_horizontal_rules = page
+    let line_cells = page.drawn_lines().map(|line| &line.wide_table_cell);
+    let horizontal_rule_cells = page
         .horizontal_rules
         .iter()
         .map(|horizontal_rule| &horizontal_rule.wide_table_cell);
-    let parts_of_grounds = page.grounds.iter().map(|ground| &ground.wide_table_part);
-    let parts_of_borders = page.borders.iter().map(|border| &border.wide_table_part);
-    let parts = cells_of_lines
-        .chain(cells_of_horizontal_rules)
+    let ground_parts = page.grounds.iter().map(|ground| &ground.wide_table_part);
+    let border_parts = page.borders.iter().map(|border| &border.wide_table_part);
+    let parts = line_cells
+        .chain(horizontal_rule_cells)
         .flatten()
         .map(|cell| &cell.part)
-        .chain(parts_of_grounds.chain(parts_of_borders).flatten());
+        .chain(ground_parts.chain(border_parts).flatten());
     let mut tables: Vec<&Arc<WideTable>> = Vec::new();
     for part in parts {
         if !tables.iter().any(|table| part.is_of(table)) {

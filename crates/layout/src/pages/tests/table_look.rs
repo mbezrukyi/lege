@@ -142,7 +142,7 @@ fn lines_on(page: &Page) -> Vec<String> {
         .collect()
 }
 
-fn heights_of_lines(page: &Page, side: Side) -> Vec<(f32, f32)> {
+fn border_heights(page: &Page, side: Side) -> Vec<(f32, f32)> {
     page.borders
         .iter()
         .filter(|border| border.side == side)
@@ -150,7 +150,7 @@ fn heights_of_lines(page: &Page, side: Side) -> Vec<(f32, f32)> {
         .collect()
 }
 
-fn corners_of_lines(page: &Page, side: Side) -> Vec<(f32, f32)> {
+fn border_corners(page: &Page, side: Side) -> Vec<(f32, f32)> {
     page.borders
         .iter()
         .filter(|border| border.side == side)
@@ -219,7 +219,7 @@ fn space_between_cells_and_padding_inside_them_come_from_book() {
 }
 
 #[test]
-fn table_and_its_cells_have_lines_of_their_own_when_they_stand_apart() {
+fn table_and_its_cells_have_their_own_borders_when_they_stand_apart() {
     let padded = |text: &str| TableCell {
         padding: Sides::all(px(1.0)),
         ..cell(lines(1.0, BorderStyle::Inset), text)
@@ -305,10 +305,10 @@ fn lines_around_cell_share_its_corners() {
         vec![row(NO_LINES, vec![cell(decoration, "Rope")])],
     );
     let page = page_with(NO_LINES, table);
-    assert_eq!(corners_of_lines(&page, Side::Top), [(3.0, 2.0)]);
-    assert_eq!(corners_of_lines(&page, Side::Right), [(1.0, 0.0)]);
-    assert_eq!(corners_of_lines(&page, Side::Bottom), []);
-    assert_eq!(corners_of_lines(&page, Side::Left), [(1.0, 0.0)]);
+    assert_eq!(border_corners(&page, Side::Top), [(3.0, 2.0)]);
+    assert_eq!(border_corners(&page, Side::Right), [(1.0, 0.0)]);
+    assert_eq!(border_corners(&page, Side::Bottom), []);
+    assert_eq!(border_corners(&page, Side::Left), [(1.0, 0.0)]);
 }
 
 #[test]
@@ -334,13 +334,13 @@ fn collapsed_lines_share_corner_only_where_no_other_line_meets_them() {
             "Right Ridge 169-171 by 20-44",
         ]
     );
-    assert_eq!(corners_of_lines(&page, Side::Top), [(2.0, 2.0), (0.0, 2.0)]);
-    assert_eq!(corners_of_lines(&page, Side::Bottom), [(2.0, 2.0)]);
+    assert_eq!(border_corners(&page, Side::Top), [(2.0, 2.0), (0.0, 2.0)]);
+    assert_eq!(border_corners(&page, Side::Bottom), [(2.0, 2.0)]);
     assert_eq!(
-        corners_of_lines(&page, Side::Left),
+        border_corners(&page, Side::Left),
         [(2.0, 2.0), (0.0, 0.0), (0.0, 2.0)]
     );
-    assert_eq!(corners_of_lines(&page, Side::Right), [(2.0, 2.0)]);
+    assert_eq!(border_corners(&page, Side::Right), [(2.0, 2.0)]);
 }
 
 #[test]
@@ -372,7 +372,7 @@ fn collapsed_line_stops_at_wider_one_that_crosses_it() {
 }
 
 #[test]
-fn strongest_of_two_collapsed_lines_shows() {
+fn stronger_collapsed_border_shows() {
     let line_between = |left: Border, right: Border| {
         let mut left_cell = cell(NO_LINES, "Rope");
         left_cell.decoration.border.right = left;
@@ -426,7 +426,7 @@ fn strongest_of_two_collapsed_lines_shows() {
 }
 
 #[test]
-fn collapsed_lines_of_rows_groups_and_table_columns_stand_at_their_edges() {
+fn collapsed_borders_on_rows_groups_and_table_columns_stand_at_their_edges() {
     let columns = ColumnGroup {
         decoration: NO_LINES,
         columns: vec![NO_LINES, lines(2.0, BorderStyle::Solid)],
@@ -496,7 +496,7 @@ fn column_group_line_stands_past_table_column_where_no_cell_starts() {
 }
 
 #[test]
-fn lines_of_rows_and_groups_do_not_show_when_cells_stand_apart() {
+fn row_and_group_borders_do_not_show_when_cells_stand_apart() {
     let solid = lines(3.0, BorderStyle::Solid);
     let table = Table {
         column_groups: vec![ColumnGroup {
@@ -537,7 +537,7 @@ fn line_is_whole_pixels_wide_and_at_least_one() {
 }
 
 #[test]
-fn ground_of_cell_or_row_fills_cells_and_not_space_between_them() {
+fn cell_or_row_ground_fills_cells_and_not_space_between_them() {
     let table = table_of(
         separated_by(2.0),
         vec![
@@ -557,7 +557,7 @@ fn ground_of_cell_or_row_fills_cells_and_not_space_between_them() {
 }
 
 #[test]
-fn ground_of_table_fills_it_whole_and_one_of_group_or_table_column_fills_its_cells() {
+fn table_ground_fills_it_whole_and_group_or_table_column_ground_fills_its_cells() {
     let two_rows = || {
         vec![
             row(
@@ -639,7 +639,7 @@ fn row_with_fewer_cells_leaves_its_last_places_with_no_line_and_no_ground() {
 }
 
 #[test]
-fn row_of_empty_cells_keeps_its_lines_and_padding() {
+fn row_with_only_empty_cells_keeps_its_borders_and_padding() {
     let empty = TableCell {
         padding: Sides::all(px(1.0)),
         ..cell_with(lines(1.0, BorderStyle::Solid), Vec::new())
@@ -652,7 +652,7 @@ fn row_of_empty_cells_keeps_its_lines_and_padding() {
         ],
     );
     let pages = pages_in_tall_window(vec![shown(NO_LINES, table), plain("After")]);
-    assert_eq!(heights_of_lines(&pages[0], Side::Left), [(44.0, 48.0)]);
+    assert_eq!(border_heights(&pages[0], Side::Left), [(44.0, 48.0)]);
     assert_eq!(
         words_on(&pages[0]),
         [("Rope", 127.0, 22.0), ("After", 125.0, 50.0)]
@@ -672,7 +672,7 @@ fn height_that_book_gives_table_goes_to_its_rows_inside_frame() {
     let tall_table = with_height(104.0, shown(solid, table));
     let pages = pages_in_tall_window(vec![tall_table, plain("After")]);
     assert_eq!(
-        heights_of_lines(&pages[0], Side::Left),
+        border_heights(&pages[0], Side::Left),
         [(20.0, 124.0), (23.0, 56.0), (58.0, 121.0)]
     );
     assert_eq!(
@@ -737,7 +737,7 @@ fn page_that_ends_between_rows_leaves_frame_open_and_rows_whole() {
     let pages = pages_in_low_window(vec![shown(framed, table), plain("After")]);
     assert_eq!(pages.len(), 2);
     assert_eq!(
-        heights_of_lines(&pages[0], Side::Left),
+        border_heights(&pages[0], Side::Left),
         [
             (20.0, 180.0),
             (23.0, 45.0),
@@ -748,20 +748,20 @@ fn page_that_ends_between_rows_leaves_frame_open_and_rows_whole() {
             (143.0, 165.0),
         ]
     );
-    assert_eq!(heights_of_lines(&pages[0], Side::Top).len(), 7);
-    assert_eq!(heights_of_lines(&pages[0], Side::Bottom).len(), 6);
-    assert_eq!(corners_of_lines(&pages[0], Side::Left)[0], (1.0, 0.0));
-    assert_eq!(corners_of_lines(&pages[1], Side::Left)[0], (0.0, 1.0));
+    assert_eq!(border_heights(&pages[0], Side::Top).len(), 7);
+    assert_eq!(border_heights(&pages[0], Side::Bottom).len(), 6);
+    assert_eq!(border_corners(&pages[0], Side::Left)[0], (1.0, 0.0));
+    assert_eq!(border_corners(&pages[1], Side::Left)[0], (0.0, 1.0));
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Left),
+        border_heights(&pages[1], Side::Left),
         [(20.0, 69.0), (20.0, 42.0), (44.0, 66.0)]
     );
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Top),
+        border_heights(&pages[1], Side::Top),
         [(20.0, 21.0), (44.0, 45.0)]
     );
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Bottom),
+        border_heights(&pages[1], Side::Bottom),
         [(68.0, 69.0), (41.0, 42.0), (65.0, 66.0)]
     );
     assert_eq!(grounds_on(&pages[0]), ["125-143 by 20-180"]);
@@ -775,15 +775,15 @@ fn collapsed_line_between_rows_shows_on_both_pages_that_part_them() {
     let table = table_of(BorderModel::Collapsing, numbered_cells(solid, 9));
     let pages = pages_in_low_window(vec![shown(GROUND, table), plain("After")]);
     assert_eq!(pages.len(), 2);
-    assert_eq!(heights_of_lines(&pages[0], Side::Top).len(), 7);
-    assert_eq!(heights_of_lines(&pages[0], Side::Bottom), [(174.0, 176.0)]);
-    assert_eq!(heights_of_lines(&pages[0], Side::Left), [(20.0, 176.0)]);
+    assert_eq!(border_heights(&pages[0], Side::Top).len(), 7);
+    assert_eq!(border_heights(&pages[0], Side::Bottom), [(174.0, 176.0)]);
+    assert_eq!(border_heights(&pages[0], Side::Left), [(20.0, 176.0)]);
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Top),
+        border_heights(&pages[1], Side::Top),
         [(20.0, 22.0), (42.0, 44.0)]
     );
-    assert_eq!(heights_of_lines(&pages[1], Side::Bottom), [(64.0, 66.0)]);
-    assert_eq!(heights_of_lines(&pages[1], Side::Left), [(20.0, 66.0)]);
+    assert_eq!(border_heights(&pages[1], Side::Bottom), [(64.0, 66.0)]);
+    assert_eq!(border_heights(&pages[1], Side::Left), [(20.0, 66.0)]);
     assert_eq!(grounds_on(&pages[0]), ["125-139 by 20-176"]);
     assert_eq!(grounds_on(&pages[1]), ["125-139 by 20-66"]);
     assert_eq!(words_on(&pages[1])[0], ("r8", 127.0, 22.0));
@@ -811,11 +811,11 @@ fn side_line_that_no_line_crosses_reaches_table_edge_only_where_page_cuts_table(
     let pages = pages_in_low_window(vec![plain("Before"), shown(NO_LINES, table)]);
     assert_eq!(pages.len(), 2);
     assert_eq!(
-        heights_of_lines(&pages[0], Side::Left),
+        border_heights(&pages[0], Side::Left),
         [(43.0, 69.0), (95.0, 176.0), (40.0, 176.0)]
     );
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Left),
+        border_heights(&pages[1], Side::Left),
         [(20.0, 49.0), (101.0, 127.0), (20.0, 130.0)]
     );
 }
@@ -828,8 +828,8 @@ fn side_line_turns_corner_where_page_cuts_table_and_other_cells_have_wider_lines
     let table = table_of(BorderModel::Collapsing, rows);
     let pages = pages_in_low_window(vec![plain("Before"), shown(NO_LINES, table)]);
     assert_eq!(pages.len(), 2);
-    assert_eq!(heights_of_lines(&pages[0], Side::Left)[0], (42.0, 174.0));
-    assert_eq!(heights_of_lines(&pages[1], Side::Left)[0], (22.0, 128.0));
+    assert_eq!(border_heights(&pages[0], Side::Left)[0], (42.0, 174.0));
+    assert_eq!(border_heights(&pages[1], Side::Left)[0], (22.0, 128.0));
 }
 
 #[test]
@@ -851,25 +851,25 @@ fn cut_cells_are_open_at_page_end_and_shorter_one_goes_on_empty() {
     ]);
     assert_eq!(pages.len(), 2);
     assert_eq!(
-        heights_of_lines(&pages[0], Side::Top),
+        border_heights(&pages[0], Side::Top),
         [(20.0, 21.0), (23.0, 24.0), (23.0, 24.0)]
     );
     assert_eq!(
-        heights_of_lines(&pages[0], Side::Left),
+        border_heights(&pages[0], Side::Left),
         [(20.0, 180.0), (23.0, 180.0), (23.0, 180.0)]
     );
-    assert_eq!(heights_of_lines(&pages[0], Side::Bottom), []);
+    assert_eq!(border_heights(&pages[0], Side::Bottom), []);
     assert_eq!(
         grounds_on(&pages[0]),
         ["128-145 by 23-180", "147-159 by 23-180"]
     );
-    assert_eq!(heights_of_lines(&pages[1], Side::Top), []);
+    assert_eq!(border_heights(&pages[1], Side::Top), []);
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Left),
+        border_heights(&pages[1], Side::Left),
         [(20.0, 84.0), (20.0, 81.0), (20.0, 81.0)]
     );
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Bottom),
+        border_heights(&pages[1], Side::Bottom),
         [(83.0, 84.0), (80.0, 81.0), (80.0, 81.0)]
     );
     assert_eq!(
@@ -894,24 +894,24 @@ fn collapsed_lines_beside_cut_cells_run_to_page_end() {
         )],
     );
     let pages = pages_in_low_window(vec![shown(NO_LINES, table)]);
-    assert_eq!(heights_of_lines(&pages[0], Side::Top), [(20.0, 22.0)]);
+    assert_eq!(border_heights(&pages[0], Side::Top), [(20.0, 22.0)]);
     assert_eq!(
-        heights_of_lines(&pages[0], Side::Left),
+        border_heights(&pages[0], Side::Left),
         [(20.0, 180.0), (22.0, 180.0)]
     );
-    assert_eq!(corners_of_lines(&pages[0], Side::Left)[0], (2.0, 0.0));
-    assert_eq!(corners_of_lines(&pages[1], Side::Left)[0], (0.0, 2.0));
-    assert_eq!(heights_of_lines(&pages[0], Side::Bottom), []);
-    assert_eq!(heights_of_lines(&pages[1], Side::Top), []);
+    assert_eq!(border_corners(&pages[0], Side::Left)[0], (2.0, 0.0));
+    assert_eq!(border_corners(&pages[1], Side::Left)[0], (0.0, 2.0));
+    assert_eq!(border_heights(&pages[0], Side::Bottom), []);
+    assert_eq!(border_heights(&pages[1], Side::Top), []);
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Left),
+        border_heights(&pages[1], Side::Left),
         [(20.0, 82.0), (20.0, 80.0)]
     );
-    assert_eq!(heights_of_lines(&pages[1], Side::Bottom), [(80.0, 82.0)]);
+    assert_eq!(border_heights(&pages[1], Side::Bottom), [(80.0, 82.0)]);
 }
 
 #[test]
-fn last_line_of_cell_goes_to_next_page_when_line_under_it_does_not_fit() {
+fn last_cell_line_goes_to_next_page_when_border_under_it_does_not_fit() {
     let padded = TableCell {
         padding: Sides::all(px(10.0)),
         ..cell_with(lines(1.0, BorderStyle::Solid), numbered_lines(7))
@@ -921,7 +921,7 @@ fn last_line_of_cell_goes_to_next_page_when_line_under_it_does_not_fit() {
     assert_eq!(pages[0].lines.len(), 6);
     assert_eq!(words_on(&pages[1]), [("a7", 139.0, 20.0)]);
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Bottom),
+        border_heights(&pages[1], Side::Bottom),
         [(53.0, 54.0), (50.0, 51.0)]
     );
 }
@@ -993,7 +993,7 @@ fn row_that_does_not_fit_with_its_lines_goes_to_next_page_whole() {
     let pages = pages_in_low_window(blocks);
     assert_eq!(pages[0].borders, []);
     assert_eq!(
-        heights_of_lines(&pages[1], Side::Left),
+        border_heights(&pages[1], Side::Left),
         [(20.0, 48.0), (23.0, 45.0)]
     );
 }
@@ -1016,7 +1016,7 @@ fn table_with_no_lines_lets_page_end_take_space_after_its_last_line() {
 }
 
 #[test]
-fn picture_taller_than_page_shrinks_until_lines_of_its_cell_fit_too() {
+fn picture_taller_than_page_shrinks_until_its_cell_borders_fit_too() {
     let solid = lines(1.0, BorderStyle::Solid);
     let page_with_rows = |rows: Vec<TableRow>| {
         let table = table_of(separated_by(2.0), rows);
@@ -1026,14 +1026,14 @@ fn picture_taller_than_page_shrinks_until_lines_of_its_cell_fit_too() {
     };
     let page_of =
         |blocks: Vec<Block>| page_with_rows(vec![row(NO_LINES, vec![cell_with(solid, blocks)])]);
-    let edges_of_picture = |page: &Page| {
+    let picture_edges = |page: &Page| {
         let picture = page.pictures().next().unwrap();
         (picture.top.0, (picture.top + picture.height).0)
     };
     let alone = page_of(vec![picture(50, 400)]);
-    assert_eq!(edges_of_picture(&alone), (24.0, 176.0));
+    assert_eq!(picture_edges(&alone), (24.0, 176.0));
     assert_eq!(
-        heights_of_lines(&alone, Side::Left),
+        border_heights(&alone, Side::Left),
         [(20.0, 180.0), (23.0, 177.0)]
     );
     let in_block_with_margin = holding(
@@ -1050,11 +1050,11 @@ fn picture_taller_than_page_shrinks_until_lines_of_its_cell_fit_too() {
         ),
         row(NO_LINES, Vec::new()),
     ]);
-    assert_eq!(edges_of_picture(&in_spanning_cell), (24.0, 176.0));
+    assert_eq!(picture_edges(&in_spanning_cell), (24.0, 176.0));
     let with_margin = page_of(vec![in_block_with_margin]);
-    assert_eq!(edges_of_picture(&with_margin), (28.0, 180.0));
+    assert_eq!(picture_edges(&with_margin), (28.0, 180.0));
     assert_eq!(
-        heights_of_lines(&with_margin, Side::Left),
+        border_heights(&with_margin, Side::Left),
         [(20.0, 180.0), (23.0, 180.0)]
     );
 }
@@ -1220,7 +1220,7 @@ fn short_row_has_no_line_and_no_ground_where_no_cell_stands() {
         grounds_on(&apart),
         ["125-149 by 20-44", "149-173 by 20-44", "125-149 by 44-68"]
     );
-    assert_eq!(heights_of_lines(&apart, Side::Right).len(), 3);
+    assert_eq!(border_heights(&apart, Side::Right).len(), 3);
     assert_eq!(
         lines_on(&short(BorderModel::Collapsing)),
         [
@@ -1388,7 +1388,7 @@ fn grounds_cover_words_that_cut_spanning_cell_has_below_last_whole_row() {
         ]
     );
     assert_eq!(
-        heights_of_lines(&pages[0], Side::Left),
+        border_heights(&pages[0], Side::Left),
         [(100.0, 124.0), (102.0, 124.0)]
     );
 }
@@ -1453,13 +1453,13 @@ fn row_that_fills_page_has_its_bottom_line_on_it() {
     };
     let whole = pages_with(vec![plain("b1")]);
     assert_eq!(
-        heights_of_lines(&whole[0], Side::Bottom),
+        border_heights(&whole[0], Side::Bottom),
         [(page_end - 4.0, page_end)]
     );
     let cut = pages_with(numbered_lines(6));
-    assert_eq!(heights_of_lines(&cut[0], Side::Bottom), []);
+    assert_eq!(border_heights(&cut[0], Side::Bottom), []);
     assert_eq!(
-        heights_of_lines(&cut[1], Side::Bottom),
+        border_heights(&cut[1], Side::Bottom),
         [(page_end - 4.0, page_end)]
     );
 }

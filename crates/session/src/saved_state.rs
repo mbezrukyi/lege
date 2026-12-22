@@ -62,7 +62,7 @@ pub(crate) struct SavedBook {
     pub(crate) place: Place,
     pub(crate) last_read: SystemTime,
     pub(crate) progress: Percent,
-    pub(crate) is_progress_out_of_date: bool,
+    pub(crate) is_progress_outdated: bool,
     pub(crate) marks: Marks,
 }
 
@@ -73,7 +73,7 @@ impl SavedBook {
 
     pub(crate) fn found_at(self, path: &Path, fingerprint: &Fingerprint, title: &str) -> SavedBook {
         SavedBook {
-            is_progress_out_of_date: self.fingerprint != *fingerprint,
+            is_progress_outdated: self.fingerprint != *fingerprint,
             path: path.to_path_buf(),
             fingerprint: fingerprint.clone(),
             title: title.to_string(),
@@ -210,9 +210,9 @@ impl SavedState {
                 }
             }
         };
-        if book.is_progress_out_of_date || book.place != current.place {
+        if book.is_progress_outdated || book.place != current.place {
             book.progress = (current.count_percent)();
-            book.is_progress_out_of_date = false;
+            book.is_progress_outdated = false;
         }
         book.place = current.place;
         book.marks.clone_from(current.marks);
@@ -244,7 +244,7 @@ impl SavedState {
                 place: Place::default(),
                 last_read: SystemTime::UNIX_EPOCH,
                 progress: Percent::ZERO,
-                is_progress_out_of_date: false,
+                is_progress_outdated: false,
                 marks: Marks::new(),
             },
         }
@@ -378,7 +378,7 @@ fn read_book(file: PathBuf) -> Option<SavedBook> {
         place: book_file.place.place(),
         last_read: SystemTime::UNIX_EPOCH + Duration::from_secs(book_file.last_read),
         progress: book_file.progress,
-        is_progress_out_of_date: false,
+        is_progress_outdated: false,
         marks: book_file
             .marks
             .iter()

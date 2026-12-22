@@ -124,7 +124,7 @@ impl ShownWord {
 
     fn split_at_spaces(&self, text: &str) -> impl Iterator<Item = ShownWord> {
         let text_length = text.chars().count();
-        let share_of_text = move |length: usize| length as f32 / text_length as f32;
+        let text_share = move |length: usize| length as f32 / text_length as f32;
         let mut next_index = 0;
         text.split_inclusive(char::is_whitespace)
             .filter_map(move |letters_and_space| {
@@ -139,8 +139,8 @@ impl ShownWord {
                 (start < end).then(|| ShownWord {
                     line: self.line,
                     characters: start..end,
-                    left: self.left + self.width * share_of_text(index),
-                    width: self.width * share_of_text(letter_count),
+                    left: self.left + self.width * text_share(index),
+                    width: self.width * text_share(letter_count),
                 })
             })
     }

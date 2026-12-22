@@ -37,7 +37,7 @@ const LIGHT_SHADOW_HAZE: u32 = 0x3a2e1866;
 const LIGHT_SHADOW_EDGE: u32 = 0x3a2e1847;
 const COVERED_PAGE_GROUND_SHARE: f32 = 0.6;
 const BLACK: Colour = Colour::of(0x000000);
-const SHADES_OF_BLACK_BORDER: BorderShades = BorderShades {
+const BLACK_BORDER_SHADES: BorderShades = BorderShades {
     shadowed: Colour::of(0x4c4c4c),
     lit: Colour::of(0xb2b2b2),
 };
@@ -47,7 +47,7 @@ const OPAQUE: f32 = 1.0;
 impl BorderShades {
     fn of(grey: Colour) -> BorderShades {
         if grey == BLACK {
-            return SHADES_OF_BLACK_BORDER;
+            return BLACK_BORDER_SHADES;
         }
         let two_thirds_of = |channel: u8| channel - channel.div_ceil(3);
         BorderShades {

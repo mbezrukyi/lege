@@ -203,7 +203,7 @@ impl Shared {
             *thread_measurer = None;
             Vec::new()
         });
-        let out_of_date = self
+        let outdated = self
             .chapters()
             .hold(LaidOutChapter {
                 chapter: to_lay_out.chapter,
@@ -213,7 +213,7 @@ impl Shared {
             .err();
         self.has_work_or_is_closed.notify_all();
         self.has_new_pages.notify_all();
-        drop(out_of_date);
+        drop(outdated);
     }
 
     fn pages_of(

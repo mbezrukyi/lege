@@ -392,7 +392,7 @@ fn pages_with(block: Block) -> Vec<Page> {
 }
 
 #[test]
-fn motions_follow_each_cell_of_cut_row_to_next_page_and_back() {
+fn motions_follow_each_cut_row_cell_to_next_page_and_back() {
     let pages = pages_with_row_cut_after_two_lines();
     assert_eq!(pages.len(), 2);
     let text = ShownText::of(&pages);
@@ -642,7 +642,7 @@ fn b_from_next_chapter_lands_on_last_word_in_code() {
 }
 
 #[test]
-fn word_of_code_cut_by_line_end_is_one_word() {
+fn code_word_cut_by_line_end_is_one_word() {
     let (word_longer_than_line, next_word) = ("a".repeat(70), "b".repeat(50));
     let text = shown_code(&format!("{word_longer_than_line} {next_word}"));
     let first = CharacterCount(0)..CharacterCount(70);

@@ -103,11 +103,11 @@ impl Run {
 
 impl RunEnd {
     fn of(joint: Joint, crossing: Crossing) -> RunEnd {
-        let half_of_crossing = crossing.widest / 2.0;
+        let half_crossing = crossing.widest / 2.0;
         RunEnd {
             reach: match joint {
-                Joint::Passes | Joint::TurnsCorner => half_of_crossing,
-                Joint::Stops => -half_of_crossing,
+                Joint::Passes | Joint::TurnsCorner => half_crossing,
+                Joint::Stops => -half_crossing,
             },
             corner: match joint {
                 Joint::TurnsCorner => crossing.widest,
@@ -219,7 +219,7 @@ impl TableLook {
     pub(super) fn lines_bottom_on(&self, page: &Page) -> Pixels {
         page.drawn_lines()
             .filter(|line| {
-                line.edges_of_what_it_holds()
+                line.word_and_picture_edges()
                     .any(|(left, _)| self.edges.contains(&left))
             })
             .map(|line| line.top + line.height)

@@ -87,7 +87,7 @@ fn expectation_is_met_only_in_its_own_book() {
 }
 
 #[test]
-fn findings_come_in_order_of_book_then_chapter_then_table_of_contents() {
+fn findings_are_ordered_by_book_then_chapter_then_table_of_contents() {
     let findings = vec![
         finding(OTHER_BOOK, Part::EmptyChapter(ChapterIndex(1))),
         finding(BOOK, Part::TableOfContentsWithNoEntry),
@@ -132,7 +132,7 @@ fn finding_says_what_check_saw_and_after_colon_reason_from_book() {
 }
 
 #[test]
-fn list_expects_each_part_of_book_once() {
+fn list_expects_each_book_part_once() {
     for (index, expectation) in EXPECTED.iter().enumerate() {
         assert!(
             EXPECTED[index + 1..]

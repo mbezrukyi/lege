@@ -218,7 +218,7 @@ fn compound_breaks_after_its_own_hyphen_and_gets_no_second_one() {
 }
 
 #[test]
-fn line_can_break_on_both_sides_of_picture_with_no_space_added() {
+fn line_can_break_before_and_after_picture_with_no_space_added() {
     assert_eq!(
         lines_of(
             &[plain("(a"), sign(10, 12), plain("b), c")],

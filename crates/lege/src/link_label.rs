@@ -128,8 +128,8 @@ fn paint(
     );
     let width = shaped.width() + px((padding * 2.0).0);
     let left = match side {
-        LabelSide::LeftOf(edge) => px((edge - gap).0) - width,
-        LabelSide::RightOf(edge) => px((edge + gap).0),
+        LabelSide::Left(edge) => px((edge - gap).0) - width,
+        LabelSide::Right(edge) => px((edge + gap).0),
     };
     let left = left.min(window.viewport_size().width - width).max(px(0.0));
     let bounds = Bounds::new(point(left, px(top.0)), size(width, px(height.0)));

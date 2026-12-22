@@ -5,7 +5,7 @@ use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
 use crate::properties::{
     BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
-    PROPERTY_COUNT, Property, Specified, declarations_of, dimension_of_attribute,
+    PROPERTY_COUNT, Property, Specified, attribute_dimension, declarations_of,
 };
 use crate::selector::{Selector, Specificity};
 use crate::stylesheet::{Imports, NoImports, Rule, Stylesheet, read_stylesheet};
@@ -986,10 +986,7 @@ fn presentational_hints(element: &impl Element) -> Vec<Declaration> {
         .collect();
     if ELEMENTS_WITH_SIZE_ATTRIBUTES.contains(&element.name()) {
         for (attribute, property) in SIZE_ATTRIBUTES {
-            if let Some(dimension) = element
-                .attribute(attribute)
-                .and_then(dimension_of_attribute)
-            {
+            if let Some(dimension) = element.attribute(attribute).and_then(attribute_dimension) {
                 hints.push(Declaration {
                     property,
                     specified: Specified::Dimension(dimension),

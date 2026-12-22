@@ -478,7 +478,7 @@ fn code_block_leaves_book_as_content() {
 }
 
 #[test]
-fn table_leaves_book_with_text_of_each_cell() {
+fn table_leaves_book_with_text_from_each_cell() {
     assert_eq!(
         table_texts_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE)),
         [

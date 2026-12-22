@@ -58,8 +58,8 @@ fn first_picture_width(pages: &[Page]) -> Pixels {
     pages[0].pictures().next().unwrap().width
 }
 
-fn first_table_column_width(pages: &[Page], first_word_of_second_cell: &str) -> Pixels {
-    left_of(pages, first_word_of_second_cell) - SPACE_BETWEEN_TABLE_COLUMNS * 2.0 - COLUMN_LEFT
+fn first_table_column_width(pages: &[Page], second_cell_first_word: &str) -> Pixels {
+    left_of(pages, second_cell_first_word) - SPACE_BETWEEN_TABLE_COLUMNS * 2.0 - COLUMN_LEFT
 }
 
 fn assert_near(one: Pixels, other: Pixels) {
@@ -70,7 +70,7 @@ fn assert_near(one: Pixels, other: Pixels) {
 }
 
 #[test]
-fn each_block_and_line_break_in_cell_starts_line_of_its_own() {
+fn each_block_and_line_break_in_cell_starts_its_own_line() {
     let blocks = vec![
         paragraph("Arrow"),
         paragraph("Gull"),
@@ -99,7 +99,7 @@ fn margins_in_cell_stay_inside_it() {
 }
 
 #[test]
-fn picture_in_cell_has_rows_of_its_own_with_caption_under_it() {
+fn picture_in_cell_has_its_own_rows_with_caption_under_it() {
     insta::assert_snapshot!(drawn_in_tall_window(vec![row(vec![
         vec![picture(60, 50), plain("Board")],
         vec![plain("Beside")],
@@ -154,7 +154,7 @@ fn width_in_percent_counts_from_finished_table_column() {
 }
 
 #[test]
-fn width_in_percent_of_block_with_fixed_width_is_fixed_width() {
+fn percent_width_in_fixed_width_block_is_fixed_width() {
     let fixed = holding(
         BlockStyle {
             width: px(40.0),
@@ -205,7 +205,7 @@ fn inline_picture_counts_with_its_line_to_natural_width_and_alone_to_narrowest()
 }
 
 #[test]
-fn narrowest_width_of_words_is_longest_part_between_hyphens_and_no_syllable() {
+fn narrowest_words_width_is_longest_part_between_hyphens_and_no_syllable() {
     let width_beside_sentence = |word: &str| {
         let cells = vec![vec![plain(word)], vec![plain(SENTENCE)]];
         first_table_column_width(&pages_in_tall_window(vec![row(cells)]), "The")
@@ -323,7 +323,7 @@ fn table_in_cell_counts_with_all_its_table_columns() {
 }
 
 #[test]
-fn width_of_table_in_cell_changes_no_width_of_picture_in_it() {
+fn inner_table_width_changes_no_picture_width_inside_it() {
     let picture_width_in_table_of = |width: Length| {
         let picture = picture_with(
             60,
@@ -364,7 +364,7 @@ fn table_column_makes_room_for_added_text() {
 }
 
 #[test]
-fn empty_cell_keeps_its_table_column_and_row_of_empty_cells_takes_no_room() {
+fn empty_cell_keeps_its_table_column_and_row_with_only_empty_cells_takes_no_room() {
     let blocks = vec![table_of(vec![
         vec![Vec::new(), Vec::new()],
         vec![Vec::new(), vec![plain("b")]],
@@ -397,14 +397,14 @@ fn page_break_in_cell_moves_only_that_cell() {
 }
 
 #[test]
-fn marker_stands_beside_first_line_of_table_in_list_item() {
+fn list_item_marker_stands_beside_first_table_line() {
     insta::assert_snapshot!(drawn_with_word_positions(vec![bulleted(vec![vec![
         table(&[&["Rope", "Sail"]])
     ]])]));
 }
 
 #[test]
-fn lanes_of_cells_meet_halfway_and_reach_edges_around_table() {
+fn cell_lanes_meet_halfway_and_reach_edges_around_table() {
     let pages = pages_in_tall_window(vec![table(&[&["Rope", "Sail"]])]);
     let column_right = COLUMN_LEFT + COLUMN.width;
     let halfway = COLUMN_LEFT + Pixels(20.0) + SPACE_BETWEEN_TABLE_COLUMNS * 1.5;

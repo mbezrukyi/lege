@@ -79,7 +79,7 @@ fn word_part_is_highlighted_only_as_wide_as_that_part() {
 }
 
 #[test]
-fn word_part_from_right_to_left_is_highlighted_from_right_edge_of_word() {
+fn right_to_left_word_part_is_highlighted_from_word_right_edge() {
     let text = format!("{HEBREW_WORD} {HEBREW_WORD}");
     let page = page_of(&text);
     let first_word = page.lines[0]
@@ -196,7 +196,7 @@ fn page_with_title_and_sign() -> Page {
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
 }
 
-fn highlights_of_characters(
+fn character_highlights(
     page: &Page,
     characters: std::ops::Range<usize>,
     height: Height,
@@ -206,14 +206,14 @@ fn highlights_of_characters(
 }
 
 #[test]
-fn highlight_is_as_tall_as_text_of_its_line_and_not_picture_beside_it() {
+fn highlight_is_as_tall_as_its_line_text_and_not_picture_beside_it() {
     let page = page_with_title_and_sign();
-    let in_title = highlights_of_characters(&page, 0..5, Height::Letters)[0];
+    let in_title = character_highlights(&page, 0..5, Height::Letters)[0];
     let title_line = &page.lines[0];
     assert_eq!(title_line.height, Pixels(40.0));
     assert_eq!(in_title.height, Pixels(40.0));
     assert_eq!(in_title.top, title_line.top);
-    let beside_picture = highlights_of_characters(&page, 7..13, Height::Letters)[0];
+    let beside_picture = character_highlights(&page, 7..13, Height::Letters)[0];
     let line_with_picture = &page.lines[1];
     assert_eq!(line_with_picture.height, Pixels(37.0));
     assert_eq!(beside_picture.height, Pixels(20.0));
@@ -221,7 +221,7 @@ fn highlight_is_as_tall_as_text_of_its_line_and_not_picture_beside_it() {
 }
 
 #[test]
-fn highlight_of_line_height_fills_line_that_picture_made_taller() {
+fn line_height_highlight_fills_line_that_picture_made_taller() {
     let page = page_with_title_and_sign();
     let line_with_picture = &page.lines[1];
     let picture = &line_with_picture.pictures[0];
@@ -230,7 +230,7 @@ fn highlight_of_line_height_fills_line_that_picture_made_taller() {
         .last()
         .map(|word| word.left + word.width);
     assert_eq!(
-        highlights_of_characters(&page, 5..13, Height::Line),
+        character_highlights(&page, 5..13, Height::Line),
         [Highlight {
             left: picture.left,
             top: line_with_picture.top,
@@ -238,7 +238,7 @@ fn highlight_of_line_height_fills_line_that_picture_made_taller() {
             height: line_with_picture.height,
         }]
     );
-    let beside_picture = highlights_of_characters(&page, 7..13, Height::Line)[0];
+    let beside_picture = character_highlights(&page, 7..13, Height::Line)[0];
     assert_eq!(beside_picture.top, line_with_picture.top);
     assert_eq!(beside_picture.height, line_with_picture.height);
 }
@@ -271,7 +271,7 @@ fn cells_side_by_side_have_highlight_each_and_none_over_gap() {
     };
     let page = pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0);
     for height in [Height::Letters, Height::Line] {
-        let edges: Vec<(f32, f32)> = highlights_of_characters(&page, 0..8, height)
+        let edges: Vec<(f32, f32)> = character_highlights(&page, 0..8, height)
             .iter()
             .map(|highlight| (highlight.left.0, (highlight.left + highlight.width).0))
             .collect();
@@ -280,11 +280,11 @@ fn cells_side_by_side_have_highlight_each_and_none_over_gap() {
 }
 
 #[test]
-fn highlight_of_letter_height_on_picture_covers_picture_alone() {
+fn letter_height_highlight_on_picture_covers_picture_alone() {
     let page = page_with_title_and_sign();
     let picture = &page.lines[1].pictures[0];
     assert_eq!(
-        highlights_of_characters(&page, 5..6, Height::Letters),
+        character_highlights(&page, 5..6, Height::Letters),
         [Highlight {
             left: picture.left,
             top: picture.top,

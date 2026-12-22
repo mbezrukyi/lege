@@ -247,7 +247,7 @@ impl PagesInWork<'_> {
             bottom: self.room.bottom - row.space_below.min(Pixels::ZERO),
             ..self.room
         };
-        let start = self.start_of_row(&row, index, end_above, table);
+        let start = self.row_start(&row, index, end_above, table);
         let ending_cells = table.take_cells_that_end_in(index);
         let ending_cells_end = ending_cells
             .iter()
@@ -273,7 +273,7 @@ impl PagesInWork<'_> {
         end
     }
 
-    fn start_of_row(
+    fn row_start(
         &mut self,
         row: &Row,
         index: usize,

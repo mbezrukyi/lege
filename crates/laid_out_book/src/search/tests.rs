@@ -49,7 +49,7 @@ fn no_match_runs_across_picture() {
 }
 
 #[test]
-fn search_never_finds_description_of_picture() {
+fn search_never_finds_picture_description() {
     let sentence = BlockText {
         start: CharacterCount(0),
         pieces: vec![

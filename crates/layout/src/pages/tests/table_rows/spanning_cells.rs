@@ -10,8 +10,8 @@ use super::super::{
 };
 use super::{
     FIRST_LINE_TOP, assert_each_character_leads_to_page_that_shows_it, cell, large, line_of,
-    numbered_lines, page_and_top, page_and_top_of_picture, pages_after_lines, pages_and_tops,
-    pages_of, silent_cell,
+    numbered_lines, page_and_top, pages_after_lines, pages_and_tops, pages_of,
+    picture_page_and_top, silent_cell,
 };
 use crate::cell_areas::{CellArea, CellAreas};
 use crate::pages::{Dimensions, Drawing, Page, lay_out};
@@ -255,7 +255,7 @@ fn space_above_table_at_page_top_gives_way_to_picture_in_its_first_row() {
         vec![word("c1")],
     ]);
     let pages = pages_of(vec![empty_block(px(50.0)), table]);
-    assert_eq!(page_and_top_of_picture(&pages), (0, 20.0));
+    assert_eq!(picture_page_and_top(&pages), (0, 20.0));
     assert_eq!(pages_and_tops(&pages, ["b1", "c1"]), [(0, 20.0), (0, 90.0)]);
 }
 
@@ -566,11 +566,11 @@ fn picture_that_does_not_fit_takes_row_where_its_line_stands_to_next_page() {
         };
         let in_first_row = pages_with_words_above(1);
         assert_eq!(in_first_row[0].lines.len(), 5);
-        assert_eq!(page_and_top_of_picture(&in_first_row), (1, 20.0));
+        assert_eq!(picture_page_and_top(&in_first_row), (1, 20.0));
         assert_eq!(page_and_top(&in_first_row, "b1"), (1, 0.0));
 
         let in_second_row = pages_with_words_above(2);
-        assert_eq!(page_and_top_of_picture(&in_second_row), (1, 0.0));
+        assert_eq!(picture_page_and_top(&in_second_row), (1, 0.0));
         assert_eq!(
             pages_and_tops(&in_second_row, ["a1", "a2", "b1", "c1"]),
             [(0, 100.0), (0, 120.0), (0, 100.0), (1, 0.0)]
@@ -589,7 +589,7 @@ fn rows_above_picture_that_does_not_fit_stay_on_their_page() {
         vec![top(numbered_lines('d', 4))],
     ]);
     let pages = pages_after_lines(3, vec![table]);
-    assert_eq!(page_and_top_of_picture(&pages), (1, 0.0));
+    assert_eq!(picture_page_and_top(&pages), (1, 0.0));
     assert_eq!(
         pages_and_tops(&pages, ["a3", "b1", "c1", "d1"]),
         [(0, 100.0), (0, 60.0), (0, 80.0), (1, 0.0)]
@@ -604,7 +604,7 @@ fn rows_beside_picture_that_went_to_next_page_fill_that_page() {
         (1..=10).map(|row| vec![word(&format!("b{row}"))]).collect();
     table_rows[0].insert(0, over_rows(10, top(blocks)));
     let pages = pages_after_lines(5, vec![rows(table_rows)]);
-    assert_eq!(page_and_top_of_picture(&pages), (1, 0.0));
+    assert_eq!(picture_page_and_top(&pages), (1, 0.0));
     assert_eq!(
         pages_and_tops(&pages, ["b2", "b3", "b10"]),
         [(0, 120.0), (1, 0.0), (1, 140.0)]
@@ -620,7 +620,7 @@ fn picture_that_goes_on_alone_leaves_rows_below_its_line_where_they_stand() {
         vec![top(numbered_lines('c', 4))],
     ]);
     let pages = pages_after_lines(1, vec![table]);
-    assert_eq!(page_and_top_of_picture(&pages), (1, 0.0));
+    assert_eq!(picture_page_and_top(&pages), (1, 0.0));
     assert_eq!(
         pages_and_tops(&pages, ["a5", "b6", "c1", "c2"]),
         [(0, 100.0), (0, 120.0), (0, 140.0), (1, 0.0)]
@@ -640,7 +640,7 @@ fn row_goes_past_page_that_cell_above_it_fills() {
             vec![word("c1")],
         ])],
     );
-    assert_eq!(page_and_top_of_picture(&pages), (1, 0.0));
+    assert_eq!(picture_page_and_top(&pages), (1, 0.0));
     assert_eq!(
         pages_and_tops(&pages, ["a3", "a4", "a11", "c1"]),
         [(0, 140.0), (1, 0.0), (1, 140.0), (2, 0.0)]

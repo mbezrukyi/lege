@@ -16,7 +16,7 @@ fn first_table(session: &TestSession) -> String {
     session.whole_words_beside("Boat")
 }
 
-fn session_on_first_word_of_table() -> TestSession {
+fn session_on_first_table_word() -> TestSession {
     let mut session = open();
     session.press("v");
     for _ in 0..30 {
@@ -30,7 +30,7 @@ fn session_on_first_word_of_table() -> TestSession {
 
 #[test]
 fn cursor_brings_its_table_column_and_no_more() {
-    let mut session = session_on_first_word_of_table();
+    let mut session = session_on_first_table_word();
     assert_eq!(first_table(&session), TABLE_AT_ITS_START);
     session.press("4w");
     assert_eq!(session.word_under_cursor().as_deref(), Some("Destination"));
@@ -47,8 +47,8 @@ fn cursor_brings_its_table_column_and_no_more() {
 }
 
 #[test]
-fn line_keys_of_visual_mode_go_down_hidden_table_column() {
-    let mut session = session_on_first_word_of_table();
+fn line_keys_go_down_hidden_table_column() {
+    let mut session = session_on_first_table_word();
     session.press("7w");
     session.press("j");
     assert_eq!(session.word_under_cursor().as_deref(), Some("1,280,000"));
@@ -58,7 +58,7 @@ fn line_keys_of_visual_mode_go_down_hidden_table_column() {
 
 #[test]
 fn copy_holds_hidden_cells() {
-    let mut session = session_on_first_word_of_table();
+    let mut session = session_on_first_table_word();
     session.press("v7we");
     assert_eq!(first_table(&session), TABLE_AT_ITS_END);
     assert_eq!(
@@ -86,7 +86,7 @@ fn v_lands_on_first_word_that_shows_whole() {
 
 #[test]
 fn table_keeps_its_position_after_visual_mode() {
-    let mut session = session_on_first_word_of_table();
+    let mut session = session_on_first_table_word();
     session.press("7w");
     session.press("v");
     session.copy();

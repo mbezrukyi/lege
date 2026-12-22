@@ -308,7 +308,7 @@ fn f_gives_every_picture_in_link_its_own_link_label() {
 }
 
 #[test]
-fn link_label_of_picture_alone_in_link_follows_it() {
+fn link_label_on_link_with_only_picture_follows_it() {
     let mut session = TestSession::open_book(BOOK_WITH_LINKED_PICTURES);
     session.follow("a");
     assert_eq!(session.chapter(), HARBOUR_BOARD_CHAPTER);

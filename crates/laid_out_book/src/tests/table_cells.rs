@@ -11,8 +11,8 @@ const BLOCKS: ChapterIndex = ChapterIndex(0);
 const PICTURES: ChapterIndex = ChapterIndex(1);
 const SLASHES: ChapterIndex = ChapterIndex(2);
 const PARAGRAPH_MARGIN: Pixels = TEXT_SIZE;
-const SPACE_OF_HTML_BETWEEN_CELLS: Pixels = Pixels(2.0);
-const PADDING_OF_HTML_IN_CELL: Pixels = Pixels(1.0);
+const HTML_SPACE_BETWEEN_CELLS: Pixels = Pixels(2.0);
+const HTML_CELL_PADDING: Pixels = Pixels(1.0);
 const HARBOUR_BOARD: &str = "harbour-board.png";
 const HARBOUR_BOARD_WIDTH: Pixels = Pixels(120.0);
 const HARBOUR_BOARD_HEIGHT: Pixels = Pixels(60.0);
@@ -22,8 +22,8 @@ const SIGN: &str = "sign.png";
 const SIGN_SHAPE: f32 = 12.0 / 9.0;
 const FIXED_WIDTH: Pixels = Pixels(90.0);
 
-fn space_between_words_of_cells() -> Pixels {
-    PADDING_OF_HTML_IN_CELL + SPACE_OF_HTML_BETWEEN_CELLS + PADDING_OF_HTML_IN_CELL
+fn space_between_cell_words() -> Pixels {
+    HTML_CELL_PADDING + HTML_SPACE_BETWEEN_CELLS + HTML_CELL_PADDING
 }
 
 fn pages_at(text_size: Pixels, chapter: ChapterIndex) -> Arc<[Page]> {
@@ -68,7 +68,7 @@ fn pictures_named<'a>(pages: &'a [Page], name: &str) -> Vec<&'a Picture> {
 }
 
 #[test]
-fn each_paragraph_list_item_and_line_break_in_cell_starts_line_of_its_own() {
+fn each_paragraph_list_item_and_line_break_in_cell_starts_its_own_line() {
     let pages = pages_at(TEXT_SIZE, BLOCKS);
     let lines: Vec<(String, f32)> = lines_of(&pages)
         .map(|line| (chapter_text_of(line), line.top.0))
@@ -90,7 +90,7 @@ fn each_paragraph_list_item_and_line_break_in_cell_starts_line_of_its_own() {
 }
 
 #[test]
-fn copy_gives_each_block_in_cell_line_of_its_own() {
+fn copy_gives_each_block_in_cell_its_own_line() {
     let book = BookOnOneThread::open(BOOK_WITH_TABLE_CELLS);
     let chapter_end = Place {
         chapter: BLOCKS,
@@ -104,7 +104,7 @@ fn copy_gives_each_block_in_cell_line_of_its_own() {
 }
 
 #[test]
-fn picture_alone_in_cell_has_rows_of_its_own_with_caption_under_it() {
+fn picture_alone_in_cell_has_its_own_rows_with_caption_under_it() {
     let pages = pages_at(TEXT_SIZE, PICTURES);
     let board = pictures_named(&pages, HARBOUR_BOARD)[0];
     assert_eq!(
@@ -116,7 +116,7 @@ fn picture_alone_in_cell_has_rows_of_its_own_with_caption_under_it() {
     assert!(caption_line.top >= board.top + board.height);
     assert_eq!(
         left_of(&pages, "Beside"),
-        board.left + HARBOUR_BOARD_WIDTH + space_between_words_of_cells()
+        board.left + HARBOUR_BOARD_WIDTH + space_between_cell_words()
     );
 }
 
@@ -126,7 +126,7 @@ fn picture_as_wide_as_its_cell_shrinks_beside_text_and_keeps_its_shape() {
     let coast = pictures_named(&pages, COAST)[0];
     assert_near(
         left_of(&pages, "Shrunk"),
-        coast.left + coast.width + space_between_words_of_cells(),
+        coast.left + coast.width + space_between_cell_words(),
     );
     assert!(coast.width > Pixels::ZERO);
     assert_near(coast.height, coast.width * COAST_SHAPE);
@@ -149,14 +149,14 @@ fn signs_in_em_keep_their_size_in_every_table_column() {
 }
 
 #[test]
-fn picture_in_block_or_inline_block_of_fixed_width_has_that_width_whatever_stands_beside() {
+fn picture_in_fixed_width_block_or_inline_block_has_that_width_whatever_stands_beside() {
     let pages = pages_at(TEXT_SIZE, PICTURES);
     let coasts = pictures_named(&pages, COAST);
     for (coast, word_beside) in [(coasts[1], "Fixed"), (coasts[2], "Boxed")] {
         assert_near(coast.width, FIXED_WIDTH);
         assert_near(
             left_of(&pages, word_beside),
-            coast.left + FIXED_WIDTH + space_between_words_of_cells(),
+            coast.left + FIXED_WIDTH + space_between_cell_words(),
         );
     }
 }

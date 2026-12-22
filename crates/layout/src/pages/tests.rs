@@ -504,7 +504,7 @@ fn chapter_with_no_language_is_justified_without_hyphens() {
 }
 
 #[test]
-fn margins_of_blocks_side_by_side_become_larger_one() {
+fn neighbouring_block_margins_become_larger_one() {
     let small_then_large = vec![
         lines_with(
             BlockStyle {
@@ -525,7 +525,7 @@ fn margins_of_blocks_side_by_side_become_larger_one() {
 }
 
 #[test]
-fn margin_of_first_and_last_block_inside_joins_margin_of_block_around_them() {
+fn first_and_last_block_inside_join_their_margins_with_block_around_them() {
     let inside_margins = || {
         vec![
             lines_with(
@@ -857,7 +857,7 @@ fn monospace_text_takes_code_font_at_its_own_size() {
 }
 
 #[test]
-fn line_of_spaces_and_lone_line_break_are_blank_lines() {
+fn spaces_alone_or_lone_line_break_make_blank_line() {
     let non_breaking_space = lines_with(BlockStyle::default(), vec![text("\u{a0}")]);
     let lone_line_break = lines_with(BlockStyle::default(), vec![Inline::LineBreak]);
     let spaces_in_code = lines_with(
@@ -971,7 +971,7 @@ fn picture_that_does_not_fit_below_text_moves_to_next_page() {
 }
 
 #[test]
-fn space_above_picture_at_top_of_page_keeps_as_much_as_fits_over_picture() {
+fn space_above_picture_at_page_top_keeps_as_much_as_fits_over_picture() {
     let top_below = |space: f32| {
         let mut picture = picture(60, 150);
         picture.style.margin.top = px(space);
@@ -1002,7 +1002,7 @@ fn page_with_only_picture_has_its_own_place() {
 }
 
 #[test]
-fn block_picture_that_cannot_be_shown_shows_its_words_grey_at_top_of_its_place() {
+fn block_picture_that_cannot_be_shown_shows_grey_description_at_its_top() {
     let pages = pages_in_tall_window(vec![
         paragraph(SENTENCE),
         missing_picture(Description::Words("A lighthouse".to_string())),
@@ -1096,7 +1096,7 @@ fn full_page_holds_as_many_lines_as_it_has_room_for_at_every_text_size() {
 }
 
 #[test]
-fn margin_at_top_of_page_that_text_filled_is_dropped() {
+fn margin_at_page_top_is_dropped_when_text_filled_page_before() {
     let rows_on_page = Geometry::new(COLUMN, &DIMENSIONS).rows_on_page;
     let mut blocks: Vec<Block> = (0..rows_on_page).map(|_| plain("A full row.")).collect();
     blocks.push(paragraph("The top of the next page."));

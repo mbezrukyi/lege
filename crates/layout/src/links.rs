@@ -33,8 +33,8 @@ pub enum LastPart {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LabelSide {
-    LeftOf(Pixels),
-    RightOf(Pixels),
+    Left(Pixels),
+    Right(Pixels),
 }
 
 pub(crate) struct ChapterLinks<'a> {
@@ -137,11 +137,11 @@ fn label_side_of(last_part: &LastPart, line: &Line, page: &Page) -> LabelSide {
     }) = last_part;
     let right = highlight.right();
     if line.cut().is_at_left(right) {
-        LabelSide::LeftOf(past_signs_beside(line, page).left)
+        LabelSide::Left(past_signs_beside(line, page).left)
     } else if line.cut().is_at_right(right) {
-        LabelSide::RightOf(past_signs_beside(line, page).right)
+        LabelSide::Right(past_signs_beside(line, page).right)
     } else {
-        LabelSide::RightOf(right)
+        LabelSide::Right(right)
     }
 }
 

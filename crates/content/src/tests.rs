@@ -142,7 +142,7 @@ fn copy_holds_nothing_for_picture_with_no_description() {
 }
 
 #[test]
-fn copy_holds_description_of_picture_where_it_stands() {
+fn copy_holds_picture_description_where_picture_stands() {
     let chapter = Chapter {
         blocks: vec![lines(vec![
             text("maintained through "),
@@ -177,7 +177,7 @@ fn copy_holds_picture_only_when_its_character_is_copied() {
 }
 
 #[test]
-fn picture_that_book_makes_block_gives_block_text_of_its_own() {
+fn picture_that_book_makes_block_gives_its_own_block_text() {
     let chapter = Chapter {
         blocks: vec![
             lines(vec![text("Rope")]),
@@ -199,12 +199,12 @@ fn picture_that_book_makes_block_gives_block_text_of_its_own() {
 }
 
 #[test]
-fn each_block_in_table_cell_gives_block_text_of_its_own() {
+fn each_block_in_table_cell_gives_its_own_block_text() {
     let cell = |blocks: Vec<Block>| TableCell {
         blocks,
         ..TableCell::default()
     };
-    let group_of_one_row = |cells: Vec<TableCell>| RowGroup {
+    let one_row_group = |cells: Vec<TableCell>| RowGroup {
         rows: vec![TableRow {
             cells,
             ..TableRow::default()
@@ -219,17 +219,15 @@ fn each_block_in_table_cell_gives_block_text_of_its_own() {
         blocks: vec![Block {
             style: BlockStyle::default(),
             inside: Inside::Table(Table {
-                head: Some(group_of_one_row(vec![
+                head: Some(one_row_group(vec![
                     cell(vec![lines(vec![text("Rope")]), lines(vec![text("Sail")])]),
                     cell(vec![picture_block]),
                 ])),
                 bodies: vec![
-                    group_of_one_row(vec![cell(vec![lines(vec![text("Quay")])])]),
-                    group_of_one_row(vec![cell(vec![lines(vec![text("Pier")])])]),
+                    one_row_group(vec![cell(vec![lines(vec![text("Quay")])])]),
+                    one_row_group(vec![cell(vec![lines(vec![text("Pier")])])]),
                 ],
-                foot: Some(group_of_one_row(vec![cell(vec![lines(vec![text(
-                    "Lamp",
-                )])])])),
+                foot: Some(one_row_group(vec![cell(vec![lines(vec![text("Lamp")])])])),
                 ..Table::default()
             }),
         }],
@@ -249,7 +247,7 @@ fn each_block_in_table_cell_gives_block_text_of_its_own() {
 }
 
 #[test]
-fn words_of_missing_picture_are_ordinary_words_for_search_and_copy() {
+fn missing_picture_description_is_ordinary_text_for_search_and_copy() {
     let chapter = Chapter {
         blocks: vec![lines(vec![
             text("a"),
@@ -324,7 +322,7 @@ fn added(text: &str) -> Inline {
 }
 
 #[test]
-fn added_text_is_no_part_of_text() {
+fn text_holds_no_added_text() {
     let chapter = Chapter {
         blocks: vec![lines(vec![
             added("("),

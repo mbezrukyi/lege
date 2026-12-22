@@ -41,14 +41,14 @@ fn gap_between_first_pieces(piece_count: usize, edge_length: Pixels) -> f32 {
 }
 
 #[test]
-fn edge_of_position_box_is_as_long_as_in_trial_version() {
+fn position_box_edge_is_as_long_as_in_trial_version() {
     let outline = Outline::around(POSITION_BOX);
     let edge_length = f32::from(outline.length() - TOP_GAP);
     assert!((edge_length - 1047.1).abs() < 0.1, "{edge_length}");
 }
 
 #[test]
-fn edge_starts_right_of_top_middle_runs_clockwise_and_ends_left_of_it() {
+fn edge_runs_clockwise_from_top_middle_with_gap_between_its_ends() {
     let outline = Outline::around(POSITION_BOX);
     let half_gap = f32::from(TOP_GAP) / 2.0;
     let length = f32::from(outline.length());

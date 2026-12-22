@@ -300,7 +300,7 @@ fn lists_keep_kind_items_and_nesting() {
 }
 
 #[test]
-fn items_count_from_start_value_and_reversed_in_type_of_list() {
+fn items_count_from_start_value_and_reversed_in_list_type() {
     insta::assert_snapshot!(outline_of(
         "<ol type=\"a\"><li>Anchor</li><li>Buoy</li></ol>\
          <ol start=\"501\"><li>Bay</li><li value=\"9\">Cape</li><li>Dune</li></ol>\
@@ -324,14 +324,14 @@ fn every_element_shown_as_list_item_is_item_and_no_other() {
 }
 
 #[test]
-fn inside_marker_is_first_inline_of_item() {
+fn item_starts_with_inside_marker() {
     insta::assert_snapshot!(outline_of(
         "<ol style=\"list-style-position: inside\"><li> Rope</li><li><p>Sail</p></li><li></li></ol>"
     ));
 }
 
 #[test]
-fn picture_marker_shows_its_file_or_marker_of_its_type() {
+fn picture_marker_shows_its_file_or_falls_back_to_its_type() {
     insta::assert_snapshot!(outline_of(
         "<ul class=\"beacon\"><li>From stylesheet</li></ul>\
          <ul style=\"list-style-image: url(lighthouse.png)\"><li>From style attribute</li></ul>\
@@ -341,7 +341,7 @@ fn picture_marker_shows_its_file_or_marker_of_its_type() {
 }
 
 #[test]
-fn items_of_navigation_document_have_no_marker_unless_book_gives_one() {
+fn navigation_document_items_have_no_marker_unless_book_gives_one() {
     let markup = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>\
          <style>.numbered li { list-style-type: decimal }</style></head><body>\
          <nav><ol><li>Part</li></ol></nav><nav class=\"numbered\"><ol><li>Page</li></ol></nav>\
@@ -358,7 +358,7 @@ fn items_of_navigation_document_have_no_marker_unless_book_gives_one() {
 }
 
 #[test]
-fn markers_are_no_part_of_text() {
+fn text_holds_no_markers() {
     let chapter = chapter_of(
         "",
         "<ol><li>Rope</li></ol><ol style=\"list-style-position: inside\"><li>Sail</li></ol>",
@@ -516,9 +516,9 @@ fn table_parts_of(body: &str) -> String {
         for row in &group.rows {
             parts += &format!("    row{}\n", decorated(&row.decoration));
             for cell in &row.cells {
-                let mut of_cell = vec![format!("padding {}", sides_of(cell.padding, length_of))];
-                of_cell.extend(described_decoration(&cell.decoration));
-                parts += &format!("      cell{}\n", in_parentheses(&of_cell));
+                let mut cell_parts = vec![format!("padding {}", sides_of(cell.padding, length_of))];
+                cell_parts.extend(described_decoration(&cell.decoration));
+                parts += &format!("      cell{}\n", in_parentheses(&cell_parts));
             }
         }
     }
@@ -526,7 +526,7 @@ fn table_parts_of(body: &str) -> String {
 }
 
 #[test]
-fn table_with_no_style_has_space_of_html_and_no_lines_or_grounds() {
+fn unstyled_table_has_html_space_and_no_borders_or_grounds() {
     assert_eq!(
         table_parts_of("<table><tr><td>Gull</td></tr></table>"),
         "table separated by 2px 2px\n  \
@@ -537,7 +537,7 @@ fn table_with_no_style_has_space_of_html_and_no_lines_or_grounds() {
 }
 
 #[test]
-fn table_and_each_of_its_parts_keep_lines_space_and_ground_that_book_gives() {
+fn table_and_its_parts_keep_borders_space_and_ground_that_book_gives() {
     assert_eq!(
         table_parts_of(
             "<style>table { border: 2px solid; border-spacing: 0.5em 0; padding: 3px }\
@@ -557,7 +557,7 @@ fn table_and_each_of_its_parts_keep_lines_space_and_ground_that_book_gives() {
 }
 
 #[test]
-fn attributes_of_table_give_lines_and_space_to_its_parts() {
+fn table_attributes_give_borders_and_space_to_table_parts() {
     assert_eq!(
         table_parts_of(
             "<table rules=\"groups\" frame=\"hsides\" border=\"1\" cellpadding=\"0\">\
@@ -700,7 +700,7 @@ fn row_shown_as_header_group_keeps_its_own_ground() {
 }
 
 #[test]
-fn hidden_part_of_table_shows_no_line_and_no_ground() {
+fn hidden_table_part_shows_no_border_and_no_ground() {
     assert_eq!(
         table_parts_of(
             "<style>tr, td { border: 1px solid; background: red }</style>\
@@ -802,7 +802,7 @@ fn cell_takes_its_place_in_row_from_book_and_every_value_not_for_cells_means_bas
 }
 
 #[test]
-fn valign_attribute_of_cell_or_of_what_holds_it_counts_until_stylesheet_says_otherwise() {
+fn valign_on_cell_or_its_row_counts_until_stylesheet_says_otherwise() {
     assert_eq!(
         cell_vertical_aligns_of(
             "<table><tr valign=\"top\"><td>Gull</td><td valign=\"BOTTOM\">Tern</td>\
@@ -924,7 +924,7 @@ fn element_that_starts_or_ends_page_breaks_page_before_or_after_it() {
 }
 
 #[test]
-fn block_of_non_breaking_spaces_or_line_break_keeps_them() {
+fn block_with_only_non_breaking_spaces_or_line_break_keeps_them() {
     insta::assert_snapshot!(outline_of(
         "<p>All men are mortal.</p><p>&#160;</p><p>Socrates is a man.</p><p><br/></p>\
          <p>Socrates is mortal.</p><p> \u{a0} <span>\u{a0}</span></p><p>So it follows.</p>\
@@ -1084,7 +1084,7 @@ fn names_in_capitals_mean_nothing_and_words_inside_them_show() {
 }
 
 #[test]
-fn picture_in_link_and_each_of_two_links_that_touch_with_one_target_name_their_own_link() {
+fn touching_text_and_picture_links_with_one_target_each_name_their_own_link() {
     let chapter = chapter_of(
         "",
         "<p><a href=\"crossing.xhtml\">the crossing</a><a href=\"crossing.xhtml\">\
@@ -1311,7 +1311,7 @@ fn inline_block(width: &str, inside: &str) -> String {
 }
 
 #[test]
-fn percent_of_picture_counts_from_width_of_inline_block_around_it() {
+fn picture_percent_counts_from_inline_block_around_it() {
     let picture = "<i><img src=\"lighthouse.png\" style=\"width: 50%\"/></i>";
     let width_in = |body: String| picture_styles_of(&body)[0].width;
     assert_eq!(
@@ -1345,7 +1345,7 @@ fn percent_of_picture_counts_from_width_of_inline_block_around_it() {
 }
 
 #[test]
-fn limits_of_picture_in_percent_count_from_inline_block_and_other_lengths_stay() {
+fn picture_limits_in_percent_count_from_inline_block_and_other_lengths_stay() {
     let styles = picture_styles_of(&inline_block(
         "200px",
         "<img src=\"lighthouse.png\" style=\"width: auto; min-width: 10%; max-width: 50%\"/>\
@@ -1411,7 +1411,7 @@ fn picture_in_cell_counts_from_cell_and_not_from_inline_block_around_table() {
 }
 
 #[test]
-fn width_of_html_and_body_does_not_count() {
+fn html_and_body_width_does_not_count() {
     let chapter = chapter_of(
         " style=\"width: 50%\"",
         "<style>body { width: 80% }</style><p>Tide</p>",
@@ -1460,7 +1460,7 @@ fn text_added_to_table_cell_or_inside_it_shows_in_that_cell() {
 }
 
 #[test]
-fn added_text_is_no_part_of_text() {
+fn text_holds_no_added_text() {
     let chapter = chapter_of(
         "",
         "<style>i::before { content: '(' } i::after { content: ')' }</style>\
@@ -1583,7 +1583,7 @@ fn quotes_open_and_close_by_their_depth() {
 }
 
 #[test]
-fn attribute_of_element_can_be_added_text() {
+fn element_attribute_can_be_added_text() {
     assert_eq!(
         outline_of(
             "<style>abbr::after { content: ' (' attr(title) ')' }</style>\
@@ -1594,7 +1594,7 @@ fn attribute_of_element_can_be_added_text() {
 }
 
 #[test]
-fn added_text_shown_as_block_is_block_of_its_own() {
+fn added_text_shown_as_block_is_its_own_block() {
     assert_eq!(
         outline_of(
             "<style>p { margin: 0 } p + p::before { border-top: 1px solid; content: ''; \
@@ -1616,7 +1616,7 @@ fn added_text_shown_as_block_is_block_of_its_own() {
 }
 
 #[test]
-fn spaces_of_added_text_collapse_with_spaces_of_text() {
+fn added_text_spaces_collapse_with_text_spaces() {
     assert_eq!(
         outline_of(
             "<style>.city::after { content: ',  ' } .year::before { content: ' (' }\

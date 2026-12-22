@@ -409,7 +409,7 @@ const BOOK_WITH_TABLE_ROWS: &str = "table-rows";
 const LINE_ABOVE_CUT_ROW: &str = "Two keepers wrote side by side.";
 
 #[test]
-fn match_in_second_cell_of_cut_row_opens_page_that_shows_it() {
+fn match_in_cut_row_second_cell_opens_page_that_shows_it() {
     let mut session = TestSession::open_book(BOOK_WITH_TABLE_ROWS);
     session.search("Night 2. A");
     assert_eq!(session.highlighted_matches(), ["Night 2. A, current"]);
@@ -423,7 +423,7 @@ fn match_in_second_cell_of_cut_row_opens_page_that_shows_it() {
 }
 
 #[test]
-fn n_and_capital_n_turn_pages_of_cut_row_to_each_match_in_text_order() {
+fn n_and_capital_n_turn_cut_row_pages_to_each_match_in_text_order() {
     let mut session = TestSession::open_book(BOOK_WITH_TABLE_ROWS);
     let in_first_cell_on_last_page = ["whale., current", "whale."];
     let in_second_cell_on_first_page = ["whale., current"];

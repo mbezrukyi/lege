@@ -20,7 +20,7 @@ use css::{Element, Stylesheet, stylesheet};
 use crate::tree::{NodeId, NodeKind, Tree};
 
 const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template", "title"];
-const ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES: &[&str] = &["html", "body"];
+const ELEMENTS_WHOSE_SPACE_COLUMN_TAKES: &[&str] = &["html", "body"];
 const ELEMENTS_THAT_DROP_FIRST_LINE_BREAK: &[&str] = &["pre", "listing", "textarea"];
 const ROW_GROUP_ELEMENTS: &[&str] = &["thead", "tbody", "tfoot"];
 const TABLE_CELL_ELEMENTS: &[&str] = &["td", "th"];
@@ -611,13 +611,13 @@ impl ContentBuilder<'_> {
     }
 
     fn reset_counter(&mut self, owner: NodeId, name: &str, value: i64) {
-        let of_same_owner = self
+        let same_owner_counter = self
             .counters
             .iter_mut()
             .rev()
             .take_while(|counter| counter.owner == owner)
             .find(|counter| counter.name == name);
-        match of_same_owner {
+        match same_owner_counter {
             Some(counter) => counter.value = value,
             None => self.counters.push(Counter {
                 name: name.to_string(),
@@ -723,7 +723,7 @@ impl ContentBuilder<'_> {
 
     fn visit_block(&mut self, id: NodeId, style: &Style, name: &str) {
         let visited = self.visited_block(id, style, name);
-        let is_only_column = ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES.contains(&name)
+        let is_only_column = ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&name)
             && visited.style.decoration.border_widths() == Sides::all(Size::ZERO)
             && visited.style.height == Length::Auto;
         if is_only_column {
@@ -1064,7 +1064,7 @@ impl ContentBuilder<'_> {
         cells
     }
 
-    fn style_of_text(&mut self, text_id: NodeId) -> Rc<Style> {
+    fn text_style(&mut self, text_id: NodeId) -> Rc<Style> {
         match self.tree.node(text_id).parent {
             Some(parent) if parent != self.tree.root() => self.style_of(parent),
             _ => Rc::new(Style::default()),
@@ -1123,7 +1123,7 @@ impl ContentBuilder<'_> {
         if self.tree.node(id).parent.is_none() {
             return;
         }
-        let style = self.style_of_text(id);
+        let style = self.text_style(id);
         if !style.is_visible {
             return;
         }
@@ -1240,7 +1240,7 @@ fn quote_pair_at(quotes: &[QuotePair], depth: usize) -> Option<&QuotePair> {
 }
 
 fn block_style_of(style: &Style, element_name: &str, inline_block_width: Length) -> BlockStyle {
-    let column_takes_space = ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES.contains(&element_name);
+    let column_takes_space = ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&element_name);
     let lengths = |sides: cascade::Sides<cascade::Length>| match column_takes_space {
         true => Sides::all(Length::ZERO),
         false => Sides {
@@ -1383,9 +1383,9 @@ fn width_from(width: cascade::Length, width_around: Length) -> Length {
     }
 }
 
-fn height_from(height: cascade::Length, in_place_of_percent: Length) -> Length {
+fn height_from(height: cascade::Length, height_for_percent: Length) -> Length {
     match length_from(height) {
-        Length::Percent(_) => in_place_of_percent,
+        Length::Percent(_) => height_for_percent,
         height => height,
     }
 }

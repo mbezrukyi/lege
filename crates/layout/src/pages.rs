@@ -428,7 +428,7 @@ impl Line {
         self.top <= top && top < self.top + self.height
     }
 
-    pub(crate) fn edges_of_what_it_holds(&self) -> impl Iterator<Item = (Pixels, Pixels)> {
+    pub(crate) fn word_and_picture_edges(&self) -> impl Iterator<Item = (Pixels, Pixels)> {
         let words = self.words.iter().map(Word::edges);
         words.chain(self.pictures.iter().map(Picture::edges))
     }
@@ -755,7 +755,7 @@ fn left_in(frame: Frame, width: Pixels, style: &BlockStyle) -> Pixels {
         }
 }
 
-fn lines_of_description(
+fn lines_of(
     description: PositionedDescription,
     top: Pixels,
     lane: Lane,
@@ -1111,7 +1111,7 @@ impl<'a> Flow<'a> {
         for line_picture in positioned.pictures {
             let top = line_box.top_of(line_picture.placed());
             if let Some(description) = line_picture.description {
-                description_lines.extend(lines_of_description(
+                description_lines.extend(lines_of(
                     description,
                     top,
                     self.lane,
@@ -1464,7 +1464,7 @@ impl<'a> Flow<'a> {
             }
             Shown::File(_) | Shown::Frame | Shown::Rectangle => {
                 if let Some(space) =
-                    self.space_of_block_picture(picture, block_style, frame, ContentWidth::Natural)
+                    self.block_picture_space(picture, block_style, frame, ContentWidth::Natural)
                     && let Some((drawing, drawn)) =
                         self.line_breaker.drawn_in(space, picture, block_style)
                 {
@@ -1476,7 +1476,7 @@ impl<'a> Flow<'a> {
         self.links.add(picture.link, start..self.characters);
     }
 
-    fn space_of_block_picture(
+    fn block_picture_space(
         &self,
         picture: &content::Picture,
         block_style: TextStyle,

@@ -23,14 +23,14 @@ fn w_and_e_select_code_word_by_word() {
 }
 
 #[test]
-fn capital_v_copies_line_of_code_with_its_indentation() {
+fn capital_v_copies_code_line_with_its_indentation() {
     let mut session = session_after_search_for("trim");
     session.press("vV");
     assert_eq!(session.copy().as_deref(), Some(INDENTED_LINE));
 }
 
 #[test]
-fn double_click_selects_word_of_code_and_nothing_on_space() {
+fn double_click_selects_code_word_and_nothing_on_space() {
     let mut session = session_after_search_for(CODE_START);
     session.double_click_on_word(INDENTED_LINE);
     assert_eq!(

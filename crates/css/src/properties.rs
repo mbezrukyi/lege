@@ -767,7 +767,7 @@ fn digit_count(text: &str) -> usize {
         .unwrap_or(text.len())
 }
 
-pub(crate) fn not_negative_integer_of_attribute(value: &str) -> Option<u32> {
+pub(crate) fn attribute_integer(value: &str) -> Option<u32> {
     let value = value.trim_start_matches(HTML_WHITE_SPACE);
     let (digits, is_negative) = match value.strip_prefix('-') {
         Some(digits) => (digits, true),
@@ -779,7 +779,7 @@ pub(crate) fn not_negative_integer_of_attribute(value: &str) -> Option<u32> {
         .filter(|number| !is_negative || *number == 0)
 }
 
-pub(crate) fn dimension_of_attribute(value: &str) -> Option<Dimension> {
+pub(crate) fn attribute_dimension(value: &str) -> Option<Dimension> {
     let value = value.trim_start_matches(HTML_WHITE_SPACE);
     let integer_length = digit_count(value);
     if integer_length == 0 {
@@ -891,7 +891,7 @@ fn background(value: &Value) -> Option<Specified> {
             match Colour::written_as(word.lowercase) {
                 Some(_) if colour.is_some() => return None,
                 Some(read) => colour = Some(read),
-                None if is_word_of_background(word.lowercase) => {}
+                None if is_background_word(word.lowercase) => {}
                 None => return None,
             }
         }
@@ -901,7 +901,7 @@ fn background(value: &Value) -> Option<Specified> {
     ))
 }
 
-fn is_word_of_background(word: &str) -> bool {
+fn is_background_word(word: &str) -> bool {
     let is_image = word.ends_with(FUNCTION_END)
         && word
             .split_once('(')

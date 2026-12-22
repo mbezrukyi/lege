@@ -156,7 +156,7 @@ fn capital_v_selects_whole_lines_and_copies_them_as_running_text() {
 }
 
 #[test]
-fn marker_is_no_part_of_text_that_cursor_copy_and_search_meet() {
+fn cursor_copy_and_search_never_meet_marker() {
     let mut session = TestSession::open_book("list-markers");
     session.search("Buoy");
     session.press("v0");

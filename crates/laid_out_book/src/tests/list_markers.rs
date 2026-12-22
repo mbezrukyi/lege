@@ -73,7 +73,7 @@ fn space_width(style: TextStyle) -> Pixels {
 }
 
 #[test]
-fn every_item_has_marker_of_kind_and_number_that_its_book_asks_for() {
+fn every_item_has_marker_kind_and_number_that_its_book_asks_for() {
     let pages = pages_of(KINDS);
     let markers: Vec<(&str, Option<String>)> = [
         "Rope",
@@ -141,7 +141,7 @@ fn list_and_list_inside_it_stand_in_by_html_inset() {
 }
 
 #[test]
-fn marker_and_its_space_end_where_box_of_item_starts_in_style_of_item() {
+fn marker_and_its_space_end_where_item_box_starts_in_item_style() {
     let pages = pages_of(PLACES);
     let item_left = column_left() + LIST_INSET;
     for first_word in ["Heavy", "Indented", "Plain"] {
@@ -159,7 +159,7 @@ fn marker_and_its_space_end_where_box_of_item_starts_in_style_of_item() {
 }
 
 #[test]
-fn inside_marker_is_first_word_of_first_line() {
+fn first_line_starts_with_inside_marker() {
     let pages = pages_of(PLACES);
     let line = line_with(&pages, "Inside");
     let texts: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
@@ -184,17 +184,17 @@ fn only_element_shown_as_list_item_has_marker() {
         marker_text_before(&pages, "Division").as_deref(),
         Some("\u{2022}")
     );
-    let lines_of_marker_alone = lines_of(&pages)
+    let lone_marker_lines = lines_of(&pages)
         .filter(|line| {
             let texts: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
             texts == ["\u{2022}"]
         })
         .count();
-    assert_eq!(lines_of_marker_alone, 1);
+    assert_eq!(lone_marker_lines, 1);
 }
 
 #[test]
-fn picture_marker_shows_at_its_own_size_or_gives_way_to_marker_of_its_type() {
+fn picture_marker_shows_at_its_own_size_or_falls_back_to_its_type() {
     let pages = pages_of(PICTURES);
     let leafy = line_with(&pages, "Leafy");
     assert_eq!(marker_text_before(&pages, "Leafy"), None);
@@ -218,7 +218,7 @@ fn picture_marker_shows_at_its_own_size_or_gives_way_to_marker_of_its_type() {
 }
 
 #[test]
-fn lists_of_navigation_document_have_no_marker() {
+fn navigation_document_lists_have_no_marker() {
     let pages = pages_of(NAVIGATION_DOCUMENT);
     for first_word in ["Kinds", "Places", "Inside", "Pictures"] {
         assert_eq!(marker_text_before(&pages, first_word), None, "{first_word}");

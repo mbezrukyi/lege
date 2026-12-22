@@ -177,7 +177,7 @@ fn wheel_with_shift_does_nothing_over_box_link_labels_mark_list_and_in_visual_mo
 }
 
 #[test]
-fn position_holds_on_next_pages_of_same_table() {
+fn table_position_holds_on_next_pages() {
     let mut session = open();
     session.press("]]ll");
     let left_on_first_page = session.left_of("Number");
@@ -220,7 +220,7 @@ fn repeated_head_moves_with_rows_under_it() {
 }
 
 #[test]
-fn same_place_of_table_shows_after_change_of_text_size_and_window() {
+fn table_position_holds_after_text_size_and_window_change() {
     let mut session = open();
     session.press("]]jll");
     let shown_before = session.whole_words_beside("21");
@@ -315,7 +315,7 @@ fn only_links_that_show_get_labels() {
 }
 
 #[test]
-fn wheel_turns_pages_and_keeps_position_of_table() {
+fn wheel_turns_pages_and_keeps_table_position() {
     let mut session = open();
     session.press("]]l");
     let left_before = session.left_of("Number");

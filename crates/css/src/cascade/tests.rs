@@ -4,7 +4,7 @@ use super::{
     TextAlign, Url, VerticalAlign, WhiteSpace,
 };
 use crate::counter_style::CounterStyle;
-use crate::properties::{Dimension, dimension_of_attribute};
+use crate::properties::{Dimension, attribute_dimension};
 use crate::stylesheet::{Imports, NoImports};
 use crate::test_tree::{TestElement, TestTree};
 use crate::{Element, Stylesheet};
@@ -277,7 +277,7 @@ fn bold_starts_at_weight_600_and_follows_bolder_and_lighter() {
 }
 
 #[test]
-fn text_is_aligned_by_property_and_align_attribute_of_table_parts() {
+fn text_is_aligned_by_property_and_by_align_attribute_on_table_parts() {
     let text_align = |css_text, markup| style_of(css_text, markup).text_align;
     assert_eq!(
         text_align("p { text-align: right }", "<p ask></p>"),
@@ -596,7 +596,7 @@ fn border_takes_its_width_only_where_its_style_draws_it() {
 }
 
 #[test]
-fn border_keeps_each_style_of_css_at_its_side() {
+fn border_keeps_each_css_style_at_its_side() {
     let border_of = |css_text: &str| style_of(css_text, "<p ask></p>").border;
     let widths = |styles: [BorderStyle; 4]| {
         let [top, right, bottom, left] = styles.map(|style| border(1.0, style));
@@ -630,18 +630,18 @@ fn border_keeps_each_style_of_css_at_its_side() {
 #[test]
 fn border_style_and_width_are_inherited_apart() {
     let border_of = |css_text: &str| style_of(css_text, "<div><p ask></p></div>").border.top;
-    let of_parent = "div { border: 4px dotted }";
+    let parent_rule = "div { border: 4px dotted }";
     assert_eq!(
-        border_of(&format!("{of_parent} p {{ border: inherit }}")),
+        border_of(&format!("{parent_rule} p {{ border: inherit }}")),
         border(4.0, BorderStyle::Dotted)
     );
     assert_eq!(
-        border_of(&format!("{of_parent} p {{ border-style: inherit }}")),
+        border_of(&format!("{parent_rule} p {{ border-style: inherit }}")),
         border(3.0, BorderStyle::Dotted)
     );
     assert_eq!(
         border_of(&format!(
-            "{of_parent} p {{ border: solid; border-width: inherit }}"
+            "{parent_rule} p {{ border: solid; border-width: inherit }}"
         )),
         border(4.0, BorderStyle::Solid)
     );
@@ -678,16 +678,16 @@ fn table_takes_its_space_and_its_border_model_from_html_unless_book_gives_them()
     assert!(table_style("table { border-collapse: collapse }").borders_collapse);
     assert!(!table_style("table { border-collapse: collapsed }").borders_collapse);
     let nested = "<div><table ask></table></div>";
-    let of_parent = "div { border-collapse: collapse; border-spacing: 9px }";
+    let parent_rule = "div { border-collapse: collapse; border-spacing: 9px }";
     assert_eq!(
-        style_of(of_parent, nested).border_spacing,
+        style_of(parent_rule, nested).border_spacing,
         both(Size::Pixels(2.0))
     );
-    assert!(!style_of(of_parent, nested).borders_collapse);
+    assert!(!style_of(parent_rule, nested).borders_collapse);
 }
 
 #[test]
-fn cell_has_padding_of_one_pixel_unless_book_gives_another() {
+fn cell_has_one_pixel_padding_unless_book_gives_another() {
     let padding = |css_text: &str, markup: &str| style_of(css_text, markup).padding;
     for cell in ["td", "th"] {
         let markup = format!("<table><tr><{cell} ask></{cell}></tr></table>");
@@ -763,7 +763,7 @@ fn background_shorthand_sets_colour_or_takes_it_away() {
     }
 }
 
-fn borders_of_table_parts(attributes: &str) -> [Sides<Border>; 5] {
+fn table_part_borders(attributes: &str) -> [Sides<Border>; 5] {
     let of = |markup: &str| {
         style_of(
             "",
@@ -802,13 +802,13 @@ fn border_attribute_gives_outset_frame_and_inset_lines_to_cells() {
             inset,
         ]
     };
-    assert_eq!(borders_of_table_parts("border=\"1\""), framed(1.0));
-    assert_eq!(borders_of_table_parts("border=\"5\""), framed(5.0));
-    assert_eq!(borders_of_table_parts("border=\"\""), framed(1.0));
-    assert_eq!(borders_of_table_parts("border=\"border\""), framed(1.0));
-    assert_eq!(borders_of_table_parts("border=\" +2px\""), framed(2.0));
-    assert_eq!(borders_of_table_parts("border=\"0\""), [none; 5]);
-    assert_eq!(borders_of_table_parts(""), [none; 5]);
+    assert_eq!(table_part_borders("border=\"1\""), framed(1.0));
+    assert_eq!(table_part_borders("border=\"5\""), framed(5.0));
+    assert_eq!(table_part_borders("border=\"\""), framed(1.0));
+    assert_eq!(table_part_borders("border=\"border\""), framed(1.0));
+    assert_eq!(table_part_borders("border=\" +2px\""), framed(2.0));
+    assert_eq!(table_part_borders("border=\"0\""), [none; 5]);
+    assert_eq!(table_part_borders(""), [none; 5]);
 }
 
 #[test]
@@ -817,19 +817,16 @@ fn rules_attribute_collapses_borders_and_draws_lines_between_parts_it_names() {
     let none = Sides::all(Border::NONE);
     let solid = border(1.0, BorderStyle::Solid);
     let above_and_below = vertical_and_horizontal(solid, Border::NONE);
-    let at_the_sides = vertical_and_horizontal(Border::NONE, solid);
+    let at_sides = vertical_and_horizontal(Border::NONE, solid);
     for (rules, expected) in [
         ("none", [hidden, none, none, none, none]),
-        (
-            "groups",
-            [hidden, at_the_sides, above_and_below, none, none],
-        ),
+        ("groups", [hidden, at_sides, above_and_below, none, none]),
         ("rows", [hidden, none, none, above_and_below, none]),
-        ("cols", [hidden, none, none, none, at_the_sides]),
+        ("cols", [hidden, none, none, none, at_sides]),
         ("ALL", [hidden, none, none, none, Sides::all(solid)]),
     ] {
         let attributes = format!("rules=\"{rules}\"");
-        assert_eq!(borders_of_table_parts(&attributes), expected, "{rules}");
+        assert_eq!(table_part_borders(&attributes), expected, "{rules}");
         let table = format!("<table {attributes} ask></table>");
         assert!(style_of("", &table).borders_collapse, "{rules}");
     }
@@ -838,10 +835,10 @@ fn rules_attribute_collapses_borders_and_draws_lines_between_parts_it_names() {
 }
 
 #[test]
-fn frame_attribute_draws_sides_of_table_that_it_names() {
+fn frame_attribute_draws_table_sides_that_it_names() {
     let outset = border(1.0, BorderStyle::Outset);
     let hidden = border(0.0, BorderStyle::Hidden);
-    let frame = |name: &str| borders_of_table_parts(&format!("border=\"1\" frame=\"{name}\""))[0];
+    let frame = |name: &str| table_part_borders(&format!("border=\"1\" frame=\"{name}\""))[0];
     let at = |[top, right, bottom, left]: [bool; 4]| {
         let side = |is_drawn: bool| if is_drawn { outset } else { hidden };
         Sides {
@@ -897,7 +894,7 @@ fn cell_padding_and_cell_spacing_attributes_give_space_in_pixels() {
 }
 
 #[test]
-fn table_attributes_count_below_every_rule_of_book() {
+fn table_attributes_count_below_every_book_rule() {
     let cell = "<table border=\"1\" cellpadding=\"5\"><tr><td ask></td></tr></table>";
     let style = style_of("* { border-style: none; padding: 2px }", cell);
     assert_eq!(style.border, Sides::all(Border::NONE));
@@ -1345,7 +1342,7 @@ fn extra_closing_brace_loses_only_next_rule() {
 }
 
 #[test]
-fn quote_never_closed_ends_at_end_of_its_line_and_loses_its_declaration() {
+fn quote_never_closed_ends_with_its_line_and_loses_its_declaration() {
     let style = |css_text| style_of(css_text, "<p ask></p>");
     let in_declaration = style("p{font-family:\"Times;\nfont-weight:bold} p{font-style:italic}");
     assert!(!in_declaration.is_bold());
@@ -1421,7 +1418,7 @@ fn width_and_height_have_limits_that_are_not_inherited() {
 }
 
 #[test]
-fn em_of_picture_counts_from_letters_around_it() {
+fn picture_em_counts_from_letters_around_it() {
     let style = style_of("img { height: 2em }", "<h1><img ask/></h1>");
     assert_eq!(style.height, Length::TextSizes(4.0));
 }
@@ -1463,7 +1460,7 @@ fn vertical_align_takes_every_keyword_length_and_percent_and_is_not_inherited() 
 }
 
 #[test]
-fn table_cell_stands_in_middle_until_book_says_otherwise_of_it_or_of_what_holds_it() {
+fn table_cell_stands_in_middle_until_book_says_otherwise_for_it_or_what_holds_it() {
     let vertical_align = |css_text: &str, markup: &str| style_of(css_text, markup).vertical_align;
     let cell_in_row = "<table><tr><td ask></td></tr></table>";
     let cell_in_table_body = "<table><tbody><tr><td ask></td></tr></tbody></table>";
@@ -1502,7 +1499,7 @@ fn table_cell_stands_in_middle_until_book_says_otherwise_of_it_or_of_what_holds_
 }
 
 #[test]
-fn valign_attribute_of_table_parts_counts_below_every_rule_of_book() {
+fn valign_attribute_on_table_parts_counts_below_every_book_rule() {
     let vertical_align = |css_text: &str, markup: &str| style_of(css_text, markup).vertical_align;
     for (value, expected) in [
         ("top", VerticalAlign::Top),
@@ -1536,7 +1533,7 @@ fn valign_attribute_of_table_parts_counts_below_every_rule_of_book() {
 }
 
 #[test]
-fn width_and_height_of_img_in_html_count_below_every_rule_of_book() {
+fn html_img_width_and_height_count_below_every_book_rule() {
     let size = |css_text: &str, markup: &str| {
         let style = style_of(css_text, markup);
         (style.width, style.height)
@@ -1564,25 +1561,13 @@ fn width_and_height_of_img_in_html_count_below_every_rule_of_book() {
 
 #[test]
 fn dimension_in_html_attribute_is_number_with_optional_percent() {
-    assert_eq!(dimension_of_attribute("50"), Some(Dimension::Pixels(50.0)));
-    assert_eq!(
-        dimension_of_attribute(" 7.5px"),
-        Some(Dimension::Pixels(7.5))
-    );
-    assert_eq!(
-        dimension_of_attribute("12.%"),
-        Some(Dimension::Percent(12.0))
-    );
-    assert_eq!(
-        dimension_of_attribute("12.px"),
-        Some(Dimension::Pixels(12.0))
-    );
-    assert_eq!(
-        dimension_of_attribute("33.3%"),
-        Some(Dimension::Percent(33.3))
-    );
-    assert_eq!(dimension_of_attribute("-4"), None);
-    assert_eq!(dimension_of_attribute(""), None);
+    assert_eq!(attribute_dimension("50"), Some(Dimension::Pixels(50.0)));
+    assert_eq!(attribute_dimension(" 7.5px"), Some(Dimension::Pixels(7.5)));
+    assert_eq!(attribute_dimension("12.%"), Some(Dimension::Percent(12.0)));
+    assert_eq!(attribute_dimension("12.px"), Some(Dimension::Pixels(12.0)));
+    assert_eq!(attribute_dimension("33.3%"), Some(Dimension::Percent(33.3)));
+    assert_eq!(attribute_dimension("-4"), None);
+    assert_eq!(attribute_dimension(""), None);
 }
 
 fn pseudo_element_style(
@@ -1621,7 +1606,7 @@ fn pair(open: &str, close: &str) -> QuotePair {
 }
 
 #[test]
-fn before_and_after_take_rules_of_their_own() {
+fn before_and_after_take_their_own_rules() {
     let css_text = "p::before { content: \"(\" } p:after { content: ')' }";
     let markup = "<p ask></p>";
     assert_eq!(content_before(css_text, markup), Some(vec![text("(")]));
@@ -1690,7 +1675,7 @@ fn pseudo_element_counts_as_name_in_specificity() {
 }
 
 #[test]
-fn pseudo_element_anywhere_but_at_end_of_selector_drops_its_rule() {
+fn pseudo_element_before_selector_end_drops_its_rule() {
     let markup = "<p ask></p>";
     for selector in [
         "p::before span",

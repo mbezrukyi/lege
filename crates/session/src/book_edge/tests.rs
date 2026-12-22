@@ -80,7 +80,7 @@ fn selected_pieces(book_edge: &BookEdge) -> Vec<usize> {
 }
 
 #[test]
-fn every_entry_of_any_level_has_piece_as_long_as_text_from_it_to_next_entry() {
+fn every_entry_at_any_level_has_piece_as_long_as_text_from_it_to_next_entry() {
     let entries = [
         entry(0, place(0, 0)),
         entry(1, place(1, 0)),
@@ -131,7 +131,7 @@ fn entry_that_holds_all_others_has_only_text_up_to_next_entry_and_is_selected_wi
 }
 
 #[test]
-fn pieces_stand_in_order_of_text_when_entries_are_listed_in_another_order() {
+fn pieces_stand_in_text_order_when_entries_are_listed_in_another_order() {
     let entries = [
         entry(0, place(2, 0)),
         entry(0, place(0, 0)),

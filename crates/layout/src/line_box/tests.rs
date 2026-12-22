@@ -62,7 +62,7 @@ fn tall_picture_at_line_top_makes_line_taller_below_letters() {
 }
 
 #[test]
-fn room_for_picture_leaves_what_rest_of_its_line_needs() {
+fn room_for_picture_leaves_what_else_its_line_needs() {
     let tall = picture(1000.0, VerticalPlace::Raised(Pixels::ZERO));
     assert_eq!(
         room_for_picture(PAGE_HEIGHT, STRUT, tall),

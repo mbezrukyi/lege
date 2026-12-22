@@ -130,7 +130,7 @@ fn mistakes_that_quick_xml_misses_are_read_as_before() {
 }
 
 #[test]
-fn correct_xml_that_breaks_rules_of_xhtml_is_read_as_before() {
+fn correct_xml_that_breaks_xhtml_rules_is_read_as_before() {
     assert_eq!(text_of("<p><nosuch>one</nosuch></p>"), "one");
     assert_eq!(text_of("<p><div>one</div></p>"), "one");
     assert_eq!(text_of("<p id=\"a\">one</p><p id=\"a\">two</p>"), "onetwo");

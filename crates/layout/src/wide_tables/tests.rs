@@ -217,7 +217,7 @@ fn label_side(page: &Page) -> LabelSide {
 }
 
 #[test]
-fn too_wide_table_is_cut_at_edge_of_column_with_arrow_beside_its_first_line() {
+fn too_wide_table_is_cut_at_column_edge_with_arrow_beside_its_first_line() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS, "e f g h"])]);
     let shown = scrolled_by(&page, &[]);
     assert_eq!(
@@ -276,7 +276,7 @@ fn repeated_head_moves_with_its_table_and_has_arrows_beside_it() {
         ["b 125-155", "c 155-215", "d 215-275"]
     );
     assert_eq!(at_end.links.len(), 1);
-    assert_eq!(label_side(&at_end), LabelSide::RightOf(Pixels(275.0)));
+    assert_eq!(label_side(&at_end), LabelSide::Right(Pixels(275.0)));
     for page in [&at_start, &at_end] {
         let arrow = page.lines.last().unwrap();
         assert_eq!(arrow.baseline, page.repeated_lines[0].baseline);
@@ -422,12 +422,18 @@ fn table_column_cut_by_few_pixels_moves_just_that_far() {
 #[test]
 fn table_moves_as_far_as_wheel_turns_and_stops_at_its_ends() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
-    let left_of_a = |scrolls: &[Scroll]| line_and_word(&scrolled_by(&page, scrolls), "a").1.left;
-    assert_eq!(left_of_a(&[right_by(33.0)]), Pixels(97.0));
-    assert_eq!(left_of_a(&[right_by(33.0), right_by(-20.0)]), Pixels(117.0));
-    assert_eq!(left_of_a(&[right_by(500.0), right_by(-20.0)]), Pixels(35.0));
+    let left_after = |scrolls: &[Scroll]| line_and_word(&scrolled_by(&page, scrolls), "a").1.left;
+    assert_eq!(left_after(&[right_by(33.0)]), Pixels(97.0));
     assert_eq!(
-        left_of_a(&[right_by(33.0), right_by(-500.0)]),
+        left_after(&[right_by(33.0), right_by(-20.0)]),
+        Pixels(117.0)
+    );
+    assert_eq!(
+        left_after(&[right_by(500.0), right_by(-20.0)]),
+        Pixels(35.0)
+    );
+    assert_eq!(
+        left_after(&[right_by(33.0), right_by(-500.0)]),
         Pixels(130.0)
     );
 }
@@ -473,14 +479,14 @@ fn word_wider_than_column_breaks_at_syllable_in_table_too() {
 fn table_scrolls_to_characters_only_as_far_as_their_table_column_needs() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
     let to = |letter: &str| Scroll::ToShow(characters_of(&page, letter));
-    let left_of_a = |scrolls: &[Scroll]| line_and_word(&scrolled_by(&page, scrolls), "a").1.left;
-    assert_eq!(left_of_a(&[to("b")]), Pixels(130.0));
-    assert_eq!(left_of_a(&[to("c")]), Pixels(85.0));
-    assert_eq!(left_of_a(&[to("d")]), Pixels(15.0));
-    assert_eq!(left_of_a(&[to("d"), to("c")]), Pixels(15.0));
-    assert_eq!(left_of_a(&[to("d"), to("b")]), Pixels(60.0));
+    let left_after = |scrolls: &[Scroll]| line_and_word(&scrolled_by(&page, scrolls), "a").1.left;
+    assert_eq!(left_after(&[to("b")]), Pixels(130.0));
+    assert_eq!(left_after(&[to("c")]), Pixels(85.0));
+    assert_eq!(left_after(&[to("d")]), Pixels(15.0));
+    assert_eq!(left_after(&[to("d"), to("c")]), Pixels(15.0));
+    assert_eq!(left_after(&[to("d"), to("b")]), Pixels(60.0));
     let on_no_line = Scroll::ToShow(CharacterCount(900)..CharacterCount(901));
-    assert_eq!(left_of_a(&[to("d"), on_no_line]), Pixels(15.0));
+    assert_eq!(left_after(&[to("d"), on_no_line]), Pixels(15.0));
 }
 
 #[test]
@@ -521,7 +527,7 @@ fn tables_on_one_page_move_together_each_until_its_own_end() {
 }
 
 #[test]
-fn same_place_shows_after_change_of_text_size_and_table_stops_at_its_end() {
+fn position_holds_after_text_size_change_and_table_stops_at_its_end() {
     let blocks = || vec![table_with_long_words(&[FOUR_WORDS])];
     let page = page_of(blocks());
     let mut positions = Positions::default();
@@ -679,7 +685,7 @@ fn horizontal_rule_in_cell_moves_with_its_table_column_and_is_cut_at_edge() {
 }
 
 #[test]
-fn link_is_on_page_only_while_part_of_it_shows() {
+fn link_is_on_page_only_while_some_part_shows() {
     let mut cells = cells_with_long_words("a b c");
     cells.push(paragraph(&long_word("d"), Some(LINK)));
     let page = page_of(vec![table_of(vec![cells])]);
@@ -695,7 +701,7 @@ fn link_is_on_page_only_while_part_of_it_shows() {
 }
 
 #[test]
-fn label_of_link_with_hidden_end_stands_past_edge_and_past_arrow_on_its_line() {
+fn link_with_hidden_end_has_its_label_past_edge_and_past_arrow_on_its_line() {
     let row_with_link = |letters: &str| {
         let mut cells = cells_with_long_words(letters);
         cells[2] = paragraph(&long_word("c"), Some(LINK));
@@ -706,30 +712,30 @@ fn label_of_link_with_hidden_end_stands_past_edge_and_past_arrow_on_its_line() {
     let (_, arrow) = line_and_word(&shown, "\u{203a}");
     assert_eq!(
         label_side(&shown),
-        LabelSide::RightOf(arrow.left + arrow.width)
+        LabelSide::Right(arrow.left + arrow.width)
     );
     let on_second_line = page_of(vec![table_of(vec![
         cells_with_long_words("e f g h"),
         row_with_link(FOUR_WORDS),
     ])]);
     let shown = scrolled_by(&on_second_line, &[]);
-    assert_eq!(label_side(&shown), LabelSide::RightOf(COLUMN_LANE.right));
+    assert_eq!(label_side(&shown), LabelSide::Right(COLUMN_LANE.right));
     let shown = scrolled_by(&on_second_line, &[right_by(1000.0)]);
     let (_, link_word) = line_and_word(&shown, "c");
     assert_eq!(
         label_side(&shown),
-        LabelSide::RightOf(link_word.left + link_word.width)
+        LabelSide::Right(link_word.left + link_word.width)
     );
 }
 
 #[test]
-fn label_of_link_whose_last_line_is_hidden_at_left_stands_left_of_edge() {
+fn link_whose_last_line_is_hidden_at_left_has_its_label_outside_left_edge() {
     let two_lines = format!("{} b", long_word("a"));
     let mut cells = vec![paragraph(&two_lines, Some(LINK))];
     cells.extend(cells_with_long_words("c d e"));
     let page = page_of(vec![table_of(vec![cells])]);
     let shown = scrolled_by(&page, &[right_by(30.0)]);
-    assert_eq!(label_side(&shown), LabelSide::LeftOf(COLUMN_LANE.left));
+    assert_eq!(label_side(&shown), LabelSide::Left(COLUMN_LANE.left));
 }
 
 #[test]
@@ -765,7 +771,7 @@ fn mouse_finds_only_words_that_show() {
 }
 
 #[test]
-fn lanes_of_cells_that_show_reach_edges_of_column() {
+fn shown_cell_lanes_reach_column_edges() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
     let shown = scrolled_by(&page, &[to_next(1)]);
     let lane_of = |letter: &str| line_and_word(&shown, letter).0.lane;
@@ -914,7 +920,7 @@ fn lines_and_grounds_move_with_their_table_columns_and_are_cut_at_edge() {
 }
 
 #[test]
-fn lines_of_table_beside_one_that_scrolls_stay() {
+fn table_beside_one_that_scrolls_keeps_its_borders_and_grounds_in_place() {
     let page = page_of(vec![
         with_lines_and_grounds(
             table_with_long_words(&["e f"]),

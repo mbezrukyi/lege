@@ -67,7 +67,7 @@ fn pressed_in_border_is_shadowed_at_top_and_left_and_raised_one_is_lit_there() {
 }
 
 #[test]
-fn groove_is_pressed_in_outside_and_raised_inside_and_ridge_the_reverse() {
+fn groove_is_pressed_in_outside_and_raised_inside_and_ridge_is_reversed() {
     for (side, groove, ridge) in [
         (Side::Top, "###++", "+++##"),
         (Side::Left, "###++", "+++##"),

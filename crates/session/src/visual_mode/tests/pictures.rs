@@ -54,7 +54,7 @@ fn copy_holds_nothing_for_picture_with_no_description() {
 }
 
 #[test]
-fn copy_holds_description_of_picture_where_it_stands() {
+fn copy_holds_picture_description_where_picture_stands() {
     let mut session = TestSession::open_book(BOOK_WITH_PICTURES_IN_TEXT);
     session.press("v}}v$");
     assert_eq!(
@@ -78,7 +78,7 @@ fn cursor_stops_on_picture_alone_on_its_line() {
 }
 
 #[test]
-fn picture_alone_gives_line_of_its_own_and_none_with_no_description() {
+fn picture_alone_gives_its_own_line_and_none_with_no_description() {
     let mut session = TestSession::open_book(BOOK_WITH_PICTURES_IN_TEXT);
     session.press("v}}v}}}$");
     assert_eq!(

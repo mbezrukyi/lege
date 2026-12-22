@@ -46,7 +46,7 @@ pub(crate) enum Colour {
 impl Colour {
     pub(crate) fn written_as(word: &str) -> Option<Colour> {
         if let Some(digits) = word.strip_prefix(HEX_SIGN) {
-            return of_hex_digits(digits);
+            return from_hex_digits(digits);
         }
         if let Some((function, arguments)) = word
             .strip_suffix(')')
@@ -67,7 +67,7 @@ impl Colour {
     }
 }
 
-fn of_hex_digits(digits: &str) -> Option<Colour> {
+fn from_hex_digits(digits: &str) -> Option<Colour> {
     if !digits.chars().all(|digit| digit.is_ascii_hexdigit()) {
         return None;
     }

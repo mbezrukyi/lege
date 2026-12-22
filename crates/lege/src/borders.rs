@@ -36,14 +36,14 @@ struct Extent {
 }
 
 impl Shade {
-    fn of_pressed_in(side: Side) -> Shade {
+    fn pressed_in(side: Side) -> Shade {
         match side {
             Side::Top | Side::Left => Shade::Shadowed,
             Side::Bottom | Side::Right => Shade::Lit,
         }
     }
 
-    fn of_raised(side: Side) -> Shade {
+    fn raised(side: Side) -> Shade {
         match side {
             Side::Top | Side::Left => Shade::Lit,
             Side::Bottom | Side::Right => Shade::Shadowed,
@@ -111,12 +111,12 @@ fn shade_at(
             let is_between_lines = line <= depth && depth < thickness - line;
             (!is_between_lines).then_some(Shade::Plain)
         }
-        BorderStyle::Inset => Some(Shade::of_pressed_in(side)),
-        BorderStyle::Outset => Some(Shade::of_raised(side)),
-        BorderStyle::Groove if is_in_outer_half => Some(Shade::of_pressed_in(side)),
-        BorderStyle::Groove => Some(Shade::of_raised(side)),
-        BorderStyle::Ridge if is_in_outer_half => Some(Shade::of_raised(side)),
-        BorderStyle::Ridge => Some(Shade::of_pressed_in(side)),
+        BorderStyle::Inset => Some(Shade::pressed_in(side)),
+        BorderStyle::Outset => Some(Shade::raised(side)),
+        BorderStyle::Groove if is_in_outer_half => Some(Shade::pressed_in(side)),
+        BorderStyle::Groove => Some(Shade::raised(side)),
+        BorderStyle::Ridge if is_in_outer_half => Some(Shade::raised(side)),
+        BorderStyle::Ridge => Some(Shade::pressed_in(side)),
     }
 }
 

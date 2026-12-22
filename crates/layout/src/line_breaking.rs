@@ -205,7 +205,7 @@ impl LineBreaker<'_> {
         let mut words = WordsInWork::default();
         let mut characters = characters_before.0;
         for inline in inlines {
-            words.has_piece_of_this_inline = false;
+            words.has_piece_from_this_inline = false;
             match inline {
                 Inline::LineBreak => {}
                 Inline::Marker(marker) => {
@@ -481,7 +481,7 @@ impl LineBreaker<'_> {
         );
         let words = words.words;
         let space_width = self.measurer.width_of(" ", style);
-        let words_width = self.width_of_words(
+        let words_width = self.words_width(
             &words,
             Pixels::ZERO,
             space_width,
@@ -636,7 +636,7 @@ impl LineBreaker<'_> {
         PlacedPicture { height, place }
     }
 
-    pub(crate) fn width_of_words(
+    pub(crate) fn words_width(
         &self,
         words: &[UnbrokenWord],
         first_line_indent: Pixels,
@@ -910,7 +910,7 @@ struct WordsInWork {
     words: Vec<UnbrokenWord>,
     piece_before: PieceBefore,
     is_after_space: bool,
-    has_piece_of_this_inline: bool,
+    has_piece_from_this_inline: bool,
 }
 
 impl WordsInWork {
@@ -965,7 +965,7 @@ impl WordsInWork {
     fn add(&mut self, piece: MeasuredPiece, start: CharacterCount, joins_last_word: bool) {
         match self.words.last_mut() {
             Some(word) if joins_last_word => match word.pieces.last_mut() {
-                Some(last) if self.has_piece_of_this_inline && last.can_take(&piece) => {
+                Some(last) if self.has_piece_from_this_inline && last.can_take(&piece) => {
                     last.take(piece);
                 }
                 _ => word.pieces.push(piece),
@@ -977,7 +977,7 @@ impl WordsInWork {
             }),
         }
         self.is_after_space = false;
-        self.has_piece_of_this_inline = true;
+        self.has_piece_from_this_inline = true;
     }
 }
 

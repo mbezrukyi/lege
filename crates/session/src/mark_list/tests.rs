@@ -80,7 +80,7 @@ fn set_every_mark_here(session: &mut TestSession) {
 }
 
 #[test]
-fn list_holds_marks_in_order_of_book_with_chapter_and_percent() {
+fn list_holds_marks_in_book_order_with_chapter_and_percent() {
     let mut session = TestSession::open_book(BOOK);
     session.press(&NEXT_CHAPTER.repeat(2));
     session.press("mz");
@@ -106,7 +106,7 @@ fn list_holds_marks_in_order_of_book_with_chapter_and_percent() {
 }
 
 #[test]
-fn row_of_mark_shows_chapter_and_percent_that_ctrl_g_shows_on_its_page() {
+fn mark_row_shows_chapter_and_percent_that_ctrl_g_shows_on_its_page() {
     for book in [BOOK, "entries-inside-chapters"] {
         let mut session = TestSession::open_book(book);
         for _ in 0..MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES {
@@ -130,7 +130,7 @@ fn row_of_mark_shows_chapter_and_percent_that_ctrl_g_shows_on_its_page() {
 }
 
 #[test]
-fn marks_at_one_place_stand_in_order_of_their_letters() {
+fn marks_at_one_place_stand_in_letter_order() {
     let mut session = TestSession::open_book(BOOK);
     session.press("mcmamb");
     session.press("'");
@@ -138,7 +138,7 @@ fn marks_at_one_place_stand_in_order_of_their_letters() {
 }
 
 #[test]
-fn list_opens_at_marks_near_place_of_user() {
+fn list_opens_at_marks_near_user_place() {
     let mut session = TestSession::open_book(BOOK);
     session.send(Event::Resized(WINDOW_WITH_THREE_ROWS));
     set_marks_on_every_chapter(&mut session, "abcdefg");
@@ -207,7 +207,7 @@ fn ctrl_d_ctrl_u_and_wheel_scroll_list_and_leave_mark_awaited() {
 }
 
 #[test]
-fn scrolling_stops_at_ends_of_list() {
+fn scrolling_stops_at_list_ends() {
     let mut session = TestSession::open_book(BOOK);
     session.send(Event::Resized(WINDOW_WITH_FIVE_ROWS));
     set_every_mark_here(&mut session);
@@ -236,7 +236,7 @@ fn list_opens_again_at_marks_near_user_after_it_closes() {
 }
 
 #[test]
-fn j_and_k_jump_to_their_marks_also_when_their_rows_are_out_of_view() {
+fn j_and_k_jump_to_their_marks_also_when_their_rows_are_not_in_view() {
     let mut session = TestSession::open_book(BOOK);
     session.send(Event::Resized(WINDOW_WITH_THREE_ROWS));
     set_marks_on_every_chapter(&mut session, "abcdekj");

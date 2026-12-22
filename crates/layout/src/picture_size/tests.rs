@@ -33,7 +33,7 @@ fn picture_with_no_size_has_its_own_size() {
 }
 
 #[test]
-fn one_side_given_sets_other_by_shape_of_file() {
+fn one_side_given_sets_other_by_file_shape() {
     let width_only = PictureStyle {
         width: pixels(50.0),
         ..PictureStyle::default()
@@ -80,7 +80,7 @@ fn height_in_percent_counts_as_auto() {
 }
 
 #[test]
-fn limits_of_picture_with_no_size_keep_its_shape() {
+fn limits_on_picture_with_no_size_keep_its_shape() {
     let narrowed = PictureStyle {
         max_width: Some(Length::Percent(0.25)),
         ..PictureStyle::default()

@@ -39,7 +39,7 @@ impl Flow<'_> {
             let height_beside = Repeats::default().height_beside(&grid_cell.area.rows, grid);
             let frame = widest_cell.inside_cell(grid_cell, height_beside);
             let cell_widths = self
-                .widths_of_blocks(&cell.blocks, frame)
+                .widest_of(&cell.blocks, frame)
                 .wider_by(insets.left + insets.right);
             let columns = grid_cell.area.columns.clone();
             if columns.len() == 1 {
@@ -56,25 +56,25 @@ impl Flow<'_> {
         widths
     }
 
-    fn widths_of_blocks(&self, blocks: &[Block], containing: Frame) -> Widths {
+    fn widest_of(&self, blocks: &[Block], containing: Frame) -> Widths {
         blocks
             .iter()
-            .map(|block| self.widths_of_block(block, containing))
+            .map(|block| self.block_widths(block, containing))
             .fold(Widths::default(), Widths::max)
     }
 
-    fn widths_of_block(&self, block: &Block, containing: Frame) -> Widths {
+    fn block_widths(&self, block: &Block, containing: Frame) -> Widths {
         let style = &block.style;
         let insets = self.insets_of(style, Pixels::ZERO);
         let insets_outside = insets.outside(&block.inside);
         let frame = self.frame_inside(style, &insets_outside, containing);
         let widths_inside = match &block.inside {
-            Inside::Blocks(blocks) => self.widths_of_blocks(blocks, frame),
-            Inside::Lines(inlines) => both_widths(|content_width| {
-                self.width_of_lines(inlines, style, frame, content_width)
-            }),
-            Inside::ListItem(item) => self.widths_of_blocks(&item.blocks, frame),
-            Inside::Table(table) => self.widths_of_table(table, style, &insets, frame),
+            Inside::Blocks(blocks) => self.widest_of(blocks, frame),
+            Inside::Lines(inlines) => {
+                both_widths(|content_width| self.lines_width(inlines, style, frame, content_width))
+            }
+            Inside::ListItem(item) => self.widest_of(&item.blocks, frame),
+            Inside::Table(table) => self.table_widths(table, style, &insets, frame),
             Inside::Picture(picture) => {
                 let percent_base = containing.percent_base;
                 let frame = Frame {
@@ -82,14 +82,14 @@ impl Flow<'_> {
                     ..frame
                 };
                 both_widths(|content_width| {
-                    self.width_of_block_picture(picture, style, frame, content_width)
+                    self.block_picture_width(picture, style, frame, content_width)
                 })
             }
         };
         widths_inside.wider_by(insets_outside.left() + insets_outside.right())
     }
 
-    fn widths_of_table(
+    fn table_widths(
         &self,
         table: &Table,
         style: &BlockStyle,
@@ -101,7 +101,7 @@ impl Flow<'_> {
             .wider_by(grid.width_beside_cells())
     }
 
-    fn width_of_lines(
+    fn lines_width(
         &self,
         inlines: &[Inline],
         style: &BlockStyle,
@@ -130,7 +130,7 @@ impl Flow<'_> {
                     picture_room,
                     lines_style.white_space,
                 );
-                self.line_breaker.width_of_words(
+                self.line_breaker.words_width(
                     &words,
                     std::mem::take(&mut indent),
                     space_width,
@@ -142,7 +142,7 @@ impl Flow<'_> {
             .fold(Pixels::ZERO, Pixels::max)
     }
 
-    fn width_of_block_picture(
+    fn block_picture_width(
         &self,
         picture: &content::Picture,
         style: &BlockStyle,
@@ -156,7 +156,7 @@ impl Flow<'_> {
                 .width;
         }
         let block_style = TextStyle::reading(self.geometry.pixels_of(style.font_size));
-        self.space_of_block_picture(picture, block_style, frame, content_width)
+        self.block_picture_space(picture, block_style, frame, content_width)
             .map_or(Pixels::ZERO, |space| space.width)
     }
 }

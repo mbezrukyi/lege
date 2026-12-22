@@ -1,8 +1,8 @@
 use crate::Element;
 use crate::cascade::Referrer;
-use crate::properties::{Declaration, declarations_of, not_negative_integer_of_attribute};
+use crate::properties::{Declaration, attribute_integer, declarations_of};
 
-const BORDER_WIDTH_OF_UNREADABLE_ATTRIBUTE: u32 = 1;
+const BORDER_WIDTH_WHEN_UNREADABLE: u32 = 1;
 const FRAME_STYLES: [(&str, &str); 9] = [
     ("void", "hidden"),
     ("above", "outset hidden hidden hidden"),
@@ -66,7 +66,7 @@ pub(crate) fn declarations_on(element: &impl Element) -> Vec<Declaration> {
 
 fn css_text_on_table(table: &impl Element) -> String {
     let mut css_text = String::new();
-    if let Some(spacing) = pixels_of_attribute(table, "cellspacing") {
+    if let Some(spacing) = attribute_pixels(table, "cellspacing") {
         css_text += &format!("border-spacing: {spacing}px;");
     }
     if let Some(width) = border_width_of(table) {
@@ -90,7 +90,7 @@ fn css_text_on_table(table: &impl Element) -> String {
 
 fn css_text_on_cell(table: &impl Element) -> String {
     let mut css_text = String::new();
-    if let Some(padding) = pixels_of_attribute(table, "cellpadding") {
+    if let Some(padding) = attribute_pixels(table, "cellpadding") {
         css_text += &format!("padding: {padding}px;");
     }
     if has_border(table) {
@@ -111,13 +111,13 @@ fn table_around<E: Element>(element: &E) -> Option<E> {
     }
 }
 
-fn pixels_of_attribute(table: &impl Element, name: &str) -> Option<u32> {
-    not_negative_integer_of_attribute(table.attribute(name)?)
+fn attribute_pixels(table: &impl Element, name: &str) -> Option<u32> {
+    attribute_integer(table.attribute(name)?)
 }
 
 fn border_width_of(table: &impl Element) -> Option<u32> {
     let written = table.attribute("border")?;
-    Some(not_negative_integer_of_attribute(written).unwrap_or(BORDER_WIDTH_OF_UNREADABLE_ATTRIBUTE))
+    Some(attribute_integer(written).unwrap_or(BORDER_WIDTH_WHEN_UNREADABLE))
 }
 
 fn has_border(table: &impl Element) -> bool {

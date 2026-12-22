@@ -8,7 +8,7 @@ fn markers(counter_style: CounterStyle, numbers: &[i64]) -> Vec<String> {
 }
 
 #[test]
-fn bullets_are_followed_by_a_space_whatever_the_number() {
+fn space_follows_every_bullet_whatever_its_number() {
     assert_eq!(
         markers(CounterStyle::Disc, &[1, -4]),
         ["\u{2022} ", "\u{2022} "]
@@ -18,7 +18,7 @@ fn bullets_are_followed_by_a_space_whatever_the_number() {
 }
 
 #[test]
-fn numbers_are_followed_by_a_full_stop_and_a_space() {
+fn full_stop_and_space_follow_every_number() {
     assert_eq!(
         markers(CounterStyle::Decimal, &[1, 0, -3, 1000]),
         ["1. ", "0. ", "-3. ", "1000. "]
@@ -30,7 +30,7 @@ fn numbers_are_followed_by_a_full_stop_and_a_space() {
 }
 
 #[test]
-fn letters_go_on_after_the_last_one_with_two() {
+fn letters_go_on_with_two_after_last_one() {
     assert_eq!(
         markers(CounterStyle::LowerLatin, &[1, 26, 27, 28, 702, 703]),
         ["a. ", "z. ", "aa. ", "ab. ", "zz. ", "aaa. "]
@@ -60,7 +60,7 @@ fn roman_numbers_reach_from_one_to_3999() {
 }
 
 #[test]
-fn numbers_out_of_range_are_digits() {
+fn numbers_outside_range_are_digits() {
     assert_eq!(
         markers(CounterStyle::UpperRoman, &[4000, 0, -2]),
         ["4000. ", "0. ", "-2. "]

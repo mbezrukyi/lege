@@ -162,7 +162,7 @@ fn max_width_shrinks_picture_and_keeps_its_shape() {
 }
 
 #[test]
-fn both_sides_that_book_gives_change_shape_of_picture() {
+fn both_sides_that_book_gives_change_picture_shape() {
     let pages = pages_at(TEXT_SIZE, SIZES);
     assert_extent(
         picture_after(&pages, "Stretched"),

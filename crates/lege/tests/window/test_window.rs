@@ -357,7 +357,7 @@ impl TestWindow {
         self.send_mouse_events(vec![scrolled]);
     }
 
-    pub fn left_of_word(&mut self, text: &str) -> Pixels {
+    pub fn word_left(&mut self, text: &str) -> Pixels {
         self.cx
             .read_window(&self.handle, |this, cx| {
                 let page = this.read(cx).view().page.unwrap();

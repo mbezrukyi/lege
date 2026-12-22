@@ -82,7 +82,7 @@ fn brackets_and_quotes_from_before_and_after_stand_around_their_words() {
 }
 
 #[test]
-fn added_text_counts_no_character_of_place() {
+fn place_counts_no_added_text() {
     let book = BookOnOneThread::laid_out_whole(BOOK_WITH_ADDED_TEXT);
     let chapter_lengths = book.laid_out_book.chapter_lengths();
     let length = |text: &str| CharacterCount(text.replace('\n', "").chars().count());
