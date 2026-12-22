@@ -590,6 +590,7 @@ fn motion_passes_over_empty_chapters_and_stays_in_book() {
 }
 
 mod code;
+mod floated_pictures;
 mod pictures;
 mod pictures_that_cannot_be_shown;
 mod table_cells;

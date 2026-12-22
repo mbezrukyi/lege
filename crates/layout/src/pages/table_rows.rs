@@ -5,7 +5,7 @@ use content::{CellVerticalAlign, Sides};
 use super::filling::fits;
 use super::table_look::TableLook;
 use super::table_repeats::Repeats;
-use super::{Item, Line, Stack};
+use super::{Item, Lane, Line, Stack};
 use crate::Pixels;
 
 #[derive(Clone)]
@@ -55,6 +55,13 @@ impl Rows {
             rows,
             look,
             repeats,
+        }
+    }
+
+    pub(super) fn move_right(&mut self, distance: Pixels, room: Lane) {
+        self.look.move_right(distance);
+        for cell in self.cells_mut() {
+            cell.stack.move_right(distance, room);
         }
     }
 
@@ -392,9 +399,9 @@ impl TallPicture {
 impl Item {
     fn is_solid(&self) -> bool {
         match self {
-            Item::Line(_) | Item::BlockPicture(_) | Item::Rule { .. } => true,
+            Item::Line(_) | Item::BlockPicture(_) | Item::Uncut(_) | Item::Rule { .. } => true,
             Item::Table(rows) => rows.is_solid(),
-            Item::Space(_) | Item::PageBreak | Item::Beside(_) => false,
+            Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Floated { .. } => false,
         }
     }
 }
@@ -425,22 +432,28 @@ impl Stack {
             | Item::Line(_)
             | Item::BlockPicture(_)
             | Item::Beside(_)
+            | Item::Uncut(_)
+            | Item::Floated { .. }
             | Item::Rule { .. } => false,
         })
     }
 
     fn baseline(&self) -> Pixels {
-        self.items_with_tops()
-            .find_map(|(top, item)| match item {
-                Item::Line(line) => Some(top + line.baseline),
-                Item::Table(rows) => Some(top + rows.baseline()?),
-                Item::Space(_)
-                | Item::PageBreak
-                | Item::BlockPicture(_)
-                | Item::Beside(_)
-                | Item::Rule { .. } => None,
-            })
-            .unwrap_or(self.height)
+        self.first_line_baseline().unwrap_or(self.height)
+    }
+
+    fn first_line_baseline(&self) -> Option<Pixels> {
+        self.items_with_tops().find_map(|(top, item)| match item {
+            Item::Line(line) => Some(top + line.baseline),
+            Item::Uncut(stack) => Some(top + stack.first_line_baseline()?),
+            Item::Table(rows) => Some(top + rows.baseline()?),
+            Item::Space(_)
+            | Item::PageBreak
+            | Item::BlockPicture(_)
+            | Item::Beside(_)
+            | Item::Floated { .. }
+            | Item::Rule { .. } => None,
+        })
     }
 
     fn room_for_first_line(&self, kept_below: Option<Pixels>) -> Option<Pixels> {
@@ -448,39 +461,41 @@ impl Stack {
         self.items_before_page_break()
             .enumerate()
             .find_map(|(index, (top, item))| match item {
-                Item::Line(_) | Item::BlockPicture(_) | Item::Rule { .. } => {
+                Item::Line(_) | Item::BlockPicture(_) | Item::Uncut(_) | Item::Rule { .. } => {
                     let kept_below = kept_below_item(index).unwrap_or(Pixels::ZERO);
                     Some(top + item.height() + kept_below)
                 }
                 Item::Table(rows) => Some(top + rows.room_for_first_line(kept_below_item(index))?),
-                Item::Space(_) | Item::PageBreak | Item::Beside(_) => None,
+                Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Floated { .. } => None,
             })
     }
 
     fn room_for_every_line(&self) -> Option<Pixels> {
         self.items_with_tops()
             .filter_map(|(top, item)| match item {
-                Item::Line(_) | Item::BlockPicture(_) | Item::Rule { .. } => {
+                Item::Line(_) | Item::BlockPicture(_) | Item::Uncut(_) | Item::Rule { .. } => {
                     Some(top + item.height())
                 }
                 Item::Table(rows) => Some(top + rows.room_for_every_line()?),
-                Item::Space(_) | Item::PageBreak | Item::Beside(_) => None,
+                Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Floated { .. } => None,
             })
             .reduce(Pixels::max)
     }
 
     fn tall_pictures(&self, kept_below: Option<Pixels>) -> Vec<TallPicture> {
         let kept_below_item = kept_below_each_of(&self.items, kept_below);
+        let tall_picture = |index: usize, top: Pixels, height: Pixels| TallPicture {
+            top,
+            bottom: top + height,
+            kept_below: kept_below_item(index).unwrap_or(Pixels::ZERO),
+        };
         self.items_before_page_break()
             .enumerate()
             .flat_map(|(index, (top, item))| match item {
                 Item::Line(line) | Item::BlockPicture(line) if line.holds_tall_picture() => {
-                    vec![TallPicture {
-                        top,
-                        bottom: top + line.height,
-                        kept_below: kept_below_item(index).unwrap_or(Pixels::ZERO),
-                    }]
+                    vec![tall_picture(index, top, line.height)]
                 }
+                Item::Uncut(stack) => vec![tall_picture(index, top, stack.height)],
                 Item::Table(rows) => rows
                     .tall_pictures(kept_below_item(index))
                     .into_iter()
@@ -491,6 +506,7 @@ impl Stack {
                 | Item::Space(_)
                 | Item::PageBreak
                 | Item::Beside(_)
+                | Item::Floated { .. }
                 | Item::Rule { .. } => Vec::new(),
             })
             .collect()

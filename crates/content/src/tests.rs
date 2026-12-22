@@ -1,7 +1,7 @@
 use crate::{
     Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside, Length,
     Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels, Place, RowGroup, Size,
-    Span, Table, TableCell, TableRow,
+    Span, Table, TableCell, TableRow, TextSide,
 };
 
 const SIGN_SIZE: PictureSize = PictureSize {
@@ -339,4 +339,71 @@ fn text_holds_no_added_text() {
     assert_eq!(texts[0].searched(), whole_text);
     let every_character = CharacterCount(0)..CharacterCount(whole_text.len());
     assert_eq!(texts[0].copied(&every_character), whole_text);
+}
+
+fn floated(inside: Inside) -> Inline {
+    Inline::Floated(Box::new(Block {
+        style: BlockStyle {
+            floated_at: Some(TextSide::Left),
+            ..BlockStyle::default()
+        },
+        inside,
+    }))
+}
+
+fn drawn_letter() -> Picture {
+    picture(words("W"))
+}
+
+#[test]
+fn picture_floated_in_paragraph_is_one_character_in_its_text() {
+    for letter in [
+        Inside::Picture(drawn_letter()),
+        Inside::Lines(vec![Inline::Picture(drawn_letter())]),
+    ] {
+        let chapter = Chapter {
+            blocks: vec![lines(vec![floated(letter), text("hen I showed up")])],
+            ..Chapter::default()
+        };
+        assert_eq!(chapter.length(), CharacterCount(16));
+        assert_eq!(whole_copy(&chapter), ["When I showed up"]);
+        assert_eq!(
+            chapter.block_texts()[0].searched(),
+            "\u{fffc}hen I showed up"
+        );
+    }
+}
+
+#[test]
+fn blocks_floated_in_paragraph_keep_their_own_texts() {
+    let figure = Inside::Blocks(vec![
+        Block {
+            style: BlockStyle::default(),
+            inside: Inside::Picture(picture(words("A gull"))),
+        },
+        lines(vec![text("Figure 1")]),
+    ]);
+    let chapter = Chapter {
+        blocks: vec![lines(vec![text("Before "), floated(figure), text("after")])],
+        ..Chapter::default()
+    };
+    let texts: Vec<(usize, String)> = chapter
+        .block_texts()
+        .into_iter()
+        .map(|block_text| (block_text.start.0, block_text.searched()))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            (0, "Before ".to_string()),
+            (7, "\u{fffc}".to_string()),
+            (8, "Figure 1".to_string()),
+            (16, "after".to_string()),
+        ]
+    );
+    assert_eq!(chapter.length(), CharacterCount(21));
+    assert_eq!(
+        whole_copy(&chapter),
+        ["Before ", "A gull", "Figure 1", "after"]
+    );
 }

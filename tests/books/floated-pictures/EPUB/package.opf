@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:8f1b6c2d-0a47-4d53-9be0-37c5a4f2e916</dc:identifier>
+    <dc:title>Floated Pictures</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-23T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="style" href="style.css" media-type="text/css"/>
+    <item id="drawn-first-letter" href="text/drawn-first-letter.xhtml" media-type="application/xhtml+xml"/>
+    <item id="caption" href="text/caption.xhtml" media-type="application/xhtml+xml"/>
+    <item id="several" href="text/several.xhtml" media-type="application/xhtml+xml"/>
+    <item id="title-and-list" href="text/title-and-list.xhtml" media-type="application/xhtml+xml"/>
+    <item id="little-room" href="text/little-room.xhtml" media-type="application/xhtml+xml"/>
+    <item id="tables" href="text/tables.xhtml" media-type="application/xhtml+xml"/>
+    <item id="page-end" href="text/page-end.xhtml" media-type="application/xhtml+xml"/>
+    <item id="missing" href="text/missing.xhtml" media-type="application/xhtml+xml"/>
+    <item id="w" href="pictures/w.png" media-type="image/png"/>
+    <item id="keeper" href="pictures/keeper.png" media-type="image/png"/>
+    <item id="gull" href="pictures/gull.png" media-type="image/png"/>
+    <item id="buoy" href="pictures/buoy.png" media-type="image/png"/>
+  </manifest>
+  <spine>
+    <itemref idref="drawn-first-letter"/>
+    <itemref idref="caption"/>
+    <itemref idref="several"/>
+    <itemref idref="title-and-list"/>
+    <itemref idref="little-room"/>
+    <itemref idref="tables"/>
+    <itemref idref="page-end"/>
+    <itemref idref="missing"/>
+  </spine>
+</package>

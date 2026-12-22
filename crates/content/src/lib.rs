@@ -5,6 +5,7 @@ mod text_sizes;
 use std::iter::Sum;
 use std::num::NonZeroUsize;
 use std::ops::{Add, AddAssign, Range};
+use std::slice;
 
 use unicode_bidi::{Direction, get_base_direction};
 
@@ -90,10 +91,29 @@ pub struct BlockStyle {
     pub font_size: Size,
     pub line_height: LineHeight,
     pub width: Length,
+    pub min_width: Length,
+    pub max_width: Option<Length>,
     pub height: Length,
     pub white_space: WhiteSpace,
+    pub floated_at: Option<TextSide>,
+    pub clear: Clear,
     pub break_before: Break,
     pub break_after: Break,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextSide {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Clear {
+    #[default]
+    None,
+    Left,
+    Right,
+    Both,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -191,6 +211,7 @@ pub enum Break {
 pub enum Inline {
     Text(Span),
     Picture(Picture),
+    Floated(Box<Block>),
     LineBreak,
     Marker(Marker),
     AddedText(Span),
@@ -481,8 +502,12 @@ impl Default for BlockStyle {
             font_size: Size::TEXT_SIZE,
             line_height: LineHeight::Normal,
             width: Length::Auto,
+            min_width: Length::ZERO,
+            max_width: None,
             height: Length::Auto,
             white_space: WhiteSpace::Collapsed,
+            floated_at: None,
+            clear: Clear::None,
             break_before: Break::Auto,
             break_after: Break::Auto,
         }
@@ -608,6 +633,7 @@ impl Inline {
         match self {
             Inline::Text(span) => span.length(),
             Inline::Picture(picture) => picture.length(),
+            Inline::Floated(block) => block.length(),
             Inline::LineBreak
             | Inline::Marker(_)
             | Inline::AddedText(_)
@@ -663,7 +689,25 @@ impl Picture {
     }
 }
 
+impl Clear {
+    pub fn clears(self, side: TextSide) -> bool {
+        match self {
+            Clear::None => false,
+            Clear::Left => side == TextSide::Left,
+            Clear::Right => side == TextSide::Right,
+            Clear::Both => true,
+        }
+    }
+}
+
 impl BlockText {
+    fn starting_at(start: CharacterCount) -> BlockText {
+        BlockText {
+            start,
+            pieces: Vec::new(),
+        }
+    }
+
     pub fn searched(&self) -> String {
         let mut searched = String::new();
         for piece in &self.pieces {
@@ -706,10 +750,11 @@ impl BlockText {
         }
     }
 
-    fn add_piece(&mut self, piece: TextPiece) {
-        match piece {
-            TextPiece::Letters(letters) => self.add_letters(&letters),
-            TextPiece::Picture { .. } => self.pieces.push(piece),
+    fn add_picture(&mut self, picture: &Picture) {
+        match picture.text_piece() {
+            Some(TextPiece::Letters(words)) => self.add_letters(&words),
+            Some(piece @ TextPiece::Picture { .. }) => self.pieces.push(piece),
+            None => {}
         }
     }
 }
@@ -746,7 +791,11 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
     for block in blocks {
         match &block.inside {
             Inside::Blocks(blocks) => add_block_texts(blocks, characters, texts),
-            Inside::Lines(inlines) => add_inlines_text(inlines, characters, texts),
+            Inside::Lines(inlines) => {
+                let mut text = BlockText::starting_at(*characters);
+                add_inlines_text(inlines, characters, &mut text, texts);
+                texts.push(text);
+            }
             Inside::ListItem(item) => add_block_texts(&item.blocks, characters, texts),
             Inside::Table(table) => {
                 for cell in table.cells() {
@@ -769,32 +818,46 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
 fn add_inlines_text(
     inlines: &[Inline],
     characters: &mut CharacterCount,
+    text: &mut BlockText,
     texts: &mut Vec<BlockText>,
 ) {
-    let mut text = BlockText {
-        start: *characters,
-        pieces: Vec::new(),
-    };
     for inline in inlines {
         match inline {
             Inline::Text(span) => text.add_letters(&span.text),
-            Inline::Picture(picture) => {
-                if let Some(piece) = picture.text_piece() {
-                    text.add_piece(piece);
-                }
+            Inline::Picture(picture) => text.add_picture(picture),
+            Inline::Floated(block) => {
+                add_floated_text(block, characters, text, texts);
+                continue;
             }
             Inline::Marker(_) | Inline::AddedText(_) | Inline::RunStart(_) | Inline::RunEnd(_) => {}
             Inline::LineBreak => {
-                let next = BlockText {
-                    start: *characters,
-                    pieces: Vec::new(),
-                };
-                texts.push(std::mem::replace(&mut text, next));
+                let next = BlockText::starting_at(*characters);
+                texts.push(std::mem::replace(text, next));
             }
         }
         *characters += inline.length();
     }
-    texts.push(text);
+}
+
+fn add_floated_text(
+    block: &Block,
+    characters: &mut CharacterCount,
+    text: &mut BlockText,
+    texts: &mut Vec<BlockText>,
+) {
+    match &block.inside {
+        Inside::Lines(inlines) => add_inlines_text(inlines, characters, text, texts),
+        Inside::Picture(picture) => {
+            text.add_picture(picture);
+            *characters += picture.length();
+        }
+        Inside::Blocks(_) | Inside::ListItem(_) | Inside::Table(_) => {
+            let text_before = std::mem::replace(text, BlockText::starting_at(*characters));
+            texts.push(text_before);
+            add_block_texts(slice::from_ref(block), characters, texts);
+            text.start = *characters;
+        }
+    }
 }
 
 #[cfg(test)]

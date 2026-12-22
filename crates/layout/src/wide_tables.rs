@@ -31,7 +31,7 @@ pub struct Cell {
     sides: Range<Pixels>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WideTable {
     characters: Range<CharacterCount>,
     table_columns: Vec<Range<Pixels>>,
@@ -100,14 +100,23 @@ impl Part {
         self.cut
     }
 
+    pub(crate) fn move_right(&mut self, distance: Pixels) {
+        self.table = Arc::new(self.table.moved_right(distance));
+    }
+
     fn is_of(&self, table: &Arc<WideTable>) -> bool {
-        Arc::ptr_eq(&self.table, table)
+        Arc::ptr_eq(&self.table, table) || self.table == *table
     }
 }
 
 impl Cell {
     pub fn is_shown_whole(&self) -> bool {
         self.part.cut.shows_whole(&self.sides)
+    }
+
+    pub(crate) fn move_right(&mut self, distance: Pixels) {
+        self.part.move_right(distance);
+        self.sides = moved_right(&self.sides, distance);
     }
 
     fn is_in(&self, table: &Arc<WideTable>) -> bool {
@@ -155,6 +164,23 @@ impl WideTable {
             left_arrow: arrow(LEFT_ARROW),
             right_arrow: arrow(RIGHT_ARROW),
         }))
+    }
+
+    fn moved_right(&self, distance: Pixels) -> WideTable {
+        WideTable {
+            table_columns: self
+                .table_columns
+                .iter()
+                .map(|table_column| moved_right(table_column, distance))
+                .collect(),
+            left: self.left + distance,
+            right: self.right + distance,
+            lane: Lane {
+                left: self.lane.left + distance,
+                right: self.lane.right + distance,
+            },
+            ..self.clone()
+        }
     }
 
     pub(crate) fn part(self: &Arc<WideTable>) -> Part {
@@ -443,6 +469,10 @@ pub(crate) fn past_signs_beside(line: &Line, page: &Page) -> Cut {
             left: cut.left.min(left),
             right: cut.right.max(right),
         })
+}
+
+fn moved_right(edges: &Range<Pixels>, distance: Pixels) -> Range<Pixels> {
+    edges.start + distance..edges.end + distance
 }
 
 fn repeated(times: usize, offset: Pixels, step: impl Fn(Pixels) -> Pixels) -> Pixels {

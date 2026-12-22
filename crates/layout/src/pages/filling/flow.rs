@@ -1,0 +1,252 @@
+use std::collections::VecDeque;
+
+use content::Clear;
+
+use super::{PagesInWork, Position, fits};
+use crate::Pixels;
+use crate::line_breaking::LineBreaker;
+use crate::pages::floated_blocks::{FloatedAreas, FloatedBlock, RoomBeside, Spot};
+use crate::pages::flow_items::{FlowItem, Piece};
+use crate::pages::placing::{Placer, TopMargin, place_all};
+use crate::pages::unbroken_text::{LinePlan, UnbrokenText};
+use crate::pages::{Geometry, Page};
+
+struct FlowOnPages<'a> {
+    pages: PagesInWork<'a>,
+    line_breaker: LineBreaker<'a>,
+    position: Position,
+    height_so_far: Pixels,
+    areas: FloatedAreas,
+    waiting: VecDeque<WaitingBlock>,
+}
+
+struct WaitingBlock {
+    block: FloatedBlock,
+    page_after: usize,
+}
+
+pub(in crate::pages) fn pages_of(
+    items: Vec<FlowItem>,
+    geometry: &Geometry,
+    line_breaker: LineBreaker,
+) -> Vec<Page> {
+    let pages = PagesInWork::with(geometry);
+    let position = Position::CHAPTER_START;
+    let mut flow = FlowOnPages {
+        areas: FloatedAreas::on_page(position.page, pages.room),
+        pages,
+        line_breaker,
+        position,
+        height_so_far: Pixels::ZERO,
+        waiting: VecDeque::new(),
+    };
+    place_all(&mut flow, items, TopMargin::JoinsMarginsInside);
+    while !flow.waiting.is_empty() {
+        flow.break_page();
+    }
+    flow.pages.with_characters()
+}
+
+impl FlowOnPages<'_> {
+    fn room_below(&self, top: Pixels) -> Pixels {
+        self.pages.room.bottom - top
+    }
+
+    fn lower_to(&mut self, top: Pixels) {
+        let next_top = self.position.next_top();
+        if top > next_top {
+            self.position.lower_to(top);
+            self.height_so_far += top - next_top;
+        }
+    }
+
+    fn place_or_wait(&mut self, block: FloatedBlock, spot: Option<Spot>) {
+        match spot {
+            Some(spot) => self.put_floated(block, spot),
+            None => self.waiting.push_back(WaitingBlock {
+                block,
+                page_after: self.position.page,
+            }),
+        }
+    }
+
+    fn put_floated(&mut self, block: FloatedBlock, spot: Spot) {
+        let page = self.position.page;
+        let (side, edges, margin_below) = (block.side, block.edges_at(spot), block.margin_below);
+        let stack = block.stack_at(spot);
+        self.position.is_on_page = true;
+        self.pages.add_pages_up_to(page);
+        if fits(stack.content_height(), self.room_below(spot.top)) {
+            let top = self.pages.geometry.first_row_top + spot.top;
+            return self.pages.put_items(stack.items, page, top);
+        }
+        let start = Position {
+            page,
+            used: spot.top,
+            ..Position::CHAPTER_START
+        };
+        let end = self.pages.place(stack.items, start, None);
+        self.areas
+            .go_on(side, &edges, end.page, end.next_top() + margin_below);
+    }
+
+    fn put_waiting(&mut self, waiting: WaitingBlock, spot: Spot) {
+        let WaitingBlock { block, page_after } = waiting;
+        let end = block.characters.end;
+        let run_count_before = self.pages.runs.len();
+        self.put_floated(block, spot);
+        for run in &mut self.pages.runs[run_count_before..] {
+            run.is_carried_over = true;
+        }
+        self.pages.start_run(end, page_after);
+    }
+
+    fn keep_space_that_fits_above(&mut self, height: Pixels) {
+        self.position
+            .keep_space_that_fits_above(height, self.pages.room);
+    }
+
+    fn put_next_line(&mut self, text: &mut UnbrokenText, plan: LinePlan) {
+        let LinePlan { areas, spots, line } = plan;
+        self.areas = areas;
+        for spot in spots {
+            if let Some(block) = text.take_floated() {
+                self.place_or_wait(block, spot);
+            }
+        }
+        self.lower_to(line.top);
+        let height = line.height();
+        self.height_so_far += height;
+        let top = self.pages.take_room_on_page(height, &mut self.position);
+        let (line, lines_beside) = text.take_line(line);
+        for line in std::iter::once(line).chain(lines_beside) {
+            self.pages.put_line(line, self.position.page, top);
+        }
+    }
+
+    fn has_to_clear_on_later_page(&self, clear: Clear) -> bool {
+        let is_cleared = |waiting: &WaitingBlock| clear.clears(waiting.block.side);
+        self.waiting.iter().any(is_cleared) || self.areas.goes_on_after_page(clear)
+    }
+
+    fn table_room(&self, piece: &Piece) -> Option<(Pixels, RoomBeside)> {
+        (!self.has_to_clear_on_later_page(Clear::Both)).then(|| {
+            self.areas.beside(
+                self.position.next_top(),
+                piece.item.height(),
+                piece.containing,
+                |_| false,
+            )
+        })
+    }
+
+    fn piece_room(&self, piece: &Piece) -> Option<(Pixels, RoomBeside)> {
+        let height = piece.item.height();
+        let (top, room) =
+            self.areas
+                .beside(self.position.next_top(), height, piece.containing, |room| {
+                    piece.fits_in(room)
+                });
+        let stands_here = fits(height, self.room_below(top)) || !self.position.is_on_page;
+        stands_here.then_some((top, room))
+    }
+}
+
+impl Placer for FlowOnPages<'_> {
+    fn add_space(&mut self, height: Pixels) {
+        self.position = self.position.with_space(height);
+        self.height_so_far += height;
+    }
+
+    fn break_page(&mut self) {
+        self.position.go_to_next_page(self.pages.room);
+        self.areas.turn_to(self.position.page);
+        self.position.is_on_page |= self.areas.holds_any();
+        while let Some(waiting) = self.waiting.pop_front() {
+            match self.areas.place(&waiting.block, self.pages.room.top) {
+                Some(spot) => self.put_waiting(waiting, spot),
+                None => return self.waiting.push_front(waiting),
+            }
+        }
+    }
+
+    fn place_next_line(&mut self, text: &mut UnbrokenText) {
+        loop {
+            if let Some(block) = text.floated_before_line() {
+                self.keep_space_that_fits_above(block.height_on_page());
+            }
+            let top = self.position.next_top();
+            let is_page_empty = !self.position.is_on_page;
+            let has_floated_before = text.floated_before_line().is_some();
+            let is_page_full =
+                !is_page_empty && !fits(text.least_line_height(), self.room_below(top));
+            if is_page_full && !has_floated_before {
+                self.break_page();
+                continue;
+            }
+            let plan = text.plan_line(top, &self.areas, &self.line_breaker);
+            let (line_top, height) = (plan.line.top, plan.line.height());
+            if fits(height, self.room_below(line_top)) {
+                return self.put_next_line(text, plan);
+            }
+            if is_page_empty {
+                self.keep_space_that_fits_above(height);
+                if self.position.next_top() < top {
+                    continue;
+                }
+                if !has_floated_before {
+                    return self.put_next_line(text, plan);
+                }
+            }
+            if is_page_empty || line_top > top {
+                while let Some(block) = text.take_floated_before_line() {
+                    self.place_floated(block);
+                }
+            }
+            self.break_page();
+        }
+    }
+
+    fn place_piece(&mut self, piece: Piece) {
+        loop {
+            let room_here = self
+                .piece_room(&piece)
+                .or_else(|| self.table_room(&piece).filter(|_| piece.is_table()));
+            let Some((top, room)) = room_here else {
+                self.break_page();
+                continue;
+            };
+            self.lower_to(top);
+            self.height_so_far += piece.item.height();
+            self.position = self
+                .pages
+                .place(vec![piece.item_in(&room)], self.position, None);
+            self.areas.turn_to(self.position.page);
+            return;
+        }
+    }
+
+    fn place_floated(&mut self, block: FloatedBlock) {
+        self.keep_space_that_fits_above(block.height_on_page());
+        let spot = self.areas.place(&block, self.position.next_top());
+        self.place_or_wait(block, spot);
+    }
+
+    fn has_to_clear(&self, clear: Clear, space_above: Pixels) -> bool {
+        let top = self.position.with_space(space_above).next_top();
+        self.has_to_clear_on_later_page(clear) || self.areas.is_any_below(clear, top)
+    }
+
+    fn clear(&mut self, clear: Clear) {
+        while self.has_to_clear_on_later_page(clear) {
+            self.break_page();
+        }
+        if let Some(bottom) = self.areas.lowest_bottom(clear) {
+            self.lower_to(bottom);
+        }
+    }
+
+    fn height_so_far(&self) -> Pixels {
+        self.height_so_far
+    }
+}

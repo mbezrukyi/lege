@@ -1,11 +1,15 @@
+mod flow;
 mod tables;
 
 use std::ops::Range;
 
 use content::CharacterCount;
 
+pub(super) use flow::pages_of;
+
+use super::floated_blocks::Room;
 use super::table_rows::kept_below_each_of;
-use super::{Geometry, HorizontalRule, Item, Line, Page, Stack, Word};
+use super::{Geometry, HorizontalRule, Item, Line, Page, Word};
 use crate::Pixels;
 
 const ROUNDING_ERROR: Pixels = Pixels(0.01);
@@ -26,15 +30,10 @@ struct PagePoint {
     top: Pixels,
 }
 
-#[derive(Clone, Copy)]
-struct Room {
-    top: Pixels,
-    bottom: Pixels,
-}
-
 struct CharacterRun {
     start: CharacterCount,
     page: usize,
+    is_carried_over: bool,
 }
 
 struct PagesInWork<'a> {
@@ -43,12 +42,6 @@ struct PagesInWork<'a> {
     pages: Vec<Page>,
     runs: Vec<CharacterRun>,
     points_left_by_pictures: Vec<PagePoint>,
-}
-
-pub(super) fn pages_of(stack: Stack, geometry: &Geometry) -> Vec<Page> {
-    let mut in_work = PagesInWork::with(geometry);
-    in_work.place(stack.items, Position::CHAPTER_START, None);
-    in_work.with_characters()
 }
 
 impl Position {
@@ -81,6 +74,17 @@ impl Position {
 
     fn next_top(&self) -> Pixels {
         (self.used + self.space_before).max(self.page_top)
+    }
+
+    fn with_space(self, height: Pixels) -> Position {
+        Position {
+            space_before: self.space_before + height,
+            ..self
+        }
+    }
+
+    fn lower_to(&mut self, top: Pixels) {
+        self.space_before = top - self.used;
     }
 
     fn point(&self) -> PagePoint {
@@ -148,12 +152,6 @@ impl Position {
     }
 }
 
-impl Room {
-    fn height(&self) -> Pixels {
-        self.bottom - self.top
-    }
-}
-
 impl PagesInWork<'_> {
     fn with(geometry: &Geometry) -> PagesInWork<'_> {
         PagesInWork {
@@ -185,6 +183,20 @@ impl PagesInWork<'_> {
                     self.put_line(line, position.page, position.last_line_top);
                 }
                 Item::Beside(line) => self.put_line(line, position.page, position.last_line_top),
+                Item::Uncut(stack) if fits(stack.height, self.room.height()) => {
+                    let before = position;
+                    let top = self.take_room(stack.height, kept_below, &mut position);
+                    if position.page > before.page {
+                        self.points_left_by_pictures.push(before.point());
+                    }
+                    self.put_items(stack.items, position.page, top);
+                }
+                Item::Uncut(stack) => position = self.place(stack.items, position, kept_below),
+                Item::Floated { space_above, stack } => {
+                    let top = self.geometry.first_row_top + position.next_top() + space_above;
+                    self.add_pages_up_to(position.page);
+                    self.put_items(stack.items, position.page, top);
+                }
                 Item::Rule {
                     horizontal_rule,
                     height,
@@ -217,6 +229,10 @@ impl PagesInWork<'_> {
             position.go_to_next_page(room);
         }
         position.keep_space_that_fits_above(needed, room);
+        self.take_room_on_page(height, position)
+    }
+
+    fn take_room_on_page(&mut self, height: Pixels, position: &mut Position) -> Pixels {
         position.is_on_page = true;
         self.add_pages_up_to(position.page);
         let top_on_page = position.next_top();
@@ -242,6 +258,10 @@ impl PagesInWork<'_> {
                     self.put_line(line, page, top);
                 }
                 Item::Beside(line) => self.put_line(line, page, last_line_top),
+                Item::Uncut(stack) => self.put_items(stack.items, page, top),
+                Item::Floated { space_above, stack } => {
+                    self.put_items(stack.items, page, top + space_above);
+                }
                 Item::Rule {
                     horizontal_rule, ..
                 } => self.put_rule(horizontal_rule, page, top),
@@ -253,16 +273,19 @@ impl PagesInWork<'_> {
 
     fn put_line(&mut self, mut line: Line, page: usize, top: Pixels) {
         line.move_down(top);
-        while self.runs.last().is_some_and(|run| line.start <= run.start) {
-            self.runs.pop();
-        }
-        if self.runs.last().is_none_or(|run| run.page != page) {
+        self.start_run(line.start, page);
+        self.pages[page].lines.push(line);
+    }
+
+    fn start_run(&mut self, start: CharacterCount, page: usize) {
+        let goes_on = |run: &CharacterRun| run.page == page && run.start <= start;
+        if !self.runs.last().is_some_and(goes_on) {
             self.runs.push(CharacterRun {
-                start: line.start,
+                start,
                 page,
+                is_carried_over: false,
             });
         }
-        self.pages[page].lines.push(line);
     }
 
     fn put_rule(&mut self, mut horizontal_rule: HorizontalRule, page: usize, top: Pixels) {
@@ -273,16 +296,31 @@ impl PagesInWork<'_> {
     fn with_characters(mut self) -> Vec<Page> {
         self.runs
             .retain(|run| shows_something(&self.pages[run.page]));
+        self.runs.sort_by_key(|run| run.start);
+        self.runs.dedup_by(|next, kept| {
+            let starts_at_same_character = next.start == kept.start;
+            if starts_at_same_character {
+                std::mem::swap(kept, next);
+            }
+            starts_at_same_character
+        });
+        let mut carried_over = Vec::new();
         for (index, run) in self.runs.iter().enumerate() {
+            let next_run = self.runs.get(index + 1);
             let start = match index {
                 0 => CharacterCount(0),
                 _ => run.start,
             };
-            let end = self
-                .runs
-                .get(index + 1)
-                .map_or(CharacterCount(usize::MAX), |next_run| next_run.start);
-            add_run(&mut self.pages[run.page].characters, start..end);
+            let end = next_run.map_or(CharacterCount(usize::MAX), |next_run| next_run.start);
+            let goes_on_here = next_run.is_some_and(|next_run| next_run.page == run.page);
+            if run.is_carried_over && !goes_on_here {
+                carried_over.push((run.page, start..end));
+            } else {
+                add_run(&mut self.pages[run.page].characters, start..end);
+            }
+        }
+        for (page, characters) in carried_over {
+            add_run(&mut self.pages[page].characters, characters);
         }
         self.pages.retain(|page| !page.characters.is_empty());
         self.pages

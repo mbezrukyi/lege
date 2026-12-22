@@ -114,7 +114,7 @@ fn lines_with_white_space(
         white_space,
     );
     line_breaker
-        .break_into_lines(words, widths, SPACE_WIDTH, white_space)
+        .break_into_lines(words.words, widths, SPACE_WIDTH, white_space)
         .into_iter()
         .map(|line| {
             let mut text = String::new();

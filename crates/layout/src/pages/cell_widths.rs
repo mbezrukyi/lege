@@ -1,10 +1,11 @@
-use content::{Block, BlockStyle, CharacterCount, Inline, Inside, Shown, Table};
+use content::{Block, BlockStyle, CharacterCount, Clear, Inline, Inside, Shown, Table};
 
 use super::table_grid::TableGrid;
 use super::table_repeats::Repeats;
 use super::{Flow, Frame, Insets};
 use crate::content_width::ContentWidth;
-use crate::line_breaking::{LineWidths, segments_of};
+use crate::line_breaking::{LineWidths, Words, segments_of};
+use crate::picture_size::Lengths;
 use crate::table::{Widths, column_widths, widen_to_hold};
 use crate::{Pixels, TextStyle};
 
@@ -57,10 +58,19 @@ impl Flow<'_> {
     }
 
     fn widest_of(&self, blocks: &[Block], containing: Frame) -> Widths {
-        blocks
-            .iter()
-            .map(|block| self.block_widths(block, containing))
-            .fold(Widths::default(), Widths::max)
+        let mut widest = Widths::default();
+        let mut floated_width_so_far = Pixels::ZERO;
+        for block in blocks {
+            let widths = self.block_widths(block, containing);
+            if block.style.clear != Clear::None {
+                floated_width_so_far = Pixels::ZERO;
+            }
+            widest = widest.max(widths.beside(floated_width_so_far));
+            if block.style.floated_at.is_some() {
+                floated_width_so_far += widths.at(ContentWidth::Natural);
+            }
+        }
+        widest
     }
 
     fn block_widths(&self, block: &Block, containing: Frame) -> Widths {
@@ -68,13 +78,65 @@ impl Flow<'_> {
         let insets = self.insets_of(style, Pixels::ZERO);
         let insets_outside = insets.outside(&block.inside);
         let frame = self.frame_inside(style, &insets_outside, containing);
-        let widths_inside = match &block.inside {
+        let widths_inside = match style.floated_at {
+            Some(_) => self.floated_widths_inside(block, &insets, frame, containing),
+            None => self.widths_inside(block, &insets, frame, containing),
+        };
+        widths_inside.wider_by(insets_outside.left() + insets_outside.right())
+    }
+
+    pub(super) fn floated_width(
+        &self,
+        block: &Block,
+        insets: &Insets,
+        containing: Frame,
+    ) -> Pixels {
+        let frame = Frame {
+            percent_base: None,
+            ..self.frame_inside(&block.style, &insets.outside(&block.inside), containing)
+        };
+        self.floated_widths_inside(block, insets, frame, containing)
+            .within(frame.width)
+    }
+
+    fn floated_widths_inside(
+        &self,
+        block: &Block,
+        insets: &Insets,
+        frame: Frame,
+        containing: Frame,
+    ) -> Widths {
+        let style = &block.style;
+        let lengths = Lengths {
+            text_size: self.geometry.text_size,
+            percent_base: containing.percent_base,
+        };
+        let widths = match lengths.width(style.width) {
+            Some(width) => Widths::between(width, width),
+            None => self.widths_inside(block, insets, frame, containing),
+        };
+        let least = lengths.width(style.min_width).unwrap_or(Pixels::ZERO);
+        let most = style
+            .max_width
+            .and_then(|max_width| lengths.width(max_width));
+        widths.limited_to(least, most)
+    }
+
+    fn widths_inside(
+        &self,
+        block: &Block,
+        insets: &Insets,
+        frame: Frame,
+        containing: Frame,
+    ) -> Widths {
+        let style = &block.style;
+        match &block.inside {
             Inside::Blocks(blocks) => self.widest_of(blocks, frame),
             Inside::Lines(inlines) => {
                 both_widths(|content_width| self.lines_width(inlines, style, frame, content_width))
             }
             Inside::ListItem(item) => self.widest_of(&item.blocks, frame),
-            Inside::Table(table) => self.table_widths(table, style, &insets, frame),
+            Inside::Table(table) => self.table_widths(table, style, insets, frame),
             Inside::Picture(picture) => {
                 let percent_base = containing.percent_base;
                 let frame = Frame {
@@ -85,8 +147,7 @@ impl Flow<'_> {
                     self.block_picture_width(picture, style, frame, content_width)
                 })
             }
-        };
-        widths_inside.wider_by(insets_outside.left() + insets_outside.right())
+        }
     }
 
     fn table_widths(
@@ -133,21 +194,28 @@ impl Flow<'_> {
                     text_direction: segment.text_direction,
                     ..lines_style.text_style
                 };
-                let words = self.line_breaker.words_of(
+                let Words { words, floated } = self.line_breaker.words_of(
                     &segment.inlines,
                     text_style,
                     segment.start,
                     picture_room,
                     lines_style.white_space,
                 );
-                self.line_breaker.words_width(
+                let words_width = self.line_breaker.words_width(
                     &words,
                     std::mem::take(&mut indent),
                     space_width,
                     lines_style.white_space,
                     frame.width,
                     content_width,
-                )
+                );
+                let floated_widths = floated
+                    .iter()
+                    .map(|floated| self.block_widths(floated.block, frame).at(content_width));
+                floated_widths.fold(words_width, |width, floated_width| match content_width {
+                    ContentWidth::Natural => width + floated_width,
+                    ContentWidth::Narrowest => width.max(floated_width),
+                })
             })
             .fold(Pixels::ZERO, Pixels::max)
     }

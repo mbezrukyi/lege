@@ -1,10 +1,10 @@
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, Break,
-    CellVerticalAlign, Chapter, CharacterCount, ColumnGroup, ColumnSpan, Decoration, Description,
-    DirectedRun, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem,
-    Marker, Picture, PictureDisplay, PictureFile, PictureStyle, Pixels, RowGroup, RowSpan, Sides,
-    Size, Span, Table, TableCell, TableRow, TextDirection, TextDirectionSource, TextSizes,
-    VerticalAlign, WhiteSpace,
+    CellVerticalAlign, Chapter, CharacterCount, Clear, ColumnGroup, ColumnSpan, Decoration,
+    Description, DirectedRun, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex,
+    LinkTarget, ListItem, Marker, Picture, PictureDisplay, PictureFile, PictureStyle, Pixels,
+    RowGroup, RowSpan, Sides, Size, Span, Table, TableCell, TableRow, TextDirection,
+    TextDirectionSource, TextSide, TextSizes, VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use css::cascade::{
-    self, ContentItem, DefaultStyle, Direction, Display, ListStylePosition, PseudoElement,
+    self, ContentItem, DefaultStyle, Direction, Display, Float, ListStylePosition, PseudoElement,
     QuotePair, Referrer, Style, Styles, TextAlign, UnicodeBidi,
 };
 use css::counter_style::CounterStyle;
@@ -43,6 +43,7 @@ const LINK_TARGET_ATTRIBUTE: &str = "href";
 const ANCHOR_NAME_ATTRIBUTE: &str = "id";
 const OLD_ANCHOR_NAME_ATTRIBUTE: &str = "name";
 const LINE_BREAK_ELEMENT: &str = "br";
+const PICTURE_ELEMENTS: &[&str] = &["img", "image"];
 const DESCRIPTION_ATTRIBUTE: &str = "alt";
 const LIST_OWNERS: &[&str] = &["ol", "ul", "menu"];
 const NUMBERED_LIST: &str = "ol";
@@ -303,6 +304,20 @@ impl OpenBlock {
         }
     }
 
+    fn push_floated(&mut self, block: Block) {
+        self.inlines.push(Inline::Floated(Box::new(block)));
+    }
+
+    fn move_floated_from_empty_lines(&mut self) {
+        if self.inlines.iter().all(takes_no_room_in_line) {
+            let floated = self.inlines.drain(..).filter_map(|inline| match inline {
+                Inline::Floated(block) => Some(*block),
+                _ => None,
+            });
+            self.blocks.extend(floated);
+        }
+    }
+
     fn end_runs_down_to(&mut self, remaining: usize) {
         let ending = self.open_runs.get(remaining..self.runs_started_in_lines);
         self.inlines.extend(
@@ -350,26 +365,86 @@ impl ContentBuilder<'_> {
                 }
                 let counters_outside = self.enter_counter_scope(id, &style);
                 let link_outside = self.open_link_of(id, name);
-                match (name.as_str(), style.display) {
-                    ("img", _) => self.visit_picture(id, "src", &style, name),
-                    ("image", _) => self.visit_picture(id, "href", &style, name),
-                    (LINE_BREAK_ELEMENT, _) => self.visit_line_break(),
-                    ("table", Display::Block) => self.visit_table(id, &style, name),
-                    (_, Display::ListItem) => self.visit_list_item(id, &style, name),
-                    (_, Display::Block | Display::TableHeaderGroup | Display::TableFooterGroup) => {
-                        self.visit_block(id, &style, name)
-                    }
-                    (_, Display::InlineBlock) => self.visit_inline_block(id, &style),
-                    (_, Display::Inline) => {
-                        self.visit_in_runs(&style, |builder| builder.visit_inside(id, &style))
-                    }
-                    (_, Display::Contents) => self.visit_inside(id, &style),
+                match self.picture_side_of(id, name) {
+                    Some(side) => self.visit_floated(id, &style, name, side),
+                    None => self.visit_in_flow(id, &style, name),
                 }
                 self.counters.truncate(counters_outside);
                 if let Some(link_outside) = link_outside {
                     self.open_link = link_outside;
                 }
             }
+        }
+    }
+
+    fn visit_in_flow(&mut self, id: NodeId, style: &Style, name: &str) {
+        match (name, style.display) {
+            ("img", _) => self.visit_picture(id, "src", style, name),
+            ("image", _) => self.visit_picture(id, "href", style, name),
+            (LINE_BREAK_ELEMENT, _) => self.visit_line_break(),
+            ("table", Display::Block) => self.visit_table(id, style, name),
+            (_, Display::ListItem) => self.visit_list_item(id, style, name),
+            (_, Display::Block | Display::TableHeaderGroup | Display::TableFooterGroup) => {
+                self.visit_block(id, style, name)
+            }
+            (_, Display::InlineBlock) => self.visit_inline_block(id, style),
+            (_, Display::Inline) => {
+                self.visit_in_runs(style, |builder| builder.visit_inside(id, style))
+            }
+            (_, Display::Contents) => self.visit_inside(id, style),
+        }
+    }
+
+    fn picture_side_of(&mut self, id: NodeId, name: &str) -> Option<TextSide> {
+        let style = self.style_of(id);
+        let side = text_side_from(style.float)?;
+        let can_float = style.display != Display::Contents
+            && name != LINE_BREAK_ELEMENT
+            && !ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&name);
+        (can_float && self.shows_picture(id)).then_some(side)
+    }
+
+    fn shows_picture(&mut self, id: NodeId) -> bool {
+        let tree = self.tree;
+        let mut waiting = vec![id];
+        while let Some(id) = waiting.pop() {
+            let Some(name) = tree.name(id) else {
+                continue;
+            };
+            if ELEMENTS_WITH_NO_CONTENT.contains(&name) {
+                continue;
+            }
+            let style = self.style_of(id);
+            if !style.is_displayed {
+                continue;
+            }
+            if PICTURE_ELEMENTS.contains(&name) && style.is_visible {
+                return true;
+            }
+            waiting.extend(tree.node(id).children.iter().copied());
+        }
+        false
+    }
+
+    fn visit_floated(&mut self, id: NodeId, style: &Style, name: &str, side: TextSide) {
+        let mut block_level = style.clone();
+        if style.display != Display::ListItem {
+            block_level.display = Display::Block;
+        }
+        let width_around = self.open_block().inline_block_width;
+        self.open_blocks.push(OpenBlock {
+            inline_block_width: width_around,
+            ..OpenBlock::with(BlockStyle::default(), BlockStyle::default())
+        });
+        self.visit_in_flow(id, &block_level, name);
+        for mut block in self.closed_open_block().into_blocks() {
+            if !matches!(block.inside, Inside::Picture(_)) {
+                block.style.width = width_from(style.width, width_around);
+            }
+            block.style.floated_at = Some(side);
+            block.style.break_before = Break::Auto;
+            block.style.break_after = Break::Auto;
+            self.open_block().push_floated(block);
         }
     }
 
@@ -695,7 +770,9 @@ impl ContentBuilder<'_> {
     fn trimmed_open_inlines(&mut self) -> Vec<Inline> {
         self.open_block().end_runs_down_to(0);
         self.trim_spaces_at_end();
-        std::mem::take(&mut self.open_block().inlines)
+        let open = self.open_block();
+        open.move_floated_from_empty_lines();
+        std::mem::take(&mut open.inlines)
     }
 
     fn trim_spaces_at_end(&mut self) {
@@ -1128,6 +1205,8 @@ impl ContentBuilder<'_> {
         if is_block {
             let style = BlockStyle {
                 width: Length::Auto,
+                min_width: Length::ZERO,
+                max_width: None,
                 height: Length::Auto,
                 ..self.style_beside_free_room(style, name)
             };
@@ -1182,7 +1261,7 @@ impl ContentBuilder<'_> {
 
     fn collapsed(&mut self, text: &str) -> String {
         let mut inlines = self.open_block().inlines.iter().rev();
-        let mut follows_space = match inlines.find(|inline| !is_run_edge(inline)) {
+        let mut follows_space = match inlines.find(|inline| !takes_no_room_in_line(inline)) {
             Some(Inline::Text(span) | Inline::AddedText(span)) => {
                 span.text.ends_with([SPACE, LINE_BREAK])
             }
@@ -1229,6 +1308,10 @@ fn looks_same(span: &Span, other: &Span) -> bool {
 
 fn is_run_edge(inline: &Inline) -> bool {
     matches!(inline, Inline::RunStart(_) | Inline::RunEnd(_))
+}
+
+fn takes_no_room_in_line(inline: &Inline) -> bool {
+    is_run_edge(inline) || matches!(inline, Inline::Floated(_))
 }
 
 fn trim_spaces_at_end_of(inlines: &mut Vec<Inline>) -> CharacterCount {
@@ -1342,7 +1425,12 @@ fn block_style_of(style: &Style, element_name: &str, inline_block_width: Length)
             true => Length::Auto,
             false => block_width_from(style.width, inline_block_width),
         },
+        min_width: width_from(style.min_width, inline_block_width),
+        max_width: style
+            .max_width
+            .map(|width| width_from(width, inline_block_width)),
         height: height_from(style.height, Length::Auto),
+        clear: clear_from(style.clear),
         break_before: if style.starts_new_page {
             Break::Page
         } else {
@@ -1519,6 +1607,23 @@ fn length_from(length: cascade::Length) -> Length {
         cascade::Length::TextSizes(text_sizes) => Length::TextSizes(TextSizes(text_sizes)),
         cascade::Length::Percent(percent) => Length::Percent(percent / PERCENT),
         cascade::Length::Auto => Length::Auto,
+    }
+}
+
+fn text_side_from(float: Float) -> Option<TextSide> {
+    match float {
+        Float::None => None,
+        Float::Left => Some(TextSide::Left),
+        Float::Right => Some(TextSide::Right),
+    }
+}
+
+fn clear_from(clear: cascade::Clear) -> Clear {
+    match clear {
+        cascade::Clear::None => Clear::None,
+        cascade::Clear::Left => Clear::Left,
+        cascade::Clear::Right => Clear::Right,
+        cascade::Clear::Both => Clear::Both,
     }
 }
 

@@ -2,7 +2,9 @@ use content::{ChapterIndex, CharacterCount, LinkTarget, WebAddress};
 use layout::links::Link;
 
 use super::{AfterLetter, LinkLabels};
-use crate::test_session::{BOOK_WITH_REPEATED_HEADS, NARROW_WINDOW, TestSession, test_folder};
+use crate::test_session::{
+    BOOK_WITH_FLOATED_PICTURES, BOOK_WITH_REPEATED_HEADS, NARROW_WINDOW, TestSession, test_folder,
+};
 use crate::{Event, Key, Start};
 
 const KEEPERS_FIRST_LINE: &str = "Three keepers shared the lamp.";
@@ -280,6 +282,7 @@ fn link_labels_go_away_when_page_is_laid_out_again() {
 
 const BOOK_WITH_LINKED_PICTURES: &str = "pictures-that-are-links";
 const HARBOUR_BOARD_CHAPTER: usize = 1;
+const CAPTION_CHAPTER: usize = 1;
 const HARBOUR_BOARD_PICTURE: usize = 0;
 const SIGN_PICTURE: usize = 1;
 const TRUST_LINK_LABELS: [&str; 3] = ["d", "e", "f"];
@@ -313,6 +316,15 @@ fn link_label_on_link_with_only_picture_follows_it() {
     session.follow("a");
     assert_eq!(session.chapter(), HARBOUR_BOARD_CHAPTER);
     assert_eq!(session.first_line(), "The Harbour Board");
+}
+
+#[test]
+fn link_label_on_floated_picture_in_link_follows_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_FLOATED_PICTURES);
+    session.press("]]]]]]f");
+    assert_eq!(session.link_labels().unwrap(), ["a [keeper.png]"]);
+    session.press("a");
+    assert_eq!(session.chapter(), CAPTION_CHAPTER);
 }
 
 #[test]

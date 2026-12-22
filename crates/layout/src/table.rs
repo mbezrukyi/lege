@@ -1,4 +1,5 @@
 use crate::Pixels;
+use crate::content_width::ContentWidth;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Widths {
@@ -25,6 +26,26 @@ impl Widths {
         Widths {
             narrowest: (self.narrowest + width).max(Pixels::ZERO),
             natural: (self.natural + width).max(Pixels::ZERO),
+        }
+    }
+
+    pub(crate) fn beside(self, width: Pixels) -> Widths {
+        Widths::between(self.narrowest, self.natural + width)
+    }
+
+    pub(crate) fn limited_to(self, least: Pixels, most: Option<Pixels>) -> Widths {
+        let limited = |width: Pixels| most.map_or(width, |most| width.min(most)).max(least);
+        Widths::between(limited(self.narrowest), limited(self.natural))
+    }
+
+    pub(crate) fn within(self, room: Pixels) -> Pixels {
+        self.natural.min(self.narrowest.max(room))
+    }
+
+    pub(crate) fn at(self, content_width: ContentWidth) -> Pixels {
+        match content_width {
+            ContentWidth::Narrowest => self.narrowest,
+            ContentWidth::Natural => self.natural,
         }
     }
 

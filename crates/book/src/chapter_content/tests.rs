@@ -2,10 +2,10 @@ use std::num::NonZeroUsize;
 
 use content::{
     AnchorName, Block, BlockStyle, Border, BorderModel, Break, CellVerticalAlign, Chapter,
-    ChapterIndex, CharacterCount, Decoration, DirectedRun, Inline, Inside, LanguageTag, Length,
-    LineHeight, LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref,
+    ChapterIndex, CharacterCount, Clear, Decoration, DirectedRun, Inline, Inside, LanguageTag,
+    Length, LineHeight, LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref,
     PictureSize, PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size, Table, TableCell,
-    TextDirection, TextSizes, VerticalAlign, WebAddress,
+    TextDirection, TextSide, TextSizes, VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
@@ -13,6 +13,7 @@ use css::cascade::DefaultStyle;
 use super::{BookFiles, read_chapter};
 use crate::tree::Tree;
 
+mod floated_pictures;
 mod text_direction;
 
 struct TestFiles;
@@ -157,6 +158,11 @@ fn line_of(inlines: &[Inline]) -> String {
                 Some(file) => format!("[picture {:?}]", Some(file.href.0.as_str())),
                 None => format!("[picture {:?}]", picture.description),
             },
+            Inline::Floated(block) => {
+                let mut outline = String::new();
+                write_outline(std::slice::from_ref(block), 0, &mut outline);
+                format!("[{}]", outline.trim_end().replace("\n", " / "))
+            }
             Inline::LineBreak => "⏎".to_string(),
             Inline::Marker(marker) => format!("«{}»", marker_of(marker)),
             Inline::AddedText(span) => format!("⟨{}⟩", span.text),
@@ -227,8 +233,22 @@ fn described(style: &BlockStyle) -> String {
     if style.width != default.width {
         parts.push(format!("width {}", length_of(style.width)));
     }
+    if style.min_width != default.min_width {
+        parts.push(format!("least width {}", length_of(style.min_width)));
+    }
+    if let Some(max_width) = style.max_width {
+        parts.push(format!("largest width {}", length_of(max_width)));
+    }
     if style.height != default.height {
         parts.push(format!("height {}", length_of(style.height)));
+    }
+    match style.floated_at {
+        None => {}
+        Some(TextSide::Left) => parts.push("floated at left".to_string()),
+        Some(TextSide::Right) => parts.push("floated at right".to_string()),
+    }
+    if style.clear != Clear::None {
+        parts.push(format!("clear {:?}", style.clear));
     }
     if style.white_space != default.white_space {
         parts.push(format!("white space {:?}", style.white_space));

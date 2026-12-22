@@ -101,8 +101,16 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
             ),
             line_height: Normal,
             width: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
             height: Auto,
             white_space: Collapsed,
+            floated_at: None,
+            clear: None,
             break_before: Auto,
             break_after: Auto,
         },

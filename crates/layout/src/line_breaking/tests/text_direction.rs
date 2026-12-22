@@ -40,7 +40,7 @@ fn lines_with_levels(
     let start = CharacterCount(0);
     let words = line_breaker.words_of(inlines, style, start, WIDE_ROOM, white_space);
     line_breaker
-        .break_into_lines(words, widths, SPACE_WIDTH, white_space)
+        .break_into_lines(words.words, widths, SPACE_WIDTH, white_space)
         .into_iter()
         .map(|line| {
             let words: Vec<String> = line

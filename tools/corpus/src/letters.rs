@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::slice;
 
 use content::{Block, Chapter, Inline, Inside, Marker, Picture, Shown};
 use layout::pages::Page;
@@ -58,6 +59,7 @@ impl Letters {
             match inline {
                 Inline::Text(span) | Inline::AddedText(span) => self.add_text(&span.text),
                 Inline::Picture(picture) => self.add_shown_description(picture),
+                Inline::Floated(block) => self.add_blocks(slice::from_ref(block)),
                 Inline::Marker(marker) => self.add_marker(marker),
                 Inline::LineBreak | Inline::RunStart(_) | Inline::RunEnd(_) => {}
             }

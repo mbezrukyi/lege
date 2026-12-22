@@ -62,7 +62,7 @@ struct ShownLine {
     cut: Cut,
     is_cell_shown_whole: bool,
     characters: Range<CharacterCount>,
-    words: Range<usize>,
+    words: Vec<usize>,
     starts_block: bool,
     starts_word: bool,
 }
@@ -174,12 +174,24 @@ impl ShownWord {
 }
 
 impl ShownLine {
+    fn length(&self) -> usize {
+        self.characters.end.0 - self.characters.start.0
+    }
+
     fn middle(&self) -> Pixels {
         self.top + self.height / 2.0
     }
 
     fn bottom(&self) -> Pixels {
         self.top + self.height
+    }
+
+    fn first_word(&self) -> usize {
+        self.words[0]
+    }
+
+    fn last_word(&self) -> usize {
+        self.words[self.words.len() - 1]
     }
 
     fn is_above(&self, other: &ShownLine) -> bool {
@@ -203,9 +215,9 @@ impl ShownText {
         for (page_index, line) in lines_in_text_order(&pages) {
             does_block_start |= line.kind == LineKind::FirstInBlock;
             does_word_start |= line.kind != LineKind::Wrapped;
-            let first_word = text.words.len();
+            let word_count_before = text.words.len();
             text.add_words_on(line);
-            if text.words.len() == first_word {
+            if text.words.len() == word_count_before {
                 continue;
             }
             text.lines.push(ShownLine {
@@ -220,19 +232,22 @@ impl ShownText {
                     .as_ref()
                     .is_none_or(Cell::is_shown_whole),
                 characters: characters_on(line),
-                words: first_word..text.words.len(),
+                words: Vec::new(),
                 starts_block: does_block_start,
                 starts_word: does_word_start,
             });
             does_block_start = false;
             does_word_start = false;
         }
+        text.words.sort_by_key(|word| word.characters.start);
+        for (index, word) in text.words.iter().enumerate() {
+            text.lines[word.line].words.push(index);
+        }
         text
     }
 
     fn add_words_on(&mut self, line: &Line) {
         let line_index = self.lines.len();
-        let first_word = self.words.len();
         for word in &line.words {
             let Some(characters) = word.characters_in_chapter.clone() else {
                 continue;
@@ -261,20 +276,22 @@ impl ShownText {
             })
         });
         self.words.extend(pictures);
-        self.words[first_word..].sort_by_key(|word| word.characters.start);
     }
 
     pub(crate) fn at_or_after(&self, character: CharacterCount) -> Option<PageCursor> {
-        let mut words = self
-            .line_at(character)
-            .map_or(0..self.words.len(), |line| line.words.clone());
-        let last_word = words.end.checked_sub(1)?;
-        let cursor = words
-            .find(|word| character < self.words[*word].characters.end)
-            .map_or_else(
-                || self.end_of(last_word),
-                |word| self.nearest_in_word(word, character),
-            );
+        let ends_after = |word: &usize| character < self.words[*word].characters.end;
+        let every_word = 0..self.words.len();
+        let (word_after, last_word) = match self.line_at(character) {
+            Some(line) => (
+                line.words.iter().copied().find(ends_after),
+                line.last_word(),
+            ),
+            None => (every_word.clone().find(ends_after), every_word.last()?),
+        };
+        let cursor = word_after.map_or_else(
+            || self.end_of(last_word),
+            |word| self.nearest_in_word(word, character),
+        );
         Some(self.on_its_page(cursor))
     }
 
@@ -297,10 +314,8 @@ impl ShownText {
             }
             CursorToLandOn::LastCharacter => self.end_of(last_word),
             CursorToLandOn::LastWordStart => self.start_of(self.first_piece_of(last_word)),
-            CursorToLandOn::LastLineStart => self.start_of(self.lines[last_line].words.start),
-            CursorToLandOn::LastParagraphStart => {
-                self.start_of(self.lines[self.block_first_line(last_line)].words.start)
-            }
+            CursorToLandOn::LastLineStart => self.line_start(last_line),
+            CursorToLandOn::LastParagraphStart => self.line_start(self.block_first_line(last_line)),
         };
         Some(self.on_its_page(cursor))
     }
@@ -399,20 +414,19 @@ impl ShownText {
                 self.line_above(line, left)
                     .map(|line_above| self.nearest_on_line(line_above, left))
             }
-            Motion::LineStart => Some(self.start_of(self.lines[line].words.start)),
-            Motion::LineEnd => Some(self.end_of(self.lines[line].words.end - 1)),
+            Motion::LineStart => Some(self.line_start(line)),
+            Motion::LineEnd => Some(self.end_of(self.lines[line].last_word())),
             Motion::NextParagraph => (line + 1..self.lines.len())
                 .find(|later_line| self.lines[*later_line].starts_block)
-                .map(|first_line| self.start_of(self.lines[first_line].words.start)),
+                .map(|first_line| self.line_start(first_line)),
             Motion::PreviousParagraph => {
                 let first_line = self.block_first_line(line);
-                let start = self.start_of(self.lines[first_line].words.start);
+                let start = self.line_start(first_line);
                 if (cursor.word, cursor.character) != (start.word, start.character) {
                     return Some(start);
                 }
                 let previous_block_last_line = first_line.checked_sub(1)?;
-                let first_line_before = self.block_first_line(previous_block_last_line);
-                Some(self.start_of(self.lines[first_line_before].words.start))
+                Some(self.line_start(self.block_first_line(previous_block_last_line)))
             }
         }
     }
@@ -422,9 +436,9 @@ impl ShownText {
             .lines
             .iter()
             .filter(|line| line.page_start == page_start)
-            .flat_map(|line| line.words.clone())
+            .flat_map(|line| &line.words)
             .min_by_key(|word| {
-                let word = &self.words[*word];
+                let word = &self.words[**word];
                 let line = &self.lines[word.line];
                 let edges = (word.left, word.left + word.width);
                 (
@@ -432,13 +446,14 @@ impl ShownText {
                     line.cut.shown_part_of(edges).is_none(),
                 )
             })?;
-        Some(self.start_of(first))
+        Some(self.start_of(*first))
     }
 
     fn line_at(&self, character: CharacterCount) -> Option<&ShownLine> {
         self.lines
             .iter()
-            .find(|line| line.characters.contains(&character))
+            .filter(|line| line.characters.contains(&character))
+            .min_by_key(|line| line.length())
     }
 
     fn nearest_on_page(
@@ -449,8 +464,8 @@ impl ShownText {
         self.lines
             .iter()
             .filter(|line| line.page_start == page_start)
-            .flat_map(|line| line.words.clone())
-            .map(|word| self.nearest_in_word(word, character))
+            .flat_map(|line| &line.words)
+            .map(|word| self.nearest_in_word(*word, character))
             .min_by_key(|cursor| {
                 let line = &self.lines[self.words[cursor.word].line];
                 (
@@ -488,6 +503,10 @@ impl ShownText {
         }
     }
 
+    fn line_start(&self, line: usize) -> Cursor {
+        self.start_of(self.lines[line].first_word())
+    }
+
     fn on_its_page(&self, cursor: Cursor) -> PageCursor {
         PageCursor {
             character: cursor.character,
@@ -500,7 +519,7 @@ impl ShownText {
             return false;
         };
         let line = &self.lines[self.words[word].line];
-        let starts_word = line.starts_word && line.words.start == word;
+        let starts_word = line.starts_word && line.first_word() == word;
         !starts_word && self.words[before].characters.end == self.words[word].characters.start
     }
 
@@ -574,14 +593,13 @@ impl ShownText {
     }
 
     fn nearest_word_on(&self, line: usize, left: Pixels) -> usize {
-        let words = self.lines[line].words.clone();
-        let first = words.start;
-        words
-            .min_by(|one, other| {
-                let distance_to = |word: usize| self.words[word].distance_to(left).0;
-                distance_to(*one).total_cmp(&distance_to(*other))
-            })
-            .unwrap_or(first)
+        let distance_to = |word: usize| self.words[word].distance_to(left).0;
+        let line = &self.lines[line];
+        line.words
+            .iter()
+            .copied()
+            .min_by(|one, other| distance_to(*one).total_cmp(&distance_to(*other)))
+            .unwrap_or(line.first_word())
     }
 
     fn nearest_on_line(&self, line: usize, left: Pixels) -> Cursor {

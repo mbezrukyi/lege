@@ -133,6 +133,16 @@ impl Slice {
 }
 
 impl TableLook {
+    pub(super) fn move_right(&mut self, distance: Pixels) {
+        for edges in self.table_columns.iter_mut().chain([&mut self.edges]) {
+            edges.start += distance;
+            edges.end += distance;
+        }
+        if let Some(part) = &mut self.wide_table_part {
+            part.move_right(distance);
+        }
+    }
+
     pub(super) fn sides_of(&self, columns: &Range<usize>) -> Range<Pixels> {
         self.table_columns[columns.start].start..self.table_columns[columns.end - 1].end
     }

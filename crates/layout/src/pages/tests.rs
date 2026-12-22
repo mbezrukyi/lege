@@ -1356,6 +1356,7 @@ fn line_with_picture_taller_than_text_grows_to_hold_it_on_baseline() {
     assert_eq!(pages[0].lines[1].top, line.top + line.height);
 }
 
+mod floated_pictures;
 mod table_cells;
 mod table_look;
 mod table_repeats;

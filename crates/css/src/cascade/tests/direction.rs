@@ -1,4 +1,6 @@
-use crate::cascade::{Border, BorderStyle, Direction, Length, Sides, Size, TextAlign, UnicodeBidi};
+use crate::cascade::{
+    Border, BorderStyle, Clear, Direction, Float, Length, Sides, Size, TextAlign, UnicodeBidi,
+};
 use crate::directionality::attribute_text_direction;
 use crate::test_tree::TestTree;
 
@@ -350,4 +352,26 @@ fn text_in_attribute_takes_direction_from_its_own_first_letter_under_auto_alone(
             element_direction
         );
     }
+}
+
+#[test]
+fn inline_start_and_end_in_float_and_clear_follow_direction_around_them() {
+    let css_text = "
+        .start { float: inline-start; clear: inline-start }
+        .end { float: inline-end; clear: inline-end }
+    ";
+    let sides = |markup: &str| {
+        let style = style_of(css_text, markup);
+        (style.float, style.clear)
+    };
+    let left = (Float::Left, Clear::Left);
+    let right = (Float::Right, Clear::Right);
+    assert_eq!(sides("<p><img class=\"start\" ask/></p>"), left);
+    assert_eq!(sides("<p><img class=\"end\" ask/></p>"), right);
+    assert_eq!(
+        sides("<p dir=\"rtl\"><img class=\"start\" ask/></p>"),
+        right
+    );
+    assert_eq!(sides("<p dir=\"rtl\"><img class=\"end\" ask/></p>"), left);
+    assert_eq!(sides("<p><img class=\"start\" dir=\"rtl\" ask/></p>"), left);
 }

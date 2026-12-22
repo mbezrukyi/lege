@@ -3,6 +3,7 @@ mod test_book;
 
 mod added_text;
 mod block_styles;
+mod floated_pictures;
 mod inline_pictures;
 mod list_markers;
 mod picture_sizes;

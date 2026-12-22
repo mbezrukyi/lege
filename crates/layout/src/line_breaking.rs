@@ -3,9 +3,9 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use content::{
-    CharacterCount, DirectedRun, Inline, Length, LineHeight, Marker, OBJECT_REPLACEMENT_CHARACTER,
-    PICTURE_LENGTH, Picture, PictureFile, Shown, Size, Span, TextDirection, TextDirectionSource,
-    VerticalAlign, WhiteSpace,
+    Block, CharacterCount, DirectedRun, Inline, Length, LineHeight, Marker,
+    OBJECT_REPLACEMENT_CHARACTER, PICTURE_LENGTH, Picture, PictureFile, Shown, Size, Span,
+    TextDirection, TextDirectionSource, VerticalAlign, WhiteSpace,
 };
 use unicode_bidi::Level;
 use unicode_linebreak::{BreakClass, break_property};
@@ -74,6 +74,7 @@ pub(crate) struct DescriptionLines {
 pub(crate) struct DescriptionBox {
     pub(crate) width: Pixels,
     pub(crate) height: Pixels,
+    pub(crate) words: Vec<UnbrokenWord>,
     pub(crate) lines: DescriptionLines,
 }
 
@@ -82,6 +83,25 @@ pub(crate) struct UnbrokenWord {
     pub(crate) pieces: Vec<MeasuredPiece>,
     pub(crate) start: CharacterCount,
     pub(crate) space_before: Option<Level>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Words<'a> {
+    pub(crate) words: Vec<UnbrokenWord>,
+    pub(crate) floated: Vec<FloatedAmongWords<'a>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FloatedAmongWords<'a> {
+    pub(crate) block: &'a Block,
+    pub(crate) start: CharacterCount,
+    pub(crate) point: PointAmongWords,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PointAmongWords {
+    pub(crate) whole_words_before: usize,
+    pub(crate) word_pieces_before: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -117,10 +137,66 @@ pub(crate) struct BrokenLine {
     pub(crate) is_last_in_block: bool,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LineEnd {
+    pub(crate) whole_words: usize,
+    split: Option<(UnbrokenWord, UnbrokenWord)>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LineWidths {
     pub(crate) first: Pixels,
     pub(crate) rest: Pixels,
+}
+
+impl PointAmongWords {
+    pub(crate) const TEXT_START: PointAmongWords = PointAmongWords {
+        whole_words_before: 0,
+        word_pieces_before: 0,
+    };
+
+    pub(crate) fn is_inside_later_word(self) -> bool {
+        self.whole_words_before > 0 && self.word_pieces_before > 0
+    }
+
+    pub(crate) fn after_line_with(self, whole_words: usize) -> PointAmongWords {
+        match self.whole_words_before.checked_sub(whole_words) {
+            Some(whole_words_before) => PointAmongWords {
+                whole_words_before,
+                ..self
+            },
+            None => PointAmongWords::TEXT_START,
+        }
+    }
+}
+
+impl LineEnd {
+    pub(crate) fn after(whole_words: usize) -> LineEnd {
+        LineEnd {
+            whole_words,
+            split: None,
+        }
+    }
+
+    pub(crate) fn words_in<'a>(
+        &'a self,
+        words: &'a VecDeque<UnbrokenWord>,
+    ) -> impl Iterator<Item = &'a UnbrokenWord> {
+        let split_word = self.split.iter().map(|(head, _)| head);
+        words.iter().take(self.whole_words).chain(split_word)
+    }
+
+    pub(crate) fn take_line_from(self, words: &mut VecDeque<UnbrokenWord>) -> BrokenLine {
+        let mut taken: Vec<UnbrokenWord> = words.drain(..self.whole_words).collect();
+        if let Some((head, tail)) = self.split {
+            taken.push(head);
+            words[0] = tail;
+        }
+        BrokenLine {
+            words: taken,
+            is_last_in_block: words.is_empty(),
+        }
+    }
 }
 
 impl LineWidths {
@@ -209,20 +285,29 @@ impl UnbrokenWord {
 }
 
 impl LineBreaker<'_> {
-    pub(crate) fn words_of(
+    pub(crate) fn words_of<'a>(
         &self,
-        inlines: &[Inline],
+        inlines: &'a [Inline],
         block_style: TextStyle,
         characters_before: CharacterCount,
         picture_room: PictureRoom,
         white_space: WhiteSpace,
-    ) -> Vec<UnbrokenWord> {
+    ) -> Words<'a> {
+        let mut floated = Vec::new();
         let mut words = WordsInWork::after(characters_before, block_style.text_direction);
         let levels = levels_by_inline(inlines, block_style.text_direction);
         for (inline, levels) in inlines.iter().zip(&levels) {
             words.has_piece_from_this_inline = false;
             match inline {
                 Inline::LineBreak | Inline::RunStart(_) | Inline::RunEnd(_) => {}
+                Inline::Floated(block) => {
+                    floated.push(FloatedAmongWords {
+                        block,
+                        start: words.characters,
+                        point: words.end(),
+                    });
+                    words.characters += block.length();
+                }
                 Inline::Marker(Marker::Text(span)) => {
                     let style = self.style_of(span, block_style);
                     let (sign_white_space, counting) = (WhiteSpace::Collapsed, Counting::Uncounted);
@@ -284,7 +369,10 @@ impl LineBreaker<'_> {
                 },
             }
         }
-        words.words
+        Words {
+            words: words.words,
+            floated,
+        }
     }
 
     pub(crate) fn words_in(
@@ -482,7 +570,7 @@ impl LineBreaker<'_> {
             .min(room_width)
             .max(Pixels::ZERO);
         let lines = self.break_into_lines(
-            words,
+            words.clone(),
             LineWidths::all(width),
             space_width,
             WhiteSpace::Collapsed,
@@ -493,6 +581,7 @@ impl LineBreaker<'_> {
         DescriptionBox {
             width,
             height: given_height.max(words_height),
+            words,
             lines: DescriptionLines {
                 lines,
                 strut,
@@ -685,56 +774,64 @@ impl LineBreaker<'_> {
         space_width: Pixels,
         white_space: WhiteSpace,
     ) -> Vec<BrokenLine> {
-        let mut lines: Vec<BrokenLine> = Vec::new();
-        let mut open_words: Vec<UnbrokenWord> = Vec::new();
-        let mut open_width = Pixels::ZERO;
+        let mut lines = Vec::new();
         let mut waiting_words = VecDeque::from(words);
-        while let Some(word) = waiting_words.pop_front() {
-            let line_width = if lines.is_empty() {
-                widths.first
-            } else {
-                widths.rest
+        let mut width = widths.first;
+        while !waiting_words.is_empty() {
+            let end = self.line_end(&waiting_words, width, space_width, white_space);
+            lines.push(end.take_line_from(&mut waiting_words));
+            width = widths.rest;
+        }
+        lines
+    }
+
+    pub(crate) fn line_end(
+        &self,
+        words: &VecDeque<UnbrokenWord>,
+        width: Pixels,
+        space_width: Pixels,
+        white_space: WhiteSpace,
+    ) -> LineEnd {
+        let mut line_width = Pixels::ZERO;
+        for (index, word) in words.iter().enumerate() {
+            let is_first = index == 0;
+            let width_before_word = match word.space_before {
+                Some(_) if !is_first => line_width + space_width,
+                _ => line_width,
             };
-            let width_before_word = match open_words.is_empty() {
-                true => Pixels::ZERO,
-                false if word.space_before.is_some() => open_width + space_width,
-                false => open_width,
-            };
-            let room = line_width - width_before_word + WIDTH_LOST_TO_ROUNDING;
-            if self.fitting_width_of(&word, white_space) <= room {
-                open_width = width_before_word + word.width();
-                open_words.push(word);
+            let room = width - width_before_word + WIDTH_LOST_TO_ROUNDING;
+            if self.fitting_width_of(word, white_space) <= room {
+                line_width = width_before_word + word.width();
                 continue;
             }
             let split = match white_space {
-                WhiteSpace::Collapsed => self.split_to_fit(&word, room),
-                WhiteSpace::Kept if open_words.is_empty() => self.split_at_room(&word, room),
+                WhiteSpace::Collapsed => self.split_to_fit(word, room),
+                WhiteSpace::Kept if is_first => self.split_at_room(word, room),
                 WhiteSpace::Kept => None,
             };
-            match split {
-                Some((head, tail)) => {
-                    open_words.push(head);
-                    waiting_words.push_front(tail);
-                }
-                None if open_words.is_empty() => open_words.push(word),
-                None => waiting_words.push_front(word),
-            }
-            lines.push(BrokenLine {
-                words: std::mem::take(&mut open_words),
-                is_last_in_block: false,
-            });
-            open_width = Pixels::ZERO;
+            return LineEnd {
+                whole_words: match split.is_none() && is_first {
+                    true => 1,
+                    false => index,
+                },
+                split,
+            };
         }
-        if !open_words.is_empty() {
-            lines.push(BrokenLine {
-                words: open_words,
-                is_last_in_block: false,
-            });
-        }
-        if let Some(last) = lines.last_mut() {
-            last.is_last_in_block = true;
-        }
-        lines
+        LineEnd::after(words.len())
+    }
+
+    pub(crate) fn does_first_word_fit(
+        &self,
+        words: &VecDeque<UnbrokenWord>,
+        width: Pixels,
+        white_space: WhiteSpace,
+    ) -> bool {
+        words
+            .front()
+            .and_then(|word| self.parts_of(word, white_space).into_iter().next())
+            .is_none_or(|part| {
+                self.fitting_width_of(&part, white_space) <= width + WIDTH_LOST_TO_ROUNDING
+            })
     }
 
     fn split_to_fit(
@@ -916,6 +1013,20 @@ impl WordsInWork {
             piece_before: PieceBefore::Nothing,
             space_before: None,
             has_piece_from_this_inline: false,
+        }
+    }
+
+    fn end(&self) -> PointAmongWords {
+        match (self.words.split_last(), self.piece_before) {
+            (None, _) => PointAmongWords::TEXT_START,
+            (Some(_), PieceBefore::Nothing) => PointAmongWords {
+                whole_words_before: self.words.len(),
+                word_pieces_before: 0,
+            },
+            (Some((last, words_before)), _) => PointAmongWords {
+                whole_words_before: words_before.len(),
+                word_pieces_before: last.pieces.len(),
+            },
         }
     }
 

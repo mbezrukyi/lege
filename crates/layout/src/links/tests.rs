@@ -1,7 +1,7 @@
 use content::{
-    Block, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside, LinkIndex,
-    LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle,
-    RowGroup, Size, Span, Table, TableCell, TableRow,
+    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside,
+    LinkIndex, LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize,
+    PictureStyle, RowGroup, Size, Span, Table, TableCell, TableRow, TextSide,
 };
 
 use super::{LabelSide, LastPart, LinkEnd, end_of, link_at, underlines_of};
@@ -493,7 +493,24 @@ fn word_edges(page: &Page, word_text: &str) -> String {
 
 #[test]
 fn picture_alone_in_link_is_followed_anywhere_on_it_and_ends_its_link() {
-    let pages = pages_of(vec![lines(vec![sign(Some(COAST_LINK))])]);
+    assert_picture_starting_page_is_link(lines(vec![sign(Some(COAST_LINK))]));
+}
+
+#[test]
+fn floated_picture_in_link_is_followed_anywhere_on_it_and_ends_its_link() {
+    let floated = Inline::Floated(Box::new(Block {
+        style: BlockStyle {
+            floated_at: Some(TextSide::Left),
+            ..BlockStyle::default()
+        },
+        inside: Inside::Picture(picture_with_height(SIGN_HEIGHT, Some(COAST_LINK))),
+    }));
+    let text_beside = text("Fog over the harbour", None);
+    assert_picture_starting_page_is_link(lines(vec![floated, text_beside]));
+}
+
+fn assert_picture_starting_page_is_link(block: Block) {
+    let pages = pages_of(vec![block]);
     let page = &pages[0];
     let picture = only_picture(page);
     let right = picture.left + picture.width;

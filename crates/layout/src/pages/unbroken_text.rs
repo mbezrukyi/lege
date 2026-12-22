@@ -1,0 +1,383 @@
+use std::collections::VecDeque;
+
+use content::{CharacterCount, LineHeight, WhiteSpace};
+
+use super::filling::fits;
+use super::floated_blocks::{FloatedAreas, FloatedBlock, RoomBeside, Spot};
+use super::{Frame, Lane, Line, LineKind, Picture, Word, lines_of};
+use crate::justification::{LineAlignment, LineFrame, PositionedLine, position_words};
+use crate::line_box::{LineBox, PlacedPicture, Strut};
+use crate::line_breaking::{LineBreaker, LineEnd, PointAmongWords, UnbrokenWord};
+use crate::{Pixels, TextDirection, TextStyle, Tone, wide_tables};
+
+pub(super) struct UnbrokenText {
+    pub(super) words: VecDeque<UnbrokenWord>,
+    pub(super) floated: VecDeque<FloatedInText>,
+    pub(super) first_line: Option<FirstLine>,
+    pub(super) look: TextLook,
+    pub(super) containing: Frame,
+    pub(super) lane: Lane,
+    pub(super) wide_table_cell: Option<wide_tables::Cell>,
+}
+
+pub(super) struct FloatedInText {
+    pub(super) point: PointAmongWords,
+    pub(super) block: FloatedBlock,
+}
+
+pub(super) struct FirstLine {
+    pub(super) start: CharacterCount,
+    pub(super) indent: Pixels,
+    pub(super) kind: LineKind,
+    pub(super) markers: Vec<MarkerBeside>,
+}
+
+pub(super) struct MarkerBeside {
+    pub(super) words: Vec<Word>,
+    pub(super) pictures: Vec<Picture>,
+    pub(super) text_direction: TextDirection,
+}
+
+pub(super) struct TextLook {
+    pub(super) strut: Strut,
+    pub(super) line_height: LineHeight,
+    pub(super) alignment: LineAlignment,
+    pub(super) white_space: WhiteSpace,
+    pub(super) space_width: Pixels,
+    pub(super) text_direction: TextDirection,
+}
+
+pub(super) struct LinePlan {
+    pub(super) areas: FloatedAreas,
+    pub(super) spots: Vec<Option<Spot>>,
+    pub(super) line: PlannedLine,
+}
+
+pub(super) struct PlannedLine {
+    pub(super) top: Pixels,
+    room: RoomBeside,
+    end: LineEnd,
+    line_box: LineBox,
+}
+
+impl PlannedLine {
+    pub(super) fn height(&self) -> Pixels {
+        self.line_box.height()
+    }
+}
+
+impl UnbrokenText {
+    pub(super) fn hold_marker(&mut self, marker: MarkerBeside) {
+        if let Some(first_line) = &mut self.first_line {
+            first_line.markers.push(marker);
+        }
+    }
+
+    pub(super) fn show_as_notice(&mut self) {
+        for piece in self.words.iter_mut().flat_map(|word| &mut word.pieces) {
+            piece.characters_in_chapter = None;
+            piece.style.tone = Tone::Grey;
+        }
+    }
+
+    pub(super) fn is_finished(&self) -> bool {
+        self.first_line.is_none() && self.words.is_empty()
+    }
+
+    pub(super) fn least_line_height(&self) -> Pixels {
+        self.look.strut.line_height()
+    }
+
+    pub(super) fn take_floated(&mut self) -> Option<FloatedBlock> {
+        self.floated.pop_front().map(|floated| floated.block)
+    }
+
+    pub(super) fn floated_before_line(&self) -> Option<&FloatedBlock> {
+        self.floated
+            .front()
+            .filter(|floated| floated.point == PointAmongWords::TEXT_START)
+            .map(|floated| &floated.block)
+    }
+
+    pub(super) fn take_floated_before_line(&mut self) -> Option<FloatedBlock> {
+        self.floated_before_line()?;
+        self.take_floated()
+    }
+
+    pub(super) fn plan_line(
+        &self,
+        top: Pixels,
+        areas: &FloatedAreas,
+        line_breaker: &LineBreaker,
+    ) -> LinePlan {
+        let mut areas = areas.clone();
+        let spots_before_line: Vec<Option<Spot>> = self
+            .floated
+            .iter()
+            .take_while(|floated| floated.point == PointAmongWords::TEXT_START)
+            .map(|floated| areas.place(&floated.block, top))
+            .collect();
+        let mut height = self.least_line_height();
+        loop {
+            let plan =
+                self.plan_line_as_high_as(height, top, &areas, &spots_before_line, line_breaker);
+            let line = &plan.line;
+            let line_height = line.height();
+            let heights = line.top..line.top + line_height;
+            if line_height <= height || plan.areas.room_at(&heights, self.containing) == line.room {
+                return plan;
+            }
+            height = line_height;
+        }
+    }
+
+    fn plan_line_as_high_as(
+        &self,
+        height: Pixels,
+        top: Pixels,
+        areas_before_line: &FloatedAreas,
+        spots_before_line: &[Option<Spot>],
+        line_breaker: &LineBreaker,
+    ) -> LinePlan {
+        let TextLook {
+            white_space,
+            space_width,
+            ..
+        } = self.look;
+        let indent = self
+            .first_line
+            .as_ref()
+            .map_or(Pixels::ZERO, |first_line| first_line.indent);
+        let line_end_in = |room: &RoomBeside| {
+            let width = room.frame.width - indent;
+            line_breaker.line_end(&self.words, width, space_width, white_space)
+        };
+        let does_first_word_fit = |room: &RoomBeside| {
+            let width = room.frame.width - indent;
+            line_breaker.does_first_word_fit(&self.words, width, white_space)
+        };
+        let mut areas = areas_before_line.clone();
+        let mut spots = spots_before_line.to_vec();
+        let (mut top, mut room) = areas.beside(top, height, self.containing, does_first_word_fit);
+        loop {
+            let mut end = line_end_in(&room);
+            let floated_in_line = self.floated.get(spots.len()).filter(|floated| {
+                let width_before = self.width_before(floated.point);
+                floated.point.whole_words_before <= end.whole_words
+                    && fits(
+                        width_before + floated.block.width,
+                        room.frame.width - indent,
+                    )
+            });
+            if let Some(floated) = floated_in_line {
+                let heights = top..top + height;
+                let mut areas_with_floated = areas.clone();
+                let spot = areas_with_floated.place(&floated.block, top);
+                let room_beside = areas_with_floated.room_at(&heights, self.containing);
+                let words_before = floated.point.whole_words_before;
+                if floated.point.is_inside_later_word()
+                    && line_end_in(&room_beside).whole_words <= words_before
+                {
+                    end = LineEnd::after(words_before);
+                } else if spot.is_none_or(|spot| fits(spot.top, top)) {
+                    let next_top = match does_first_word_fit(&room_beside) {
+                        true => None,
+                        false => {
+                            areas_before_line.next_top_with_more_room(&heights, self.containing)
+                        }
+                    };
+                    match next_top {
+                        Some(next_top) => {
+                            areas = areas_before_line.clone();
+                            spots.truncate(spots_before_line.len());
+                            top = next_top;
+                        }
+                        None => {
+                            areas = areas_with_floated;
+                            spots.push(spot);
+                        }
+                    }
+                    (top, room) = areas.beside(top, height, self.containing, does_first_word_fit);
+                    continue;
+                }
+            }
+            return LinePlan {
+                areas,
+                spots,
+                line: PlannedLine {
+                    top,
+                    room,
+                    line_box: self.line_box_of(end.words_in(&self.words), line_breaker),
+                    end,
+                },
+            };
+        }
+    }
+
+    fn width_before(&self, point: PointAmongWords) -> Pixels {
+        let PointAmongWords {
+            whole_words_before,
+            word_pieces_before,
+        } = point;
+        let mut width = Pixels::ZERO;
+        for (index, word) in self.words.iter().enumerate().take(whole_words_before + 1) {
+            let pieces_before = match index < whole_words_before {
+                true => word.pieces.len(),
+                false => word_pieces_before,
+            };
+            if index > 0 && pieces_before > 0 && word.space_before.is_some() {
+                width += self.look.space_width;
+            }
+            for piece in word.pieces.iter().take(pieces_before) {
+                width += piece.width;
+            }
+        }
+        width
+    }
+
+    fn line_box_of<'a>(
+        &self,
+        words: impl Iterator<Item = &'a UnbrokenWord>,
+        line_breaker: &LineBreaker,
+    ) -> LineBox {
+        let mut line_box = LineBox::of(self.look.strut);
+        let mut pictures = Vec::new();
+        let mut style_measured: Option<TextStyle> = None;
+        for piece in words.flat_map(|word| &word.pieces) {
+            if let Some(picture) = &piece.picture {
+                pictures.push(PlacedPicture {
+                    height: picture.height,
+                    place: picture.place,
+                });
+            } else if style_measured != Some(piece.style) {
+                style_measured = Some(piece.style);
+                line_box.hold_letters(line_breaker.strut_of(piece.style, self.look.line_height));
+            }
+        }
+        line_box.hold_pictures(&pictures);
+        line_box
+    }
+
+    pub(super) fn take_line(&mut self, planned: PlannedLine) -> (Line, Vec<Line>) {
+        let PlannedLine {
+            room,
+            end,
+            line_box,
+            ..
+        } = planned;
+        let first_line = self.first_line.take();
+        let (indent, kind) = first_line
+            .as_ref()
+            .map_or((Pixels::ZERO, LineKind::Wrapped), |first_line| {
+                (first_line.indent, first_line.kind)
+            });
+        let start = self
+            .words
+            .front()
+            .map(|word| word.start)
+            .or(first_line.as_ref().map(|first_line| first_line.start))
+            .unwrap_or_default();
+        for floated in &mut self.floated {
+            floated.point = floated.point.after_line_with(end.whole_words);
+        }
+        let line_frame = LineFrame {
+            left: match self.look.text_direction {
+                TextDirection::LeftToRight => room.frame.left + indent,
+                TextDirection::RightToLeft => room.frame.left,
+            },
+            width: room.frame.width - indent,
+        };
+        let positioned = position_words(
+            end.take_line_from(&mut self.words),
+            line_frame,
+            self.look.alignment,
+            self.look.space_width,
+            self.look.text_direction,
+        );
+        let (mut line, lines_beside) = self.line_of(positioned, line_box, start, kind, &room);
+        for marker in first_line.into_iter().flat_map(|first| first.markers) {
+            line.hold_marker(match marker.text_direction {
+                TextDirection::LeftToRight => {
+                    marker.moved_right(room.frame.left - self.containing.left)
+                }
+                TextDirection::RightToLeft => {
+                    marker.moved_right(room.frame.right() - self.containing.right())
+                }
+            });
+        }
+        (line, lines_beside)
+    }
+
+    fn line_of(
+        &self,
+        positioned: PositionedLine,
+        line_box: LineBox,
+        start: CharacterCount,
+        kind: LineKind,
+        room: &RoomBeside,
+    ) -> (Line, Vec<Line>) {
+        let strut = self.look.strut;
+        let lane = room.lane_in(self.lane);
+        let mut pictures = Vec::new();
+        let mut description_lines = Vec::new();
+        for line_picture in positioned.pictures {
+            let top = line_box.top_of(line_picture.placed());
+            if let Some(description) = line_picture.description {
+                let cell = self.wide_table_cell.as_ref();
+                description_lines.extend(lines_of(description, top, lane, cell));
+            }
+            pictures.extend(
+                line_picture
+                    .picture
+                    .map(|picture| Picture { top, ..picture }),
+            );
+        }
+        let baseline = line_box.above_baseline;
+        let line = Line {
+            top: Pixels::ZERO,
+            height: line_box.height(),
+            baseline,
+            text_top: baseline - strut.above_baseline,
+            text_height: strut.line_height(),
+            start,
+            kind,
+            lane,
+            words: positioned.words,
+            pictures,
+            wide_table_cell: self.wide_table_cell.clone(),
+        };
+        (line, description_lines)
+    }
+}
+
+impl MarkerBeside {
+    fn moved_right(mut self, distance: Pixels) -> MarkerBeside {
+        for word in &mut self.words {
+            word.left += distance;
+        }
+        for picture in &mut self.pictures {
+            picture.left += distance;
+        }
+        self
+    }
+}
+
+impl Line {
+    pub(super) fn hold_marker(&mut self, marker: MarkerBeside) {
+        let MarkerBeside {
+            words,
+            mut pictures,
+            text_direction,
+        } = marker;
+        for picture in &mut pictures {
+            picture.move_down(self.baseline);
+        }
+        match text_direction {
+            TextDirection::LeftToRight => {
+                self.words.splice(0..0, words);
+            }
+            TextDirection::RightToLeft => self.words.extend(words),
+        }
+        self.pictures.extend(pictures);
+    }
+}

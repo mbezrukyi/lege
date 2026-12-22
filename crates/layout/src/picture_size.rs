@@ -89,7 +89,7 @@ impl Extent {
 }
 
 impl Lengths {
-    fn width(self, length: Length) -> Option<Pixels> {
+    pub(crate) fn width(self, length: Length) -> Option<Pixels> {
         match length {
             Length::Pixels(pixels) => Some(pixels),
             Length::TextSizes(text_sizes) => Some(self.text_size * text_sizes),

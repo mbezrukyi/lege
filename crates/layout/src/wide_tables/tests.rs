@@ -6,7 +6,7 @@ use std::ops::Range;
 use content::{
     Block, BlockStyle, Border, BorderModel, BorderStyle, Chapter, ChapterIndex, CharacterCount,
     ColumnSpan, Decoration, Inline, Inside, LanguageTag, Length, LinkIndex, LinkTarget, ListItem,
-    Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow,
+    Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow, TextSide,
 };
 
 use super::{Cut, Positions, Scroll};
@@ -237,6 +237,43 @@ fn too_wide_table_is_cut_at_column_edge_with_arrow_beside_its_first_line() {
     assert_eq!(
         line_and_word(&shown, "\u{203a}").0.baseline,
         line_and_word(&shown, "a").0.baseline
+    );
+}
+
+fn floated_block(width: f32, blocks: Vec<Block>) -> Block {
+    Block {
+        style: BlockStyle {
+            width: Length::Pixels(Pixels(width)),
+            floated_at: Some(TextSide::Left),
+            ..BlockStyle::default()
+        },
+        inside: Inside::Blocks(blocks),
+    }
+}
+
+#[test]
+fn too_wide_table_in_floated_block_beside_another_is_cut_at_its_own_block_edges() {
+    let block_with_table = floated_block(70.0, vec![table_with_long_words(&[FOUR_WORDS])]);
+    let alone = page_of(vec![block_with_table.clone()]);
+    let block_before = floated_block(30.0, vec![paragraph("x", None)]);
+    let beside_another = page_of(vec![block_before, block_with_table]);
+    assert_eq!(
+        shown_words(&scrolled_by(&alone, &[])),
+        ["a 130-190", "\u{203a} 199-206"]
+    );
+    assert_eq!(
+        shown_words(&scrolled_by(&beside_another, &[])),
+        ["x 125-130", "a 160-220", "\u{203a} 229-236"]
+    );
+    assert_eq!(
+        shown_words(&scrolled_by(&beside_another, &[to_right(1)])),
+        [
+            "x 125-130",
+            "a 155-160",
+            "b 165-225",
+            "\u{2039} 144-151",
+            "\u{203a} 229-236",
+        ]
     );
 }
 

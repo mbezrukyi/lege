@@ -79,7 +79,7 @@ fn ordered_text_of(inline: &Inline) -> &str {
         }
         Inline::Picture(picture) => picture.words_in_line().unwrap_or(PICTURE),
         Inline::Marker(Marker::Picture(_)) => PICTURE,
-        Inline::LineBreak => "",
+        Inline::Floated(_) | Inline::LineBreak => "",
         Inline::RunStart(run) => match run {
             DirectedRun::Embedded(TextDirection::LeftToRight) => LEFT_TO_RIGHT_EMBEDDING,
             DirectedRun::Embedded(TextDirection::RightToLeft) => RIGHT_TO_LEFT_EMBEDDING,

@@ -1,7 +1,7 @@
 use super::{
-    Border, BorderSpacing, BorderStyle, ContentItem, CounterChange, DefaultStyle, Display, Length,
-    LineHeight, ListStylePosition, PseudoElement, QuotePair, Referrer, Sides, Size, Style, Styles,
-    TextAlign, Url, VerticalAlign, WhiteSpace,
+    Border, BorderSpacing, BorderStyle, Clear, ContentItem, CounterChange, DefaultStyle, Display,
+    Float, Length, LineHeight, ListStylePosition, PseudoElement, QuotePair, Referrer, Sides, Size,
+    Style, Styles, TextAlign, Url, VerticalAlign, WhiteSpace,
 };
 use crate::counter_style::CounterStyle;
 use crate::properties::{Dimension, attribute_dimension};
@@ -993,6 +993,47 @@ fn display_says_which_elements_are_blocks() {
         display("div { display: contents }", "<div ask></div>"),
         Display::Contents
     );
+}
+
+#[test]
+fn float_and_clear_take_side_and_are_not_inherited() {
+    let float = |css_text, markup| style_of(css_text, markup).float;
+    let clear = |css_text, markup| style_of(css_text, markup).clear;
+    assert_eq!(float("", "<img ask/>"), Float::None);
+    assert_eq!(float("img { float: left }", "<img ask/>"), Float::Left);
+    assert_eq!(float("img { FLOAT: Right }", "<img ask/>"), Float::Right);
+    assert_eq!(
+        float("img { float: left; float: centre }", "<img ask/>"),
+        Float::Left
+    );
+    assert_eq!(
+        float("img { float: none }", "<img style=\"float: left\" ask/>"),
+        Float::Left
+    );
+    assert_eq!(
+        float("p { float: left }", "<p><b ask></b></p>"),
+        Float::None
+    );
+    assert_eq!(
+        float(
+            "p { float: left } b { float: inherit }",
+            "<p><b ask></b></p>"
+        ),
+        Float::Left
+    );
+    assert_eq!(clear("", "<p ask></p>"), Clear::None);
+    assert_eq!(clear("p { clear: left }", "<p ask></p>"), Clear::Left);
+    assert_eq!(clear("p { clear: right }", "<p ask></p>"), Clear::Right);
+    assert_eq!(clear("p { clear: both }", "<p ask></p>"), Clear::Both);
+    assert_eq!(
+        clear("p { clear: both }", "<p><b ask></b></p>"),
+        Clear::None
+    );
+}
+
+#[test]
+fn align_attribute_does_not_float_picture() {
+    assert_eq!(style_of("", "<img align=\"left\" ask/>").float, Float::None);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
 use crate::properties::{
     self, BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
-    PROPERTY_COUNT, Property, Specified, attribute_dimension, declarations_of,
+    PROPERTY_COUNT, Property, SideValue, Specified, attribute_dimension, declarations_of,
 };
 use crate::selector::{Selector, Specificity};
 use crate::stylesheet::{Imports, NoImports, Rule, Stylesheet, read_stylesheet};
@@ -192,6 +192,23 @@ pub enum Display {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Float {
+    #[default]
+    None,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Clear {
+    #[default]
+    None,
+    Left,
+    Right,
+    Both,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ListStylePosition {
     #[default]
     Outside,
@@ -342,6 +359,8 @@ pub struct Style {
     pub text_align: TextAlign,
     pub is_displayed: bool,
     pub display: Display,
+    pub float: Float,
+    pub clear: Clear,
     pub is_visible: bool,
     pub starts_new_page: bool,
     pub ends_its_page: bool,
@@ -535,6 +554,8 @@ impl Default for Style {
             text_align: TextAlign::Start,
             is_displayed: true,
             display: Display::Inline,
+            float: Float::None,
+            clear: Clear::None,
             is_visible: true,
             starts_new_page: false,
             ends_its_page: false,
@@ -652,6 +673,15 @@ struct Computing<'a> {
 }
 
 impl Computing<'_> {
+    fn at_side<T>(&self, value: SideValue<T>, left_and_right: [T; 2]) -> T {
+        let [start, end] = self.parent_direction.turned(left_and_right);
+        match value {
+            SideValue::Physical(value) => value,
+            SideValue::InlineStart => start,
+            SideValue::InlineEnd => end,
+        }
+    }
+
     fn length(&self, dimension: Dimension) -> Length {
         match dimension {
             Dimension::Pixels(pixels) => Length::Pixels(pixels),
@@ -976,6 +1006,16 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
             Some(Specified::Display(Some(display))) => display,
             Some(Specified::Inherit) => parent.display,
             _ => Display::Inline,
+        },
+        float: match winners.of(Property::Float) {
+            Some(Specified::Float(float)) => computing.at_side(float, [Float::Left, Float::Right]),
+            Some(Specified::Inherit) => parent.float,
+            _ => Float::None,
+        },
+        clear: match winners.of(Property::Clear) {
+            Some(Specified::Clear(clear)) => computing.at_side(clear, [Clear::Left, Clear::Right]),
+            Some(Specified::Inherit) => parent.clear,
+            _ => Clear::None,
         },
         is_visible: match winners.of(Property::Visibility) {
             Some(Specified::Visible(is_visible)) => is_visible,

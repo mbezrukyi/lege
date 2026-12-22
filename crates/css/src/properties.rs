@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::cascade::{
-    BorderStyle, ContentItem, CounterChange, Direction, Display, ListStylePosition, QuotePair,
-    Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
+    BorderStyle, Clear, ContentItem, CounterChange, Direction, Display, Float, ListStylePosition,
+    QuotePair, Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
 };
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
@@ -41,7 +41,7 @@ const ARGUMENT_SEPARATOR: char = ',';
 const RESET_VALUE: i64 = 0;
 const INCREMENT_VALUE: i64 = 1;
 
-pub(crate) const PROPERTY_COUNT: usize = Property::UnicodeBidi as usize + 1;
+pub(crate) const PROPERTY_COUNT: usize = Property::Clear as usize + 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Property {
@@ -100,9 +100,11 @@ pub(crate) enum Property {
     BorderInlineEndStyle,
     Direction,
     UnicodeBidi,
+    Float,
+    Clear,
 }
 
-const PROPERTIES_ALL_SETS: [Property; 45] = [
+const PROPERTIES_ALL_SETS: [Property; 47] = [
     Property::FontStyle,
     Property::FontWeight,
     Property::TextAlign,
@@ -148,6 +150,8 @@ const PROPERTIES_ALL_SETS: [Property; 45] = [
     Property::CounterReset,
     Property::CounterIncrement,
     Property::Quotes,
+    Property::Float,
+    Property::Clear,
 ];
 
 pub(crate) const MARGINS: Sides = Sides {
@@ -183,7 +187,7 @@ pub(crate) const BORDER_STYLES: Sides = Sides {
     inline_end: Property::BorderInlineEndStyle,
 };
 
-const NAMES_ON_SHORT_LIST: [&str; 86] = [
+const NAMES_ON_SHORT_LIST: [&str; 88] = [
     "font-style",
     "font-weight",
     "font-size",
@@ -196,6 +200,8 @@ const NAMES_ON_SHORT_LIST: [&str; 86] = [
     "text-indent",
     "white-space",
     "display",
+    "float",
+    "clear",
     "visibility",
     "page-break-before",
     "break-before",
@@ -296,6 +302,13 @@ pub(crate) enum LineHeightValue {
     Dimension(Dimension),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SideValue<T> {
+    Physical(T),
+    InlineStart,
+    InlineEnd,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Specified {
     Inherit,
@@ -309,6 +322,8 @@ pub(crate) enum Specified {
     TextAlign(TextAlign),
     MatchParent,
     Display(Option<Display>),
+    Float(SideValue<Float>),
+    Clear(SideValue<Clear>),
     Visible(bool),
     BreaksPage(bool),
     Dimension(Dimension),
@@ -606,6 +621,8 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         }),
         "white-space" => one(Property::WhiteSpace, white_space),
         "display" => one(Property::Display, display),
+        "float" => one(Property::Float, float),
+        "clear" => one(Property::Clear, clear),
         "visibility" => one(Property::Visibility, visibility),
         "page-break-before" => one(Property::BreakBefore, page_break),
         "break-before" => one(Property::BreakBefore, fragment_break),
@@ -1117,6 +1134,31 @@ fn display(value: &str) -> Option<Specified> {
     } else {
         None
     }
+}
+
+fn float(value: &str) -> Option<Specified> {
+    let float = match value {
+        "none" => SideValue::Physical(Float::None),
+        "left" => SideValue::Physical(Float::Left),
+        "right" => SideValue::Physical(Float::Right),
+        "inline-start" => SideValue::InlineStart,
+        "inline-end" => SideValue::InlineEnd,
+        _ => return None,
+    };
+    Some(Specified::Float(float))
+}
+
+fn clear(value: &str) -> Option<Specified> {
+    let clear = match value {
+        "none" => SideValue::Physical(Clear::None),
+        "left" => SideValue::Physical(Clear::Left),
+        "right" => SideValue::Physical(Clear::Right),
+        "both" => SideValue::Physical(Clear::Both),
+        "inline-start" => SideValue::InlineStart,
+        "inline-end" => SideValue::InlineEnd,
+        _ => return None,
+    };
+    Some(Specified::Clear(clear))
 }
 
 fn list_style_type(value: &str) -> Option<Specified> {
