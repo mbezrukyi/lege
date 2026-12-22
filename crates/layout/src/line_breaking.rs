@@ -82,7 +82,7 @@ pub(crate) struct UnbrokenWord {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PictureRoom {
     pub(crate) widths: LineWidths,
-    pub(crate) page_height: Pixels,
+    pub(crate) height: Pixels,
     pub(crate) strut: Strut,
     pub(crate) percent_base: Option<Pixels>,
     pub(crate) content_width: ContentWidth,
@@ -502,7 +502,7 @@ impl LineBreaker<'_> {
         );
         let strut = self.strut_of(style, picture.style.line_height);
         let words_height = strut.line_height() * lines.len() as f32;
-        let given_height = sides.height.unwrap_or(Pixels::ZERO).min(room.page_height);
+        let given_height = sides.height.unwrap_or(Pixels::ZERO).min(room.height);
         DescriptionBox {
             width,
             height: given_height.max(words_height),
@@ -573,7 +573,7 @@ impl LineBreaker<'_> {
     ) -> Extent {
         let narrowed = extent.shrunk_to(room_width, NO_LIMIT);
         let room_height = room_for_picture(
-            room.page_height,
+            room.height,
             room.strut,
             self.placed(picture, narrowed.height, block_style),
         );

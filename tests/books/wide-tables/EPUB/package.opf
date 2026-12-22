@@ -11,6 +11,7 @@
     <item id="boats" href="text/boats.xhtml" media-type="application/xhtml+xml"/>
     <item id="tides" href="text/tides.xhtml" media-type="application/xhtml+xml"/>
     <item id="harbours" href="text/harbours.xhtml" media-type="application/xhtml+xml"/>
+    <item id="style" href="css/wide-tables.css" media-type="text/css"/>
   </manifest>
   <spine>
     <itemref idref="boats"/>

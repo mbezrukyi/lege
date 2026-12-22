@@ -1,7 +1,7 @@
 use super::{
-    ContentItem, CounterChange, DefaultStyle, Display, Length, LineHeight, ListStylePosition,
-    PseudoElement, QuotePair, Referrer, Sides, Size, Style, Styles, TextAlign, Url, VerticalAlign,
-    WhiteSpace,
+    Border, BorderSpacing, BorderStyle, ContentItem, CounterChange, DefaultStyle, Display, Length,
+    LineHeight, ListStylePosition, PseudoElement, QuotePair, Referrer, Sides, Size, Style, Styles,
+    TextAlign, Url, VerticalAlign, WhiteSpace,
 };
 use crate::counter_style::CounterStyle;
 use crate::properties::{Dimension, dimension_of_attribute};
@@ -556,29 +556,356 @@ fn margin_and_padding_shorthands_set_every_side() {
     );
 }
 
+fn border(width: f32, style: BorderStyle) -> Border {
+    Border {
+        width: Size::Pixels(width),
+        style,
+    }
+}
+
 #[test]
 fn border_takes_its_width_only_where_its_style_draws_it() {
-    let border = |css_text: &str| style_of(css_text, "<p ask></p>").border;
+    let border_of = |css_text: &str| style_of(css_text, "<p ask></p>").border;
     assert_eq!(
-        border("p { border: 2px solid red }"),
-        Sides::all(Size::Pixels(2.0))
-    );
-    assert_eq!(border("p { border-width: 2px }"), Sides::all(Size::ZERO));
-    assert_eq!(
-        border("p { border-bottom: dashed }").bottom,
-        Size::Pixels(3.0)
+        border_of("p { border: 2px solid red }"),
+        Sides::all(border(2.0, BorderStyle::Solid))
     );
     assert_eq!(
-        border("p { border: thin solid; border-top-style: none }"),
+        border_of("p { border-width: 2px }"),
+        Sides::all(Border::NONE)
+    );
+    assert_eq!(
+        border_of("p { border-bottom: dashed }").bottom,
+        border(3.0, BorderStyle::Dashed)
+    );
+    assert_eq!(
+        border_of("p { border: thin solid; border-top-style: none }"),
         Sides {
-            top: Size::ZERO,
-            ..Sides::all(Size::Pixels(1.0))
+            top: Border::NONE,
+            ..Sides::all(border(1.0, BorderStyle::Solid))
         }
     );
     assert_eq!(
-        style_of("", "<hr ask/>").border,
-        Sides::all(Size::Pixels(1.0))
+        border_of("p { border: 1px hidden }"),
+        Sides::all(border(0.0, BorderStyle::Hidden))
     );
+    assert_eq!(
+        style_of("", "<hr ask/>").border,
+        Sides::all(border(1.0, BorderStyle::Inset))
+    );
+}
+
+#[test]
+fn border_keeps_each_style_of_css_at_its_side() {
+    let border_of = |css_text: &str| style_of(css_text, "<p ask></p>").border;
+    let widths = |styles: [BorderStyle; 4]| {
+        let [top, right, bottom, left] = styles.map(|style| border(1.0, style));
+        Sides {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    };
+    assert_eq!(
+        border_of("p { border-width: 1px; border-style: dotted dashed solid double }"),
+        widths([
+            BorderStyle::Dotted,
+            BorderStyle::Dashed,
+            BorderStyle::Solid,
+            BorderStyle::Double
+        ])
+    );
+    assert_eq!(
+        border_of("p { border-width: 1px; border-style: groove ridge inset outset }"),
+        widths([
+            BorderStyle::Groove,
+            BorderStyle::Ridge,
+            BorderStyle::Inset,
+            BorderStyle::Outset
+        ])
+    );
+}
+
+#[test]
+fn border_style_and_width_are_inherited_apart() {
+    let border_of = |css_text: &str| style_of(css_text, "<div><p ask></p></div>").border.top;
+    let of_parent = "div { border: 4px dotted }";
+    assert_eq!(
+        border_of(&format!("{of_parent} p {{ border: inherit }}")),
+        border(4.0, BorderStyle::Dotted)
+    );
+    assert_eq!(
+        border_of(&format!("{of_parent} p {{ border-style: inherit }}")),
+        border(3.0, BorderStyle::Dotted)
+    );
+    assert_eq!(
+        border_of(&format!(
+            "{of_parent} p {{ border: solid; border-width: inherit }}"
+        )),
+        border(4.0, BorderStyle::Solid)
+    );
+}
+
+#[test]
+fn table_takes_its_space_and_its_border_model_from_html_unless_book_gives_them() {
+    let table_style = |css_text: &str| style_of(css_text, "<table ask></table>");
+    let spacing = |css_text: &str| table_style(css_text).border_spacing;
+    let both = |size: Size| BorderSpacing {
+        horizontal: size,
+        vertical: size,
+    };
+    assert_eq!(spacing(""), both(Size::Pixels(2.0)));
+    assert!(!table_style("").borders_collapse);
+    assert_eq!(
+        spacing("table { border-spacing: 0.5em }"),
+        both(Size::TextSizes(0.5))
+    );
+    assert_eq!(
+        spacing("table { border-spacing: 10px 0 }"),
+        BorderSpacing {
+            horizontal: Size::Pixels(10.0),
+            vertical: Size::ZERO,
+        }
+    );
+    for refused in ["-1px", "10%", "1px 2px 3px", "auto"] {
+        assert_eq!(
+            spacing(&format!("table {{ border-spacing: {refused} }}")),
+            both(Size::Pixels(2.0)),
+            "{refused}"
+        );
+    }
+    assert!(table_style("table { border-collapse: collapse }").borders_collapse);
+    assert!(!table_style("table { border-collapse: collapsed }").borders_collapse);
+    let nested = "<div><table ask></table></div>";
+    let of_parent = "div { border-collapse: collapse; border-spacing: 9px }";
+    assert_eq!(
+        style_of(of_parent, nested).border_spacing,
+        both(Size::Pixels(2.0))
+    );
+    assert!(!style_of(of_parent, nested).borders_collapse);
+}
+
+#[test]
+fn cell_has_padding_of_one_pixel_unless_book_gives_another() {
+    let padding = |css_text: &str, markup: &str| style_of(css_text, markup).padding;
+    for cell in ["td", "th"] {
+        let markup = format!("<table><tr><{cell} ask></{cell}></tr></table>");
+        assert_eq!(
+            padding("", &markup),
+            Sides::all(Length::Pixels(1.0)),
+            "{cell}"
+        );
+        assert_eq!(
+            padding(&format!("{cell} {{ padding: 0 }}"), &markup),
+            Sides::all(Length::ZERO),
+            "{cell}"
+        );
+    }
+}
+
+#[test]
+fn background_colour_shows_unless_it_is_transparent_and_is_not_inherited() {
+    let has_background_colour =
+        |css_text: &str| style_of(css_text, "<div><p ask></p></div>").has_background_colour;
+    assert!(!has_background_colour(""));
+    for value in ["#d1d3d4", "white", "rgba(0, 0, 0, 0.1)", "currentColor"] {
+        assert!(
+            has_background_colour(&format!("p {{ background-color: {value} }}")),
+            "{value}"
+        );
+    }
+    assert!(!has_background_colour(
+        "p { background-color: red; background-color: transparent }"
+    ));
+    assert!(has_background_colour(
+        "p { background-color: red; background-color: none }"
+    ));
+    assert!(!has_background_colour("div { background-color: red }"));
+    assert!(has_background_colour(
+        "div { background-color: red } p { background-color: inherit }"
+    ));
+}
+
+#[test]
+fn background_shorthand_sets_colour_or_takes_it_away() {
+    let shows = |value: &str| {
+        style_of(&format!("p {{ background: {value} }}"), "<p ask></p>").has_background_colour
+    };
+    for value in [
+        "#bbbbbb",
+        "#fff !important",
+        "url(paper.png) no-repeat 0px 6px gainsboro",
+        "url(paper.png), url(\"ink.png\") center / cover rgb(0, 0, 0)",
+        "red linear-gradient(red, blue)",
+    ] {
+        assert!(shows(value), "{value}");
+    }
+    let taken_away = |value: &str| {
+        !style_of(
+            &format!("p {{ background-color: red; background: {value} }}"),
+            "<p ask></p>",
+        )
+        .has_background_colour
+    };
+    for value in [
+        "none",
+        "0",
+        "transparent",
+        "initial",
+        "url(../image/bullet_09.png) no-repeat 0px 6px",
+        "url(paper.png) 0 0/50% auto",
+    ] {
+        assert!(taken_away(value), "{value}");
+    }
+    for unreadable in ["greyish", "red blue", "red, url(paper.png)", "none,", ""] {
+        assert!(!taken_away(unreadable), "{unreadable}");
+    }
+}
+
+fn borders_of_table_parts(attributes: &str) -> [Sides<Border>; 5] {
+    let of = |markup: &str| {
+        style_of(
+            "",
+            &markup.replace("<table", &format!("<table {attributes}")),
+        )
+        .border
+    };
+    [
+        of("<table ask></table>"),
+        of("<table><colgroup ask></colgroup></table>"),
+        of("<table><tbody ask></tbody></table>"),
+        of("<table><tbody><tr ask></tr></tbody></table>"),
+        of("<table><tbody><tr><td ask></td></tr></tbody></table>"),
+    ]
+}
+
+fn vertical_and_horizontal(vertical: Border, horizontal: Border) -> Sides<Border> {
+    Sides {
+        top: vertical,
+        right: horizontal,
+        bottom: vertical,
+        left: horizontal,
+    }
+}
+
+#[test]
+fn border_attribute_gives_outset_frame_and_inset_lines_to_cells() {
+    let none = Sides::all(Border::NONE);
+    let inset = Sides::all(border(1.0, BorderStyle::Inset));
+    let framed = |width: f32| {
+        [
+            Sides::all(border(width, BorderStyle::Outset)),
+            none,
+            none,
+            none,
+            inset,
+        ]
+    };
+    assert_eq!(borders_of_table_parts("border=\"1\""), framed(1.0));
+    assert_eq!(borders_of_table_parts("border=\"5\""), framed(5.0));
+    assert_eq!(borders_of_table_parts("border=\"\""), framed(1.0));
+    assert_eq!(borders_of_table_parts("border=\"border\""), framed(1.0));
+    assert_eq!(borders_of_table_parts("border=\" +2px\""), framed(2.0));
+    assert_eq!(borders_of_table_parts("border=\"0\""), [none; 5]);
+    assert_eq!(borders_of_table_parts(""), [none; 5]);
+}
+
+#[test]
+fn rules_attribute_collapses_borders_and_draws_lines_between_parts_it_names() {
+    let hidden = Sides::all(border(0.0, BorderStyle::Hidden));
+    let none = Sides::all(Border::NONE);
+    let solid = border(1.0, BorderStyle::Solid);
+    let above_and_below = vertical_and_horizontal(solid, Border::NONE);
+    let at_the_sides = vertical_and_horizontal(Border::NONE, solid);
+    for (rules, expected) in [
+        ("none", [hidden, none, none, none, none]),
+        (
+            "groups",
+            [hidden, at_the_sides, above_and_below, none, none],
+        ),
+        ("rows", [hidden, none, none, above_and_below, none]),
+        ("cols", [hidden, none, none, none, at_the_sides]),
+        ("ALL", [hidden, none, none, none, Sides::all(solid)]),
+    ] {
+        let attributes = format!("rules=\"{rules}\"");
+        assert_eq!(borders_of_table_parts(&attributes), expected, "{rules}");
+        let table = format!("<table {attributes} ask></table>");
+        assert!(style_of("", &table).borders_collapse, "{rules}");
+    }
+    let unknown = "<table rules=\"some\" ask></table>";
+    assert_eq!(style_of("", unknown), style_of("", "<table ask></table>"));
+}
+
+#[test]
+fn frame_attribute_draws_sides_of_table_that_it_names() {
+    let outset = border(1.0, BorderStyle::Outset);
+    let hidden = border(0.0, BorderStyle::Hidden);
+    let frame = |name: &str| borders_of_table_parts(&format!("border=\"1\" frame=\"{name}\""))[0];
+    let at = |[top, right, bottom, left]: [bool; 4]| {
+        let side = |is_drawn: bool| if is_drawn { outset } else { hidden };
+        Sides {
+            top: side(top),
+            right: side(right),
+            bottom: side(bottom),
+            left: side(left),
+        }
+    };
+    for (name, sides) in [
+        ("void", [false, false, false, false]),
+        ("above", [true, false, false, false]),
+        ("below", [false, false, true, false]),
+        ("hsides", [true, false, true, false]),
+        ("lhs", [false, false, false, true]),
+        ("rhs", [false, true, false, false]),
+        ("vsides", [false, true, false, true]),
+        ("box", [true, true, true, true]),
+        ("Border", [true, true, true, true]),
+    ] {
+        assert_eq!(frame(name), at(sides), "{name}");
+    }
+    assert_eq!(
+        style_of("", "<table rules=\"all\" frame=\"box\" ask></table>").border,
+        Sides::all(border(3.0, BorderStyle::Outset))
+    );
+}
+
+#[test]
+fn cell_padding_and_cell_spacing_attributes_give_space_in_pixels() {
+    let table = "<table cellpadding=\"5\" cellspacing=\"0\"";
+    let in_table = |markup: &str| style_of("", &format!("{table}{markup}"));
+    assert_eq!(
+        in_table(" ask></table>").border_spacing,
+        BorderSpacing::ZERO
+    );
+    let five = Sides::all(Length::Pixels(5.0));
+    assert_eq!(in_table("><tr><td ask></td></tr></table>").padding, five);
+    assert_eq!(
+        in_table("><thead><tr><th ask></th></tr></thead></table>").padding,
+        five
+    );
+    assert_eq!(
+        in_table("><tr><td><table><tr><td ask></td></tr></table></td></tr></table>").padding,
+        Sides::all(Length::Pixels(1.0))
+    );
+    let unreadable =
+        "<table cellpadding=\"-3\" cellspacing=\"wide\"><tr><td ask></td></tr></table>";
+    assert_eq!(
+        style_of("", unreadable).padding,
+        Sides::all(Length::Pixels(1.0))
+    );
+}
+
+#[test]
+fn table_attributes_count_below_every_rule_of_book() {
+    let cell = "<table border=\"1\" cellpadding=\"5\"><tr><td ask></td></tr></table>";
+    let style = style_of("* { border-style: none; padding: 2px }", cell);
+    assert_eq!(style.border, Sides::all(Border::NONE));
+    assert_eq!(style.padding, Sides::all(Length::Pixels(2.0)));
+    let table = "<table border=\"0\" cellspacing=\"4\" ask></table>";
+    let style = style_of("table { border: 1px solid; border-spacing: 0 }", table);
+    assert_eq!(style.border, Sides::all(border(1.0, BorderStyle::Solid)));
+    assert_eq!(style.border_spacing, BorderSpacing::ZERO);
 }
 
 #[test]
@@ -934,6 +1261,8 @@ fn supports_rule_holds_only_for_property_on_short_list() {
     };
     assert!(holds("(display: none)"));
     assert!(holds("(break-before: page)"));
+    assert!(holds("(border-collapse: collapse) and (border-spacing: 0)"));
+    assert!(holds("(background: none) and (background-color: red)"));
     assert!(!holds("(color: red)"));
     assert!(!holds("(display: flex) and (hyphens: auto)"));
     assert!(holds("(display: flex) or (hyphens: auto)"));

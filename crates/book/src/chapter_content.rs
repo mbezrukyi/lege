@@ -1,8 +1,9 @@
 use content::{
-    Alignment, Anchor, AnchorName, Block, BlockStyle, Break, CellVerticalAlign, Chapter,
-    CharacterCount, Description, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex,
-    LinkTarget, ListItem, Marker, Picture, PictureDisplay, PictureFile, PictureStyle, Pixels,
-    Sides, Size, Span, Table, TableCell, TableRow, TextSizes, VerticalAlign, WhiteSpace,
+    Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, Break,
+    CellVerticalAlign, Chapter, CharacterCount, ColumnGroup, Decoration, Description, Inline,
+    Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker, Picture,
+    PictureDisplay, PictureFile, PictureStyle, Pixels, RowGroup, Sides, Size, Span, Table,
+    TableCell, TableRow, TextSizes, VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -20,6 +21,9 @@ const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template
 const ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES: &[&str] = &["html", "body"];
 const ELEMENTS_THAT_DROP_FIRST_LINE_BREAK: &[&str] = &["pre", "listing", "textarea"];
 const TABLE_CELL_ELEMENTS: &[&str] = &["td", "th"];
+const COLUMN_COUNT_ATTRIBUTE: &str = "span";
+const FEWEST_COLUMNS: i64 = 1;
+const MOST_COLUMNS: i64 = 1000;
 const TAB_SPACES: &str = "    ";
 const LINE_BREAK: char = '\n';
 const CARRIAGE_RETURN: char = '\r';
@@ -639,7 +643,7 @@ impl ContentBuilder<'_> {
     fn visit_block(&mut self, id: NodeId, style: &Style, name: &str) {
         let visited = self.visited_block(id, style, name);
         let is_only_column = ELEMENTS_WHOSE_SPACE_THE_COLUMN_TAKES.contains(&name)
-            && visited.style.border == Sides::all(Size::Pixels(Pixels::ZERO))
+            && visited.style.decoration.border_widths() == Sides::all(Size::ZERO)
             && visited.style.height == Length::Auto;
         if is_only_column {
             for block in visited.into_blocks() {
@@ -793,18 +797,26 @@ impl ContentBuilder<'_> {
 
     fn visit_table(&mut self, id: NodeId, style: &Style, name: &str) {
         self.close_lines();
-        let mut rows = Vec::new();
-        self.collect_rows(id, &mut rows);
-        if !rows.is_empty() {
+        let mut table = Table {
+            border_model: border_model_of(style),
+            column_groups: vec![ColumnGroup::default()],
+            row_groups: vec![RowGroup::default()],
+        };
+        self.collect_table_parts(id, &mut table);
+        table
+            .column_groups
+            .retain(|group| !group.columns.is_empty());
+        table.row_groups.retain(|group| !group.rows.is_empty());
+        if !table.row_groups.is_empty() {
             let style = block_style_of(style, name, self.open_block().inline_block_width);
             self.add_block(Block {
                 style,
-                inside: Inside::Table(Table { rows }),
+                inside: Inside::Table(table),
             });
         }
     }
 
-    fn collect_rows(&mut self, id: NodeId, rows: &mut Vec<TableRow>) {
+    fn collect_table_parts(&mut self, id: NodeId, table: &mut Table) {
         for child in &self.tree.node(id).children {
             let Some(name) = self.tree.name(*child) else {
                 continue;
@@ -819,16 +831,58 @@ impl ContentBuilder<'_> {
                 continue;
             }
             let counters_outside = self.enter_counter_scope(*child, &style);
-            if name == "tr" {
-                let cells = self.visited_cells(*child);
-                if !cells.is_empty() {
-                    rows.push(TableRow { cells });
+            let decoration = decoration_of(&style);
+            match name {
+                "tr" => {
+                    let cells = self.visited_cells(*child);
+                    if let Some(group) = table.row_groups.last_mut()
+                        && !cells.is_empty()
+                    {
+                        group.rows.push(TableRow { decoration, cells });
+                    }
                 }
-            } else {
-                self.collect_rows(*child, rows);
+                "col" => {
+                    let columns = self.columns_with(decoration, *child);
+                    if let Some(group) = table.column_groups.last_mut() {
+                        group.columns.extend(columns);
+                    }
+                }
+                "thead" | "tbody" | "tfoot" => {
+                    table.row_groups.push(RowGroup {
+                        decoration,
+                        rows: Vec::new(),
+                    });
+                    self.collect_table_parts(*child, table);
+                    table.row_groups.push(RowGroup::default());
+                }
+                "colgroup" => {
+                    table.column_groups.push(ColumnGroup {
+                        decoration,
+                        columns: Vec::new(),
+                    });
+                    self.collect_table_parts(*child, table);
+                    if let Some(group) = table.column_groups.last_mut()
+                        && group.columns.is_empty()
+                    {
+                        group.columns = self.columns_with(Decoration::default(), *child);
+                    }
+                    table.column_groups.push(ColumnGroup::default());
+                }
+                _ => self.collect_table_parts(*child, table),
             }
             self.counters.truncate(counters_outside);
         }
+    }
+
+    fn columns_with(&self, decoration: Decoration, id: NodeId) -> Vec<Decoration> {
+        let count = self
+            .tree
+            .attribute(id, COLUMN_COUNT_ATTRIBUTE)
+            .and_then(integer_in)
+            .map_or(FEWEST_COLUMNS, |count| {
+                count.clamp(FEWEST_COLUMNS, MOST_COLUMNS)
+            });
+        (0..count).map(|_| decoration).collect()
     }
 
     fn visited_cells(&mut self, row: NodeId) -> Vec<TableCell> {
@@ -846,11 +900,13 @@ impl ContentBuilder<'_> {
                 continue;
             }
             let counters_outside = self.enter_counter_scope(*child, &style);
-            let blocks = self.visited_block(*child, &style, name).into_blocks();
+            let visited = self.visited_block(*child, &style, name);
             self.counters.truncate(counters_outside);
             cells.push(TableCell {
-                blocks,
+                decoration: visited.style.decoration,
+                padding: visited.style.padding,
                 vertical_align: cell_vertical_align_of(&style),
+                blocks: visited.into_blocks(),
             });
         }
         cells
@@ -1042,19 +1098,10 @@ fn block_style_of(style: &Style, element_name: &str, inline_block_width: Length)
             left: length_from(sides.left),
         },
     };
-    let border = match style.is_visible {
-        true => Sides {
-            top: size_from(style.border.top),
-            right: size_from(style.border.right),
-            bottom: size_from(style.border.bottom),
-            left: size_from(style.border.left),
-        },
-        false => Sides::all(Size::Pixels(Pixels::ZERO)),
-    };
     BlockStyle {
         margin: lengths(style.margin),
         padding: lengths(style.padding),
-        border,
+        decoration: decoration_of(style),
         width: match column_takes_space {
             true => Length::Auto,
             false => block_width_from(style.width, inline_block_width),
@@ -1071,6 +1118,31 @@ fn block_style_of(style: &Style, element_name: &str, inline_block_width: Length)
             Break::Auto
         },
         ..lines_style_of(style)
+    }
+}
+
+fn decoration_of(style: &Style) -> Decoration {
+    if !style.is_visible {
+        return Decoration::default();
+    }
+    Decoration {
+        border: Sides {
+            top: border_from(style.border.top),
+            right: border_from(style.border.right),
+            bottom: border_from(style.border.bottom),
+            left: border_from(style.border.left),
+        },
+        has_ground: style.has_background_colour,
+    }
+}
+
+fn border_model_of(table_style: &Style) -> BorderModel {
+    match table_style.borders_collapse {
+        true => BorderModel::Collapsing,
+        false => BorderModel::Separated {
+            space_between_columns: size_from(table_style.border_spacing.horizontal),
+            space_between_rows: size_from(table_style.border_spacing.vertical),
+        },
     }
 }
 
@@ -1168,6 +1240,24 @@ fn line_height_from(line_height: cascade::LineHeight) -> LineHeight {
         cascade::LineHeight::Normal => LineHeight::Normal,
         cascade::LineHeight::Factor(factor) => LineHeight::Factor(factor),
         cascade::LineHeight::Size(size) => LineHeight::Size(size_from(size)),
+    }
+}
+
+fn border_from(border: cascade::Border) -> Border {
+    Border {
+        width: size_from(border.width),
+        style: match border.style {
+            cascade::BorderStyle::None => BorderStyle::None,
+            cascade::BorderStyle::Hidden => BorderStyle::Hidden,
+            cascade::BorderStyle::Dotted => BorderStyle::Dotted,
+            cascade::BorderStyle::Dashed => BorderStyle::Dashed,
+            cascade::BorderStyle::Solid => BorderStyle::Solid,
+            cascade::BorderStyle::Double => BorderStyle::Double,
+            cascade::BorderStyle::Groove => BorderStyle::Groove,
+            cascade::BorderStyle::Ridge => BorderStyle::Ridge,
+            cascade::BorderStyle::Inset => BorderStyle::Inset,
+            cascade::BorderStyle::Outset => BorderStyle::Outset,
+        },
     }
 }
 

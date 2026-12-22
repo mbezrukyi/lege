@@ -1,7 +1,7 @@
 use crate::{
     Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside, Length,
-    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels, Place, Size, Span, Table,
-    TableCell, TableRow,
+    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels, Place, RowGroup, Size,
+    Span, Table, TableCell, TableRow,
 };
 
 const SIGN_SIZE: PictureSize = PictureSize {
@@ -204,6 +204,13 @@ fn each_block_in_table_cell_gives_block_text_of_its_own() {
         blocks,
         ..TableCell::default()
     };
+    let group_of_one_row = |cells: Vec<TableCell>| RowGroup {
+        rows: vec![TableRow {
+            cells,
+            ..TableRow::default()
+        }],
+        ..RowGroup::default()
+    };
     let picture_block = Block {
         style: BlockStyle::default(),
         inside: Inside::Picture(picture(words("A coil of rope"))),
@@ -212,13 +219,14 @@ fn each_block_in_table_cell_gives_block_text_of_its_own() {
         blocks: vec![Block {
             style: BlockStyle::default(),
             inside: Inside::Table(Table {
-                rows: vec![TableRow {
-                    cells: vec![
+                row_groups: vec![
+                    group_of_one_row(vec![
                         cell(vec![lines(vec![text("Rope")]), lines(vec![text("Sail")])]),
                         cell(vec![picture_block]),
-                        cell(vec![lines(vec![text("Quay")])]),
-                    ],
-                }],
+                    ]),
+                    group_of_one_row(vec![cell(vec![lines(vec![text("Quay")])])]),
+                ],
+                ..Table::default()
             }),
         }],
         ..Chapter::default()

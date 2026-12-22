@@ -8,7 +8,7 @@ table
       lines: [picture Some("lighthouse.png")]
     cell
       lines: Fog [picture Some("lighthouse.png")]⏎Gale
-      block (margin 0.5em auto 0.5em auto, border 1px)
+      block (margin 0.5em auto 0.5em auto, border 1px inset)
   row
     cell
       block (margin 1em 40px 1em 40px)

@@ -1,7 +1,7 @@
 use std::ops::Mul;
 use std::sync::{Arc, LazyLock};
 
-use crate::Element;
+use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
 use crate::properties::{
     BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
@@ -9,6 +9,7 @@ use crate::properties::{
 };
 use crate::selector::{Selector, Specificity};
 use crate::stylesheet::{Imports, NoImports, Rule, Stylesheet, read_stylesheet};
+use crate::{Element, table_attributes};
 
 const HTML_DEFAULT_STYLES: &str = "
     html, body, address, blockquote, dialog, div, figure, figcaption, footer, form, header, hr,
@@ -58,7 +59,8 @@ const HTML_DEFAULT_STYLES: &str = "
     pre, listing, xmp, plaintext { white-space: pre }
     textarea { white-space: pre-wrap }
     nobr, td[nowrap], th[nowrap] { white-space: nowrap }
-    table { text-indent: initial }
+    table { border-spacing: 2px; border-collapse: separate; text-indent: initial }
+    td, th { padding: 1px }
     q::before { content: open-quote }
     q::after { content: close-quote }
     head, link, meta, script, style, title, area, base, datalist, param, rp, template, [hidden],
@@ -260,6 +262,33 @@ pub enum Length {
     Auto,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BorderStyle {
+    #[default]
+    None,
+    Hidden,
+    Dotted,
+    Dashed,
+    Solid,
+    Double,
+    Groove,
+    Ridge,
+    Inset,
+    Outset,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Border {
+    pub width: Size,
+    pub style: BorderStyle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BorderSpacing {
+    pub horizontal: Size,
+    pub vertical: Size,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum LineHeight {
     #[default]
@@ -299,7 +328,10 @@ pub struct Style {
     pub text_indent: Length,
     pub margin: Sides<Length>,
     pub padding: Sides<Length>,
-    pub border: Sides<Size>,
+    pub border: Sides<Border>,
+    pub border_spacing: BorderSpacing,
+    pub borders_collapse: bool,
+    pub has_background_colour: bool,
     pub list_style_type: Option<CounterStyle>,
     pub list_style_position: ListStylePosition,
     pub list_style_image: Option<Url>,
@@ -377,6 +409,26 @@ impl Size {
     pub const ZERO: Size = Size::Pixels(0.0);
 }
 
+impl BorderStyle {
+    fn is_drawn(self) -> bool {
+        !matches!(self, BorderStyle::None | BorderStyle::Hidden)
+    }
+}
+
+impl Border {
+    pub const NONE: Border = Border {
+        width: Size::ZERO,
+        style: BorderStyle::None,
+    };
+}
+
+impl BorderSpacing {
+    pub const ZERO: BorderSpacing = BorderSpacing {
+        horizontal: Size::ZERO,
+        vertical: Size::ZERO,
+    };
+}
+
 impl<T: Copy> Sides<T> {
     pub fn all(value: T) -> Sides<T> {
         Sides {
@@ -412,7 +464,10 @@ impl Default for Style {
             text_indent: Length::ZERO,
             margin: Sides::all(Length::ZERO),
             padding: Sides::all(Length::ZERO),
-            border: Sides::all(Size::ZERO),
+            border: Sides::all(Border::NONE),
+            border_spacing: BorderSpacing::ZERO,
+            borders_collapse: false,
+            has_background_colour: false,
             list_style_type: Some(CounterStyle::Disc),
             list_style_position: ListStylePosition::Outside,
             list_style_image: None,
@@ -572,20 +627,32 @@ impl Computing<'_> {
         }
     }
 
-    fn border(&self, width: Property, style: Property, inherited: Size) -> Size {
-        let is_drawn = matches!(self.winners.of(style), Some(Specified::BorderDrawn(true)));
-        if matches!(self.winners.of(style), Some(Specified::Inherit))
-            && matches!(self.winners.of(width), Some(Specified::Inherit))
-        {
-            return inherited;
-        }
-        if !is_drawn {
-            return Size::ZERO;
-        }
-        match self.winners.of(width) {
+    fn border(&self, width: Property, style: Property, inherited: Border) -> Border {
+        let style = match self.winners.of(style) {
+            Some(Specified::BorderStyle(style)) => style,
+            Some(Specified::Inherit) => inherited.style,
+            _ => BorderStyle::None,
+        };
+        let width = match self.winners.of(width) {
+            _ if !style.is_drawn() => Size::ZERO,
             Some(Specified::Dimension(dimension)) => self.size(dimension).unwrap_or(Size::ZERO),
-            Some(Specified::Inherit) => inherited,
+            Some(Specified::Inherit) => inherited.width,
             _ => Size::Pixels(MEDIUM_BORDER),
+        };
+        Border { width, style }
+    }
+
+    fn border_spacing(&self, inherited: BorderSpacing) -> BorderSpacing {
+        match self.winners.of(Property::BorderSpacing) {
+            Some(Specified::BorderSpacing {
+                horizontal,
+                vertical,
+            }) => BorderSpacing {
+                horizontal: self.size(horizontal).unwrap_or(Size::ZERO),
+                vertical: self.size(vertical).unwrap_or(Size::ZERO),
+            },
+            Some(Specified::Initial) => BorderSpacing::ZERO,
+            _ => inherited,
         }
     }
 }
@@ -858,6 +925,17 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
                 parent.border.left,
             ),
         },
+        border_spacing: computing.border_spacing(parent.border_spacing),
+        borders_collapse: match winners.of(Property::BorderCollapse) {
+            Some(Specified::BordersCollapse(borders_collapse)) => borders_collapse,
+            Some(Specified::Initial) => false,
+            _ => parent.borders_collapse,
+        },
+        has_background_colour: match winners.of(Property::BackgroundColour) {
+            Some(Specified::BackgroundColour(colour)) => colour == Colour::Visible,
+            Some(Specified::Inherit) => parent.has_background_colour,
+            _ => false,
+        },
         list_style_type: match winners.of(Property::ListStyleType) {
             Some(Specified::ListStyleType(counter_style)) => counter_style,
             Some(Specified::Initial) => Some(CounterStyle::Disc),
@@ -902,6 +980,7 @@ fn presentational_hints(element: &impl Element) -> Vec<Declaration> {
         .into_iter()
         .chain(valign_attribute_declaration(element))
         .chain(type_attribute_declaration(element))
+        .chain(table_attributes::declarations_on(element))
         .collect();
     if ELEMENTS_WITH_SIZE_ATTRIBUTES.contains(&element.name()) {
         for (attribute, property) in SIZE_ATTRIBUTES {

@@ -9,12 +9,12 @@ page 0, from character 0
   top    80 high   20 from   125 to   130  4
   top   100 high   20 from   125 to   130  5
   top   120 high   20 from   125 to   130  6
-  top   140 high   20 from   125 to   135  a1
-  top   160 high   20 from   125 to   135  a2
-  top   140 high   20 from   145 to   155  b1
-  top   160 high   20 from   145 to   155  b2
+  top   140 high   20 from   135 to   145  a1
+  top   160 high   20 from   135 to   145  a2
+  top   140 high   20 from   155 to   165  b1
+  top   160 high   20 from   155 to   165  b2
 page 1, from character 10
-  top    20 high   20 from   125 to   135  a3
-  top    40 high   20 from   125 to   135  a4
-  top    20 high   20 from   145 to   155  b3
+  top    20 high   20 from   135 to   145  a3
+  top    40 high   20 from   135 to   145  a4
+  top    20 high   20 from   155 to   165  b3
   top    60 high   20 from   125 to   155  After.

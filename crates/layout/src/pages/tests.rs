@@ -1,7 +1,8 @@
 use content::{
-    Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Description, Inline, Inside,
-    LanguageTag, Length, LineHeight, ListItem, Marker, Picture, PictureFile, PictureHref,
-    PictureSize, PictureStyle, Sides, Size, Span, Table, TableCell, TableRow, WhiteSpace,
+    Alignment, Block, BlockStyle, Border, BorderModel, BorderStyle, Break, Chapter, CharacterCount,
+    Decoration, Description, Inline, Inside, LanguageTag, Length, LineHeight, ListItem, Marker,
+    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, RowGroup, Sides, Size, Span,
+    Table, TableCell, TableRow, WhiteSpace,
 };
 
 use super::{
@@ -28,6 +29,7 @@ const TALL_WINDOW: Dimensions = Dimensions {
     ..DIMENSIONS
 };
 const COLUMN_LEFT: Pixels = Pixels(125.0);
+const SPACE_BETWEEN_TABLE_COLUMNS: Pixels = Pixels(10.0);
 const SENTENCE: &str = "The gulls walked along the harbour wall as if they owned it.";
 const HEBREW_WORD: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
 const SENTENCE_WITH_LONG_WORDS: &str =
@@ -178,7 +180,13 @@ fn horizontal_rule() -> Block {
                 bottom: em(0.5),
                 left: Length::Auto,
             },
-            border: Sides::all(Size::Pixels(Pixels(1.0))),
+            decoration: Decoration {
+                border: Sides::all(Border {
+                    width: Size::Pixels(Pixels(1.0)),
+                    style: BorderStyle::Solid,
+                }),
+                ..Decoration::default()
+            },
             ..BlockStyle::default()
         },
         Vec::new(),
@@ -220,21 +228,31 @@ fn code(text_in_block: &str) -> Block {
 }
 
 fn table_of(rows: Vec<Vec<Vec<Block>>>) -> Block {
+    let rows = rows
+        .into_iter()
+        .map(|cells| TableRow {
+            cells: cells
+                .into_iter()
+                .map(|blocks| TableCell {
+                    blocks,
+                    ..TableCell::default()
+                })
+                .collect(),
+            ..TableRow::default()
+        })
+        .collect();
     Block {
         style: BlockStyle::default(),
         inside: Inside::Table(Table {
-            rows: rows
-                .into_iter()
-                .map(|cells| TableRow {
-                    cells: cells
-                        .into_iter()
-                        .map(|blocks| TableCell {
-                            blocks,
-                            ..TableCell::default()
-                        })
-                        .collect(),
-                })
-                .collect(),
+            border_model: BorderModel::Separated {
+                space_between_columns: Size::Pixels(SPACE_BETWEEN_TABLE_COLUMNS),
+                space_between_rows: Size::ZERO,
+            },
+            row_groups: vec![RowGroup {
+                rows,
+                ..RowGroup::default()
+            }],
+            ..Table::default()
         }),
     }
 }
@@ -1340,4 +1358,5 @@ fn line_with_picture_taller_than_text_grows_to_hold_it_on_baseline() {
 }
 
 mod table_cells;
+mod table_look;
 mod table_rows;

@@ -49,27 +49,42 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                     ),
                 ),
             },
-            border: Sides {
-                top: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
-                right: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
-                bottom: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
-                left: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
             },
             text_indent: Pixels(
                 Pixels(
@@ -154,27 +169,42 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                     ),
                 ),
             },
-            border: Sides {
-                top: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
-                right: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
-                bottom: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
-                left: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
             },
             text_indent: Pixels(
                 Pixels(
@@ -259,27 +289,42 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                     ),
                 ),
             },
-            border: Sides {
-                top: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
-                right: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
-                bottom: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
-                left: Pixels(
-                    Pixels(
-                        0.0,
-                    ),
-                ),
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
             },
             text_indent: Pixels(
                 Pixels(
@@ -347,27 +392,42 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                                 ),
                             ),
                         },
-                        border: Sides {
-                            top: Pixels(
-                                Pixels(
-                                    0.0,
-                                ),
-                            ),
-                            right: Pixels(
-                                Pixels(
-                                    0.0,
-                                ),
-                            ),
-                            bottom: Pixels(
-                                Pixels(
-                                    0.0,
-                                ),
-                            ),
-                            left: Pixels(
-                                Pixels(
-                                    0.0,
-                                ),
-                            ),
+                        decoration: Decoration {
+                            border: Sides {
+                                top: Border {
+                                    width: Pixels(
+                                        Pixels(
+                                            0.0,
+                                        ),
+                                    ),
+                                    style: None,
+                                },
+                                right: Border {
+                                    width: Pixels(
+                                        Pixels(
+                                            0.0,
+                                        ),
+                                    ),
+                                    style: None,
+                                },
+                                bottom: Border {
+                                    width: Pixels(
+                                        Pixels(
+                                            0.0,
+                                        ),
+                                    ),
+                                    style: None,
+                                },
+                                left: Border {
+                                    width: Pixels(
+                                        Pixels(
+                                            0.0,
+                                        ),
+                                    ),
+                                    style: None,
+                                },
+                            },
+                            has_ground: false,
                         },
                         text_indent: Pixels(
                             Pixels(

@@ -1,6 +1,7 @@
 use content::{
-    Block, BlockStyle, Chapter, CharacterCount, Description, Inline, Inside, LanguageTag, Picture,
-    PictureFile, PictureHref, PictureSize, PictureStyle, Size, Span, Table, TableCell, TableRow,
+    Block, BlockStyle, BorderModel, Chapter, CharacterCount, Description, Inline, Inside,
+    LanguageTag, Picture, PictureFile, PictureHref, PictureSize, PictureStyle, RowGroup, Size,
+    Span, Table, TableCell, TableRow,
 };
 
 use super::{Height, Highlight, highlights_of};
@@ -251,9 +252,18 @@ fn cells_side_by_side_have_highlight_each_and_none_over_gap() {
     let chapter = Chapter {
         blocks: vec![Block {
             inside: Inside::Table(Table {
-                rows: vec![TableRow {
-                    cells: cells.to_vec(),
+                border_model: BorderModel::Separated {
+                    space_between_columns: Size::Pixels(Pixels(10.0)),
+                    space_between_rows: Size::ZERO,
+                },
+                row_groups: vec![RowGroup {
+                    rows: vec![TableRow {
+                        cells: cells.to_vec(),
+                        ..TableRow::default()
+                    }],
+                    ..RowGroup::default()
                 }],
+                ..Table::default()
             }),
             ..Block::default()
         }],
@@ -265,7 +275,7 @@ fn cells_side_by_side_have_highlight_each_and_none_over_gap() {
             .iter()
             .map(|highlight| (highlight.left.0, (highlight.left + highlight.width).0))
             .collect();
-        assert_eq!(edges, [(125.0, 145.0), (155.0, 175.0)]);
+        assert_eq!(edges, [(135.0, 155.0), (165.0, 185.0)]);
     }
 }
 

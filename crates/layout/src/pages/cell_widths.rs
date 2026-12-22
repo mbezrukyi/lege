@@ -1,48 +1,52 @@
 use content::{Block, BlockStyle, CharacterCount, Inline, Inside, Shown, Table};
 
-use super::{Flow, Frame};
+use super::table_grid::TableGrid;
+use super::{Flow, Frame, Insets};
 use crate::content_width::ContentWidth;
 use crate::line_breaking::{LineWidths, segments_of};
 use crate::table::column_widths;
 use crate::{Pixels, TextStyle};
 
 impl Flow<'_> {
-    pub(super) fn column_widths_of(&self, table: &Table, room: Pixels) -> Vec<Pixels> {
-        let narrowest_widths = self.widest_cells(table, room, ContentWidth::Narrowest);
+    pub(super) fn column_widths_of(
+        &self,
+        table: &Table,
+        grid: &TableGrid,
+        frame: Frame,
+    ) -> Vec<Pixels> {
+        let narrowest_widths = self.widest_cells(table, grid, frame, ContentWidth::Narrowest);
         let natural_widths: Vec<Pixels> = self
-            .widest_cells(table, room, ContentWidth::Natural)
+            .widest_cells(table, grid, frame, ContentWidth::Natural)
             .into_iter()
             .zip(&narrowest_widths)
             .map(|(natural, narrowest)| natural.max(*narrowest))
             .collect();
-        let gaps = self.gaps_between(natural_widths.len());
         column_widths(
             &natural_widths,
             &narrowest_widths,
-            (room - gaps).max(Pixels::ZERO),
+            (frame.width - grid.width_beside_cells()).max(Pixels::ZERO),
         )
-    }
-
-    fn gaps_between(&self, column_count: usize) -> Pixels {
-        self.gap_between_columns() * column_count.saturating_sub(1) as f32
     }
 
     fn widest_cells(
         &self,
         table: &Table,
-        room: Pixels,
+        grid: &TableGrid,
+        frame: Frame,
         content_width: ContentWidth,
     ) -> Vec<Pixels> {
-        let cell_frame = Frame {
-            left: Pixels::ZERO,
-            width: room,
+        let widest_cell = Frame {
+            width: (frame.width - grid.width_beside_cells()).max(Pixels::ZERO),
             percent_base: None,
+            ..frame
         };
-        let column_count = table.rows.iter().map(|row| row.cells.len()).max();
-        let mut widths = vec![Pixels::ZERO; column_count.unwrap_or(0)];
-        for row in &table.rows {
-            for (width, cell) in widths.iter_mut().zip(&row.cells) {
-                *width = width.max(self.width_of_blocks(&cell.blocks, cell_frame, content_width));
+        let mut widths = vec![Pixels::ZERO; grid.column_count];
+        for (row_index, row) in table.rows().enumerate() {
+            for (column, (width, cell)) in widths.iter_mut().zip(&row.cells).enumerate() {
+                let insets = grid.cell_insets(row_index, column);
+                let frame = widest_cell.inside_cell(grid, row_index, column);
+                let width_of_blocks = self.width_of_blocks(&cell.blocks, frame, content_width);
+                *width = width.max(insets.left + width_of_blocks + insets.right);
             }
         }
         widths
@@ -68,12 +72,15 @@ impl Flow<'_> {
     ) -> Pixels {
         let style = &block.style;
         let insets = self.insets_of(style, Pixels::ZERO);
-        let frame = self.frame_inside(style, &insets, containing);
+        let insets_outside = insets.outside(&block.inside);
+        let frame = self.frame_inside(style, &insets_outside, containing);
         let width_inside = match &block.inside {
             Inside::Blocks(blocks) => self.width_of_blocks(blocks, frame, content_width),
             Inside::Lines(inlines) => self.width_of_lines(inlines, style, frame, content_width),
             Inside::ListItem(item) => self.width_of_blocks(&item.blocks, frame, content_width),
-            Inside::Table(table) => self.width_of_table(table, frame.width, content_width),
+            Inside::Table(table) => {
+                self.width_of_table(table, style, &insets, frame, content_width)
+            }
             Inside::Picture(picture) => {
                 let percent_base = containing.percent_base;
                 self.width_of_block_picture(
@@ -87,13 +94,21 @@ impl Flow<'_> {
                 )
             }
         };
-        (insets.left() + width_inside + insets.right()).max(Pixels::ZERO)
+        (insets_outside.left() + width_inside + insets_outside.right()).max(Pixels::ZERO)
     }
 
-    fn width_of_table(&self, table: &Table, room: Pixels, content_width: ContentWidth) -> Pixels {
-        let widths = self.widest_cells(table, room, content_width);
-        let gaps = self.gaps_between(widths.len());
-        widths.into_iter().fold(gaps, |sum, width| sum + width)
+    fn width_of_table(
+        &self,
+        table: &Table,
+        style: &BlockStyle,
+        insets: &Insets,
+        frame: Frame,
+        content_width: ContentWidth,
+    ) -> Pixels {
+        let grid = TableGrid::of(table, style.decoration, insets, frame.width, self.geometry);
+        self.widest_cells(table, &grid, frame, content_width)
+            .into_iter()
+            .fold(grid.width_beside_cells(), |sum, width| sum + width)
     }
 
     fn width_of_lines(
@@ -111,7 +126,7 @@ impl Flow<'_> {
         let picture_room = self.picture_room(
             LineWidths::all(frame.width),
             self.strut_of(lines_style.text_style, lines_style.line_height),
-            frame.percent_base,
+            frame,
             content_width,
         );
         let mut indent = lines_style.first_line_indent;

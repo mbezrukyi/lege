@@ -1,6 +1,6 @@
 use content::{
-    Block, BlockStyle, CellVerticalAlign, CharacterCount, Inline, Inside, Size, Span, Table,
-    TableCell, TableRow,
+    Block, BlockStyle, CellVerticalAlign, CharacterCount, Inline, Inside, RowGroup, Size, Span,
+    Table, TableCell, TableRow,
 };
 
 use super::{
@@ -18,6 +18,7 @@ fn cell(vertical_align: CellVerticalAlign, blocks: Vec<Block>) -> TableCell {
     TableCell {
         blocks,
         vertical_align,
+        ..TableCell::default()
     }
 }
 
@@ -32,7 +33,14 @@ fn row(cells: Vec<TableCell>) -> Block {
     Block {
         style: BlockStyle::default(),
         inside: Inside::Table(Table {
-            rows: vec![TableRow { cells }],
+            row_groups: vec![RowGroup {
+                rows: vec![TableRow {
+                    cells,
+                    ..TableRow::default()
+                }],
+                ..RowGroup::default()
+            }],
+            ..Table::default()
         }),
     }
 }

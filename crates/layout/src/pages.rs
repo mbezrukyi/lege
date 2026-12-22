@@ -1,5 +1,7 @@
 mod cell_widths;
 mod filling;
+mod table_grid;
+mod table_look;
 mod table_rows;
 
 use std::cmp::Ordering;
@@ -7,9 +9,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use content::{
-    Alignment, Block, BlockStyle, Break, Chapter, CharacterCount, Inline, Inside, LanguageTag,
-    Length, LineHeight, LinkTarget, ListItem, Marker, PictureDisplay, PictureFile, PictureHref,
-    Shown, Sides, Size, Span, Table, WhiteSpace, length_of,
+    Alignment, Block, BlockStyle, BorderStyle, Break, Chapter, CharacterCount, Inline, Inside,
+    LanguageTag, Length, LineHeight, LinkTarget, ListItem, Marker, PictureDisplay, PictureFile,
+    PictureHref, Shown, Sides, Size, Span, Table, WhiteSpace, length_of,
 };
 
 use crate::content_width::ContentWidth;
@@ -25,12 +27,14 @@ use crate::line_breaking::{
 use crate::links::{ChapterLinks, Link};
 use crate::picture_size::{self, Extent, Lengths};
 use crate::wide_tables::{self, Cut, WideTable};
-use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextSizes, TextStyle, Tone};
+use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextStyle, Tone};
 use filling::pages_of;
+use table_grid::TableGrid;
+use table_look::TableLook;
 
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);
-pub(crate) const GAP_BETWEEN_COLUMNS: TextSizes = TextSizes(1.0);
+const THINNEST_BORDER: f32 = 1.0;
 const NON_BREAKING_SPACE: char = '\u{a0}';
 const SPACE: char = ' ';
 
@@ -115,9 +119,46 @@ pub struct HorizontalRule {
     pub(crate) wide_table_cell: Option<wide_tables::Cell>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ground {
+    pub left: Pixels,
+    pub top: Pixels,
+    pub width: Pixels,
+    pub height: Pixels,
+    pub(crate) wide_table_part: Option<wide_tables::Part>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Border {
+    pub left: Pixels,
+    pub top: Pixels,
+    pub width: Pixels,
+    pub height: Pixels,
+    pub side: Side,
+    pub style: BorderStyle,
+    pub corners: Corners,
+    pub(crate) wide_table_part: Option<wide_tables::Part>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Corners {
+    pub start: Pixels,
+    pub end: Pixels,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {
     pub characters: Vec<Range<CharacterCount>>,
+    pub grounds: Vec<Ground>,
+    pub borders: Vec<Border>,
     pub lines: Vec<Line>,
     pub horizontal_rules: Vec<HorizontalRule>,
     pub links: Vec<Link>,
@@ -133,7 +174,7 @@ enum Item {
         horizontal_rule: HorizontalRule,
         height: Pixels,
     },
-    Row(table_rows::Row),
+    Table(table_rows::Rows),
 }
 
 #[derive(Default)]
@@ -156,6 +197,7 @@ struct Geometry {
 struct Frame {
     left: Pixels,
     width: Pixels,
+    height: Pixels,
     percent_base: Option<Pixels>,
 }
 
@@ -267,6 +309,25 @@ pub fn page_holding(pages: &[Page], distance_from_chapter_start: CharacterCount)
         .map_or(0, |(_, index)| index)
 }
 
+impl Ground {
+    pub fn cut(&self) -> Cut {
+        cut_of(self.wide_table_part.as_ref())
+    }
+
+    fn holds(&self, left: Pixels, top: Pixels) -> bool {
+        self.left <= left
+            && left < self.left + self.width
+            && self.top <= top
+            && top < self.top + self.height
+    }
+}
+
+impl Border {
+    pub fn cut(&self) -> Cut {
+        cut_of(self.wide_table_part.as_ref())
+    }
+}
+
 impl Page {
     pub fn start(&self) -> CharacterCount {
         self.characters
@@ -280,6 +341,10 @@ impl Page {
 
     pub fn pictures(&self) -> impl Iterator<Item = &Picture> {
         self.lines.iter().flat_map(|line| &line.pictures)
+    }
+
+    pub fn has_ground_at(&self, left: Pixels, top: Pixels) -> bool {
+        self.grounds.iter().any(|ground| ground.holds(left, top))
     }
 
     pub fn word_at(&self, left: Pixels, top: Pixels) -> Option<&Word> {
@@ -337,9 +402,7 @@ impl Line {
     }
 
     pub fn cut(&self) -> Cut {
-        self.wide_table_cell
-            .as_ref()
-            .map_or(Cut::NOWHERE, |cell| cell.cut())
+        cut_of(self.wide_table_cell.as_ref().map(|cell| &cell.part))
     }
 
     pub(crate) fn is_at_height(&self, top: Pixels) -> bool {
@@ -481,6 +544,7 @@ impl Geometry {
         Frame {
             left: self.column_left,
             width: self.column_width,
+            height: self.page_height(),
             percent_base: Some(self.column_width),
         }
     }
@@ -494,6 +558,17 @@ impl Geometry {
 
     fn page_height(&self) -> Pixels {
         self.row_height * self.rows_on_page as f32
+    }
+
+    fn page_edges(&self) -> Range<Pixels> {
+        self.first_row_top..self.first_row_top + self.page_height()
+    }
+
+    fn border_width(&self, size: Size) -> Pixels {
+        match self.pixels_of(size) {
+            Pixels(width) if width > 0.0 => Pixels(width.floor().max(THINNEST_BORDER)),
+            _ => Pixels::ZERO,
+        }
     }
 
     fn pixels_of(&self, size: Size) -> Pixels {
@@ -521,11 +596,33 @@ impl Frame {
             percent_base: self
                 .percent_base
                 .map(|base| (base - left - right).max(Pixels::ZERO)),
+            ..self
+        }
+    }
+
+    fn inside_cell(self, grid: &TableGrid, row: usize, column: usize) -> Frame {
+        let insets = grid.cell_insets(row, column);
+        let height_beside =
+            grid.space_above(row) + insets.top + insets.bottom + grid.space_below(row);
+        Frame {
+            height: (self.height - height_beside).max(Pixels::ZERO),
+            ..self.inset_by(insets.left, insets.right)
         }
     }
 }
 
 impl Insets {
+    fn outside(self, inside: &Inside) -> Insets {
+        match inside {
+            Inside::Table(_) => Insets {
+                border: Sides::all(Pixels::ZERO),
+                padding: Sides::all(Pixels::ZERO),
+                ..self
+            },
+            _ => self,
+        }
+    }
+
     fn left(&self) -> Pixels {
         self.margin.left + self.border.left + self.padding.left
     }
@@ -557,7 +654,7 @@ impl Item {
             Item::Space(height) | Item::Rule { height, .. } => *height,
             Item::PageBreak | Item::Beside(_) => Pixels::ZERO,
             Item::Line(line) | Item::BlockPicture(line) => line.height,
-            Item::Row(row) => row.height,
+            Item::Table(rows) => rows.height(),
         }
     }
 }
@@ -574,15 +671,6 @@ impl Stack {
     fn push_space(&mut self, height: Pixels) {
         if height != Pixels::ZERO {
             self.push(Item::Space(height));
-        }
-    }
-
-    fn push_row(&mut self, row: table_rows::Row) {
-        if row.holds_only_space() {
-            self.commit_margin();
-            self.push_space(row.height);
-        } else {
-            self.push(Item::Row(row));
         }
     }
 
@@ -687,6 +775,10 @@ fn lines_of_description(
         .collect()
 }
 
+fn cut_of(wide_table_part: Option<&wide_tables::Part>) -> Cut {
+    wide_table_part.map_or(Cut::NOWHERE, |part| part.cut())
+}
+
 fn texts_of(inlines: &[Inline]) -> impl Iterator<Item = &str> {
     inlines.iter().filter_map(|inline| match inline {
         Inline::Text(span) | Inline::AddedText(span) => Some(span.text.as_str()),
@@ -697,9 +789,8 @@ fn texts_of(inlines: &[Inline]) -> impl Iterator<Item = &str> {
 fn first_line(items: &mut [Item]) -> Option<&mut Line> {
     items.iter_mut().find_map(|item| match item {
         Item::Line(line) | Item::BlockPicture(line) => Some(line),
-        Item::Row(row) => row
-            .cells
-            .iter_mut()
+        Item::Table(rows) => rows
+            .cells_mut()
             .find_map(|cell| first_line(&mut cell.stack.items)),
         Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Rule { .. } => None,
     })
@@ -711,8 +802,8 @@ fn insert_beside_first_line(items: &mut Vec<Item>, beside: Line) {
         return;
     };
     match &mut items[index] {
-        Item::Row(row) => {
-            for cell in &mut row.cells {
+        Item::Table(rows) => {
+            for cell in rows.cells_mut() {
                 if first_line(&mut cell.stack.items).is_some() {
                     return insert_beside_first_line(&mut cell.stack.items, beside);
                 }
@@ -747,23 +838,16 @@ impl<'a> Flow<'a> {
     }
 
     fn sides_of(&self, sides: Sides<Length>, containing_width: Pixels) -> Sides<Pixels> {
-        Sides {
-            top: self.geometry.resolved(sides.top, containing_width),
-            right: self.geometry.resolved(sides.right, containing_width),
-            bottom: self.geometry.resolved(sides.bottom, containing_width),
-            left: self.geometry.resolved(sides.left, containing_width),
-        }
+        sides.map(|side| self.geometry.resolved(side, containing_width))
     }
 
     fn insets_of(&self, style: &BlockStyle, containing_width: Pixels) -> Insets {
         Insets {
             margin: self.sides_of(style.margin, containing_width),
-            border: Sides {
-                top: self.geometry.pixels_of(style.border.top),
-                right: self.geometry.pixels_of(style.border.right),
-                bottom: self.geometry.pixels_of(style.border.bottom),
-                left: self.geometry.pixels_of(style.border.left),
-            },
+            border: style
+                .decoration
+                .border_widths()
+                .map(|width| self.geometry.border_width(width)),
             padding: self.sides_of(style.padding, containing_width),
         }
     }
@@ -789,11 +873,12 @@ impl<'a> Flow<'a> {
             self.stack.break_page();
         }
         let insets = self.insets_of(style, containing.width);
+        let insets_outside = insets.outside(&block.inside);
         let Insets {
             margin,
             border,
             padding,
-        } = insets;
+        } = insets_outside;
         let height = match style.height {
             Length::Auto | Length::Percent(_) => None,
             height => Some(self.geometry.resolved(height, containing.width)),
@@ -818,7 +903,7 @@ impl<'a> Flow<'a> {
                 self.stack.push_space(box_height);
             }
         } else {
-            let frame = self.frame_inside(style, &insets, containing);
+            let frame = self.frame_inside(style, &insets_outside, containing);
             if space_above > Pixels::ZERO {
                 self.stack.commit_margin();
                 self.stack.push_space(space_above);
@@ -832,7 +917,7 @@ impl<'a> Flow<'a> {
                 }
                 Inside::Lines(inlines) => self.add_lines(inlines, style, frame),
                 Inside::ListItem(item) => self.add_list_item(item, style, frame),
-                Inside::Table(table) => self.add_table(table, frame),
+                Inside::Table(table) => self.add_table(table, style, &insets, height, frame),
                 Inside::Picture(picture) => {
                     let percent_base = containing.percent_base;
                     self.add_block_picture(
@@ -877,14 +962,14 @@ impl<'a> Flow<'a> {
         &self,
         widths: LineWidths,
         strut: Strut,
-        percent_base: Option<Pixels>,
+        frame: Frame,
         content_width: ContentWidth,
     ) -> PictureRoom {
         PictureRoom {
             widths,
-            page_height: self.geometry.page_height(),
+            height: frame.height,
             strut,
-            percent_base,
+            percent_base: frame.percent_base,
             content_width,
         }
     }
@@ -935,12 +1020,7 @@ impl<'a> Flow<'a> {
             first: frame.width - first_line_indent,
             rest: frame.width,
         };
-        let picture_room = self.picture_room(
-            line_widths,
-            strut,
-            frame.percent_base,
-            ContentWidth::Natural,
-        );
+        let picture_room = self.picture_room(line_widths, strut, frame, ContentWidth::Natural);
         let words = self.line_breaker.words_of(
             &segment.inlines,
             style.text_style,
@@ -1115,23 +1195,33 @@ impl<'a> Flow<'a> {
         }
     }
 
-    fn add_table(&mut self, table: &Table, frame: Frame) {
-        let gap = self.gap_between_columns();
-        let mut left = frame.left;
+    fn add_table(
+        &mut self,
+        table: &Table,
+        style: &BlockStyle,
+        insets: &Insets,
+        height: Option<Pixels>,
+        frame: Frame,
+    ) {
+        let grid = TableGrid::of(table, style.decoration, insets, frame.width, self.geometry);
+        let first_left = frame.left + grid.space_around_cells.left;
         let table_columns: Vec<Range<Pixels>> = self
-            .column_widths_of(table, frame.width)
+            .column_widths_of(table, &grid, frame)
             .into_iter()
-            .map(|width| {
-                let table_column = left..left + width;
-                left = table_column.end + gap;
-                table_column
+            .scan(first_left, |left, width| {
+                let table_column = *left..*left + width;
+                *left = table_column.end + grid.gap_between_columns;
+                Some(table_column)
             })
             .collect();
-        let wide_table = self.wide_table_of(table, &table_columns, frame);
+        let last_right = table_columns.last().map_or(first_left, |last| last.end);
+        let edges = frame.left..last_right + grid.space_around_cells.right;
+        let wide_table = self.wide_table_of(table, &grid, &table_columns, &edges, frame);
         let hidden_width = wide_table
             .as_ref()
             .map_or(Pixels::ZERO, |wide_table| wide_table.greatest_offset());
-        for row in &table.rows {
+        let mut rows = Vec::new();
+        for (row_index, row) in table.rows().enumerate() {
             let mut cells = Vec::new();
             let mut lane_left = self.lane.left;
             for (index, (cell, table_column)) in row.cells.iter().zip(&table_columns).enumerate() {
@@ -1140,41 +1230,96 @@ impl<'a> Flow<'a> {
                     left: lane_left,
                     right: match is_last {
                         true => self.lane.right + hidden_width,
-                        false => table_column.end + gap / 2.0,
+                        false => table_column.end + grid.gap_between_columns / 2.0,
                     },
                 };
                 let wide_table_cell = match &wide_table {
                     Some(wide_table) => Some(wide_table.cell(index)),
                     None => self.wide_table_cell.clone(),
                 };
-                let width = table_column.end - table_column.start;
                 let cell_frame = Frame {
                     left: table_column.start,
-                    width,
-                    percent_base: Some(width),
-                };
+                    width: table_column.end - table_column.start,
+                    percent_base: Some(table_column.end - table_column.start),
+                    ..frame
+                }
+                .inside_cell(&grid, row_index, index);
                 let stack = self.stack_beside(&cell.blocks, cell_frame, lane, wide_table_cell);
-                cells.push((stack, cell.vertical_align));
+                cells.push(table_rows::Cell::of(
+                    stack,
+                    grid.cell_insets(row_index, index),
+                    cell.vertical_align,
+                ));
                 lane_left = lane.right;
             }
-            if cells.iter().any(|(stack, _)| !stack.items.is_empty()) {
-                self.stack.push_row(table_rows::Row::of(cells));
-            }
+            rows.push(table_rows::Row::of(
+                cells,
+                grid.space_above(row_index),
+                grid.space_below(row_index),
+            ));
         }
+        let wide_table_part = match &wide_table {
+            Some(wide_table) => Some(wide_table.part()),
+            None => self.wide_table_cell.as_ref().map(|cell| cell.part.clone()),
+        };
+        let mut rows = table_rows::Rows {
+            rows,
+            look: TableLook {
+                grid,
+                edges,
+                table_columns,
+                wide_table_part,
+            },
+        };
+        if let Some(height) = height {
+            rows.stretch_to(height);
+        }
+        self.stack.push(Item::Table(rows));
     }
 
     fn wide_table_of(
         &self,
         table: &Table,
+        grid: &TableGrid,
         table_columns: &[Range<Pixels>],
+        edges: &Range<Pixels>,
         frame: Frame,
     ) -> Option<Arc<WideTable>> {
         if self.wide_table_cell.is_some() {
             return None;
         }
+        let holds_blocks = |column: usize| {
+            table
+                .rows()
+                .filter_map(|row| row.cells.get(column))
+                .any(|cell| !cell.blocks.is_empty())
+        };
+        let first_filled = (0..table_columns.len()).find(|column| holds_blocks(*column))?;
+        let last_filled = (0..table_columns.len()).rfind(|column| holds_blocks(*column))?;
+        let table_columns = table_columns
+            .iter()
+            .enumerate()
+            .map(|(column, table_column)| {
+                if !holds_blocks(column) {
+                    return table_column.start..table_column.start;
+                }
+                let with_borders = grid.with_borders(column, table_column);
+                Range {
+                    start: match column == first_filled {
+                        true => edges.start,
+                        false => with_borders.start,
+                    },
+                    end: match column == last_filled {
+                        true => edges.end,
+                        false => with_borders.end,
+                    },
+                }
+            })
+            .collect();
         WideTable::of(
             self.characters..self.characters + table.length(),
             table_columns,
+            grid.widest_space_between_columns(),
             frame.left..frame.left + frame.width,
             self.lane,
             self.geometry.text_size,
@@ -1201,10 +1346,6 @@ impl<'a> Flow<'a> {
         std::mem::replace(&mut self.stack, stack_around)
     }
 
-    fn gap_between_columns(&self) -> Pixels {
-        self.geometry.text_size * GAP_BETWEEN_COLUMNS
-    }
-
     fn add_block_picture(&mut self, picture: &content::Picture, style: &BlockStyle, frame: Frame) {
         let start = self.characters;
         let block_style = TextStyle::reading(self.geometry.pixels_of(style.font_size));
@@ -1220,8 +1361,7 @@ impl<'a> Flow<'a> {
                 let sides = picture_size::given_sides(&picture.style, lengths);
                 if let Some(height) = sides.height {
                     self.stack.commit_margin();
-                    self.stack
-                        .push_space(height.min(self.geometry.page_height()));
+                    self.stack.push_space(height.min(frame.height));
                 }
             }
             Shown::File(_) | Shown::Frame | Shown::Rectangle => {
@@ -1249,7 +1389,7 @@ impl<'a> Flow<'a> {
         let space = self
             .line_breaker
             .space_of(picture, block_style, percent_base)?;
-        Some(space.shrunk_to(frame.width, self.geometry.page_height()))
+        Some(space.shrunk_to(frame.width, frame.height))
     }
 
     fn push_block_picture(
@@ -1298,7 +1438,7 @@ impl<'a> Flow<'a> {
         let room = self.picture_room(
             LineWidths::all(frame.width),
             self.strut_of(block_style, style.line_height),
-            frame.percent_base,
+            frame,
             content_width,
         );
         self.line_breaker.description_box(

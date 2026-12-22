@@ -89,7 +89,7 @@ impl Letters {
                     self.add_blocks(&item.blocks);
                 }
                 Inside::Table(table) => {
-                    for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                    for cell in table.rows().flat_map(|row| &row.cells) {
                         self.add_blocks(&cell.blocks);
                     }
                 }

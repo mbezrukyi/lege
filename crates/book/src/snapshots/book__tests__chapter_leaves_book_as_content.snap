@@ -55,27 +55,42 @@ Chapter {
                         ),
                     ),
                 },
-                border: Sides {
-                    top: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    right: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    bottom: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    left: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
+                decoration: Decoration {
+                    border: Sides {
+                        top: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        right: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        bottom: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        left: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                    },
+                    has_ground: false,
                 },
                 text_indent: Pixels(
                     Pixels(
@@ -160,27 +175,42 @@ Chapter {
                         ),
                     ),
                 },
-                border: Sides {
-                    top: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    right: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    bottom: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    left: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
+                decoration: Decoration {
+                    border: Sides {
+                        top: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        right: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        bottom: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        left: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                    },
+                    has_ground: false,
                 },
                 text_indent: Pixels(
                     Pixels(
@@ -349,27 +379,42 @@ Chapter {
                         ),
                     ),
                 },
-                border: Sides {
-                    top: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    right: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    bottom: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    left: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
+                decoration: Decoration {
+                    border: Sides {
+                        top: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        right: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        bottom: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        left: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                    },
+                    has_ground: false,
                 },
                 text_indent: Pixels(
                     Pixels(
@@ -454,27 +499,42 @@ Chapter {
                         ),
                     ),
                 },
-                border: Sides {
-                    top: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    right: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    bottom: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
-                    left: Pixels(
-                        Pixels(
-                            0.0,
-                        ),
-                    ),
+                decoration: Decoration {
+                    border: Sides {
+                        top: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        right: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        bottom: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                        left: Border {
+                            width: Pixels(
+                                Pixels(
+                                    0.0,
+                                ),
+                            ),
+                            style: None,
+                        },
+                    },
+                    has_ground: false,
                 },
                 text_indent: Pixels(
                     Pixels(

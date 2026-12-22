@@ -1,0 +1,17 @@
+.shaded { background-color: #ffe9c4 }
+.ruled { border-collapse: collapse; margin: 1em 0 }
+.ruled th, .ruled td { border: 1px solid #c00; padding: 0.2em 0.6em }
+.framed { border: 8px outset; border-spacing: 10px }
+.framed td { border-width: 6px; padding: 4px 8px }
+.stacked { border-collapse: collapse; margin: 1em 0 }
+.stacked td { border-width: 6px; padding: 4px 8px }
+.solid { border-style: solid }
+.double { border-style: double }
+.dotted { border-style: dotted }
+.dashed { border-style: dashed }
+.groove { border-style: groove }
+.ridge { border-style: ridge }
+.inset { border-style: inset }
+.outset { border-style: outset }
+.log { border: 3px solid; border-spacing: 6px }
+.log th, .log td { border: 1px solid; padding: 0.2em 0.5em; vertical-align: top }

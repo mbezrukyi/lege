@@ -1,15 +1,15 @@
 use content::{Block, BlockStyle, Inline, Inside, Length, Picture, PictureStyle};
 
 use super::{
-    COLUMN, COLUMN_LEFT, DIMENSIONS, SENTENCE, TALL_WINDOW, bulleted, drawn, drawn_in_tall_window,
-    drawn_with_word_positions, em, english, holding, lines_with, page_break, pages_in_tall_window,
-    paragraph, picture, picture_of, plain, px, quote, sign, span, table, table_of, text,
-    tops_from_first_row,
+    COLUMN, COLUMN_LEFT, DIMENSIONS, SENTENCE, SPACE_BETWEEN_TABLE_COLUMNS, TALL_WINDOW, bulleted,
+    drawn, drawn_in_tall_window, drawn_with_word_positions, em, english, holding, lines_with,
+    page_break, pages_in_tall_window, paragraph, picture, picture_of, plain, px, quote, sign, span,
+    table, table_of, text, tops_from_first_row,
 };
 use crate::pages::{Column, Dimensions, Lane, Line, Page, Word, lay_out};
 use crate::{FixedWidthMeasurer, Pixels};
 
-const GAP_BETWEEN_TABLE_COLUMNS: Pixels = COLUMN.text_size;
+const ROOM_FOR_TWO_CELLS: f32 = 150.0 - 3.0 * 10.0;
 const ROUNDING_ERROR: Pixels = Pixels(0.01);
 const WHOLE_WIDTH: Length = Length::Percent(1.0);
 
@@ -51,7 +51,7 @@ fn first_picture_width(pages: &[Page]) -> Pixels {
 }
 
 fn first_table_column_width(pages: &[Page], first_word_of_second_cell: &str) -> Pixels {
-    left_of(pages, first_word_of_second_cell) - GAP_BETWEEN_TABLE_COLUMNS - COLUMN_LEFT
+    left_of(pages, first_word_of_second_cell) - SPACE_BETWEEN_TABLE_COLUMNS * 2.0 - COLUMN_LEFT
 }
 
 fn assert_near(one: Pixels, other: Pixels) {
@@ -123,7 +123,7 @@ fn only_picture_with_width_in_percent_shrinks_with_its_table_column() {
     for style in shrinking_styles {
         assert_near(
             beside_sentence(style),
-            Pixels(60.0 * (140.0 - 35.0) / (360.0 - 35.0)),
+            Pixels(60.0 * (ROOM_FOR_TWO_CELLS - 35.0) / (360.0 - 35.0)),
         );
     }
 }
@@ -169,7 +169,10 @@ fn width_in_percent_of_block_with_fixed_width_is_fixed_width() {
 #[test]
 fn picture_wider_than_column_counts_with_column_width() {
     let pages = pages_in_tall_window(vec![row(vec![vec![picture(600, 300)]])]);
-    assert_eq!(first_picture_width(&pages), COLUMN.width);
+    assert_eq!(
+        first_picture_width(&pages),
+        COLUMN.width - SPACE_BETWEEN_TABLE_COLUMNS * 2.0
+    );
 }
 
 #[test]
@@ -185,7 +188,7 @@ fn inline_picture_counts_with_its_line_to_natural_width_and_alone_to_narrowest()
     let crowded = pages_in_tall_window(vec![row(vec![fog(), vec![plain(SENTENCE)]])]);
     assert_near(
         first_table_column_width(&crowded, "The"),
-        Pixels(30.0 + 20.0 * (140.0 - 65.0) / (350.0 - 65.0)),
+        Pixels(30.0 + 20.0 * (ROOM_FOR_TWO_CELLS - 65.0) / (350.0 - 65.0)),
     );
     assert_eq!(first_picture_width(&crowded), Pixels(30.0));
     let sign_top = crowded[0].pictures().next().unwrap().top;
@@ -202,7 +205,7 @@ fn narrowest_width_of_words_is_longest_part_between_hyphens_and_no_syllable() {
     assert_eq!(width_beside_sentence("extraordinarily"), Pixels(75.0));
     assert_near(
         width_beside_sentence("extra-ordinarily"),
-        Pixels(50.0 + 30.0 * (140.0 - 85.0) / (380.0 - 85.0)),
+        Pixels(50.0 + 30.0 * (ROOM_FOR_TWO_CELLS - 85.0) / (380.0 - 85.0)),
     );
 }
 
@@ -246,9 +249,9 @@ fn table_in_cell_counts_with_all_its_table_columns() {
         vec![table(&[&["Rope", "Sail"]])],
         vec![plain("Day")],
     ])]);
-    assert_eq!(left_of(&pages, "Rope"), COLUMN_LEFT);
-    assert_eq!(left_of(&pages, "Sail"), COLUMN_LEFT + Pixels(30.0));
-    assert_eq!(first_table_column_width(&pages, "Day"), Pixels(50.0));
+    assert_eq!(left_of(&pages, "Rope"), COLUMN_LEFT + Pixels(20.0));
+    assert_eq!(left_of(&pages, "Sail"), COLUMN_LEFT + Pixels(50.0));
+    assert_eq!(first_table_column_width(&pages, "Day"), Pixels(70.0));
 }
 
 #[test]
@@ -288,7 +291,7 @@ fn table_column_makes_room_for_added_text() {
     assert_eq!(line.words[0].text, "12.");
     assert_near(
         first_table_column_width(&pages, "Day"),
-        rope.left + rope.width - COLUMN_LEFT,
+        rope.left + rope.width - SPACE_BETWEEN_TABLE_COLUMNS - COLUMN_LEFT,
     );
 }
 
@@ -336,7 +339,7 @@ fn marker_stands_beside_first_line_of_table_in_list_item() {
 fn lanes_of_cells_meet_halfway_and_reach_edges_around_table() {
     let pages = pages_in_tall_window(vec![table(&[&["Rope", "Sail"]])]);
     let column_right = COLUMN_LEFT + COLUMN.width;
-    let halfway = COLUMN_LEFT + Pixels(20.0) + GAP_BETWEEN_TABLE_COLUMNS / 2.0;
+    let halfway = COLUMN_LEFT + Pixels(20.0) + SPACE_BETWEEN_TABLE_COLUMNS * 1.5;
     assert_eq!(
         line_and_word(&pages, "Rope").0.lane,
         Lane {
@@ -355,14 +358,15 @@ fn lanes_of_cells_meet_halfway_and_reach_edges_around_table() {
 
 #[test]
 fn point_beside_words_finds_word_in_cell_under_it() {
-    let pages = pages_in_tall_window(vec![table(&[&["Rope", SENTENCE]])]);
+    let three_lines = "The gulls walked along the harbour wall.";
+    let pages = pages_in_tall_window(vec![table(&[&["Rope", three_lines]])]);
     let page = &pages[0];
     let (rope_line, rope) = line_and_word(&pages, "Rope");
     let (harbour_line, harbour) = line_and_word(&pages, "harbour");
     assert_eq!(harbour_line.top, rope_line.top);
     assert_eq!(page.word_at(rope.left, rope_line.top), Some(rope));
     assert_eq!(page.word_at(harbour.left, rope_line.top), Some(harbour));
-    let (last_line, last_word) = line_and_word(&pages, "it.");
+    let (last_line, last_word) = line_and_word(&pages, "wall.");
     assert!(last_line.top > rope_line.top);
     let last_line_middle = last_line.top + last_line.height / 2.0;
     let nearest = |left: Pixels| {

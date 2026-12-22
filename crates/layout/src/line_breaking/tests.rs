@@ -16,7 +16,7 @@ const WIDE_ROOM: PictureRoom = PictureRoom {
         first: Pixels(1000.0),
         rest: Pixels(1000.0),
     },
-    page_height: Pixels(1000.0),
+    height: Pixels(1000.0),
     strut: NO_STRUT,
     percent_base: Some(Pixels(1000.0)),
     content_width: ContentWidth::Natural,
@@ -275,7 +275,7 @@ fn word_joiner_holds_picture_to_letters_and_no_break_space_does_not() {
 fn picture_larger_than_its_room_shrinks_to_it_and_keeps_its_shape() {
     let room = PictureRoom {
         widths: every_line(40.0),
-        page_height: Pixels(100.0),
+        height: Pixels(100.0),
         percent_base: Some(Pixels(40.0)),
         ..WIDE_ROOM
     };
@@ -298,7 +298,7 @@ fn picture_that_opens_block_shrinks_to_first_line_and_later_one_to_other_lines()
     };
     let room = PictureRoom {
         widths,
-        page_height: Pixels(100.0),
+        height: Pixels(100.0),
         percent_base: Some(Pixels(40.0)),
         ..WIDE_ROOM
     };

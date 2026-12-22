@@ -160,7 +160,7 @@ fn position_holds_on_next_pages_of_same_table() {
     session.press("j");
     assert_eq!(session.left_of("21"), left_on_first_page);
     session.press("j");
-    assert_eq!(session.left_of("60"), left_on_first_page);
+    assert_eq!(session.left_of("40"), left_on_first_page);
     session.press("2k");
     assert_eq!(session.left_of("Number"), left_on_first_page);
 }

@@ -38,8 +38,7 @@ fn every_block_in(blocks: Vec<Block>) -> Vec<Block> {
             Inside::Blocks(blocks) => blocks.clone(),
             Inside::ListItem(item) => item.blocks.clone(),
             Inside::Table(table) => table
-                .rows
-                .iter()
+                .rows()
                 .flat_map(|row| &row.cells)
                 .flat_map(|cell| cell.blocks.clone())
                 .collect(),
@@ -457,10 +456,11 @@ fn table_texts_in(blocks: Vec<Block>) -> Vec<Vec<String>> {
     every_block_in(blocks)
         .into_iter()
         .filter_map(|block| match block.inside {
-            Inside::Table(table) => Some(table.rows),
+            Inside::Table(table) => Some(table.row_groups),
             _ => None,
         })
         .flatten()
+        .flat_map(|group| group.rows)
         .map(|row| row.cells.into_iter().map(text_of).collect())
         .collect()
 }

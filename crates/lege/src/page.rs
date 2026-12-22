@@ -10,8 +10,10 @@ use laid_out_book::search::Match;
 use layout::highlights::{self, Height, Highlight};
 use layout::links;
 use layout::pages::{Drawing, Line, Page, Picture, Word};
+use layout::wide_tables::Cut;
 use layout::{Pixels, TextSizes, Tone};
 
+use crate::borders;
 use crate::fonts::Fonts;
 use crate::gpui_measurer::{GpuiMeasurer, text_run};
 use crate::pictures::{LoadedPicture, PagePictures, unread_grey};
@@ -118,6 +120,7 @@ pub(crate) fn paint(
     let Look { colours, fonts } = look;
     let tone_colour = |tone: Tone| colours.colour_of(tone);
     let ground_colour = |_: Tone| Hsla::from(colours.ground);
+    paint_grounds_and_borders(page, colours, window);
     for highlight in &highlights.other_matches {
         window.paint_quad(fill(bounds_of(highlight), colours.other_matches));
     }
@@ -158,7 +161,8 @@ pub(crate) fn paint(
         window.paint_quad(fill(bounds, colours.grey_text));
     }
     for (line, picture) in pictures_on(page) {
-        let bounds = paint_picture(line, picture, pictures, colours, window);
+        let ground = ground_behind(page, picture, colours);
+        let bounds = paint_picture(line, picture, ground, pictures, colours, window);
         for (same_colour_highlights, colour) in highlights_over_text {
             for highlight in same_colour_highlights {
                 let covered = bounds.intersect(&bounds_of(highlight));
@@ -177,9 +181,41 @@ pub(crate) fn pictures_on(page: &Page) -> impl Iterator<Item = (&Line, &Picture)
         .flat_map(|line| line.pictures.iter().map(move |picture| (line, picture)))
 }
 
-fn mask_of(line: &Line, window: &gpui::Window) -> ContentMask<gpui::Pixels> {
+pub(crate) fn ground_behind(page: &Page, picture: &Picture, colours: &Colours) -> Hsla {
+    ground_at(
+        page,
+        picture.left + picture.width / 2.0,
+        picture.top + picture.height / 2.0,
+        colours,
+    )
+}
+
+fn ground_at(page: &Page, left: Pixels, top: Pixels, colours: &Colours) -> Hsla {
+    Hsla::from(match page.has_ground_at(left, top) {
+        true => colours.grey_ground,
+        false => colours.ground,
+    })
+}
+
+fn paint_grounds_and_borders(page: &Page, colours: &Colours, window: &mut gpui::Window) {
+    for ground in &page.grounds {
+        let bounds = Bounds::new(
+            point(px(ground.left.0), px(ground.top.0)),
+            size(px(ground.width.0), px(ground.height.0)),
+        );
+        window.with_content_mask(Some(mask_of(ground.cut(), window)), |window| {
+            window.paint_quad(fill(bounds, colours.grey_ground));
+        });
+    }
+    for border in &page.borders {
+        window.with_content_mask(Some(mask_of(border.cut(), window)), |window| {
+            borders::paint(border, colours, window);
+        });
+    }
+}
+
+fn mask_of(cut: Cut, window: &gpui::Window) -> ContentMask<gpui::Pixels> {
     let window_size = window.viewport_size();
-    let cut = line.cut();
     let left = window.pixel_snap(px(cut.left.0).max(px(0.0)));
     let right = window.pixel_snap(px(cut.right.0).min(window_size.width));
     ContentMask {
@@ -193,6 +229,7 @@ fn mask_of(line: &Line, window: &gpui::Window) -> ContentMask<gpui::Pixels> {
 pub(crate) fn paint_picture(
     line: &Line,
     picture: &Picture,
+    ground: Hsla,
     pictures: &PagePictures,
     colours: &Colours,
     window: &mut gpui::Window,
@@ -201,8 +238,8 @@ pub(crate) fn paint_picture(
         point(px(picture.left.0), px(picture.top.0)),
         size(px(picture.width.0), px(picture.height.0)),
     );
-    window.with_content_mask(Some(mask_of(line, window)), |window| {
-        paint_drawing(picture, bounds, pictures, colours, window);
+    window.with_content_mask(Some(mask_of(line.cut(), window)), |window| {
+        paint_drawing(picture, bounds, ground, pictures, colours, window);
     });
     bounds
 }
@@ -210,13 +247,15 @@ pub(crate) fn paint_picture(
 fn paint_drawing(
     picture: &Picture,
     bounds: Bounds<gpui::Pixels>,
+    ground: Hsla,
     pictures: &PagePictures,
     colours: &Colours,
     window: &mut gpui::Window,
 ) {
     match &picture.drawing {
         Drawing::File(href) => {
-            window.paint_quad(fill(bounds, colours.ground));
+            let dimming = colours.picture_dimming(ground);
+            window.paint_quad(fill(bounds, ground));
             match pictures.get(href) {
                 Some(LoadedPicture::Ready(decoded)) => {
                     let painted = window.paint_image(
@@ -230,11 +269,11 @@ fn paint_drawing(
                     if let Err(error) = painted {
                         eprintln!("lege: a picture was not painted: {error}");
                     }
-                    window.paint_quad(fill(bounds, colours.picture_dimming()));
+                    window.paint_quad(fill(bounds, dimming));
                 }
                 Some(LoadedPicture::Failed) => {
                     window.paint_quad(fill(bounds, unread_grey()));
-                    window.paint_quad(fill(bounds, colours.picture_dimming()));
+                    window.paint_quad(fill(bounds, dimming));
                 }
                 Some(LoadedPicture::Loading) | None => {}
             }
@@ -287,7 +326,6 @@ fn paint_link_underlines(
     }
     let Look { colours, fonts } = look;
     let measurer = measurer_with(fonts, cx);
-    let ground_colour = |_: Tone| Hsla::from(colours.ground);
     for link in &page.links {
         for underline in links::underlines_of(page, link, &measurer) {
             let Some(baseline) = text_baseline(page, &underline, &link.characters) else {
@@ -304,6 +342,13 @@ fn paint_link_underlines(
                 point(px(underline.left.0), px(top)),
                 size(px(underline.width.0), px(thickness)),
             );
+            let ground = ground_at(
+                page,
+                underline.left + underline.width / 2.0,
+                Pixels(top),
+                colours,
+            );
+            let ground_colour = |_: Tone| ground;
             window.paint_quad(fill(bounds, colours.grey_text));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 for line in page.lines.iter().filter(|line| holds(line, &underline)) {
@@ -356,7 +401,7 @@ pub(crate) fn paint_line(
         cut.shown_part_of((word.left, word.left + word.width))
             .is_some()
     });
-    window.with_content_mask(Some(mask_of(line, window)), |window| {
+    window.with_content_mask(Some(mask_of(cut, window)), |window| {
         for word in shown_words {
             let shaped = shaped_words.shaped(&word.text, word.style, fonts, || {
                 let run = text_run(&word.text, word.style, Hsla::default(), &fonts.page);

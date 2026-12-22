@@ -11,6 +11,7 @@ mod config;
 mod file_picker;
 mod fullscreen;
 mod keys_box;
+mod lined_tables;
 mod links;
 mod moving;
 mod opening_boxes;

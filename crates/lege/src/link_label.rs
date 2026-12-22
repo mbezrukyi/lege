@@ -59,7 +59,8 @@ pub(crate) fn paint_with_links(
             .any(|link_label| picture.is_among(&link_label.characters))
     });
     for (line, picture) in link_pictures {
-        page::paint_picture(line, picture, pictures, colours, window);
+        let ground = page::ground_behind(page, picture, colours).blend(colours.page_dimming());
+        page::paint_picture(line, picture, ground, pictures, colours, window);
     }
     for link_label in link_labels {
         if let Some(place) = place_of(page, link_label, &measurer) {

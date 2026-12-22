@@ -1,10 +1,12 @@
 pub mod cascade;
+mod colour;
 mod conditions;
 pub mod counter_style;
 mod properties;
 mod scanner;
 mod selector;
 pub mod stylesheet;
+mod table_attributes;
 #[cfg(test)]
 mod test_tree;
 

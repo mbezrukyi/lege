@@ -1,8 +1,8 @@
 use content::{
-    AnchorName, Block, BlockStyle, Break, CellVerticalAlign, Chapter, ChapterIndex, CharacterCount,
-    Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, Marker, PictureDisplay,
-    PictureFile, PictureHref, PictureSize, PictureStyle, Pixels, Sides, Size, TextSizes,
-    VerticalAlign, WebAddress,
+    AnchorName, Block, BlockStyle, Border, BorderModel, Break, CellVerticalAlign, Chapter,
+    ChapterIndex, CharacterCount, Decoration, Inline, Inside, LanguageTag, Length, LineHeight,
+    LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref, PictureSize,
+    PictureStyle, Pixels, Sides, Size, Table, TextSizes, VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
@@ -121,7 +121,7 @@ fn write_outline(blocks: &[Block], depth: usize, outline: &mut String) {
             }
             Inside::Table(table) => {
                 outline.push_str(&format!("{indent}table{style}\n"));
-                for row in &table.rows {
+                for row in table.rows() {
                     outline.push_str(&format!("{indent}  row\n"));
                     for cell in &row.cells {
                         outline.push_str(&format!("{indent}    cell\n"));
@@ -178,9 +178,7 @@ fn described(style: &BlockStyle) -> String {
     if style.padding != default.padding {
         parts.push(format!("padding {}", sides_of(style.padding, length_of)));
     }
-    if style.border != default.border {
-        parts.push(format!("border {}", sides_of(style.border, size_of)));
-    }
+    parts.extend(described_decoration(&style.decoration));
     if style.text_indent != default.text_indent {
         parts.push(format!("indent {}", length_of(style.text_indent)));
     }
@@ -210,6 +208,21 @@ fn described(style: &BlockStyle) -> String {
     if style.break_after == Break::Page {
         parts.push("page break after".to_string());
     }
+    in_parentheses(&parts)
+}
+
+fn described_decoration(decoration: &Decoration) -> Vec<String> {
+    let mut parts = Vec::new();
+    if decoration.border != Decoration::default().border {
+        parts.push(format!("border {}", sides_of(decoration.border, border_of)));
+    }
+    if decoration.has_ground {
+        parts.push("ground".to_string());
+    }
+    parts
+}
+
+fn in_parentheses(parts: &[String]) -> String {
     if parts.is_empty() {
         String::new()
     } else {
@@ -239,6 +252,14 @@ fn length_of(length: Length) -> String {
 
 fn size_of(size: Size) -> String {
     length_of(Length::from(size))
+}
+
+fn border_of(border: Border) -> String {
+    if border == Border::NONE {
+        return "0".to_string();
+    }
+    let style = format!("{:?}", border.style).to_lowercase();
+    format!("{} {style}", size_of(border.width))
 }
 
 #[test]
@@ -429,15 +450,155 @@ fn table_keeps_rows_and_blocks_in_each_cell() {
     ));
 }
 
-fn cell_vertical_aligns_of(body: &str) -> Vec<CellVerticalAlign> {
+fn table_in(body: &str) -> (BlockStyle, Table) {
     chapter_of("", body)
         .blocks
-        .iter()
-        .filter_map(|block| match &block.inside {
-            Inside::Table(table) => Some(table),
+        .into_iter()
+        .find_map(|block| match block.inside {
+            Inside::Table(table) => Some((block.style, table)),
             Inside::Blocks(_) | Inside::Lines(_) | Inside::ListItem(_) | Inside::Picture(_) => None,
         })
-        .flat_map(|table| &table.rows)
+        .unwrap()
+}
+
+fn table_parts_of(body: &str) -> String {
+    let (style, table) = table_in(body);
+    let border_model = match table.border_model {
+        BorderModel::Collapsing => "collapsing".to_string(),
+        BorderModel::Separated {
+            space_between_columns,
+            space_between_rows,
+        } => format!(
+            "separated by {} {}",
+            size_of(space_between_columns),
+            size_of(space_between_rows)
+        ),
+    };
+    let decorated = |decoration: &Decoration| in_parentheses(&described_decoration(decoration));
+    let mut parts = format!("table {border_model}{}\n", described(&style));
+    for group in &table.column_groups {
+        parts += &format!("  columns{}\n", decorated(&group.decoration));
+        for column in &group.columns {
+            parts += &format!("    column{}\n", decorated(column));
+        }
+    }
+    for group in &table.row_groups {
+        parts += &format!("  rows{}\n", decorated(&group.decoration));
+        for row in &group.rows {
+            parts += &format!("    row{}\n", decorated(&row.decoration));
+            for cell in &row.cells {
+                let mut of_cell = vec![format!("padding {}", sides_of(cell.padding, length_of))];
+                of_cell.extend(described_decoration(&cell.decoration));
+                parts += &format!("      cell{}\n", in_parentheses(&of_cell));
+            }
+        }
+    }
+    parts
+}
+
+#[test]
+fn table_with_no_style_has_space_of_html_and_no_lines_or_grounds() {
+    assert_eq!(
+        table_parts_of("<table><tr><td>Gull</td></tr></table>"),
+        "table separated by 2px 2px\n  \
+           rows\n    \
+             row\n      \
+               cell (padding 1px)\n"
+    );
+}
+
+#[test]
+fn table_and_each_of_its_parts_keep_lines_space_and_ground_that_book_gives() {
+    assert_eq!(
+        table_parts_of(
+            "<style>table { border: 2px solid; border-spacing: 0.5em 0; padding: 3px }\
+             thead { background-color: #bbb } th { border-bottom: 1px dotted black }\
+             .stripe { background: gainsboro } .stripe td { padding: 0 1em }</style>\
+             <table><thead><tr><th>Ship</th></tr></thead>\
+             <tbody><tr class=\"stripe\"><td>Gull</td></tr></tbody></table>"
+        ),
+        "table separated by 0.5em 0 (padding 3px, border 2px solid)\n  \
+           rows (ground)\n    \
+             row\n      \
+               cell (padding 1px, border 0 0 1px dotted 0)\n  \
+           rows\n    \
+             row (ground)\n      \
+               cell (padding 0 1em 0 1em)\n"
+    );
+}
+
+#[test]
+fn attributes_of_table_give_lines_and_space_to_its_parts() {
+    assert_eq!(
+        table_parts_of(
+            "<table rules=\"groups\" frame=\"hsides\" border=\"1\" cellpadding=\"0\">\
+             <colgroup><col/><col/></colgroup><colgroup span=\"2\"/>\
+             <thead><tr><th>Ship</th></tr></thead></table>"
+        ),
+        "table collapsing (border 1px outset 0 hidden 1px outset 0 hidden)\n  \
+           columns (border 0 1px solid 0 1px solid)\n    \
+             column\n    \
+             column\n  \
+           columns (border 0 1px solid 0 1px solid)\n    \
+             column\n    \
+             column\n  \
+           rows (border 1px solid 0 1px solid 0)\n    \
+             row\n      \
+               cell (padding 0)\n"
+    );
+}
+
+#[test]
+fn rows_and_columns_outside_any_group_stand_in_group_with_no_look() {
+    assert_eq!(
+        table_parts_of(
+            "<table><col style=\"background: red\"/><col span=\"2\"/>\
+             <colgroup style=\"background: red\"/>\
+             <tr><td>Gull</td></tr><tr><td>Tern</td></tr>\
+             <tbody style=\"background: red\"><tr><td>Auk</td></tr></tbody>\
+             <tfoot><tr></tr></tfoot><tr><td>Skua</td></tr></table>"
+        ),
+        "table separated by 2px 2px\n  \
+           columns\n    \
+             column (ground)\n    \
+             column\n    \
+             column\n  \
+           columns (ground)\n    \
+             column\n  \
+           rows\n    \
+             row\n      \
+               cell (padding 1px)\n    \
+             row\n      \
+               cell (padding 1px)\n  \
+           rows (ground)\n    \
+             row\n      \
+               cell (padding 1px)\n  \
+           rows\n    \
+             row\n      \
+               cell (padding 1px)\n"
+    );
+}
+
+#[test]
+fn hidden_part_of_table_shows_no_line_and_no_ground() {
+    assert_eq!(
+        table_parts_of(
+            "<style>tr, td { border: 1px solid; background: red }</style>\
+             <table><tr class=\"veiled\"><td>Gull</td><td style=\"visibility: visible\">Tern</td></tr>\
+             </table>"
+        ),
+        "table separated by 2px 2px\n  \
+           rows\n    \
+             row\n      \
+               cell (padding 1px)\n      \
+               cell (padding 1px, border 1px solid, ground)\n"
+    );
+}
+
+fn cell_vertical_aligns_of(body: &str) -> Vec<CellVerticalAlign> {
+    let (_, table) = table_in(body);
+    table
+        .rows()
         .flat_map(|row| &row.cells)
         .map(|cell| cell.vertical_align)
         .collect()
@@ -626,11 +787,11 @@ fn horizontal_rule_is_empty_block_with_border() {
              <blockquote><p>Quoted.</p><hr style=\"height: 2px\"/><p>Quoted again.</p></blockquote>"
         ),
         "lines (margin 1em 0 1em 0): The first scene.\n\
-         block (margin 0.5em auto 0.5em auto, border 1px)\n\
+         block (margin 0.5em auto 0.5em auto, border 1px inset)\n\
          lines (margin 1em 0 1em 0): The second scene.\n\
          block (margin 1em 40px 1em 40px)\n  \
            lines (margin 1em 0 1em 0): Quoted.\n  \
-           block (margin 0.5em auto 0.5em auto, border 1px, height 2px)\n  \
+           block (margin 0.5em auto 0.5em auto, border 1px inset, height 2px)\n  \
            lines (margin 1em 0 1em 0): Quoted again.\n"
     );
 }
@@ -864,7 +1025,7 @@ fn picture_styles_of(body: &str) -> Vec<PictureStyle> {
                 }
                 Inside::Picture(picture) => styles.push(picture.style),
                 Inside::Table(table) => {
-                    for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                    for cell in table.rows().flat_map(|row| &row.cells) {
                         add_styles(&cell.blocks, styles);
                     }
                 }
@@ -1213,9 +1374,9 @@ fn added_text_shown_as_block_is_block_of_its_own() {
         ),
         "lines: Harbour\n\
          block\n  \
-           block (margin 0 auto 1em auto, border 1px 0 0 0, width 25%)\n  \
+           block (margin 0 auto 1em auto, border 1px solid 0 0 0, width 25%)\n  \
            lines: Crossing\n\
-         block (margin 0.5em auto 0.5em auto, border 1px)\n  \
+         block (margin 0.5em auto 0.5em auto, border 1px inset)\n  \
            lines (Centred): ⟨*⟩\n\
          block\n  \
            lines: Island\n  \

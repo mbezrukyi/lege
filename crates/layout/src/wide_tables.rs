@@ -4,7 +4,7 @@ use std::sync::Arc;
 use content::CharacterCount;
 
 use crate::links;
-use crate::pages::{GAP_BETWEEN_COLUMNS, Lane, Line, LineKind, Page, Word};
+use crate::pages::{Lane, Line, LineKind, Page, Word};
 use crate::{Measurer, Pixels, TextSizes, TextStyle, Tone};
 
 const LEFT_ARROW: &str = "\u{2039}";
@@ -20,16 +20,22 @@ pub struct Cut {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Cell {
+pub struct Part {
     table: Arc<WideTable>,
-    table_column: Range<Pixels>,
     cut: Cut,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cell {
+    pub(crate) part: Part,
+    table_column: Range<Pixels>,
 }
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct WideTable {
     characters: Range<CharacterCount>,
     table_columns: Vec<Range<Pixels>>,
+    space_between_columns: Pixels,
     left: Pixels,
     right: Pixels,
     lane: Lane,
@@ -70,9 +76,8 @@ impl Cut {
         is_shown.then(|| (left.max(self.left), right.min(self.right)))
     }
 
-    fn shows_whole(self, table_column: &Range<Pixels>) -> bool {
-        self.left - LEAST_SHOWN_WIDTH <= table_column.start
-            && table_column.end <= self.right + LEAST_SHOWN_WIDTH
+    fn shows_whole(self, strip: &Range<Pixels>) -> bool {
+        self.left - LEAST_SHOWN_WIDTH <= strip.start && strip.end <= self.right + LEAST_SHOWN_WIDTH
     }
 
     pub(crate) fn is_at_left(self, edge: Pixels) -> bool {
@@ -84,30 +89,37 @@ impl Cut {
     }
 }
 
-impl Cell {
+impl Part {
     pub(crate) fn cut(&self) -> Cut {
         self.cut
     }
 
+    fn is_of(&self, table: &Arc<WideTable>) -> bool {
+        Arc::ptr_eq(&self.table, table)
+    }
+}
+
+impl Cell {
     pub fn does_table_column_show_whole(&self) -> bool {
-        self.cut.shows_whole(&self.table_column)
+        self.part.cut.shows_whole(&self.table_column)
     }
 
     fn is_in(&self, table: &Arc<WideTable>) -> bool {
-        Arc::ptr_eq(&self.table, table)
+        self.part.is_of(table)
     }
 }
 
 impl WideTable {
     pub(crate) fn of(
         characters: Range<CharacterCount>,
-        table_columns: &[Range<Pixels>],
+        table_columns: Vec<Range<Pixels>>,
+        space_between_columns: Pixels,
         shown_between: Range<Pixels>,
         lane: Lane,
         text_size: Pixels,
         measurer: &dyn Measurer,
     ) -> Option<Arc<WideTable>> {
-        let table_right = filled(table_columns).next_back()?.end;
+        let table_right = filled(&table_columns).next_back()?.end;
         if table_right <= shown_between.end + LEAST_SHOWN_WIDTH {
             return None;
         }
@@ -124,7 +136,8 @@ impl WideTable {
         };
         Some(Arc::new(WideTable {
             characters,
-            table_columns: table_columns.to_vec(),
+            table_columns,
+            space_between_columns,
             left: shown_between.start,
             right: shown_between.end,
             lane,
@@ -134,11 +147,17 @@ impl WideTable {
         }))
     }
 
+    pub(crate) fn part(self: &Arc<WideTable>) -> Part {
+        Part {
+            table: self.clone(),
+            cut: Cut::NOWHERE,
+        }
+    }
+
     pub(crate) fn cell(self: &Arc<WideTable>, table_column: usize) -> Cell {
         Cell {
-            table: self.clone(),
+            part: self.part(),
             table_column: self.table_columns[table_column].clone(),
-            cut: Cut::NOWHERE,
         }
     }
 
@@ -250,7 +269,7 @@ impl WideTable {
             let Some(cell) = cell_in(self, &mut line.wide_table_cell) else {
                 continue;
             };
-            cell.cut = cut;
+            cell.part.cut = cut;
             cell.table_column = cell.table_column.start - offset..cell.table_column.end - offset;
             line.move_left(offset);
             line.lane = self.lane_after(line.lane, offset);
@@ -267,12 +286,40 @@ impl WideTable {
             }
             shown_part.is_some()
         });
+        page.grounds.retain_mut(|ground| {
+            let part = ground.wide_table_part.as_mut();
+            self.moves_and_shows(part, &mut ground.left, ground.width, offset)
+        });
+        page.borders.retain_mut(|border| {
+            let part = border.wide_table_part.as_mut();
+            self.moves_and_shows(part, &mut border.left, border.width, offset)
+        });
         let arrows = self.arrows_beside(cut, page);
         page.lines.extend(arrows);
     }
 
+    fn moves_and_shows(
+        self: &Arc<WideTable>,
+        part: Option<&mut Part>,
+        left: &mut Pixels,
+        width: Pixels,
+        offset: Pixels,
+    ) -> bool {
+        let Some(part) = part.filter(|part| part.is_of(self)) else {
+            return true;
+        };
+        let cut = self.cut_at(offset);
+        *left = *left - offset;
+        let right = *left + width;
+        part.cut = match cut.shows_whole(&(*left..right)) {
+            true => Cut::NOWHERE,
+            false => cut,
+        };
+        cut.shown_part_of((*left, right)).is_some()
+    }
+
     fn lane_after(&self, lane: Lane, offset: Pixels) -> Lane {
-        let half_gap = self.text_size * GAP_BETWEEN_COLUMNS / 2.0;
+        let half_gap = self.space_between_columns / 2.0;
         let left = lane.left - offset;
         let right = lane.right - offset;
         let is_at_left = |edge: Pixels| edge <= self.left + half_gap + LEAST_SHOWN_WIDTH;
@@ -409,10 +456,17 @@ fn tables_on(page: &Page) -> Vec<&Arc<WideTable>> {
         .horizontal_rules
         .iter()
         .map(|horizontal_rule| &horizontal_rule.wide_table_cell);
+    let parts_of_grounds = page.grounds.iter().map(|ground| &ground.wide_table_part);
+    let parts_of_borders = page.borders.iter().map(|border| &border.wide_table_part);
+    let parts = cells_of_lines
+        .chain(cells_of_horizontal_rules)
+        .flatten()
+        .map(|cell| &cell.part)
+        .chain(parts_of_grounds.chain(parts_of_borders).flatten());
     let mut tables: Vec<&Arc<WideTable>> = Vec::new();
-    for cell in cells_of_lines.chain(cells_of_horizontal_rules).flatten() {
-        if !tables.iter().any(|table| cell.is_in(table)) {
-            tables.push(&cell.table);
+    for part in parts {
+        if !tables.iter().any(|table| part.is_of(table)) {
+            tables.push(&part.table);
         }
     }
     tables

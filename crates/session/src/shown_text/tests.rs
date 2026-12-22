@@ -1,6 +1,6 @@
 use content::{
-    Block, BlockStyle, Chapter, CharacterCount, Inline, Inside, Size, Span, Table, TableCell,
-    TableRow, WhiteSpace,
+    Block, BlockStyle, Chapter, CharacterCount, Inline, Inside, RowGroup, Size, Span, Table,
+    TableCell, TableRow, WhiteSpace,
 };
 use layout::pages::{Column, Dimensions, Lane, Line, LineKind, Page, Word, lay_out};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels, TextStyle};
@@ -359,9 +359,16 @@ fn cell(name: char) -> TableCell {
 fn pages_with_row_cut_after_two_lines() -> Vec<Page> {
     let row = TableRow {
         cells: vec![cell('a'), cell('b')],
+        ..TableRow::default()
     };
     pages_with(Block {
-        inside: Inside::Table(Table { rows: vec![row] }),
+        inside: Inside::Table(Table {
+            row_groups: vec![RowGroup {
+                rows: vec![row],
+                ..RowGroup::default()
+            }],
+            ..Table::default()
+        }),
         ..Block::default()
     })
 }

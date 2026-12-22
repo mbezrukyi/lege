@@ -1,7 +1,7 @@
 use content::{
     Block, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside, LinkIndex,
-    LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle, Size,
-    Span, Table, TableCell, TableRow,
+    LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle,
+    RowGroup, Size, Span, Table, TableCell, TableRow,
 };
 
 use super::{LabelSide, LastPart, LinkEnd, end_of, link_at, underlines_of};
@@ -176,14 +176,19 @@ fn link_is_only_on_pages_that_show_it() {
 fn link_in_table_cell_is_on_page() {
     let pages = pages_of(vec![Block {
         inside: Inside::Table(Table {
-            rows: vec![TableRow {
-                cells: [span("Port", None), span("Cray", Some(COAST_LINK))]
-                    .map(|span| TableCell {
-                        blocks: vec![paragraph(vec![span])],
-                        ..TableCell::default()
-                    })
-                    .to_vec(),
+            row_groups: vec![RowGroup {
+                rows: vec![TableRow {
+                    cells: [span("Port", None), span("Cray", Some(COAST_LINK))]
+                        .map(|span| TableCell {
+                            blocks: vec![paragraph(vec![span])],
+                            ..TableCell::default()
+                        })
+                        .to_vec(),
+                    ..TableRow::default()
+                }],
+                ..RowGroup::default()
             }],
+            ..Table::default()
         }),
         ..Block::default()
     }]);
@@ -196,14 +201,19 @@ fn link_in_cut_row_is_only_on_page_that_shows_it() {
     let cell_with_link = vec![paragraph(vec![span("Cray", Some(COAST_LINK))])];
     let pages = pages_of(vec![Block {
         inside: Inside::Table(Table {
-            rows: vec![TableRow {
-                cells: [long_cell, cell_with_link]
-                    .map(|blocks| TableCell {
-                        blocks,
-                        ..TableCell::default()
-                    })
-                    .to_vec(),
+            row_groups: vec![RowGroup {
+                rows: vec![TableRow {
+                    cells: [long_cell, cell_with_link]
+                        .map(|blocks| TableCell {
+                            blocks,
+                            ..TableCell::default()
+                        })
+                        .to_vec(),
+                    ..TableRow::default()
+                }],
+                ..RowGroup::default()
             }],
+            ..Table::default()
         }),
         ..Block::default()
     }]);

@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use crate::cascade::{
-    ContentItem, CounterChange, Display, ListStylePosition, QuotePair, Referrer, TextAlign, Url,
-    VerticalAlign, WhiteSpace,
+    BorderStyle, ContentItem, CounterChange, Display, ListStylePosition, QuotePair, Referrer,
+    TextAlign, Url, VerticalAlign, WhiteSpace,
 };
+use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
 use crate::scanner::{COMMENT_END, COMMENT_START, Scanner};
 
@@ -40,7 +41,7 @@ const ARGUMENT_SEPARATOR: char = ',';
 const RESET_VALUE: i64 = 0;
 const INCREMENT_VALUE: i64 = 1;
 
-pub(crate) const PROPERTY_COUNT: usize = 42;
+pub(crate) const PROPERTY_COUNT: usize = 45;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Property {
@@ -73,6 +74,9 @@ pub(crate) enum Property {
     BorderRightStyle,
     BorderBottomStyle,
     BorderLeftStyle,
+    BorderSpacing,
+    BorderCollapse,
+    BackgroundColour,
     Width,
     MinWidth,
     MaxWidth,
@@ -118,6 +122,9 @@ const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
     Property::BorderRightStyle,
     Property::BorderBottomStyle,
     Property::BorderLeftStyle,
+    Property::BorderSpacing,
+    Property::BorderCollapse,
+    Property::BackgroundColour,
     Property::Width,
     Property::MinWidth,
     Property::MaxWidth,
@@ -158,7 +165,7 @@ const BORDER_STYLES: Sides = Sides {
     left: Property::BorderLeftStyle,
 };
 
-const NAMES_ON_SHORT_LIST: [&str; 80] = [
+const NAMES_ON_SHORT_LIST: [&str; 84] = [
     "font-style",
     "font-weight",
     "font-size",
@@ -230,6 +237,10 @@ const NAMES_ON_SHORT_LIST: [&str; 80] = [
     "border-inline",
     "border-inline-start",
     "border-inline-end",
+    "border-spacing",
+    "border-collapse",
+    "background",
+    "background-color",
     "list-style",
     "list-style-type",
     "list-style-position",
@@ -282,7 +293,13 @@ pub(crate) enum Specified {
     LineHeight(LineHeightValue),
     Monospace(bool),
     WhiteSpace(WhiteSpace),
-    BorderDrawn(bool),
+    BorderStyle(BorderStyle),
+    BorderSpacing {
+        horizontal: Dimension,
+        vertical: Dimension,
+    },
+    BordersCollapse(bool),
+    BackgroundColour(Colour),
     NoLimit,
     VerticalAlign(VerticalAlign),
     ListStyleType(Option<CounterStyle>),
@@ -373,15 +390,60 @@ const SYSTEM_FONTS: [&str; 6] = [
     "small-caption",
     "status-bar",
 ];
-const DRAWN_BORDER_STYLES: [&str; 8] = [
-    "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset",
+const BORDER_STYLE_KEYWORDS: [(&str, BorderStyle); 10] = [
+    ("none", BorderStyle::None),
+    ("hidden", BorderStyle::Hidden),
+    ("dotted", BorderStyle::Dotted),
+    ("dashed", BorderStyle::Dashed),
+    ("solid", BorderStyle::Solid),
+    ("double", BorderStyle::Double),
+    ("groove", BorderStyle::Groove),
+    ("ridge", BorderStyle::Ridge),
+    ("inset", BorderStyle::Inset),
+    ("outset", BorderStyle::Outset),
 ];
-const UNDRAWN_BORDER_STYLES: [&str; 2] = ["none", "hidden"];
 const BORDER_WIDTH_KEYWORDS: [(&str, f32); 3] = [
     ("thin", THIN_BORDER),
     ("medium", MEDIUM_BORDER),
     ("thick", THICK_BORDER),
 ];
+const IMAGE_FUNCTIONS: [&str; 10] = [
+    "url",
+    "image",
+    "image-set",
+    "cross-fade",
+    "linear-gradient",
+    "radial-gradient",
+    "conic-gradient",
+    "repeating-linear-gradient",
+    "repeating-radial-gradient",
+    "repeating-conic-gradient",
+];
+const BACKGROUND_KEYWORDS: [&str; 22] = [
+    NONE,
+    "repeat",
+    "repeat-x",
+    "repeat-y",
+    "no-repeat",
+    "space",
+    "round",
+    "scroll",
+    "fixed",
+    "local",
+    "left",
+    "center",
+    "right",
+    "top",
+    "bottom",
+    "auto",
+    "cover",
+    "contain",
+    "border-box",
+    "padding-box",
+    "content-box",
+    "text",
+];
+const BACKGROUND_SIZE_SIGN: char = '/';
 
 impl Property {
     pub(crate) fn index(self) -> usize {
@@ -400,6 +462,8 @@ impl Property {
                 | Property::FontFamily
                 | Property::WhiteSpace
                 | Property::TextIndent
+                | Property::BorderSpacing
+                | Property::BorderCollapse
                 | Property::ListStyleType
                 | Property::ListStylePosition
                 | Property::ListStyleImage
@@ -573,6 +637,10 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         }
         "border-block" => border_of(&BORDER_WIDTHS.block(), &BORDER_STYLES.block(), value),
         "border-inline" => border_of(&BORDER_WIDTHS.inline(), &BORDER_STYLES.inline(), value),
+        "border-spacing" => one(Property::BorderSpacing, border_spacing),
+        "border-collapse" => one(Property::BorderCollapse, border_collapse),
+        "background-color" => one(Property::BackgroundColour, background_colour),
+        "background" => one_as_written(Property::BackgroundColour, background),
         "all" => EVERY_PROPERTY
             .into_iter()
             .filter_map(|property| {
@@ -694,12 +762,25 @@ fn vertical_align(value: &str) -> Option<Specified> {
     Some(Specified::VerticalAlign(vertical_align))
 }
 
+fn digit_count(text: &str) -> usize {
+    text.find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(text.len())
+}
+
+pub(crate) fn not_negative_integer_of_attribute(value: &str) -> Option<u32> {
+    let value = value.trim_start_matches(HTML_WHITE_SPACE);
+    let (digits, is_negative) = match value.strip_prefix('-') {
+        Some(digits) => (digits, true),
+        None => (value.strip_prefix('+').unwrap_or(value), false),
+    };
+    digits[..digit_count(digits)]
+        .parse()
+        .ok()
+        .filter(|number| !is_negative || *number == 0)
+}
+
 pub(crate) fn dimension_of_attribute(value: &str) -> Option<Dimension> {
     let value = value.trim_start_matches(HTML_WHITE_SPACE);
-    let digit_count = |text: &str| {
-        text.find(|character: char| !character.is_ascii_digit())
-            .unwrap_or(text.len())
-    };
     let integer_length = digit_count(value);
     if integer_length == 0 {
         return None;
@@ -734,20 +815,14 @@ fn border_width(value: &str) -> Option<Specified> {
     {
         return Some(Specified::Dimension(Dimension::Pixels(*pixels)));
     }
-    match dimension(value, Signs::NotNegative, AutoValue::Refused)? {
-        Dimension::Percent(_) => None,
-        length => Some(Specified::Dimension(length)),
-    }
+    length(value).map(Specified::Dimension)
 }
 
 fn border_style(value: &str) -> Option<Specified> {
-    if DRAWN_BORDER_STYLES.contains(&value) {
-        Some(Specified::BorderDrawn(true))
-    } else if UNDRAWN_BORDER_STYLES.contains(&value) {
-        Some(Specified::BorderDrawn(false))
-    } else {
-        None
-    }
+    BORDER_STYLE_KEYWORDS
+        .iter()
+        .find(|(keyword, _)| *keyword == value)
+        .map(|(_, style)| Specified::BorderStyle(*style))
 }
 
 fn border_of(widths: &[Property], styles: &[Property], value: &str) -> Vec<(Property, Specified)> {
@@ -762,19 +837,86 @@ fn border_of(widths: &[Property], styles: &[Property], value: &str) -> Vec<(Prop
             .collect();
     }
     let mut width = Specified::Dimension(Dimension::Pixels(MEDIUM_BORDER));
-    let mut drawn = Specified::BorderDrawn(false);
+    let mut style = Specified::BorderStyle(BorderStyle::None);
     for word in value.split_whitespace() {
         if let Some(read) = border_width(word) {
             width = read;
         } else if let Some(read) = border_style(word) {
-            drawn = read;
+            style = read;
         }
     }
     widths
         .iter()
         .map(|property| (*property, width.clone()))
-        .chain(styles.iter().map(|property| (*property, drawn.clone())))
+        .chain(styles.iter().map(|property| (*property, style.clone())))
         .collect()
+}
+
+fn border_spacing(value: &str) -> Option<Specified> {
+    let lengths: Option<Vec<Dimension>> = value.split_whitespace().map(length).collect();
+    let (horizontal, vertical) = match lengths?.as_slice() {
+        [both] => (*both, *both),
+        [horizontal, vertical] => (*horizontal, *vertical),
+        _ => return None,
+    };
+    Some(Specified::BorderSpacing {
+        horizontal,
+        vertical,
+    })
+}
+
+fn border_collapse(value: &str) -> Option<Specified> {
+    match value {
+        "collapse" => Some(Specified::BordersCollapse(true)),
+        "separate" => Some(Specified::BordersCollapse(false)),
+        _ => None,
+    }
+}
+
+fn background_colour(value: &str) -> Option<Specified> {
+    Colour::written_as(value).map(Specified::BackgroundColour)
+}
+
+fn background(value: &Value) -> Option<Specified> {
+    let mut colour = None;
+    for layer in arguments_of(value.lowercase) {
+        if colour.is_some() || layer.is_empty() {
+            return None;
+        }
+        for word in words_of(&Value {
+            lowercase: layer,
+            written: layer,
+            referrer: value.referrer,
+        }) {
+            match Colour::written_as(word.lowercase) {
+                Some(_) if colour.is_some() => return None,
+                Some(read) => colour = Some(read),
+                None if is_word_of_background(word.lowercase) => {}
+                None => return None,
+            }
+        }
+    }
+    Some(Specified::BackgroundColour(
+        colour.unwrap_or(Colour::Transparent),
+    ))
+}
+
+fn is_word_of_background(word: &str) -> bool {
+    let is_image = word.ends_with(FUNCTION_END)
+        && word
+            .split_once('(')
+            .is_some_and(|(function, _)| IMAGE_FUNCTIONS.contains(&function));
+    is_image
+        || word.split(BACKGROUND_SIZE_SIGN).all(|part| {
+            part.is_empty()
+                || BACKGROUND_KEYWORDS.contains(&part)
+                || dimension(part, Signs::Any, AutoValue::Refused).is_some()
+        })
+}
+
+fn length(value: &str) -> Option<Dimension> {
+    dimension(value, Signs::NotNegative, AutoValue::Refused)
+        .filter(|length| !matches!(length, Dimension::Percent(_)))
 }
 
 fn dimension(value: &str, signs: Signs, auto: AutoValue) -> Option<Dimension> {

@@ -81,13 +81,13 @@ impl LineBox {
 }
 
 pub(crate) fn room_for_picture(
-    page_height: Pixels,
+    room_height: Pixels,
     strut: Strut,
     picture: PlacedPicture,
 ) -> Pixels {
     let mut line_box = LineBox::of(strut);
     line_box.hold_pictures(&[picture]);
-    (page_height - (line_box.height() - picture.height)).max(Pixels::ZERO)
+    (room_height - (line_box.height() - picture.height)).max(Pixels::ZERO)
 }
 
 #[cfg(test)]

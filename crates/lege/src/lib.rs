@@ -1,3 +1,4 @@
+mod borders;
 mod boxes;
 mod bytes;
 mod command_box;

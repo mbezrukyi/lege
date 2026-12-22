@@ -77,7 +77,7 @@ pub enum Inside {
 pub struct BlockStyle {
     pub margin: Sides<Length>,
     pub padding: Sides<Length>,
-    pub border: Sides<Size>,
+    pub decoration: Decoration,
     pub text_indent: Length,
     pub alignment: Alignment,
     pub font_size: Size,
@@ -87,6 +87,33 @@ pub struct BlockStyle {
     pub white_space: WhiteSpace,
     pub break_before: Break,
     pub break_after: Break,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Decoration {
+    pub border: Sides<Border>,
+    pub has_ground: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Border {
+    pub width: Size,
+    pub style: BorderStyle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BorderStyle {
+    #[default]
+    None,
+    Hidden,
+    Dotted,
+    Dashed,
+    Solid,
+    Double,
+    Groove,
+    Ridge,
+    Inset,
+    Outset,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -155,20 +182,46 @@ pub enum Marker {
     Picture(PictureFile),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Table {
-    pub rows: Vec<TableRow>,
+    pub border_model: BorderModel,
+    pub column_groups: Vec<ColumnGroup>,
+    pub row_groups: Vec<RowGroup>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct TableRow {
-    pub cells: Vec<TableCell>,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BorderModel {
+    Separated {
+        space_between_columns: Size,
+        space_between_rows: Size,
+    },
+    Collapsing,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
+pub struct ColumnGroup {
+    pub decoration: Decoration,
+    pub columns: Vec<Decoration>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RowGroup {
+    pub decoration: Decoration,
+    pub rows: Vec<TableRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TableRow {
+    pub decoration: Decoration,
+    pub cells: Vec<TableCell>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct TableCell {
-    pub blocks: Vec<Block>,
+    pub decoration: Decoration,
+    pub padding: Sides<Length>,
     pub vertical_align: CellVerticalAlign,
+    pub blocks: Vec<Block>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -290,7 +343,36 @@ pub struct Place {
 }
 
 impl Size {
+    pub const ZERO: Size = Size::Pixels(Pixels::ZERO);
     pub const TEXT_SIZE: Size = Size::TextSizes(TextSizes(1.0));
+}
+
+impl Border {
+    pub const NONE: Border = Border {
+        width: Size::ZERO,
+        style: BorderStyle::None,
+    };
+}
+
+impl Default for Border {
+    fn default() -> Self {
+        Border::NONE
+    }
+}
+
+impl Decoration {
+    pub fn border_widths(&self) -> Sides<Size> {
+        self.border.map(|border| border.width)
+    }
+}
+
+impl Default for BorderModel {
+    fn default() -> Self {
+        BorderModel::Separated {
+            space_between_columns: Size::ZERO,
+            space_between_rows: Size::ZERO,
+        }
+    }
 }
 
 impl Length {
@@ -315,6 +397,15 @@ impl<T: Copy> Sides<T> {
             left: value,
         }
     }
+
+    pub fn map<U>(self, change: impl Fn(T) -> U) -> Sides<U> {
+        Sides {
+            top: change(self.top),
+            right: change(self.right),
+            bottom: change(self.bottom),
+            left: change(self.left),
+        }
+    }
 }
 
 impl Default for BlockStyle {
@@ -322,7 +413,7 @@ impl Default for BlockStyle {
         BlockStyle {
             margin: Sides::all(Length::ZERO),
             padding: Sides::all(Length::ZERO),
-            border: Sides::all(Size::Pixels(Pixels::ZERO)),
+            decoration: Decoration::default(),
             text_indent: Length::ZERO,
             alignment: Alignment::Start,
             font_size: Size::TEXT_SIZE,
@@ -332,6 +423,17 @@ impl Default for BlockStyle {
             white_space: WhiteSpace::Collapsed,
             break_before: Break::Auto,
             break_after: Break::Auto,
+        }
+    }
+}
+
+impl Default for TableCell {
+    fn default() -> Self {
+        TableCell {
+            decoration: Decoration::default(),
+            padding: Sides::all(Length::ZERO),
+            vertical_align: CellVerticalAlign::default(),
+            blocks: Vec::new(),
         }
     }
 }
@@ -391,9 +493,12 @@ impl Block {
 }
 
 impl Table {
+    pub fn rows(&self) -> impl Iterator<Item = &TableRow> {
+        self.row_groups.iter().flat_map(|group| &group.rows)
+    }
+
     pub fn length(&self) -> CharacterCount {
-        self.rows
-            .iter()
+        self.rows()
             .flat_map(|row| &row.cells)
             .map(|cell| blocks_length(&cell.blocks))
             .sum()
@@ -541,7 +646,7 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
             Inside::Lines(inlines) => add_inlines_text(inlines, characters, texts),
             Inside::ListItem(item) => add_block_texts(&item.blocks, characters, texts),
             Inside::Table(table) => {
-                for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                for cell in table.rows().flat_map(|row| &row.cells) {
                     add_block_texts(&cell.blocks, characters, texts);
                 }
             }

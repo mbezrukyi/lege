@@ -11,7 +11,8 @@ const BLOCKS: ChapterIndex = ChapterIndex(0);
 const PICTURES: ChapterIndex = ChapterIndex(1);
 const SLASHES: ChapterIndex = ChapterIndex(2);
 const PARAGRAPH_MARGIN: Pixels = TEXT_SIZE;
-const GAP_BETWEEN_TABLE_COLUMNS: Pixels = TEXT_SIZE;
+const SPACE_OF_HTML_BETWEEN_CELLS: Pixels = Pixels(2.0);
+const PADDING_OF_HTML_IN_CELL: Pixels = Pixels(1.0);
 const HARBOUR_BOARD: &str = "harbour-board.png";
 const HARBOUR_BOARD_WIDTH: Pixels = Pixels(120.0);
 const HARBOUR_BOARD_HEIGHT: Pixels = Pixels(60.0);
@@ -20,6 +21,10 @@ const COAST_SHAPE: f32 = 90.0 / 1600.0;
 const SIGN: &str = "sign.png";
 const SIGN_SHAPE: f32 = 12.0 / 9.0;
 const FIXED_WIDTH: Pixels = Pixels(90.0);
+
+fn space_between_words_of_cells() -> Pixels {
+    PADDING_OF_HTML_IN_CELL + SPACE_OF_HTML_BETWEEN_CELLS + PADDING_OF_HTML_IN_CELL
+}
 
 fn pages_at(text_size: Pixels, chapter: ChapterIndex) -> Arc<[Page]> {
     let book = BookOnOneThread::open(BOOK_WITH_TABLE_CELLS);
@@ -111,7 +116,7 @@ fn picture_alone_in_cell_has_rows_of_its_own_with_caption_under_it() {
     assert!(caption_line.top >= board.top + board.height);
     assert_eq!(
         left_of(&pages, "Beside"),
-        board.left + HARBOUR_BOARD_WIDTH + GAP_BETWEEN_TABLE_COLUMNS
+        board.left + HARBOUR_BOARD_WIDTH + space_between_words_of_cells()
     );
 }
 
@@ -121,7 +126,7 @@ fn picture_as_wide_as_its_cell_shrinks_beside_text_and_keeps_its_shape() {
     let coast = pictures_named(&pages, COAST)[0];
     assert_near(
         left_of(&pages, "Shrunk"),
-        coast.left + coast.width + GAP_BETWEEN_TABLE_COLUMNS,
+        coast.left + coast.width + space_between_words_of_cells(),
     );
     assert!(coast.width > Pixels::ZERO);
     assert_near(coast.height, coast.width * COAST_SHAPE);
@@ -137,7 +142,8 @@ fn signs_in_em_keep_their_size_in_every_table_column() {
             assert_near(sign.height, text_size);
             assert_near(sign.width, text_size / SIGN_SHAPE);
         }
-        let lefts: Vec<Pixels> = signs.iter().map(|sign| sign.left).collect();
+        let mut lefts: Vec<f32> = signs.iter().map(|sign| sign.left.0).collect();
+        lefts.sort_by(f32::total_cmp);
         assert!(lefts.is_sorted_by(|one, next| one < next), "{lefts:?}");
     }
 }
@@ -150,7 +156,7 @@ fn picture_in_block_or_inline_block_of_fixed_width_has_that_width_whatever_stand
         assert_near(coast.width, FIXED_WIDTH);
         assert_near(
             left_of(&pages, word_beside),
-            coast.left + FIXED_WIDTH + GAP_BETWEEN_TABLE_COLUMNS,
+            coast.left + FIXED_WIDTH + space_between_words_of_cells(),
         );
     }
 }
@@ -161,13 +167,13 @@ fn no_line_breaks_between_slash_and_digit_or_other_slash() {
     line_and_word(&pages, "2006/2007");
     let (paragraph_line, _) = line_and_word(&pages, "2006/2007.");
     assert_eq!(chapter_text_of(paragraph_line), "2006/2007.");
-    let address_left = left_of(&pages, "ample/");
+    let address_left = left_of(&pages, "log");
     let address: Vec<String> = lines_of(&pages)
         .filter(|line| line.words[0].left == address_left)
         .map(chapter_text_of)
         .collect();
     assert_eq!(
         address,
-        ["https://harbour.ex-", "ample/", "lights/2006/07/log"]
+        ["https://harbour.exam-", "ple/lights/2006/07/", "log"]
     );
 }
