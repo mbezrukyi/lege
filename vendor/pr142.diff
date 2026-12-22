@@ -1,0 +1,13 @@
+diff --git a/src/prepare.rs b/src/prepare.rs
+index f7b35ad..861ecaf 100644
+--- a/src/prepare.rs
++++ b/src/prepare.rs
+@@ -269,7 +269,7 @@ impl IsolatingRunSequence {
+ 
+         (current.start..pos)
+             .rev()
+-            .chain(prev_runs.iter().rev().flat_map(Clone::clone))
++            .chain(prev_runs.iter().cloned().rev().flat_map(|r| r.rev()))
+     }
+ }
+ 

@@ -44,6 +44,7 @@ rustix = { version = "1.1.6", features = ["time"] }
 [patch.crates-io]
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
 gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
+unicode-bidi = { path = "vendor/unicode-bidi" }
 
 [profile.release]
 strip = true
