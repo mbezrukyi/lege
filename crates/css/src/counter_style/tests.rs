@@ -1,10 +1,17 @@
 use super::CounterStyle;
+use crate::cascade::Direction;
+
+const EACH_DIRECTION: [Direction; 2] = [Direction::LeftToRight, Direction::RightToLeft];
 
 fn markers(counter_style: CounterStyle, numbers: &[i64]) -> Vec<String> {
-    numbers
-        .iter()
-        .map(|number| counter_style.marker_text(*number))
-        .collect()
+    let [markers, markers_from_right_to_left] = EACH_DIRECTION.map(|direction| {
+        numbers
+            .iter()
+            .map(|number| counter_style.marker_text(*number, direction))
+            .collect::<Vec<String>>()
+    });
+    assert_eq!(markers, markers_from_right_to_left);
+    markers
 }
 
 #[test]
@@ -15,6 +22,15 @@ fn space_follows_every_bullet_whatever_its_number() {
     );
     assert_eq!(markers(CounterStyle::Circle, &[2]), ["\u{25E6} "]);
     assert_eq!(markers(CounterStyle::Square, &[3]), ["\u{25AA} "]);
+}
+
+#[test]
+fn only_closed_disclosure_points_where_text_runs() {
+    assert_eq!(
+        EACH_DIRECTION.map(|direction| CounterStyle::DisclosureClosed.marker_text(1, direction)),
+        ["\u{25B8} ", "\u{25C2} "]
+    );
+    assert_eq!(markers(CounterStyle::DisclosureOpen, &[1]), ["\u{25BE} "]);
 }
 
 #[test]
@@ -94,7 +110,7 @@ fn representation_has_no_suffix() {
     let representations = |counter_style: CounterStyle, numbers: &[i64]| -> Vec<String> {
         numbers
             .iter()
-            .map(|number| counter_style.representation(*number))
+            .map(|number| counter_style.representation(*number, Direction::LeftToRight))
             .collect()
     };
     assert_eq!(

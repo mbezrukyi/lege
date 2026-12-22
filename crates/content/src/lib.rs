@@ -79,6 +79,8 @@ pub struct BlockStyle {
     pub margin: Sides<Length>,
     pub padding: Sides<Length>,
     pub decoration: Decoration,
+    pub text_direction: TextDirection,
+    pub text_direction_source: TextDirectionSource,
     pub text_indent: Length,
     pub alignment: Alignment,
     pub font_size: Size,
@@ -88,6 +90,20 @@ pub struct BlockStyle {
     pub white_space: WhiteSpace,
     pub break_before: Break,
     pub break_after: Break,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TextDirection {
+    #[default]
+    LeftToRight,
+    RightToLeft,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextDirectionSource {
+    #[default]
+    Block,
+    FirstLetter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -169,6 +185,16 @@ pub enum Inline {
     LineBreak,
     Marker(Marker),
     AddedText(Span),
+    RunStart(DirectedRun),
+    RunEnd(DirectedRun),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectedRun {
+    Embedded(TextDirection),
+    Isolated(TextDirection),
+    IsolatedByFirstLetter,
+    Overridden(TextDirection),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -281,6 +307,7 @@ pub struct PictureStyle {
     pub max_width: Option<Length>,
     pub max_height: Option<Length>,
     pub vertical_align: VerticalAlign,
+    pub text_direction: TextDirection,
     pub font_size: Size,
     pub line_height: LineHeight,
     pub display: PictureDisplay,
@@ -428,6 +455,8 @@ impl Default for BlockStyle {
             margin: Sides::all(Length::ZERO),
             padding: Sides::all(Length::ZERO),
             decoration: Decoration::default(),
+            text_direction: TextDirection::LeftToRight,
+            text_direction_source: TextDirectionSource::Block,
             text_indent: Length::ZERO,
             alignment: Alignment::Start,
             font_size: Size::TEXT_SIZE,
@@ -476,6 +505,7 @@ impl Default for PictureStyle {
             max_width: None,
             max_height: None,
             vertical_align: VerticalAlign::Baseline,
+            text_direction: TextDirection::LeftToRight,
             font_size: Size::TEXT_SIZE,
             line_height: LineHeight::Normal,
             display: PictureDisplay::Inline,
@@ -559,7 +589,11 @@ impl Inline {
         match self {
             Inline::Text(span) => span.length(),
             Inline::Picture(picture) => picture.length(),
-            Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => CharacterCount(0),
+            Inline::LineBreak
+            | Inline::Marker(_)
+            | Inline::AddedText(_)
+            | Inline::RunStart(_)
+            | Inline::RunEnd(_) => CharacterCount(0),
         }
     }
 }
@@ -581,6 +615,13 @@ impl Picture {
             (None, _) if self.style.has_both_sides() => Shown::Frame,
             (None, Description::Absent) => Shown::Rectangle,
             (None, Description::Empty) => Shown::Space,
+        }
+    }
+
+    pub fn words_in_line(&self) -> Option<&str> {
+        match (self.shown(), self.style.display) {
+            (Shown::Words(words), PictureDisplay::Inline) => Some(words),
+            _ => None,
         }
     }
 
@@ -723,7 +764,7 @@ fn add_inlines_text(
                     text.add_piece(piece);
                 }
             }
-            Inline::Marker(_) | Inline::AddedText(_) => {}
+            Inline::Marker(_) | Inline::AddedText(_) | Inline::RunStart(_) | Inline::RunEnd(_) => {}
             Inline::LineBreak => {
                 let next = BlockText {
                     start: *characters,

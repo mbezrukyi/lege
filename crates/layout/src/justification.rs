@@ -1,8 +1,10 @@
-use crate::Pixels;
-use crate::direction::{Direction, order_from_left, word_direction};
+use unicode_bidi::Level;
+
+use crate::embedding_levels::{level_of, order_from_left};
 use crate::line_box::{PlacedPicture, Strut, VerticalPlace};
-use crate::line_breaking::{BrokenLine, UnbrokenWord};
+use crate::line_breaking::{BrokenLine, MeasuredPiece, UnbrokenWord};
 use crate::pages::{Picture, Word};
+use crate::{Pixels, TextDirection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LineAlignment {
@@ -40,116 +42,139 @@ pub(crate) struct PositionedDescription {
     pub(crate) strut: Strut,
 }
 
+enum LinePart {
+    Gap(Level),
+    Piece(MeasuredPiece),
+}
+
 pub(crate) fn position_words(
     line: BrokenLine,
     frame: LineFrame,
     alignment: LineAlignment,
     space_width: Pixels,
-    block_direction: Direction,
+    text_direction: TextDirection,
 ) -> PositionedLine {
-    let gap_count = line
+    let words_width = line
         .words
         .iter()
-        .skip(1)
-        .filter(|word| word.is_after_space)
+        .fold(Pixels::ZERO, |width, word| width + word.width());
+    let parts = parts_of(line.words);
+    let gap_count = parts
+        .iter()
+        .filter(|part| matches!(part, LinePart::Gap(_)))
         .count();
-    let natural_width = line
-        .words
-        .iter()
-        .fold(space_width * gap_count as f32, |width, word| {
-            width + word.width()
-        });
-    let spare_width = (frame.width - natural_width).max(Pixels::ZERO);
-    let is_stretched =
-        alignment == LineAlignment::Justified && !line.is_last_in_block && gap_count > 0;
+    let spare_width = frame.width - words_width - space_width * gap_count as f32;
+    let has_room = spare_width >= Pixels::ZERO;
+    let is_stretched = alignment == LineAlignment::Justified
+        && !line.is_last_in_block
+        && gap_count > 0
+        && has_room;
     let gap_width = if is_stretched {
         space_width + spare_width / gap_count as f32
     } else {
         space_width
     };
-    let starts_at_right = block_direction == Direction::RightToLeft;
-    let mut pen = match alignment {
-        LineAlignment::Centred => frame.left + spare_width / 2.0,
-        LineAlignment::Left => frame.left,
-        LineAlignment::Right => frame.left + spare_width,
-        LineAlignment::End if starts_at_right => frame.left,
-        LineAlignment::End => frame.left + spare_width,
-        LineAlignment::Justified | LineAlignment::Start if starts_at_right && !is_stretched => {
-            frame.left + spare_width
-        }
-        LineAlignment::Justified | LineAlignment::Start => frame.left,
+    let (space_before_start, space_before_end) = match text_direction {
+        TextDirection::LeftToRight => (Pixels::ZERO, spare_width),
+        TextDirection::RightToLeft => (spare_width, Pixels::ZERO),
     };
-    let directions: Vec<Option<Direction>> = line
-        .words
-        .iter()
-        .map(|word| word_direction(&word.text()))
-        .collect();
-    let are_after_space: Vec<bool> = line.words.iter().map(|word| word.is_after_space).collect();
-    let mut words: Vec<Option<UnbrokenWord>> = line.words.into_iter().map(Some).collect();
+    let space_at_left = match alignment {
+        _ if !has_room => space_before_start,
+        _ if is_stretched => Pixels::ZERO,
+        LineAlignment::Justified | LineAlignment::Start => space_before_start,
+        LineAlignment::End => space_before_end,
+        LineAlignment::Left => Pixels::ZERO,
+        LineAlignment::Right => spare_width,
+        LineAlignment::Centred => spare_width / 2.0,
+    };
+    let mut pen = frame.left + space_at_left;
+    let order = order_from_left(&levels_on_line(&parts, text_direction));
+    let mut parts: Vec<Option<LinePart>> = parts.into_iter().map(Some).collect();
     let mut positioned = PositionedLine::default();
-    let mut index_before: Option<usize> = None;
-    for index in order_from_left(&directions, block_direction) {
-        let Some(mut word) = words[index].take() else {
-            continue;
-        };
-        if let Some(before) = index_before
-            && are_after_space[before.max(index)]
-        {
-            pen += gap_width;
-        }
-        index_before = Some(index);
-        if directions[index] == Some(Direction::RightToLeft) {
-            word.pieces.reverse();
-        }
-        for piece in word.pieces {
-            match piece.picture {
-                Some(picture) => positioned.pictures.push(LinePicture {
-                    picture: picture.drawn.map(|drawn| Picture {
-                        left: pen,
-                        top: Pixels::ZERO,
-                        width: drawn.width,
-                        height: drawn.height,
-                        drawing: drawn.drawing,
-                        character_in_chapter: drawn.character_in_chapter,
-                    }),
-                    height: picture.height,
-                    place: picture.place,
-                    description: picture.description.map(|description| {
-                        let frame = LineFrame {
-                            left: pen,
-                            width: piece.width,
-                        };
-                        PositionedDescription {
-                            rows: description
-                                .lines
-                                .into_iter()
-                                .map(|line| {
-                                    position_words(
-                                        line,
-                                        frame,
-                                        LineAlignment::Start,
-                                        description.space_width,
-                                        description.direction,
-                                    )
-                                    .words
-                                })
-                                .collect(),
-                            strut: description.strut,
-                        }
-                    }),
-                }),
-                None => positioned.words.push(Word {
-                    left: pen,
-                    width: piece.width,
-                    text: piece.text,
-                    style: piece.style,
-                    characters_in_chapter: piece.characters_in_chapter,
-                }),
+    for index in order {
+        let piece = match parts[index].take() {
+            Some(LinePart::Piece(piece)) => piece,
+            Some(LinePart::Gap(_)) => {
+                pen += gap_width;
+                continue;
             }
-            pen += piece.width;
+            None => continue,
+        };
+        match piece.picture {
+            Some(picture) => positioned.pictures.push(LinePicture {
+                picture: picture.drawn.map(|drawn| Picture {
+                    left: pen,
+                    top: Pixels::ZERO,
+                    width: drawn.width,
+                    height: drawn.height,
+                    drawing: drawn.drawing,
+                    character_in_chapter: drawn.character_in_chapter,
+                }),
+                height: picture.height,
+                place: picture.place,
+                description: picture.description.map(|description| {
+                    let frame = LineFrame {
+                        left: pen,
+                        width: piece.width,
+                    };
+                    PositionedDescription {
+                        rows: description
+                            .lines
+                            .into_iter()
+                            .map(|line| {
+                                position_words(
+                                    line,
+                                    frame,
+                                    LineAlignment::Start,
+                                    description.space_width,
+                                    description.text_direction,
+                                )
+                                .words
+                            })
+                            .collect(),
+                        strut: description.strut,
+                    }
+                }),
+            }),
+            None => positioned.words.push(Word {
+                left: pen,
+                width: piece.width,
+                text: piece.text,
+                style: piece.style,
+                characters_in_chapter: piece.characters_in_chapter,
+            }),
         }
+        pen += piece.width;
     }
     positioned
+}
+
+fn parts_of(words: Vec<UnbrokenWord>) -> Vec<LinePart> {
+    let mut parts = Vec::new();
+    for (index, word) in words.into_iter().enumerate() {
+        if index > 0 {
+            parts.extend(word.space_before.map(LinePart::Gap));
+        }
+        parts.extend(word.pieces.into_iter().map(LinePart::Piece));
+    }
+    parts
+}
+
+fn levels_on_line(parts: &[LinePart], text_direction: TextDirection) -> Vec<Level> {
+    let holds_letters = |part: &LinePart| match part {
+        LinePart::Gap(_) => false,
+        LinePart::Piece(piece) => !piece.holds_spaces_alone(),
+    };
+    let last_letters = parts.iter().rposition(holds_letters);
+    parts
+        .iter()
+        .enumerate()
+        .map(|(index, part)| match part {
+            _ if last_letters.is_none_or(|last| index > last) => level_of(text_direction),
+            LinePart::Gap(level) => *level,
+            LinePart::Piece(piece) => piece.level,
+        })
+        .collect()
 }
 
 impl LinePicture {

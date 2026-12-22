@@ -11,6 +11,7 @@ mod repeated_heads;
 mod spanning_cells;
 mod table_cells;
 mod table_rows;
+mod text_direction;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -19,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
-use layout::pages::WordPoint;
+use layout::pages::{Column, WordPoint, window_column};
 use layout::{
     CharacterWidths, FixedWidthMeasurer, FontMetrics, LineHeights, Measurer, Pixels, TextStyle,
     pages,
@@ -62,6 +63,24 @@ fn setup_with(text_size: Pixels) -> PageSetup {
             code: "A Code Font".to_string(),
         },
     }
+}
+
+fn column() -> Column {
+    let setup = setup_with(TEXT_SIZE);
+    window_column(
+        setup.dimensions.window_width,
+        TEXT_SIZE,
+        setup.column_width,
+        &FixedWidthMeasurer,
+    )
+}
+
+fn column_left() -> Pixels {
+    (setup_with(TEXT_SIZE).dimensions.window_width - column().width) / 2.0
+}
+
+fn column_right() -> Pixels {
+    column_left() + column().width
 }
 
 fn assert_near(one: Pixels, other: Pixels) {

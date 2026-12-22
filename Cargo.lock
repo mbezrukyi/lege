@@ -1214,6 +1214,7 @@ name = "css"
 version = "0.1.0"
 dependencies = [
  "content",
+ "unicode-bidi",
 ]
 
 [[package]]
@@ -3006,6 +3007,7 @@ dependencies = [
  "content",
  "hypher",
  "insta",
+ "unicode-bidi",
  "unicode-linebreak",
 ]
 
@@ -3035,6 +3037,7 @@ dependencies = [
  "laid_out_book",
  "layout",
  "session",
+ "unicode-bidi",
  "zip",
 ]
 

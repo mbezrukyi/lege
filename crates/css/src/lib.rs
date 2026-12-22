@@ -2,6 +2,7 @@ pub mod cascade;
 mod colour;
 mod conditions;
 pub mod counter_style;
+pub mod directionality;
 mod properties;
 mod scanner;
 mod selector;
@@ -12,11 +13,16 @@ mod test_tree;
 
 pub use stylesheet::Stylesheet;
 
+pub enum Child<'a, E> {
+    Element(E),
+    Text(&'a str),
+}
+
 pub trait Element: Sized {
     fn name(&self) -> &str;
     fn attribute(&self, name: &str) -> Option<&str>;
     fn parent(&self) -> Option<Self>;
     fn previous_sibling(&self) -> Option<Self>;
     fn next_sibling(&self) -> Option<Self>;
-    fn is_empty(&self) -> bool;
+    fn children(&self) -> impl Iterator<Item = Child<'_, Self>>;
 }

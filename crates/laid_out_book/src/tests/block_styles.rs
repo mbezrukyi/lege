@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use content::ChapterIndex;
-use layout::pages::{Column, Line, Page, rows_on_page, window_column};
-use layout::{FixedWidthMeasurer, Pixels, Typeface};
+use layout::pages::{Line, Page, rows_on_page};
+use layout::{Pixels, Typeface};
 
-use super::{BookOnOneThread, TEXT_SIZE, setup_with};
+use super::{BookOnOneThread, TEXT_SIZE, column, column_left, column_right, setup_with};
 
 const BOOK_WITH_BLOCK_STYLES: &str = "block-styles";
 const HTML_AND_BODY: ChapterIndex = ChapterIndex(0);
@@ -30,24 +30,6 @@ const HORIZONTAL_RULE_BORDER: Pixels = Pixels(1.0);
 fn pages_of(chapter: ChapterIndex) -> Arc<[Page]> {
     let book = BookOnOneThread::laid_out_whole(BOOK_WITH_BLOCK_STYLES);
     book.laid_out_book.pages_of(chapter).unwrap()
-}
-
-fn column() -> Column {
-    let setup = setup_with(TEXT_SIZE);
-    window_column(
-        setup.dimensions.window_width,
-        TEXT_SIZE,
-        setup.column_width,
-        &FixedWidthMeasurer,
-    )
-}
-
-fn column_left() -> Pixels {
-    (setup_with(TEXT_SIZE).dimensions.window_width - column().width) / 2.0
-}
-
-fn column_right() -> Pixels {
-    column_left() + column().width
 }
 
 fn line_height() -> Pixels {

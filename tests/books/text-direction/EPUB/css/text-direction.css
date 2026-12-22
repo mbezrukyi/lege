@@ -1,0 +1,7 @@
+.from-right { direction: rtl }
+.from-left { direction: ltr }
+.reversed { direction: rtl; unicode-bidi: bidi-override }
+.at-left { text-align: left }
+.indented { text-indent: 2em }
+.lined { border-collapse: collapse }
+.lined th, .lined td { padding: 0 0.4em; border: 1px solid }

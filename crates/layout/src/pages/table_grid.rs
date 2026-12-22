@@ -1,10 +1,10 @@
 use std::ops::Range;
 
-use content::{BorderModel, BorderStyle, Decoration, RowGroup, Sides, Table};
+use content::{BlockStyle, BorderModel, BorderStyle, Decoration, RowGroup, Sides, Table};
 
 use super::{Geometry, Insets};
-use crate::Pixels;
 use crate::cell_areas::{CellArea, CellAreas};
+use crate::{Pixels, TextDirection};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Edge {
@@ -45,7 +45,7 @@ pub(super) struct TableGrid {
     pub(super) cells: Vec<Cell>,
     pub(super) is_visible: bool,
     longest_row_span: usize,
-    row_ends: Vec<usize>,
+    filled_columns: Vec<Range<usize>>,
 }
 
 struct GroupedRow {
@@ -59,8 +59,8 @@ struct GroupedRow {
 struct GroupedColumn {
     column: Decoration,
     group: Decoration,
-    starts_group: bool,
-    ends_group: bool,
+    is_leftmost_in_group: bool,
+    is_rightmost_in_group: bool,
 }
 
 struct Layer {
@@ -103,6 +103,16 @@ impl Edge {
                 BorderStyle::Outset => BorderStyle::Groove,
                 style => style,
             },
+            ..self
+        }
+    }
+}
+
+impl GroupedColumn {
+    fn mirrored(self) -> GroupedColumn {
+        GroupedColumn {
+            is_leftmost_in_group: self.is_rightmost_in_group,
+            is_rightmost_in_group: self.is_leftmost_in_group,
             ..self
         }
     }
@@ -194,18 +204,29 @@ impl CollapsedBorders {
 impl TableGrid {
     pub(super) fn of(
         table: &Table,
-        decoration: Decoration,
+        style: &BlockStyle,
         insets: &Insets,
         room: Pixels,
         geometry: &Geometry,
     ) -> TableGrid {
+        let decoration = style.decoration;
         let CellAreas {
-            areas,
+            mut areas,
             slots_in_columns,
         } = CellAreas::of(table);
         let rows: Vec<GroupedRow> = table.row_groups().flat_map(grouped_rows).collect();
-        let columns = grouped_columns(table, &slots_in_columns);
+        let mut columns = grouped_columns(table, &slots_in_columns);
         let column_count = columns.len();
+        if style.text_direction == TextDirection::RightToLeft {
+            for area in &mut areas {
+                area.columns = column_count - area.columns.end..column_count - area.columns.start;
+            }
+            columns = columns
+                .into_iter()
+                .rev()
+                .map(GroupedColumn::mirrored)
+                .collect();
+        }
         let cells: Vec<(Decoration, CellArea)> = table
             .cells()
             .map(|cell| cell.decoration)
@@ -251,10 +272,11 @@ impl TableGrid {
             }
             .map(|width| width / 2.0),
         };
-        let mut row_ends = vec![0; rows.len()];
+        let mut filled_columns = vec![column_count..0; rows.len()];
         for (_, area) in &cells {
-            for row_end in &mut row_ends[area.rows.clone()] {
-                *row_end = area.columns.end.max(*row_end);
+            for filled in &mut filled_columns[area.rows.clone()] {
+                filled.start = area.columns.start.min(filled.start);
+                filled.end = area.columns.end.max(filled.end);
             }
         }
         let cells: Vec<Cell> = table
@@ -317,7 +339,7 @@ impl TableGrid {
                 .max()
                 .unwrap_or(0),
             cells,
-            row_ends,
+            filled_columns,
         }
     }
 
@@ -340,10 +362,16 @@ impl TableGrid {
             .filter(move |cell| rows.start < cell.area.rows.end)
     }
 
-    pub(super) fn is_last_in_its_rows(&self, area: &CellArea) -> bool {
-        self.row_ends[area.rows.clone()]
+    pub(super) fn is_leftmost_in_its_rows(&self, area: &CellArea) -> bool {
+        self.filled_columns[area.rows.clone()]
             .iter()
-            .all(|row_end| *row_end <= area.columns.end)
+            .all(|filled| area.columns.start <= filled.start)
+    }
+
+    pub(super) fn is_rightmost_in_its_rows(&self, area: &CellArea) -> bool {
+        self.filled_columns[area.rows.clone()]
+            .iter()
+            .all(|filled| filled.end <= area.columns.end)
     }
 
     pub(super) fn width_beside_cells(&self) -> Pixels {
@@ -449,8 +477,8 @@ fn grouped_columns(table: &Table, slots_in_columns: &[Range<usize>]) -> Vec<Grou
                 .map(|(index, column)| GroupedColumn {
                     column: *column,
                     group: group.decoration,
-                    starts_group: index == 0,
-                    ends_group: index + 1 == group.columns.len(),
+                    is_leftmost_in_group: index == 0,
+                    is_rightmost_in_group: index + 1 == group.columns.len(),
                 })
         })
         .collect();
@@ -460,7 +488,8 @@ fn grouped_columns(table: &Table, slots_in_columns: &[Range<usize>]) -> Vec<Grou
             let mut given = given.iter().take(slots.end).skip(slots.start).copied();
             let first = given.next().unwrap_or_default();
             GroupedColumn {
-                ends_group: first.ends_group || given.any(|column| column.ends_group),
+                is_rightmost_in_group: first.is_rightmost_in_group
+                    || given.any(|column| column.is_rightmost_in_group),
                 ..first
             }
         })
@@ -516,9 +545,9 @@ fn layers_at(
             decoration: grouped_column.group,
             reaches: Sides {
                 top: is_first_row,
-                right: grouped_column.ends_group,
+                right: grouped_column.is_rightmost_in_group,
                 bottom: is_last_row,
-                left: grouped_column.starts_group,
+                left: grouped_column.is_leftmost_in_group,
             },
         },
     ]

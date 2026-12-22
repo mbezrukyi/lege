@@ -1,6 +1,6 @@
 use content::{
     Block, BlockStyle, Chapter, CharacterCount, Inline, Inside, RowGroup, Size, Span, Table,
-    TableCell, TableRow, WhiteSpace,
+    TableCell, TableRow, TextDirection, WhiteSpace,
 };
 use layout::pages::{Column, Dimensions, Lane, Line, LineKind, Page, Word, lay_out};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels, TextStyle};
@@ -429,9 +429,14 @@ fn motions_follow_each_cut_row_cell_to_next_page_and_back() {
 const CODE: &str = "let tide  = high; \n    let boats\u{a0}= 3;";
 
 fn shown_code(code: &str) -> ShownText {
+    shown_code_running(code, TextDirection::LeftToRight)
+}
+
+fn shown_code_running(code: &str, text_direction: TextDirection) -> ShownText {
     ShownText::of(&pages_with(Block {
         style: BlockStyle {
             white_space: WhiteSpace::Kept,
+            text_direction,
             ..BlockStyle::default()
         },
         inside: lines_of(code.to_string()),
@@ -526,6 +531,36 @@ fn line_motions_rest_on_letter_in_code() {
         moved("boats", Motion::PreviousLine),
         Some(place_in_code("e  = high"))
     );
+}
+
+#[test]
+fn j_and_k_go_straight_between_words_with_kept_spaces_from_right_to_left() {
+    let upper_line = "אבגד  הו";
+    let lower_line = "זחטיכלמנ";
+    let text = shown_code_running(
+        &format!("{upper_line}\n{lower_line}"),
+        TextDirection::RightToLeft,
+    );
+    let letters = upper_line
+        .chars()
+        .enumerate()
+        .filter(|(_, character)| *character != ' ');
+    for (index, _) in letters {
+        let above = CharacterCount(index);
+        let below = CharacterCount(upper_line.chars().count() + 1 + index);
+        for (from, motion, to) in [
+            (above, Motion::NextLine, below),
+            (below, Motion::PreviousLine, above),
+        ] {
+            assert_eq!(
+                text.moved(from, motion, 1),
+                Moved::To(PageCursor {
+                    character: to,
+                    page_start: CharacterCount(0),
+                })
+            );
+        }
+    }
 }
 
 #[test]

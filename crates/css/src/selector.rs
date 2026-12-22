@@ -1,5 +1,6 @@
 use crate::Element;
-use crate::cascade::PseudoElement;
+use crate::cascade::{Direction, PseudoElement};
+use crate::directionality::directionality_of;
 use crate::scanner::Scanner;
 
 const LINK_ELEMENT: &str = "a";
@@ -45,6 +46,7 @@ enum Part {
         name: String,
         comparison: Comparison,
         value: String,
+        ignores_case: bool,
     },
     FirstChild,
     LastChild,
@@ -57,6 +59,7 @@ enum Part {
     Root,
     Empty,
     Link,
+    Direction(Direction),
     Not(Vec<Part>),
     Never,
 }
@@ -247,6 +250,7 @@ fn parse_attribute(scanner: &mut Scanner<'_>) -> Option<Part> {
     scanner.skip_space();
     let mut comparison = Comparison::Exists;
     let mut value = String::new();
+    let mut ignores_case = false;
     let operator = COMPARISON_OPERATORS
         .iter()
         .find(|(operator, _)| scanner.rest().starts_with(operator));
@@ -262,11 +266,20 @@ fn parse_attribute(scanner: &mut Scanner<'_>) -> Option<Part> {
             _ => scanner.name()?,
         };
         scanner.skip_space();
+        if let Some(flag) = scanner.name() {
+            ignores_case = match flag.to_ascii_lowercase().as_str() {
+                "i" => true,
+                "s" => false,
+                _ => return None,
+            };
+            scanner.skip_space();
+        }
     }
     scanner.eat("]").then_some(Part::Attribute {
         name: name.to_ascii_lowercase(),
         comparison,
         value,
+        ignores_case,
     })
 }
 
@@ -317,6 +330,11 @@ fn parse_pseudo_class(name: &str, argument: Option<&str>) -> Option<Part> {
             Part::Not(parts)
         }
         ("lang", Some(_)) => Part::Never,
+        ("dir", Some(argument)) => match argument.trim().to_ascii_lowercase().as_str() {
+            "ltr" => Part::Direction(Direction::LeftToRight),
+            "rtl" => Part::Direction(Direction::RightToLeft),
+            _ => Part::Never,
+        },
         (name, None)
             if PSEUDO_CLASSES_THAT_NEVER_HOLD.contains(&name)
                 || PSEUDO_ELEMENTS_WITH_ONE_COLON.contains(&name) =>
@@ -366,9 +384,17 @@ fn part_matches<E: Element>(element: &E, part: &Part) -> bool {
             name,
             comparison,
             value,
+            ignores_case,
         } => element
             .attribute(name)
-            .is_some_and(|own| attribute_matches(own, *comparison, value)),
+            .is_some_and(|own| match ignores_case {
+                true => attribute_matches(
+                    &own.to_ascii_lowercase(),
+                    *comparison,
+                    &value.to_ascii_lowercase(),
+                ),
+                false => attribute_matches(own, *comparison, value),
+            }),
         Part::FirstChild => element.previous_sibling().is_none(),
         Part::LastChild => element.next_sibling().is_none(),
         Part::FirstOfType => !has_sibling_with_same_name(element, E::previous_sibling),
@@ -388,10 +414,11 @@ fn part_matches<E: Element>(element: &E, part: &Part) -> bool {
             }
         }
         Part::Root => element.parent().is_none(),
-        Part::Empty => element.is_empty(),
+        Part::Empty => element.children().next().is_none(),
         Part::Link => {
             element.name() == LINK_ELEMENT && element.attribute(LINK_TARGET_ATTRIBUTE).is_some()
         }
+        Part::Direction(direction) => directionality_of(element) == *direction,
         Part::Not(inner) => !compound_matches(element, inner),
         Part::Never => false,
     }

@@ -588,10 +588,10 @@ impl Session {
             Command::NextPage => self.turn(Direction::Forward, PageCount(repeats)),
             Command::PreviousPage => self.turn(Direction::Back, PageCount(repeats)),
             Command::NextTableColumn => {
-                self.scroll_wide_tables(&Scroll::ToNextTableColumn { times: repeats })
+                self.scroll_wide_tables(&Scroll::ToTableColumnAtRight { times: repeats })
             }
             Command::PreviousTableColumn => {
-                self.scroll_wide_tables(&Scroll::ToPreviousTableColumn { times: repeats })
+                self.scroll_wide_tables(&Scroll::ToTableColumnAtLeft { times: repeats })
             }
             Command::Start | Command::End if count.is_some() => WindowRequests::default(),
             Command::Start => self.jump_to_start_of(ChapterIndex(0)),

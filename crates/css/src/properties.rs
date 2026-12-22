@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::cascade::{
-    BorderStyle, ContentItem, CounterChange, Display, ListStylePosition, QuotePair, Referrer,
-    TextAlign, Url, VerticalAlign, WhiteSpace,
+    BorderStyle, ContentItem, CounterChange, Direction, Display, ListStylePosition, QuotePair,
+    Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
 };
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
@@ -41,7 +41,7 @@ const ARGUMENT_SEPARATOR: char = ',';
 const RESET_VALUE: i64 = 0;
 const INCREMENT_VALUE: i64 = 1;
 
-pub(crate) const PROPERTY_COUNT: usize = 45;
+pub(crate) const PROPERTY_COUNT: usize = Property::UnicodeBidi as usize + 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Property {
@@ -90,9 +90,19 @@ pub(crate) enum Property {
     CounterReset,
     CounterIncrement,
     Quotes,
+    MarginInlineStart,
+    MarginInlineEnd,
+    PaddingInlineStart,
+    PaddingInlineEnd,
+    BorderInlineStartWidth,
+    BorderInlineEndWidth,
+    BorderInlineStartStyle,
+    BorderInlineEndStyle,
+    Direction,
+    UnicodeBidi,
 }
 
-const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
+const PROPERTIES_ALL_SETS: [Property; 45] = [
     Property::FontStyle,
     Property::FontWeight,
     Property::TextAlign,
@@ -140,38 +150,48 @@ const EVERY_PROPERTY: [Property; PROPERTY_COUNT] = [
     Property::Quotes,
 ];
 
-const MARGINS: Sides = Sides {
+pub(crate) const MARGINS: Sides = Sides {
     top: Property::MarginTop,
     right: Property::MarginRight,
     bottom: Property::MarginBottom,
     left: Property::MarginLeft,
+    inline_start: Property::MarginInlineStart,
+    inline_end: Property::MarginInlineEnd,
 };
-const PADDINGS: Sides = Sides {
+pub(crate) const PADDINGS: Sides = Sides {
     top: Property::PaddingTop,
     right: Property::PaddingRight,
     bottom: Property::PaddingBottom,
     left: Property::PaddingLeft,
+    inline_start: Property::PaddingInlineStart,
+    inline_end: Property::PaddingInlineEnd,
 };
-const BORDER_WIDTHS: Sides = Sides {
+pub(crate) const BORDER_WIDTHS: Sides = Sides {
     top: Property::BorderTopWidth,
     right: Property::BorderRightWidth,
     bottom: Property::BorderBottomWidth,
     left: Property::BorderLeftWidth,
+    inline_start: Property::BorderInlineStartWidth,
+    inline_end: Property::BorderInlineEndWidth,
 };
-const BORDER_STYLES: Sides = Sides {
+pub(crate) const BORDER_STYLES: Sides = Sides {
     top: Property::BorderTopStyle,
     right: Property::BorderRightStyle,
     bottom: Property::BorderBottomStyle,
     left: Property::BorderLeftStyle,
+    inline_start: Property::BorderInlineStartStyle,
+    inline_end: Property::BorderInlineEndStyle,
 };
 
-const NAMES_ON_SHORT_LIST: [&str; 84] = [
+const NAMES_ON_SHORT_LIST: [&str; 86] = [
     "font-style",
     "font-weight",
     "font-size",
     "font-family",
     "line-height",
     "font",
+    "direction",
+    "unicode-bidi",
     "text-align",
     "text-indent",
     "white-space",
@@ -284,7 +304,10 @@ pub(crate) enum Specified {
     Weight(u16),
     Bolder,
     Lighter,
+    Direction(Direction),
+    UnicodeBidi(UnicodeBidi),
     TextAlign(TextAlign),
+    MatchParent,
     Display(Option<Display>),
     Visible(bool),
     BreaksPage(bool),
@@ -318,11 +341,13 @@ pub(crate) struct Declaration {
 }
 
 #[derive(Clone, Copy)]
-struct Sides {
-    top: Property,
-    right: Property,
-    bottom: Property,
-    left: Property,
+pub(crate) struct Sides {
+    pub(crate) top: Property,
+    pub(crate) right: Property,
+    pub(crate) bottom: Property,
+    pub(crate) left: Property,
+    pub(crate) inline_start: Property,
+    pub(crate) inline_end: Property,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -453,7 +478,8 @@ impl Property {
     pub(crate) fn is_inherited(self) -> bool {
         matches!(
             self,
-            Property::FontStyle
+            Property::Direction
+                | Property::FontStyle
                 | Property::FontWeight
                 | Property::TextAlign
                 | Property::Visibility
@@ -482,7 +508,7 @@ impl Sides {
     }
 
     fn inline(self) -> [Property; 2] {
-        [self.left, self.right]
+        [self.inline_start, self.inline_end]
     }
 }
 
@@ -572,6 +598,8 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         "font-size" => one(Property::FontSize, font_size),
         "font-family" => one(Property::FontFamily, font_family),
         "line-height" => one(Property::LineHeight, line_height),
+        "direction" => one(Property::Direction, direction),
+        "unicode-bidi" => one(Property::UnicodeBidi, unicode_bidi),
         "text-align" => one(Property::TextAlign, text_align),
         "text-indent" => one(Property::TextIndent, |value| {
             dimension(value, Signs::Any, AutoValue::Refused).map(Specified::Dimension)
@@ -599,8 +627,8 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         "margin-block-start" => side(MARGINS.top, value, margin),
         "margin-block-end" => side(MARGINS.bottom, value, margin),
         "margin-inline" => two_sides(MARGINS.inline(), value, margin),
-        "margin-inline-start" => side(MARGINS.left, value, margin),
-        "margin-inline-end" => side(MARGINS.right, value, margin),
+        "margin-inline-start" => side(MARGINS.inline_start, value, margin),
+        "margin-inline-end" => side(MARGINS.inline_end, value, margin),
         "padding" => four_sides(PADDINGS, value, padding),
         "padding-top" => side(PADDINGS.top, value, padding),
         "padding-right" => side(PADDINGS.right, value, padding),
@@ -610,8 +638,8 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         "padding-block-start" => side(PADDINGS.top, value, padding),
         "padding-block-end" => side(PADDINGS.bottom, value, padding),
         "padding-inline" => two_sides(PADDINGS.inline(), value, padding),
-        "padding-inline-start" => side(PADDINGS.left, value, padding),
-        "padding-inline-end" => side(PADDINGS.right, value, padding),
+        "padding-inline-start" => side(PADDINGS.inline_start, value, padding),
+        "padding-inline-end" => side(PADDINGS.inline_end, value, padding),
         "border-width" => four_sides(BORDER_WIDTHS, value, border_width),
         "border-style" => four_sides(BORDER_STYLES, value, border_style),
         "border-top-width" => side(BORDER_WIDTHS.top, value, border_width),
@@ -626,22 +654,28 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         "border-top" | "border-block-start" => {
             border_of(&[BORDER_WIDTHS.top], &[BORDER_STYLES.top], value)
         }
-        "border-right" | "border-inline-end" => {
-            border_of(&[BORDER_WIDTHS.right], &[BORDER_STYLES.right], value)
-        }
+        "border-right" => border_of(&[BORDER_WIDTHS.right], &[BORDER_STYLES.right], value),
         "border-bottom" | "border-block-end" => {
             border_of(&[BORDER_WIDTHS.bottom], &[BORDER_STYLES.bottom], value)
         }
-        "border-left" | "border-inline-start" => {
-            border_of(&[BORDER_WIDTHS.left], &[BORDER_STYLES.left], value)
-        }
+        "border-left" => border_of(&[BORDER_WIDTHS.left], &[BORDER_STYLES.left], value),
         "border-block" => border_of(&BORDER_WIDTHS.block(), &BORDER_STYLES.block(), value),
         "border-inline" => border_of(&BORDER_WIDTHS.inline(), &BORDER_STYLES.inline(), value),
+        "border-inline-start" => border_of(
+            &[BORDER_WIDTHS.inline_start],
+            &[BORDER_STYLES.inline_start],
+            value,
+        ),
+        "border-inline-end" => border_of(
+            &[BORDER_WIDTHS.inline_end],
+            &[BORDER_STYLES.inline_end],
+            value,
+        ),
         "border-spacing" => one(Property::BorderSpacing, border_spacing),
         "border-collapse" => one(Property::BorderCollapse, border_collapse),
         "background-color" => one(Property::BackgroundColour, background_colour),
         "background" => one_as_written(Property::BackgroundColour, background),
-        "all" => EVERY_PROPERTY
+        "all" => PROPERTIES_ALL_SETS
             .into_iter()
             .filter_map(|property| {
                 global_keyword(property, value).map(|specified| (property, specified))
@@ -1017,6 +1051,28 @@ fn line_height(value: &str) -> Option<Specified> {
         .map(|height| Specified::LineHeight(LineHeightValue::Dimension(height)))
 }
 
+fn direction(value: &str) -> Option<Specified> {
+    let direction = match value {
+        "ltr" => Direction::LeftToRight,
+        "rtl" => Direction::RightToLeft,
+        _ => return None,
+    };
+    Some(Specified::Direction(direction))
+}
+
+fn unicode_bidi(value: &str) -> Option<Specified> {
+    let unicode_bidi = match value {
+        "normal" => UnicodeBidi::Normal,
+        "embed" => UnicodeBidi::Embed,
+        "isolate" => UnicodeBidi::Isolate,
+        "bidi-override" => UnicodeBidi::BidiOverride,
+        "isolate-override" => UnicodeBidi::IsolateOverride,
+        "plaintext" => UnicodeBidi::Plaintext,
+        _ => return None,
+    };
+    Some(Specified::UnicodeBidi(unicode_bidi))
+}
+
 fn text_align(value: &str) -> Option<Specified> {
     let text_align = match value {
         "center" => TextAlign::Centre,
@@ -1025,7 +1081,7 @@ fn text_align(value: &str) -> Option<Specified> {
         "start" => TextAlign::Start,
         "end" => TextAlign::End,
         "justify" => TextAlign::Justify,
-        "match-parent" => return Some(Specified::Inherit),
+        "match-parent" => return Some(Specified::MatchParent),
         _ => return None,
     };
     Some(Specified::TextAlign(text_align))

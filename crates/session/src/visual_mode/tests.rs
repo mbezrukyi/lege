@@ -593,6 +593,7 @@ mod code;
 mod pictures;
 mod pictures_that_cannot_be_shown;
 mod table_cells;
+mod text_direction;
 mod wide_tables;
 
 #[test]

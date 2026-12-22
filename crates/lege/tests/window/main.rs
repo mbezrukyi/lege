@@ -25,6 +25,7 @@ mod search;
 mod spanning_cells;
 mod starts;
 mod test_window;
+mod text_direction;
 mod visual_mode;
 mod wheel;
 mod wide_tables;

@@ -1,6 +1,7 @@
 use content::{
     Block, BlockStyle, Border, BorderModel, BorderStyle, CellVerticalAlign, ColumnGroup,
-    Decoration, Inside, Length, RowGroup, Sides, Size, Table, TableCell, TableRow, TextSizes,
+    Decoration, Inside, Length, RowGroup, Sides, Size, Table, TableCell, TableRow, TextDirection,
+    TextSizes,
 };
 
 use super::{
@@ -493,6 +494,57 @@ fn column_group_line_stands_past_table_column_where_no_cell_starts() {
             "Left Solid 147-149 by 20-44",
         ]
     );
+}
+
+#[test]
+fn table_columns_from_right_to_left_take_their_borders_and_grounds_with_them() {
+    let columns = vec![ColumnGroup {
+        decoration: lines(4.0, BorderStyle::Solid),
+        columns: vec![NO_LINES, GROUND],
+    }];
+    let line_at_left = Decoration {
+        border: Sides {
+            left: border(2.0, BorderStyle::Solid),
+            ..NO_LINES.border
+        },
+        has_ground: false,
+    };
+    let cells = vec![
+        cell(line_at_left, "Rope"),
+        cell(NO_LINES, "Gull"),
+        cell(NO_LINES, "Sails"),
+    ];
+    let table = Table {
+        column_groups: columns,
+        ..table_of(BorderModel::Collapsing, vec![row(NO_LINES, cells)])
+    };
+    let block = Block {
+        style: BlockStyle {
+            text_direction: TextDirection::RightToLeft,
+            ..BlockStyle::default()
+        },
+        inside: Inside::Table(table),
+    };
+    let page = pages_in_tall_window(vec![block]).remove(0);
+    assert_eq!(
+        words_on(&page),
+        [
+            ("Rope", 176.0, 24.0),
+            ("Gull", 154.0, 24.0),
+            ("Sails", 125.0, 22.0)
+        ]
+    );
+    assert_eq!(
+        lines_on(&page),
+        [
+            "Top Solid 150-200 by 20-24",
+            "Bottom Solid 150-200 by 44-48",
+            "Left Solid 150-154 by 20-48",
+            "Left Solid 174-176 by 24-44",
+            "Right Solid 196-200 by 20-48",
+        ]
+    );
+    assert_eq!(grounds_on(&page), ["152-175 by 22-46"]);
 }
 
 #[test]

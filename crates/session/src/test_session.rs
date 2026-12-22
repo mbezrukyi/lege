@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use content::{CharacterCount, Place};
 use laid_out_book::ThreadCount;
 use layout::pages::{Line, Page, Word};
-use layout::{FixedWidthMeasurer, Pixels};
+use layout::{FixedWidthMeasurer, Pixels, TextDirection};
 
 use crate::saved_state::{SavedBook, SavedState};
 use crate::{
@@ -36,6 +36,7 @@ pub(crate) const BOOK_WITH_EMPTY_CHAPTERS: &str = "empty-chapters";
 pub(crate) const BOOK_WITH_WIDE_TABLES: &str = "wide-tables";
 pub(crate) const BOOK_WITH_SPANNING_CELLS: &str = "spanning-cells";
 pub(crate) const BOOK_WITH_REPEATED_HEADS: &str = "repeated-heads";
+pub(crate) const BOOK_WITH_TEXT_DIRECTION: &str = "text-direction";
 pub(crate) const HARBOUR_AFTER_EMPTY_CHAPTER: usize = 1;
 pub(crate) const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
 
@@ -78,6 +79,17 @@ fn line_and_word<'a>(page: &'a Page, text: &str) -> (&'a Line, &'a Word) {
             Some((line, word))
         })
         .unwrap_or_else(|| panic!("no word {text} on the page"))
+}
+
+fn words_in_reading_order(page: &Page) -> Vec<(Range<CharacterCount>, &Word)> {
+    let mut words: Vec<(Range<CharacterCount>, &Word)> = page
+        .lines
+        .iter()
+        .flat_map(|line| &line.words)
+        .filter_map(|word| Some((word.characters_in_chapter.clone()?, word)))
+        .collect();
+    words.sort_by_key(|(characters, _)| characters.start);
+    words
 }
 
 fn shows_whole(line: &Line, word: &Word) -> bool {
@@ -301,19 +313,12 @@ impl TestSession {
 
     fn words_holding_any_of(&self, characters: &Range<CharacterCount>) -> String {
         let page = self.view().page.unwrap();
-        let words: Vec<&str> = page
-            .lines
-            .iter()
-            .flat_map(|line| &line.words)
-            .filter(|word| {
-                word.characters_in_chapter
-                    .as_ref()
-                    .is_some_and(|word_characters| {
-                        word_characters.start < characters.end
-                            && characters.start < word_characters.end
-                    })
+        let words: Vec<&str> = words_in_reading_order(&page)
+            .into_iter()
+            .filter(|(word_characters, _)| {
+                word_characters.start < characters.end && characters.start < word_characters.end
             })
-            .map(|word| word.text.as_str())
+            .map(|(_, word)| word.text.as_str())
             .collect();
         words.join(" ")
     }
@@ -388,11 +393,15 @@ impl TestSession {
         )
     }
 
-    fn point_in_word(&self, text: &str, word_share: f32) -> WindowPoint {
+    fn point_in_word(&self, text: &str, share_from_start: f32) -> WindowPoint {
         let page = self.view().page.unwrap();
         let (line, word) = line_and_word(&page, text);
+        let share_from_left = match word.style.text_direction {
+            TextDirection::LeftToRight => share_from_start,
+            TextDirection::RightToLeft => 1.0 - share_from_start,
+        };
         WindowPoint {
-            left: word.left + word.width * word_share,
+            left: word.left + word.width * share_from_left,
             top: line.top + line.height / 2.0,
         }
     }
@@ -473,12 +482,9 @@ impl TestSession {
 
     fn characters_shown_among(&self, characters: &Range<CharacterCount>) -> String {
         let page = self.view().page.unwrap();
-        let pieces: Vec<String> = page
-            .lines
-            .iter()
-            .flat_map(|line| &line.words)
-            .filter_map(|word| {
-                let word_characters = word.characters_in_chapter.as_ref()?;
+        let pieces: Vec<String> = words_in_reading_order(&page)
+            .into_iter()
+            .filter_map(|(word_characters, word)| {
                 let piece: String = word
                     .text
                     .chars()

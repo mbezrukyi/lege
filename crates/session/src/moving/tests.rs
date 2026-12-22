@@ -1,3 +1,4 @@
+mod text_direction;
 mod wide_tables;
 
 use std::time::Duration;

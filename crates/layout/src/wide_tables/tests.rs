@@ -1,3 +1,5 @@
+mod text_direction;
+
 use std::num::NonZeroUsize;
 use std::ops::Range;
 
@@ -163,12 +165,12 @@ fn right_by(distance: f32) -> Scroll {
     Scroll::RightBy(Pixels(distance))
 }
 
-fn to_next(times: usize) -> Scroll {
-    Scroll::ToNextTableColumn { times }
+fn to_right(times: usize) -> Scroll {
+    Scroll::ToTableColumnAtRight { times }
 }
 
-fn to_previous(times: usize) -> Scroll {
-    Scroll::ToPreviousTableColumn { times }
+fn to_left(times: usize) -> Scroll {
+    Scroll::ToTableColumnAtLeft { times }
 }
 
 fn shown_words(page: &Page) -> Vec<String> {
@@ -270,7 +272,7 @@ fn repeated_head_moves_with_its_table_and_has_arrows_beside_it() {
         ["a 125-185", "b 185-245", "c 245-275"]
     );
     assert_eq!(at_start.links, []);
-    let at_end = scrolled_by(next_page, &[to_next(3)]);
+    let at_end = scrolled_by(next_page, &[to_right(3)]);
     assert_eq!(
         shown_words_in(&at_end.repeated_lines),
         ["b 125-155", "c 155-215", "d 215-275"]
@@ -287,14 +289,14 @@ fn repeated_head_moves_with_its_table_and_has_arrows_beside_it() {
 fn table_that_fits_does_not_scroll() {
     let page = page_of(vec![table_with_long_words(&["a b"])]);
     let mut positions = Positions::default();
-    positions.scroll(&page, &to_next(1));
+    positions.scroll(&page, &to_right(1));
     assert_eq!(positions.scrolled(&page), None);
 }
 
 #[test]
 fn next_table_column_comes_whole_until_table_stops_at_its_end() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
-    let after = |times: usize| shown_words(&scrolled_by(&page, &[to_next(times)]));
+    let after = |times: usize| shown_words(&scrolled_by(&page, &[to_right(times)]));
     assert_eq!(
         after(1),
         [
@@ -327,7 +329,7 @@ fn edge_cuts_cell_over_several_table_columns_while_next_one_comes_whole() {
         ]
     );
     assert_eq!(
-        shown_words(&scrolled_by(&page, &[to_next(1)])),
+        shown_words(&scrolled_by(&page, &[to_right(1)])),
         [
             "t 125-135",
             "u 140-190",
@@ -394,7 +396,7 @@ fn table_scrolls_to_word_itself_in_spanning_cell_wider_than_column() {
 fn previous_table_column_comes_whole_until_table_stops_at_its_start() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
     let after =
-        |times: usize| shown_words(&scrolled_by(&page, &[right_by(1000.0), to_previous(times)]));
+        |times: usize| shown_words(&scrolled_by(&page, &[right_by(1000.0), to_left(times)]));
     assert_eq!(
         after(1),
         [
@@ -413,9 +415,9 @@ fn previous_table_column_comes_whole_until_table_stops_at_its_start() {
 #[test]
 fn table_column_cut_by_few_pixels_moves_just_that_far() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
-    let next = scrolled_by(&page, &[right_by(42.0), to_next(1)]);
+    let next = scrolled_by(&page, &[right_by(42.0), to_right(1)]);
     assert_eq!(line_and_word(&next, "c").1.left, Pixels(215.0));
-    let previous = scrolled_by(&page, &[right_by(73.0), to_previous(1)]);
+    let previous = scrolled_by(&page, &[right_by(73.0), to_left(1)]);
     assert_eq!(line_and_word(&previous, "b").1.left, Pixels(125.0));
 }
 
@@ -448,11 +450,11 @@ fn table_column_wider_than_column_is_passed_in_steps_no_longer_than_column() {
     let offset_after =
         |scrolls: &[Scroll]| 130.0 - line_and_word(&scrolled_by(&page, scrolls), "a").1.left.0;
     let forward: Vec<f32> = (0..5)
-        .map(|times| offset_after(&[to_next(times)]))
+        .map(|times| offset_after(&[to_right(times)]))
         .collect();
     assert_eq!(forward, [0.0, 150.0, 255.0, 325.0, 325.0]);
     let back: Vec<f32> = (0..5)
-        .map(|times| offset_after(&[right_by(1000.0), to_previous(times)]))
+        .map(|times| offset_after(&[right_by(1000.0), to_left(times)]))
         .collect();
     assert_eq!(back, [325.0, 255.0, 105.0, 0.0, 0.0]);
 }
@@ -512,7 +514,7 @@ fn tables_on_one_page_move_together_each_until_its_own_end() {
         table_with_long_words(&["e f g"]),
     ]);
     let left_of = |times: usize, letter: &str| {
-        let shown = scrolled_by(&page, &[to_next(times)]);
+        let shown = scrolled_by(&page, &[to_right(times)]);
         line_and_word(&shown, letter).1.left
     };
     assert_eq!(
@@ -562,7 +564,7 @@ fn position_holds_only_while_its_table_is_on_page() {
         table_with_long_words(&[FOUR_WORDS]),
     ]);
     let mut positions = Positions::default();
-    positions.scroll(&page, &to_next(1));
+    positions.scroll(&page, &to_right(1));
     let table_start = characters_of(&page, "a").start;
     let table_end = characters_of(&page, "d").end;
     let at_start = Positions::default().scrolled(&page);
@@ -617,7 +619,7 @@ fn list_marker_stays_beside_scrolled_table_and_arrow_stands_past_it() {
             "\u{203a} 279-286"
         ]
     );
-    let shown = scrolled_by(&page, &[to_next(1)]);
+    let shown = scrolled_by(&page, &[to_right(1)]);
     assert_eq!(
         shown_words(&shown),
         [
@@ -741,7 +743,7 @@ fn link_whose_last_line_is_hidden_at_left_has_its_label_outside_left_edge() {
 #[test]
 fn highlight_covers_only_what_shows() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
-    let shown = scrolled_by(&page, &[to_next(1)]);
+    let shown = scrolled_by(&page, &[to_right(1)]);
     let whole_table = CharacterCount(0)..CharacterCount(4 * LETTERS_IN_WORD);
     for height in [Height::Letters, Height::Line] {
         let edges: Vec<(f32, f32)> =
@@ -756,7 +758,7 @@ fn highlight_covers_only_what_shows() {
 #[test]
 fn mouse_finds_only_words_that_show() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
-    let shown = scrolled_by(&page, &[to_next(1)]);
+    let shown = scrolled_by(&page, &[to_right(1)]);
     let (line, first_word) = line_and_word(&shown, "a");
     let word_at = |left: f32| shown.word_at(Pixels(left), line.top);
     assert_eq!(word_at(130.0), Some(first_word));
@@ -773,7 +775,7 @@ fn mouse_finds_only_words_that_show() {
 #[test]
 fn shown_cell_lanes_reach_column_edges() {
     let page = page_of(vec![table_with_long_words(&[FOUR_WORDS])]);
-    let shown = scrolled_by(&page, &[to_next(1)]);
+    let shown = scrolled_by(&page, &[to_right(1)]);
     let lane_of = |letter: &str| line_and_word(&shown, letter).0.lane;
     let lane = |left: f32, right: f32| Lane {
         left: Pixels(left),
@@ -846,11 +848,11 @@ fn line_between_hidden_and_shown_table_column_stands_at_edge() {
         [(125.0, 127.0), (187.0, 189.0), (249.0, 251.0)]
     );
     assert_eq!(
-        lines_after(&[to_next(1)]),
+        lines_after(&[to_right(1)]),
         [(149.0, 151.0), (211.0, 213.0), (273.0, 275.0)]
     );
     assert_eq!(
-        lines_after(&[right_by(1000.0), to_previous(1)]),
+        lines_after(&[right_by(1000.0), to_left(1)]),
         [(125.0, 127.0), (187.0, 189.0), (249.0, 251.0)]
     );
 }

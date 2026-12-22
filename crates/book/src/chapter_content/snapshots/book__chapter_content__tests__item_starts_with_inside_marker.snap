@@ -3,10 +3,10 @@ source: crates/book/src/chapter_content/tests.rs
 expression: "outline_of(\"<ol style=\\\"list-style-position: inside\\\"><li> Rope</li><li><p>Sail</p></li><li></li></ol>\")"
 ---
 block (margin 1em 0 1em 0, padding 0 0 0 40px)
-  item «none»
-    lines: «1. »Rope
-  item «none»
-    lines: «2. »
-    lines (margin 1em 0 1em 0): Sail
-  item «none»
-    lines: «3. »
+  item «none» (Left)
+    lines (Left): ⟦isolated →: «1. »⟧Rope
+  item «none» (Left)
+    lines (Left): ⟦isolated →: «2. »⟧
+    lines (margin 1em 0 1em 0, Left): Sail
+  item «none» (Left)
+    lines (Left): ⟦isolated →: «3. »⟧

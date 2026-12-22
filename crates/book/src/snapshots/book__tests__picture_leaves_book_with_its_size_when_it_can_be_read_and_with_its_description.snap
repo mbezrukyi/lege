@@ -34,6 +34,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_width: None,
             max_height: None,
             vertical_align: Baseline,
+            text_direction: LeftToRight,
             font_size: TextSizes(
                 TextSizes(
                     1.0,
@@ -65,6 +66,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_width: None,
             max_height: None,
             vertical_align: Baseline,
+            text_direction: LeftToRight,
             font_size: TextSizes(
                 TextSizes(
                     1.0,
@@ -96,6 +98,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_width: None,
             max_height: None,
             vertical_align: Baseline,
+            text_direction: LeftToRight,
             font_size: TextSizes(
                 TextSizes(
                     1.0,
@@ -125,6 +128,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_width: None,
             max_height: None,
             vertical_align: Baseline,
+            text_direction: LeftToRight,
             font_size: TextSizes(
                 TextSizes(
                     1.0,
@@ -166,6 +170,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_width: None,
             max_height: None,
             vertical_align: Baseline,
+            text_direction: LeftToRight,
             font_size: TextSizes(
                 TextSizes(
                     1.0,

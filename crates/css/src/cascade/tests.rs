@@ -9,6 +9,8 @@ use crate::stylesheet::{Imports, NoImports};
 use crate::test_tree::{TestElement, TestTree};
 use crate::{Element, Stylesheet};
 
+mod direction;
+
 struct OneImport;
 
 impl Imports for OneImport {
@@ -198,6 +200,29 @@ fn attribute_selectors_compare_value() {
         assert!(is_italic(&css_text, markup), "{selector}");
     }
     for selector in ["[lang]", "[title=en]", "[type~=note]", "[title|=GB]"] {
+        let css_text = format!("{selector} {{ font-style: italic }}");
+        assert!(!is_italic(&css_text, markup), "{selector}");
+    }
+}
+
+#[test]
+fn attribute_flag_says_whether_case_counts() {
+    let markup = "<span title=\"en-GB\" ask></span>";
+    for selector in [
+        "[title=EN-gb i]",
+        "[title^=\"EN\"I]",
+        "[title=en-GB s]",
+        "[title=en-GB]",
+    ] {
+        let css_text = format!("{selector} {{ font-style: italic }}");
+        assert!(is_italic(&css_text, markup), "{selector}");
+    }
+    for selector in [
+        "[title=EN-gb]",
+        "[title=EN-gb s]",
+        "[title=en-GB x]",
+        "[title=en-GB i i]",
+    ] {
         let css_text = format!("{selector} {{ font-style: italic }}");
         assert!(!is_italic(&css_text, markup), "{selector}");
     }

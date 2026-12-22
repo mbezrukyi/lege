@@ -3,8 +3,10 @@ use std::ops::Range;
 mod cell_areas;
 mod character_widths;
 mod content_width;
-mod direction;
+mod embedding_levels;
 mod fixed_width_measurer;
+#[cfg(test)]
+mod hebrew_letters;
 pub mod highlights;
 mod hyphenation;
 mod justification;
@@ -18,7 +20,7 @@ mod table;
 pub mod wide_tables;
 
 pub use character_widths::CharacterWidths;
-pub use content::{Pixels, TextSizes};
+pub use content::{Pixels, TextDirection, TextSizes};
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use line_heights::LineHeights;
 
@@ -29,6 +31,7 @@ pub struct TextStyle {
     pub is_bold: bool,
     pub typeface: Typeface,
     pub tone: Tone,
+    pub text_direction: TextDirection,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -53,6 +56,7 @@ impl TextStyle {
             is_bold: false,
             typeface: Typeface::Reading,
             tone: Tone::Text,
+            text_direction: TextDirection::LeftToRight,
         }
     }
 }

@@ -5,7 +5,7 @@ use content::CharacterCount;
 
 use crate::links;
 use crate::pages::{Lane, Line, LineKind, Page, Word};
-use crate::{Measurer, Pixels, TextSizes, TextStyle, Tone};
+use crate::{Measurer, Pixels, TextDirection, TextSizes, TextStyle, Tone};
 
 const LEFT_ARROW: &str = "\u{2039}";
 const RIGHT_ARROW: &str = "\u{203a}";
@@ -38,6 +38,7 @@ pub(crate) struct WideTable {
     space_between_columns: Pixels,
     left: Pixels,
     right: Pixels,
+    offsets: Range<Pixels>,
     lane: Lane,
     text_size: Pixels,
     left_arrow: Word,
@@ -46,8 +47,8 @@ pub(crate) struct WideTable {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Scroll {
-    ToNextTableColumn { times: usize },
-    ToPreviousTableColumn { times: usize },
+    ToTableColumnAtRight { times: usize },
+    ToTableColumnAtLeft { times: usize },
     RightBy(Pixels),
     ToShow(Range<CharacterCount>),
 }
@@ -60,6 +61,11 @@ struct Position {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Positions(Vec<Position>);
+
+struct Strip {
+    sides: Range<Pixels>,
+    text_direction: TextDirection,
+}
 
 impl Cut {
     pub(crate) const NOWHERE: Cut = Cut {
@@ -119,8 +125,11 @@ impl WideTable {
         text_size: Pixels,
         measurer: &dyn Measurer,
     ) -> Option<Arc<WideTable>> {
+        let table_left = filled(&table_columns).next()?.start;
         let table_right = filled(&table_columns).next_back()?.end;
-        if table_right <= shown_between.end + LEAST_SHOWN_WIDTH {
+        let offsets = (table_left - shown_between.start).min(Pixels::ZERO)
+            ..(table_right - shown_between.end).max(Pixels::ZERO);
+        if offsets.end - offsets.start <= LEAST_SHOWN_WIDTH {
             return None;
         }
         let arrow_style = TextStyle {
@@ -140,6 +149,7 @@ impl WideTable {
             space_between_columns,
             left: shown_between.start,
             right: shown_between.end,
+            offsets,
             lane,
             text_size,
             left_arrow: arrow(LEFT_ARROW),
@@ -161,10 +171,12 @@ impl WideTable {
         }
     }
 
-    pub(crate) fn greatest_offset(&self) -> Pixels {
-        filled(&self.table_columns)
-            .next_back()
-            .map_or(Pixels::ZERO, |last| last.end - self.right)
+    pub(crate) fn offsets(&self) -> Range<Pixels> {
+        self.offsets.clone()
+    }
+
+    fn within_offsets(&self, offset: Pixels) -> Pixels {
+        offset.max(self.offsets.start).min(self.offsets.end)
     }
 
     fn room(&self) -> Pixels {
@@ -172,9 +184,8 @@ impl WideTable {
     }
 
     fn cut_at(&self, offset: Pixels) -> Cut {
-        let hides_left = filled(&self.table_columns)
-            .any(|table_column| table_column.start < self.left + offset - LEAST_SHOWN_WIDTH);
-        let hides_right = offset < self.greatest_offset() - LEAST_SHOWN_WIDTH;
+        let hides_left = offset > self.offsets.start + LEAST_SHOWN_WIDTH;
+        let hides_right = offset < self.offsets.end - LEAST_SHOWN_WIDTH;
         Cut {
             left: match hides_left {
                 true => self.left,
@@ -189,59 +200,60 @@ impl WideTable {
 
     fn offset_after(self: &Arc<WideTable>, scroll: &Scroll, offset: Pixels, page: &Page) -> Pixels {
         let offset_after = match scroll {
-            Scroll::ToNextTableColumn { times } => repeated(*times, offset, |offset| {
-                self.offset_at_next_table_column(offset)
+            Scroll::ToTableColumnAtRight { times } => repeated(*times, offset, |offset| {
+                self.offset_at_table_column_at_right(offset)
             }),
-            Scroll::ToPreviousTableColumn { times } => repeated(*times, offset, |offset| {
-                self.offset_at_previous_table_column(offset)
+            Scroll::ToTableColumnAtLeft { times } => repeated(*times, offset, |offset| {
+                self.offset_at_table_column_at_left(offset)
             }),
             Scroll::RightBy(distance) => offset + *distance,
             Scroll::ToShow(characters) => self
                 .strip_holding(characters, page)
                 .map_or(offset, |strip| self.offset_that_shows(&strip, offset)),
         };
-        offset_after.max(Pixels::ZERO).min(self.greatest_offset())
+        self.within_offsets(offset_after)
     }
 
-    fn offset_at_next_table_column(&self, offset: Pixels) -> Pixels {
-        let next = filled(&self.table_columns)
+    fn offset_at_table_column_at_right(&self, offset: Pixels) -> Pixels {
+        let table_column = filled(&self.table_columns)
             .find(|table_column| table_column.end - self.right > offset + LEAST_SHOWN_WIDTH);
-        let Some(next) = next else {
+        let Some(table_column) = table_column else {
             return offset;
         };
-        let offset_at_its_start = next.start - self.left;
-        let offset_at_its_end = next.end - self.right;
-        let nearest = offset_at_its_end.min(offset_at_its_start);
+        let offset_at_its_left = table_column.start - self.left;
+        let offset_at_its_right = table_column.end - self.right;
+        let nearest = offset_at_its_right.min(offset_at_its_left);
         match nearest > offset + LEAST_SHOWN_WIDTH {
             true => nearest,
-            false => offset_at_its_end.min(offset + self.room()),
+            false => offset_at_its_right.min(offset + self.room()),
         }
     }
 
-    fn offset_at_previous_table_column(&self, offset: Pixels) -> Pixels {
-        let previous = filled(&self.table_columns)
+    fn offset_at_table_column_at_left(&self, offset: Pixels) -> Pixels {
+        let table_column = filled(&self.table_columns)
             .rfind(|table_column| table_column.start - self.left < offset - LEAST_SHOWN_WIDTH);
-        let Some(previous) = previous else {
-            return Pixels::ZERO;
+        let Some(table_column) = table_column else {
+            return offset;
         };
-        let offset_at_its_start = previous.start - self.left;
-        let offset_at_its_end = previous.end - self.right;
-        let nearest = offset_at_its_start.max(offset_at_its_end);
+        let offset_at_its_left = table_column.start - self.left;
+        let offset_at_its_right = table_column.end - self.right;
+        let nearest = offset_at_its_left.max(offset_at_its_right);
         match nearest < offset - LEAST_SHOWN_WIDTH {
             true => nearest,
-            false => offset_at_its_start.max(offset - self.room()),
+            false => offset_at_its_left.max(offset - self.room()),
         }
     }
 
-    fn offset_that_shows(&self, strip: &Range<Pixels>, offset: Pixels) -> Pixels {
-        let offset_at_its_start = strip.start - self.left;
-        let offset_at_its_end = strip.end - self.right;
-        if offset_at_its_start < offset - LEAST_SHOWN_WIDTH {
-            offset_at_its_start
-        } else if offset_at_its_end > offset + LEAST_SHOWN_WIDTH {
-            offset_at_its_end.min(offset_at_its_start)
-        } else {
-            offset
+    fn offset_that_shows(&self, strip: &Strip, offset: Pixels) -> Pixels {
+        let offset_at_its_left = strip.sides.start - self.left;
+        let offset_at_its_right = strip.sides.end - self.right;
+        let nearest = match strip.text_direction {
+            TextDirection::LeftToRight => offset.max(offset_at_its_right).min(offset_at_its_left),
+            TextDirection::RightToLeft => offset.min(offset_at_its_left).max(offset_at_its_right),
+        };
+        match (nearest - offset).0.abs() > LEAST_SHOWN_WIDTH.0 {
+            true => nearest,
+            false => offset,
         }
     }
 
@@ -249,7 +261,7 @@ impl WideTable {
         self: &Arc<WideTable>,
         characters: &Range<CharacterCount>,
         page: &Page,
-    ) -> Option<Range<Pixels>> {
+    ) -> Option<Strip> {
         let (cell, strip) = page.lines.iter().find_map(|line| {
             let cell = line.wide_table_cell.as_ref()?;
             let strip = strip_in(line, characters)?;
@@ -258,7 +270,10 @@ impl WideTable {
         let sides = &cell.sides;
         let fits = sides.end - sides.start <= self.room() + LEAST_SHOWN_WIDTH;
         Some(match fits {
-            true => sides.clone(),
+            true => Strip {
+                sides: sides.clone(),
+                ..strip
+            },
             false => strip,
         })
     }
@@ -387,7 +402,7 @@ impl Positions {
         for table in tables_on(page) {
             let offset = table.offset_after(scroll, self.offset_of(table), page);
             self.0.retain(|position| position.table != table.characters);
-            if offset > Pixels::ZERO {
+            if offset != Pixels::ZERO {
                 self.0.push(Position {
                     table: table.characters.clone(),
                     offset: TextSizes(offset / table.text_size),
@@ -414,7 +429,7 @@ impl Positions {
             .iter()
             .find(|position| position.table == table.characters)
             .map_or(Pixels::ZERO, |position| {
-                (table.text_size * position.offset).min(table.greatest_offset())
+                table.within_offsets(table.text_size * position.offset)
             })
     }
 }
@@ -474,24 +489,30 @@ fn cell_in<'a>(table: &Arc<WideTable>, cell: &'a mut Option<Cell>) -> Option<&'a
     cell.as_mut().filter(|cell| cell.is_in(table))
 }
 
-fn strip_in(line: &Line, characters: &Range<CharacterCount>) -> Option<Range<Pixels>> {
+fn strip_in(line: &Line, characters: &Range<CharacterCount>) -> Option<Strip> {
     let words = line.words.iter().filter_map(|word| {
         let word_characters = word.characters_in_chapter.as_ref()?;
         links::intersect(word_characters, characters).then_some((
             word_characters.start,
-            word.left,
-            word.width,
+            word.edges(),
+            word.style.text_direction,
         ))
     });
     let pictures = line
         .pictures
         .iter()
         .filter(|picture| picture.is_among(characters))
-        .filter_map(|picture| Some((picture.character_in_chapter?, picture.left, picture.width)));
+        .filter_map(|picture| {
+            let character = picture.character_in_chapter?;
+            Some((character, picture.edges(), TextDirection::LeftToRight))
+        });
     words
         .chain(pictures)
         .min_by_key(|(start, _, _)| *start)
-        .map(|(_, left, width)| left..left + width)
+        .map(|(_, (left, right), text_direction)| Strip {
+            sides: left..right,
+            text_direction,
+        })
 }
 
 #[cfg(test)]

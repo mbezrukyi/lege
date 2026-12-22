@@ -86,6 +86,8 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 },
                 has_ground: false,
             },
+            text_direction: LeftToRight,
+            text_direction_source: Block,
             text_indent: Pixels(
                 Pixels(
                     0.0,
@@ -206,6 +208,8 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 },
                 has_ground: false,
             },
+            text_direction: LeftToRight,
+            text_direction_source: Block,
             text_indent: Pixels(
                 Pixels(
                     0.0,
@@ -326,6 +330,8 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 },
                 has_ground: false,
             },
+            text_direction: LeftToRight,
+            text_direction_source: Block,
             text_indent: Pixels(
                 Pixels(
                     0.0,

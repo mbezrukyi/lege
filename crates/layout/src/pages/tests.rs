@@ -33,10 +33,8 @@ const TALL_WINDOW: Dimensions = Dimensions {
 const COLUMN_LEFT: Pixels = Pixels(125.0);
 const SPACE_BETWEEN_TABLE_COLUMNS: Pixels = Pixels(10.0);
 const SENTENCE: &str = "The gulls walked along the harbour wall as if they owned it.";
-const HEBREW_WORD: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
 const SENTENCE_WITH_LONG_WORDS: &str =
     "Nobody remembered when the extraordinarily patient harbourmaster had disappeared.";
-const HEBREW_SENTENCE: &str = "\u{5d4}\u{5e9}\u{5d7}\u{5e4}\u{5d9}\u{5dd} \u{5d4}\u{5dc}\u{5db}\u{5d5} \u{5dc}\u{5d0}\u{5d5}\u{5e8}\u{5da} \u{5d7}\u{5d5}\u{5de}\u{5ea} \u{5d4}\u{5e0}\u{5de}\u{5dc} Harbour Wall \u{5db}\u{5d0}\u{5d9}\u{5dc}\u{5d5} \u{5d4}\u{5d9}\u{5d0} \u{5e9}\u{5dc}\u{5d4}\u{5dd}.";
 
 fn em(text_sizes: f32) -> Length {
     Length::TextSizes(TextSizes(text_sizes))
@@ -738,9 +736,6 @@ fn each_alignment_puts_line_in_its_place() {
         aligned("right of it", Alignment::Right),
         aligned("centre of it", Alignment::Centred),
         aligned(SENTENCE, Alignment::Justified),
-        aligned(HEBREW_WORD, Alignment::Start),
-        aligned(HEBREW_WORD, Alignment::End),
-        aligned(HEBREW_WORD, Alignment::Left),
     ]));
 }
 
@@ -1049,17 +1044,6 @@ fn notice_is_one_page_with_one_grey_line_in_middle() {
 }
 
 #[test]
-fn paragraph_from_right_to_left_starts_at_right_with_indent_there() {
-    insta::assert_snapshot!(drawn_with_word_positions(vec![lines_with(
-        BlockStyle {
-            text_indent: em(2.0),
-            ..BlockStyle::default()
-        },
-        vec![text(HEBREW_SENTENCE)],
-    )]));
-}
-
-#[test]
 fn page_break_starts_new_page_and_keeps_margin_after_it() {
     let pages = pages_in_tall_window(vec![
         paragraph(SENTENCE),
@@ -1306,16 +1290,6 @@ fn character_at_point_is_measured_inside_word() {
 }
 
 #[test]
-fn character_at_point_is_counted_from_right_in_word_from_right_to_left() {
-    let hebrew = word(100.0, HEBREW_WORD, 4);
-    let at = |left: f32| hebrew.character_at(Pixels(left), &FixedWidthMeasurer);
-    assert_eq!(at(119.0), Some(CharacterCount(4)));
-    assert_eq!(at(109.0), Some(CharacterCount(6)));
-    assert_eq!(at(900.0), Some(CharacterCount(4)));
-    assert_eq!(at(0.0), Some(CharacterCount(7)));
-}
-
-#[test]
 fn added_hyphen_is_no_chapter_character() {
     let mut first_half = word(100.0, "be-", 20);
     first_half.characters_in_chapter = Some(CharacterCount(20)..CharacterCount(22));
@@ -1386,3 +1360,4 @@ mod table_cells;
 mod table_look;
 mod table_repeats;
 mod table_rows;
+mod text_direction;

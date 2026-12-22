@@ -33,6 +33,7 @@ quick-xml = { version = "0.42.0", features = ["escape-html"] }
 zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 hypher = "0.1.8"
 unicode-linebreak = "0.1.5"
+unicode-bidi = "0.3.18"
 imagesize = "0.15.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 insta = "1"

@@ -9,8 +9,8 @@ use layout::{CharacterWidths, LineHeights, Pixels, pages};
 use super::{HighlightedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
 use crate::test_session::{
-    BOOK_WITH_REPEATED_HEADS, BOOK_WITH_SPANNING_CELLS, TestSession, WINDOW, one_thread_resources,
-    test_book, test_folder,
+    BOOK_WITH_REPEATED_HEADS, BOOK_WITH_SPANNING_CELLS, BOOK_WITH_TEXT_DIRECTION, TestSession,
+    WINDOW, one_thread_resources, test_book, test_folder,
 };
 use crate::{Event, HeldKey, Key, Start, WheelDirection, WindowSize};
 
@@ -181,6 +181,19 @@ fn search_goes_to_first_match_from_place_and_counts_matches() {
     assert_eq!(session.chapter(), 2);
     assert_eq!(session.command_box(), "/island, match 1 of 2");
     assert_eq!(session.highlighted_matches(), ["Island, current", "island"]);
+}
+
+#[test]
+fn search_finds_hebrew_words_in_reading_order() {
+    let mut session = TestSession::open_book(BOOK_WITH_TEXT_DIRECTION);
+    session.search("נמל ים");
+    assert_eq!(session.command_box(), "/נמל ים, match 1 of 4");
+    assert_eq!(
+        session.highlighted_matches(),
+        ["נמל ים, current", "נמל ים.", "נמל ים."]
+    );
+    session.search("ים נמל");
+    assert!(session.command_box().contains("error"));
 }
 
 #[test]

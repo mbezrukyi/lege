@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use content::CharacterCount;
 use gpui::{
-    BorderStyle, Bounds, ContentMask, Corners, DecorationRun, Hsla, SharedString, TextAlign, fill,
-    outline, point, px, size,
+    BorderStyle, Bounds, ContentMask, Corners, DecorationRun, Hsla, TextAlign, fill, outline,
+    point, px, size,
 };
 use laid_out_book::search::Match;
 use layout::highlights::{self, Height, Highlight};
@@ -15,7 +15,7 @@ use layout::{Pixels, TextSizes, Tone};
 
 use crate::borders;
 use crate::fonts::Fonts;
-use crate::gpui_measurer::{GpuiMeasurer, text_run};
+use crate::gpui_measurer::{GpuiMeasurer, shaped_in};
 use crate::pictures::{LoadedPicture, PagePictures, unread_grey};
 use crate::shaped_words::ShapedWords;
 use crate::theme::Colours;
@@ -402,16 +402,10 @@ pub(crate) fn paint_line(
     window.with_content_mask(Some(mask_of(cut, window)), |window| {
         for word in shown_words {
             let shaped = shaped_words.shaped(&word.text, word.style, fonts, || {
-                let run = text_run(&word.text, word.style, Hsla::default(), &fonts.page);
-                window.text_system().layout_line(
-                    SharedString::new(word.text.as_str()),
-                    px(word.style.size.0),
-                    &[run],
-                    None,
-                )
+                shaped_in(window.text_system(), &word.text, word.style, &fonts.page)
             });
             let word_colour = DecorationRun {
-                len: word.text.len() as u32,
+                len: shaped.len as u32,
                 color: colour_of(word.style.tone),
                 background_color: None,
                 underline: None,

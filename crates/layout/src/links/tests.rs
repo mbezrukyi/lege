@@ -438,7 +438,11 @@ fn sign_as_high_as_letters(link: Option<LinkIndex>) -> Inline {
 }
 
 fn sign_with_height(height: u32, link: Option<LinkIndex>) -> Inline {
-    Inline::Picture(Picture {
+    Inline::Picture(picture_with_height(height, link))
+}
+
+fn picture_with_height(height: u32, link: Option<LinkIndex>) -> Picture {
+    Picture {
         file: Some(PictureFile {
             href: PictureHref("sign.png".to_string()),
             size: PictureSize {
@@ -449,7 +453,7 @@ fn sign_with_height(height: u32, link: Option<LinkIndex>) -> Inline {
         description: Description::Words("sign".to_string()),
         style: PictureStyle::default(),
         link,
-    })
+    }
 }
 
 fn text(text: &str, link: Option<LinkIndex>) -> Inline {
@@ -606,12 +610,7 @@ fn block_picture_in_link_puts_link_on_page_that_shows_only_it() {
             display: PictureDisplay::Block,
             ..PictureStyle::default()
         },
-        ..match sign(Some(ISLAND_LINK)) {
-            Inline::Picture(picture) => picture,
-            Inline::Text(_) | Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => {
-                unreachable!()
-            }
-        }
+        ..picture_with_height(SIGN_HEIGHT, Some(ISLAND_LINK))
     };
     let pages = pages_of(vec![Block {
         inside: Inside::Picture(block_picture),

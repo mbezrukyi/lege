@@ -96,7 +96,7 @@ impl Flow<'_> {
         insets: &Insets,
         frame: Frame,
     ) -> Widths {
-        let grid = TableGrid::of(table, style.decoration, insets, frame.width, self.geometry);
+        let grid = TableGrid::of(table, style, insets, frame.width, self.geometry);
         Widths::sum(&self.needed_column_widths_of(table, &grid, frame))
             .wider_by(grid.width_beside_cells())
     }
@@ -120,12 +120,22 @@ impl Flow<'_> {
             content_width,
         );
         let mut indent = lines_style.first_line_indent;
-        segments_of(inlines, CharacterCount(0))
+        let segments = segments_of(
+            inlines,
+            CharacterCount(0),
+            style.text_direction,
+            style.text_direction_source,
+        );
+        segments
             .into_iter()
             .map(|segment| {
+                let text_style = TextStyle {
+                    text_direction: segment.text_direction,
+                    ..lines_style.text_style
+                };
                 let words = self.line_breaker.words_of(
                     &segment.inlines,
-                    lines_style.text_style,
+                    text_style,
                     segment.start,
                     picture_room,
                     lines_style.white_space,

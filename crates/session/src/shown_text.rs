@@ -2,9 +2,9 @@ use std::cmp::Ordering;
 use std::ops::Range;
 
 use content::{CharacterCount, PICTURE_LENGTH};
-use layout::Pixels;
 use layout::pages::{Lane, Line, LineKind, Page};
 use layout::wide_tables::{Cell, Cut};
+use layout::{Pixels, TextDirection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Motion {
@@ -50,6 +50,7 @@ struct ShownWord {
     characters: Range<CharacterCount>,
     left: Pixels,
     width: Pixels,
+    text_direction: TextDirection,
 }
 
 struct ShownLine {
@@ -122,6 +123,22 @@ impl ShownWord {
         self.characters.end.0 - self.characters.start.0
     }
 
+    fn left_at(&self, share_from_start: f32) -> Pixels {
+        let share_from_left = match self.text_direction {
+            TextDirection::LeftToRight => share_from_start,
+            TextDirection::RightToLeft => 1.0 - share_from_start,
+        };
+        self.left + self.width * share_from_left
+    }
+
+    fn share_from_start_at(&self, left: Pixels) -> f32 {
+        let distance_from_start = match self.text_direction {
+            TextDirection::LeftToRight => left - self.left,
+            TextDirection::RightToLeft => self.left + self.width - left,
+        };
+        (distance_from_start / self.width.max(Pixels(f32::EPSILON))).clamp(0.0, 1.0)
+    }
+
     fn split_at_spaces(&self, text: &str) -> impl Iterator<Item = ShownWord> {
         let text_length = text.chars().count();
         let text_share = move |length: usize| length as f32 / text_length as f32;
@@ -136,11 +153,13 @@ impl ShownWord {
                     .characters
                     .end
                     .min(start + CharacterCount(letter_count));
+                let one_end = self.left_at(text_share(index));
+                let other_end = self.left_at(text_share(index + letter_count));
                 (start < end).then(|| ShownWord {
-                    line: self.line,
                     characters: start..end,
-                    left: self.left + self.width * text_share(index),
+                    left: one_end.min(other_end),
                     width: self.width * text_share(letter_count),
+                    ..*self
                 })
             })
     }
@@ -223,6 +242,7 @@ impl ShownText {
                 characters,
                 left: word.left,
                 width: word.width,
+                text_direction: word.style.text_direction,
             };
             if word.text.contains(char::is_whitespace) {
                 self.words.extend(whole.split_at_spaces(&word.text));
@@ -237,6 +257,7 @@ impl ShownText {
                 characters: character..character + PICTURE_LENGTH,
                 left: picture.left,
                 width: picture.width,
+                text_direction: TextDirection::LeftToRight,
             })
         });
         self.words.extend(pictures);
@@ -507,8 +528,7 @@ impl ShownText {
     fn middle_of(&self, cursor: Cursor) -> Pixels {
         let word = &self.words[cursor.word];
         let index_in_word = cursor.character.0 - word.characters.start.0;
-        let word_share = (index_in_word as f32 + CHARACTER_MIDDLE) / word.character_count() as f32;
-        word.left + word.width * word_share
+        word.left_at((index_in_word as f32 + CHARACTER_MIDDLE) / word.character_count() as f32)
     }
 
     fn line_below(&self, line: usize, left: Pixels) -> Option<usize> {
@@ -568,10 +588,9 @@ impl ShownText {
         let nearest = self.nearest_word_on(line, left);
         let word = &self.words[nearest];
         let character_count = word.character_count();
-        let word_share =
-            ((left - word.left) / word.width.max(Pixels(f32::EPSILON))).clamp(0.0, 1.0);
+        let share_from_start = word.share_from_start_at(left);
         let index_in_word =
-            ((word_share * character_count as f32) as usize).min(character_count - 1);
+            ((share_from_start * character_count as f32) as usize).min(character_count - 1);
         Cursor {
             word: nearest,
             character: word.characters.start + CharacterCount(index_in_word),

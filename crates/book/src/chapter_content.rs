@@ -1,9 +1,10 @@
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, Break,
     CellVerticalAlign, Chapter, CharacterCount, ColumnGroup, ColumnSpan, Decoration, Description,
-    Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker,
-    Picture, PictureDisplay, PictureFile, PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size,
-    Span, Table, TableCell, TableRow, TextSizes, VerticalAlign, WhiteSpace,
+    DirectedRun, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem,
+    Marker, Picture, PictureDisplay, PictureFile, PictureStyle, Pixels, RowGroup, RowSpan, Sides,
+    Size, Span, Table, TableCell, TableRow, TextDirection, TextDirectionSource, TextSizes,
+    VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -11,11 +12,12 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use css::cascade::{
-    self, ContentItem, DefaultStyle, Display, ListStylePosition, PseudoElement, QuotePair,
-    Referrer, Style, Styles, TextAlign,
+    self, ContentItem, DefaultStyle, Direction, Display, ListStylePosition, PseudoElement,
+    QuotePair, Referrer, Style, Styles, TextAlign, UnicodeBidi,
 };
 use css::counter_style::CounterStyle;
-use css::{Element, Stylesheet, stylesheet};
+use css::directionality::attribute_text_direction;
+use css::{Child, Element, Stylesheet, stylesheet};
 
 use crate::tree::{NodeId, NodeKind, Tree};
 
@@ -102,8 +104,14 @@ impl Element for TreeElement<'_> {
         Some(self.at(self.tree.element_after(self.id)?))
     }
 
-    fn is_empty(&self) -> bool {
-        self.tree.node(self.id).children.is_empty()
+    fn children(&self) -> impl Iterator<Item = Child<'_, Self>> {
+        let children = &self.tree.node(self.id).children;
+        children
+            .iter()
+            .map(|child| match &self.tree.node(*child).kind {
+                NodeKind::Element { .. } => Child::Element(self.at(*child)),
+                NodeKind::Text(text) => Child::Text(text),
+            })
     }
 }
 
@@ -125,13 +133,6 @@ struct Counter {
     name: String,
     value: i64,
     owner: NodeId,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Trimmed {
-    Empty,
-    NotEmpty,
-    NoText,
 }
 
 struct VisitedText {
@@ -167,6 +168,8 @@ struct OpenBlock {
     lines_style: BlockStyle,
     blocks: Vec<Block>,
     inlines: Vec<Inline>,
+    open_runs: Vec<DirectedRun>,
+    runs_started_in_lines: usize,
     drops_first_line_break: bool,
     inline_block_width: Length,
 }
@@ -326,9 +329,37 @@ impl OpenBlock {
             lines_style,
             blocks: Vec::new(),
             inlines: Vec::new(),
+            open_runs: Vec::new(),
+            runs_started_in_lines: 0,
             drops_first_line_break: false,
             inline_block_width: Length::Auto,
         }
+    }
+
+    fn push(&mut self, inline: Inline) {
+        let starting = &self.open_runs[self.runs_started_in_lines..];
+        self.inlines
+            .extend(starting.iter().copied().map(Inline::RunStart));
+        self.runs_started_in_lines = self.open_runs.len();
+        match (self.inlines.last_mut(), inline) {
+            (Some(Inline::Text(last)), Inline::Text(span)) if looks_same(last, &span) => {
+                last.text.push_str(&span.text);
+            }
+            (_, inline) => self.inlines.push(inline),
+        }
+    }
+
+    fn end_runs_down_to(&mut self, remaining: usize) {
+        let ending = self.open_runs.get(remaining..self.runs_started_in_lines);
+        self.inlines.extend(
+            ending
+                .unwrap_or_default()
+                .iter()
+                .rev()
+                .copied()
+                .map(Inline::RunEnd),
+        );
+        self.runs_started_in_lines = self.runs_started_in_lines.min(remaining);
     }
 
     fn into_inside(self) -> Inside {
@@ -375,7 +406,10 @@ impl ContentBuilder<'_> {
                         self.visit_block(id, &style, name)
                     }
                     (_, Display::InlineBlock) => self.visit_inline_block(id, &style),
-                    (_, Display::Inline | Display::Contents) => self.visit_inside(id, &style),
+                    (_, Display::Inline) => {
+                        self.visit_in_runs(&style, |builder| builder.visit_inside(id, &style))
+                    }
+                    (_, Display::Contents) => self.visit_inside(id, &style),
                 }
                 self.counters.truncate(counters_outside);
                 if let Some(link_outside) = link_outside {
@@ -451,11 +485,25 @@ impl ContentBuilder<'_> {
         self.add_pseudo_element(id, style, PseudoElement::After);
     }
 
+    fn visit_in_runs(&mut self, style: &Style, visit: impl FnOnce(&mut Self)) {
+        self.visit_in(inline_runs(style, style.direction), visit);
+    }
+
+    fn visit_in(&mut self, runs: Vec<DirectedRun>, visit: impl FnOnce(&mut Self)) {
+        let open = self.open_block();
+        let runs_outside = open.open_runs.len();
+        open.open_runs.extend(runs);
+        visit(self);
+        let open = self.open_block();
+        open.end_runs_down_to(runs_outside);
+        open.open_runs.truncate(runs_outside);
+    }
+
     fn visit_inline_block(&mut self, id: NodeId, style: &Style) {
         let open = self.open_block();
         let width_outside = open.inline_block_width;
         open.inline_block_width = block_width_from(style.width, width_outside);
-        self.visit_inside(id, style);
+        self.visit_in_runs(style, |builder| builder.visit_inside(id, style));
         self.open_block().inline_block_width = width_outside;
     }
 
@@ -487,9 +535,12 @@ impl ContentBuilder<'_> {
                     inside: visited.into_inside(),
                 });
             }
-            Display::Inline | Display::InlineBlock | Display::Contents => {
-                self.add_added_text(&text, &added_style);
+            Display::Inline | Display::InlineBlock => {
+                self.visit_in_runs(&added_style, |builder| {
+                    builder.add_added_text(&text, &added_style)
+                });
             }
+            Display::Contents => self.add_added_text(&text, &added_style),
         }
     }
 
@@ -503,7 +554,7 @@ impl ContentBuilder<'_> {
                     style: counter_style,
                 } => {
                     let value = self.counter_value(id, name);
-                    text.push_str(&representation_in(*counter_style, value));
+                    text.push_str(&representation_in(*counter_style, value, style.direction));
                 }
                 ContentItem::Counters {
                     name,
@@ -515,7 +566,9 @@ impl ContentBuilder<'_> {
                         .counters
                         .iter()
                         .filter(|counter| counter.name == *name)
-                        .map(|counter| representation_in(*counter_style, counter.value))
+                        .map(|counter| {
+                            representation_in(*counter_style, counter.value, style.direction)
+                        })
                         .collect();
                     text.push_str(&values.join(separator));
                 }
@@ -580,7 +633,7 @@ impl ContentBuilder<'_> {
             return;
         }
         let span = span_in(style, text.to_string(), None);
-        self.open_block().inlines.push(Inline::AddedText(span));
+        self.open_block().push(Inline::AddedText(span));
     }
 
     fn enter_counter_scope(&mut self, id: NodeId, style: &Style) -> usize {
@@ -647,10 +700,25 @@ impl ContentBuilder<'_> {
     }
 
     fn new_block(&mut self, style: &Style, name: &str) -> OpenBlock {
-        OpenBlock::with(
-            block_style_of(style, name, self.open_block().inline_block_width),
-            lines_style_of(style),
-        )
+        OpenBlock {
+            open_runs: block_line_runs(style),
+            ..OpenBlock::with(
+                block_style_of(style, name, self.open_block().inline_block_width),
+                lines_style_of(style),
+            )
+        }
+    }
+
+    fn style_beside_free_room(&mut self, style: &Style, name: &str) -> BlockStyle {
+        let open = self.open_block();
+        let containing_direction = open.style.text_direction;
+        let mut block_style = block_style_of(style, name, open.inline_block_width);
+        let margin = &mut block_style.margin;
+        let has_auto_side = margin.left == Length::Auto || margin.right == Length::Auto;
+        if containing_direction == TextDirection::RightToLeft && !has_auto_side {
+            margin.left = Length::Auto;
+        }
+        block_style
     }
 
     fn add_block(&mut self, block: Block) {
@@ -671,32 +739,17 @@ impl ContentBuilder<'_> {
     }
 
     fn trimmed_open_inlines(&mut self) -> Vec<Inline> {
-        let white_space = self.open_block().lines_style.white_space;
-        let mut inlines = std::mem::take(&mut self.open_block().inlines);
-        if white_space == WhiteSpace::Kept {
-            return inlines;
-        }
-        while let Some(last) = inlines.last_mut() {
-            match trim_trailing_spaces(last, &mut self.characters) {
-                Trimmed::Empty => inlines.pop(),
-                Trimmed::NotEmpty | Trimmed::NoText => break,
-            };
-        }
-        inlines
+        self.open_block().end_runs_down_to(0);
+        self.trim_spaces_at_end();
+        std::mem::take(&mut self.open_block().inlines)
     }
 
-    fn trim_spaces_before_line_break(&mut self) {
-        if self.open_block().lines_style.white_space == WhiteSpace::Kept {
-            return;
-        }
-        let mut characters = self.characters;
+    fn trim_spaces_at_end(&mut self) {
         let open = self.open_block();
-        if let Some(last) = open.inlines.last_mut()
-            && trim_trailing_spaces(last, &mut characters) == Trimmed::Empty
-        {
-            open.inlines.pop();
+        if open.lines_style.white_space == WhiteSpace::Collapsed {
+            let trimmed = trim_spaces_at_end_of(&mut open.inlines);
+            self.characters.0 -= trimmed.0;
         }
-        self.characters = characters;
     }
 
     fn closed_open_block(&mut self) -> OpenBlock {
@@ -740,8 +793,8 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_line_break(&mut self) {
-        self.trim_spaces_before_line_break();
-        self.open_block().inlines.push(Inline::LineBreak);
+        self.trim_spaces_at_end();
+        self.open_block().push(Inline::LineBreak);
     }
 
     fn visit_list_item(&mut self, id: NodeId, style: &Style, name: &str) {
@@ -752,9 +805,14 @@ impl ContentBuilder<'_> {
             ListStylePosition::Inside => (None, marker),
         };
         self.close_lines();
-        let mut open = self.new_block(style, name);
-        open.inlines.extend(inside_marker.map(Inline::Marker));
+        let open = self.new_block(style, name);
         self.open_blocks.push(open);
+        if let Some(marker) = inside_marker {
+            let run = DirectedRun::Isolated(text_direction_from(style.direction));
+            self.visit_in(vec![run], |builder| {
+                builder.open_block().push(Inline::Marker(marker))
+            });
+        }
         self.visit_inside(id, style);
         let visited = self.closed_open_block();
         let block = Block {
@@ -871,7 +929,7 @@ impl ContentBuilder<'_> {
         let counter_style = style.list_style_type?;
         Some(Marker::Text(span_in(
             style,
-            counter_style.marker_text(number),
+            counter_style.marker_text(number, style.direction),
             None,
         )))
     }
@@ -892,7 +950,7 @@ impl ContentBuilder<'_> {
         self.move_anchors_with(parts.texts(), table_start);
         let table = parts.into_table(border_model_of(style));
         if table.cells().next().is_some() {
-            let style = block_style_of(style, name, self.open_block().inline_block_width);
+            let style = self.style_beside_free_room(style, name);
             self.add_block(Block {
                 style,
                 inside: Inside::Table(table),
@@ -1092,11 +1150,22 @@ impl ContentBuilder<'_> {
                 }
             }
         };
-        let inline_block_width = self.open_block().inline_block_width;
+        let element = TreeElement {
+            tree: self.tree,
+            id,
+        };
+        let direction = attribute_text_direction(
+            &element,
+            description.words().unwrap_or_default(),
+            style.direction,
+        );
         let picture = Picture {
             file,
             description,
-            style: picture_style_of(style, inline_block_width),
+            style: PictureStyle {
+                text_direction: text_direction_from(direction),
+                ..picture_style_of(style, self.open_block().inline_block_width)
+            },
             link: self.open_link,
         };
         let is_block = picture.style.display == PictureDisplay::Block;
@@ -1106,16 +1175,23 @@ impl ContentBuilder<'_> {
         self.add_waiting_anchors_at(self.characters);
         self.characters += picture.length();
         if is_block {
+            let style = BlockStyle {
+                width: Length::Auto,
+                height: Length::Auto,
+                ..self.style_beside_free_room(style, name)
+            };
             self.open_block().blocks.push(Block {
-                style: BlockStyle {
-                    width: Length::Auto,
-                    height: Length::Auto,
-                    ..block_style_of(style, name, inline_block_width)
-                },
+                style,
                 inside: Inside::Picture(picture),
             });
         } else {
-            self.open_block().inlines.push(Inline::Picture(picture));
+            let runs = match style.display {
+                Display::Inline => inline_runs(style, direction),
+                _ => Vec::new(),
+            };
+            self.visit_in(runs, |builder| {
+                builder.open_block().push(Inline::Picture(picture))
+            });
         }
     }
 
@@ -1154,12 +1230,13 @@ impl ContentBuilder<'_> {
     }
 
     fn collapsed(&mut self, text: &str) -> String {
-        let mut follows_space = match self.open_block().inlines.last() {
-            None | Some(Inline::LineBreak | Inline::Marker(_)) => true,
+        let mut inlines = self.open_block().inlines.iter().rev();
+        let mut follows_space = match inlines.find(|inline| !is_run_edge(inline)) {
             Some(Inline::Text(span) | Inline::AddedText(span)) => {
                 span.text.ends_with([SPACE, LINE_BREAK])
             }
             Some(Inline::Picture(_)) => false,
+            _ => true,
         };
         let mut collapsed = String::with_capacity(text.len());
         for character in text.chars() {
@@ -1187,34 +1264,86 @@ impl ContentBuilder<'_> {
         }
         self.characters += CharacterCount(text.chars().count());
         let span = span_in(style, text.to_string(), self.open_link);
-        let open = self.open_block();
-        match open.inlines.last_mut() {
-            Some(Inline::Text(last))
-                if last.is_italic == span.is_italic
-                    && last.is_bold == span.is_bold
-                    && last.is_monospace == span.is_monospace
-                    && last.size == span.size
-                    && last.link == span.link =>
-            {
-                last.text.push_str(&span.text);
-            }
-            _ => open.inlines.push(Inline::Text(span)),
-        }
+        self.open_block().push(Inline::Text(span));
     }
 }
 
-fn trim_trailing_spaces(inline: &mut Inline, characters: &mut CharacterCount) -> Trimmed {
-    let length_before = inline.length();
-    let (Inline::Text(span) | Inline::AddedText(span)) = inline else {
-        return Trimmed::NoText;
-    };
-    let trimmed_length = span.text.trim_end_matches(SPACE).len();
-    span.text.truncate(trimmed_length);
-    let is_empty = span.text.is_empty();
-    characters.0 -= length_before.0 - inline.length().0;
-    match is_empty {
-        true => Trimmed::Empty,
-        false => Trimmed::NotEmpty,
+fn looks_same(span: &Span, other: &Span) -> bool {
+    span.is_italic == other.is_italic
+        && span.is_bold == other.is_bold
+        && span.is_monospace == other.is_monospace
+        && span.size == other.size
+        && span.link == other.link
+}
+
+fn is_run_edge(inline: &Inline) -> bool {
+    matches!(inline, Inline::RunStart(_) | Inline::RunEnd(_))
+}
+
+fn trim_spaces_at_end_of(inlines: &mut Vec<Inline>) -> CharacterCount {
+    let mut trimmed = CharacterCount(0);
+    while let Some(last) = inlines.iter().rposition(|inline| !is_run_edge(inline)) {
+        let text = match &mut inlines[last] {
+            Inline::Text(span) => {
+                trimmed += spaces_at_end_of(&span.text);
+                &mut span.text
+            }
+            Inline::AddedText(span) => &mut span.text,
+            _ => break,
+        };
+        text.truncate(text.trim_end_matches(SPACE).len());
+        if !text.is_empty() {
+            break;
+        }
+        inlines.remove(last);
+        remove_empty_runs_at(inlines, last);
+    }
+    trimmed
+}
+
+fn spaces_at_end_of(text: &str) -> CharacterCount {
+    let spaces = text
+        .chars()
+        .rev()
+        .take_while(|character| *character == SPACE);
+    CharacterCount(spaces.count())
+}
+
+fn remove_empty_runs_at(inlines: &mut Vec<Inline>, mut position: usize) {
+    while let Some(before) = position.checked_sub(1)
+        && let Some([Inline::RunStart(_), Inline::RunEnd(_)]) = inlines.get(before..=position)
+    {
+        inlines.drain(before..=position);
+        position = before;
+    }
+}
+
+fn inline_runs(style: &Style, direction: Direction) -> Vec<DirectedRun> {
+    let text_direction = text_direction_from(direction);
+    let isolated = DirectedRun::Isolated(text_direction);
+    let overridden = DirectedRun::Overridden(text_direction);
+    let is_box = style.display == Display::InlineBlock;
+    match style.unicode_bidi {
+        UnicodeBidi::Normal if !is_box => Vec::new(),
+        UnicodeBidi::Embed if !is_box => vec![DirectedRun::Embedded(text_direction)],
+        UnicodeBidi::BidiOverride if !is_box => vec![overridden],
+        UnicodeBidi::Normal | UnicodeBidi::Embed | UnicodeBidi::Isolate => vec![isolated],
+        UnicodeBidi::BidiOverride | UnicodeBidi::IsolateOverride => vec![isolated, overridden],
+        UnicodeBidi::Plaintext => vec![DirectedRun::IsolatedByFirstLetter],
+    }
+}
+
+fn block_line_runs(style: &Style) -> Vec<DirectedRun> {
+    match style.unicode_bidi {
+        UnicodeBidi::BidiOverride | UnicodeBidi::IsolateOverride => {
+            vec![DirectedRun::Overridden(text_direction_from(
+                style.direction,
+            ))]
+        }
+        UnicodeBidi::Normal
+        | UnicodeBidi::Embed
+        | UnicodeBidi::Isolate
+        | UnicodeBidi::Plaintext => Vec::new(),
     }
 }
 
@@ -1229,9 +1358,13 @@ fn span_in(style: &Style, text: String, link: Option<LinkIndex>) -> Span {
     }
 }
 
-fn representation_in(counter_style: Option<CounterStyle>, value: i64) -> String {
+fn representation_in(
+    counter_style: Option<CounterStyle>,
+    value: i64,
+    direction: Direction,
+) -> String {
     counter_style
-        .map(|counter_style| counter_style.representation(value))
+        .map(|counter_style| counter_style.representation(value, direction))
         .unwrap_or_default()
 }
 
@@ -1300,6 +1433,11 @@ fn border_model_of(table_style: &Style) -> BorderModel {
 
 fn lines_style_of(style: &Style) -> BlockStyle {
     BlockStyle {
+        text_direction: text_direction_from(style.direction),
+        text_direction_source: match style.unicode_bidi {
+            UnicodeBidi::Plaintext => TextDirectionSource::FirstLetter,
+            _ => TextDirectionSource::Block,
+        },
         text_indent: length_from(style.text_indent),
         alignment: alignment_from(style.text_align),
         font_size: size_from(style.font_size),
@@ -1348,6 +1486,7 @@ fn picture_style_of(style: &Style, inline_block_width: Length) -> PictureStyle {
             Display::InlineBlock => PictureDisplay::InlineBlock,
             Display::Inline | Display::Contents => PictureDisplay::Inline,
         },
+        ..PictureStyle::default()
     }
 }
 
@@ -1429,6 +1568,13 @@ fn length_from(length: cascade::Length) -> Length {
         cascade::Length::TextSizes(text_sizes) => Length::TextSizes(TextSizes(text_sizes)),
         cascade::Length::Percent(percent) => Length::Percent(percent / PERCENT),
         cascade::Length::Auto => Length::Auto,
+    }
+}
+
+fn text_direction_from(direction: Direction) -> TextDirection {
+    match direction {
+        Direction::LeftToRight => TextDirection::LeftToRight,
+        Direction::RightToLeft => TextDirection::RightToLeft,
     }
 }
 

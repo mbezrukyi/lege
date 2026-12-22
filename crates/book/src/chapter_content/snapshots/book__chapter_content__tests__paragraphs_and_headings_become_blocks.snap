@@ -86,6 +86,8 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 },
                 has_ground: false,
             },
+            text_direction: LeftToRight,
+            text_direction_source: Block,
             text_indent: Pixels(
                 Pixels(
                     0.0,
@@ -206,6 +208,8 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 },
                 has_ground: false,
             },
+            text_direction: LeftToRight,
+            text_direction_source: Block,
             text_indent: Pixels(
                 Pixels(
                     0.0,
@@ -326,6 +330,8 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 },
                 has_ground: false,
             },
+            text_direction: LeftToRight,
+            text_direction_source: Block,
             text_indent: Pixels(
                 Pixels(
                     0.0,
@@ -429,6 +435,8 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                             },
                             has_ground: false,
                         },
+                        text_direction: LeftToRight,
+                        text_direction_source: Block,
                         text_indent: Pixels(
                             Pixels(
                                 0.0,

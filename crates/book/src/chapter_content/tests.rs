@@ -2,16 +2,18 @@ use std::num::NonZeroUsize;
 
 use content::{
     AnchorName, Block, BlockStyle, Border, BorderModel, Break, CellVerticalAlign, Chapter,
-    ChapterIndex, CharacterCount, Decoration, Inline, Inside, LanguageTag, Length, LineHeight,
-    LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref, PictureSize,
-    PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size, Table, TableCell, TextSizes,
-    VerticalAlign, WebAddress,
+    ChapterIndex, CharacterCount, Decoration, DirectedRun, Inline, Inside, LanguageTag, Length,
+    LineHeight, LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref,
+    PictureSize, PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size, Table, TableCell,
+    TextDirection, TextSizes, VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
 
 use super::{BookFiles, read_chapter};
 use crate::tree::Tree;
+
+mod text_direction;
 
 struct TestFiles;
 
@@ -158,8 +160,28 @@ fn line_of(inlines: &[Inline]) -> String {
             Inline::LineBreak => "⏎".to_string(),
             Inline::Marker(marker) => format!("«{}»", marker_of(marker)),
             Inline::AddedText(span) => format!("⟨{}⟩", span.text),
+            Inline::RunStart(run) => format!("⟦{}: ", run_of(*run)),
+            Inline::RunEnd(_) => "⟧".to_string(),
         })
         .collect()
+}
+
+fn run_of(run: DirectedRun) -> String {
+    match run {
+        DirectedRun::Embedded(text_direction) => format!("embedded {}", arrow_of(text_direction)),
+        DirectedRun::Isolated(text_direction) => format!("isolated {}", arrow_of(text_direction)),
+        DirectedRun::IsolatedByFirstLetter => "isolated by first letter".to_string(),
+        DirectedRun::Overridden(text_direction) => {
+            format!("overridden {}", arrow_of(text_direction))
+        }
+    }
+}
+
+fn arrow_of(text_direction: TextDirection) -> &'static str {
+    match text_direction {
+        TextDirection::LeftToRight => "→",
+        TextDirection::RightToLeft => "←",
+    }
 }
 
 fn marker_of(marker: &Marker) -> String {
@@ -182,6 +204,12 @@ fn described(style: &BlockStyle) -> String {
         parts.push(format!("padding {}", sides_of(style.padding, length_of)));
     }
     parts.extend(described_decoration(&style.decoration));
+    if style.text_direction != default.text_direction {
+        parts.push(arrow_of(style.text_direction).to_string());
+    }
+    if style.text_direction_source != default.text_direction_source {
+        parts.push("direction by first letter".to_string());
+    }
     if style.text_indent != default.text_indent {
         parts.push(format!("indent {}", length_of(style.text_indent)));
     }
@@ -1017,9 +1045,7 @@ fn links_of(body: &str) -> Vec<(String, LinkTarget)> {
         };
         links.extend(inlines.into_iter().filter_map(|inline| match inline {
             Inline::Text(span) => Some((span.text, chapter.links.get(span.link?.0)?.clone())),
-            Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => {
-                None
-            }
+            _ => None,
         }));
     }
     links
@@ -1103,7 +1129,7 @@ fn touching_text_and_picture_links_with_one_target_each_name_their_own_link() {
         .map(|inline| match inline {
             Inline::Text(span) => span.link,
             Inline::Picture(picture) => picture.link,
-            Inline::LineBreak | Inline::Marker(_) | Inline::AddedText(_) => None,
+            _ => None,
         })
         .collect();
     assert_eq!(links, [Some(LinkIndex(0)), Some(LinkIndex(1))]);
@@ -1235,10 +1261,7 @@ fn picture_styles_of(body: &str) -> Vec<PictureStyle> {
                 Inside::Lines(inlines) => {
                     styles.extend(inlines.iter().filter_map(|inline| match inline {
                         Inline::Picture(picture) => Some(picture.style),
-                        Inline::Text(_)
-                        | Inline::LineBreak
-                        | Inline::Marker(_)
-                        | Inline::AddedText(_) => None,
+                        _ => None,
                     }));
                 }
                 Inside::Picture(picture) => styles.push(picture.style),
@@ -1488,16 +1511,16 @@ fn counter_counts_from_its_reset_by_its_increment() {
              <ol class=\"letters\"><li>Island</li></ol><ol class=\"none\"><li>Shore</li></ol>"
         ),
         "block\n  \
-           item «none»\n    \
-             lines: ⟨6. ⟩Harbour\n  \
-           item «none»\n    \
-             lines: ⟨8. ⟩Crossing\n\
+           item «none» (Left)\n    \
+             lines (Left): ⟨6. ⟩Harbour\n  \
+           item «none» (Left)\n    \
+             lines (Left): ⟨8. ⟩Crossing\n\
          block\n  \
-           item «none»\n    \
-             lines: ⟨F) ⟩Island\n\
+           item «none» (Left)\n    \
+             lines (Left): ⟨F) ⟩Island\n\
          block\n  \
-           item «none»\n    \
-             lines: ⟨| ⟩Shore\n"
+           item «none» (Left)\n    \
+             lines (Left): ⟨| ⟩Shore\n"
     );
 }
 
@@ -1510,15 +1533,15 @@ fn counters_nest_in_their_scopes_and_counters_join_every_level() {
              <ol><li>Harbour<ol><li>Quay</li><li>Lighthouse</li></ol></li><li>Island</li></ol>"
         ),
         "block\n  \
-           item «none»\n    \
-             lines: ⟨1 ⟩Harbour\n    \
-             block\n      \
-               item «none»\n        \
-                 lines: ⟨1.1 ⟩Quay\n      \
-               item «none»\n        \
-                 lines: ⟨1.2 ⟩Lighthouse\n  \
-           item «none»\n    \
-             lines: ⟨2 ⟩Island\n"
+           item «none» (Left)\n    \
+             lines (Left): ⟨1 ⟩Harbour\n    \
+             block (Left)\n      \
+               item «none» (Left)\n        \
+                 lines (Left): ⟨1.1 ⟩Quay\n      \
+               item «none» (Left)\n        \
+                 lines (Left): ⟨1.2 ⟩Lighthouse\n  \
+           item «none» (Left)\n    \
+             lines (Left): ⟨2 ⟩Island\n"
     );
 }
 

@@ -1,3 +1,4 @@
+mod directed_text;
 mod word_widths;
 
 use std::cell::{Cell, RefCell};
@@ -5,12 +6,16 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use gpui::{Font, Hsla, ShapedLine, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
+use gpui::{Font, Hsla, LineLayout, SharedString, TextRun, TextSystem, WindowTextSystem, font, px};
 use gpui_wgpu::CosmicTextSystem;
-use layout::{FontMetrics, Measurer, Pixels, TextStyle, Typeface, edges_by_preceding_text_width};
+use layout::{
+    FontMetrics, Measurer, Pixels, TextDirection, TextStyle, Typeface,
+    edges_by_preceding_text_width,
+};
 
 use crate::fonts::{FontFamilies, add_shipped_fonts};
 
+use directed_text::DirectedText;
 pub(crate) use word_widths::WordWidths;
 
 const MOST_REMEMBERED_TEXTS: usize = 4096;
@@ -25,6 +30,7 @@ pub(crate) struct WordLook {
     size_bits: u32,
     is_italic: bool,
     is_bold: bool,
+    text_direction: TextDirection,
 }
 
 impl WordLook {
@@ -34,6 +40,7 @@ impl WordLook {
             size_bits: style.size.0.to_bits(),
             is_italic: style.is_italic,
             is_bold: style.is_bold,
+            text_direction: style.text_direction,
         }
     }
 }
@@ -63,7 +70,7 @@ impl GpuiMeasurer {
         }
     }
 
-    fn shaped(&self, text: &str, style: TextStyle) -> ShapedLine {
+    fn shaped(&self, text: &str, style: TextStyle) -> Arc<LineLayout> {
         if self.remembered_text_count.get() >= MOST_REMEMBERED_TEXTS {
             self.window_text_system
                 .replace(WindowTextSystem::new(self.text_system.clone()));
@@ -71,12 +78,11 @@ impl GpuiMeasurer {
         }
         self.remembered_text_count
             .set(self.remembered_text_count.get() + 1);
-        let run = text_run(text, style, Hsla::default(), &self.font_families);
-        self.window_text_system.borrow().shape_line(
-            SharedString::new(text),
-            px(style.size.0),
-            &[run],
-            None,
+        shaped_in(
+            &self.window_text_system.borrow(),
+            text,
+            style,
+            &self.font_families,
         )
     }
 }
@@ -85,7 +91,7 @@ impl Measurer for GpuiMeasurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
         let look = WordLook::of(style, &self.font_families);
         self.widths.width_of(text, &look, || {
-            Pixels(f32::from(self.shaped(text, style).width()))
+            Pixels(f32::from(self.shaped(text, style).width))
         })
     }
 
@@ -118,13 +124,17 @@ impl Measurer for GpuiMeasurer {
         style: TextStyle,
         characters: Range<usize>,
     ) -> Range<Pixels> {
+        if style.text_direction == TextDirection::RightToLeft {
+            return edges_by_preceding_text_width(self, text, style, characters);
+        }
         let shaped = self.shaped(text, style);
+        let text_start = DirectedText::of(text, style.text_direction).start;
         let glyphs: Vec<Glyph> = shaped
             .runs
             .iter()
             .flat_map(|run| run.glyphs.iter())
             .map(|glyph| Glyph {
-                first_byte: glyph.index,
+                first_byte: glyph.index.saturating_sub(text_start),
                 left: f32::from(glyph.position.x),
             })
             .collect();
@@ -147,7 +157,7 @@ impl Measurer for GpuiMeasurer {
         let right = glyphs
             .iter()
             .find(|glyph| glyph.first_byte >= end_byte)
-            .map_or(f32::from(shaped.width()), |glyph| glyph.left);
+            .map_or(f32::from(shaped.width), |glyph| glyph.left);
         Pixels(left)..Pixels(right.max(left))
     }
 }
@@ -157,20 +167,22 @@ struct Glyph {
     left: f32,
 }
 
-pub(crate) fn text_run(
+pub(crate) fn shaped_in(
+    text_system: &WindowTextSystem,
     text: &str,
     style: TextStyle,
-    color: Hsla,
     font_families: &FontFamilies,
-) -> TextRun {
-    TextRun {
+) -> Arc<LineLayout> {
+    let text = DirectedText::of(text, style.text_direction).characters;
+    let run = TextRun {
         len: text.len(),
         font: font_of(style, font_families),
-        color,
+        color: Hsla::default(),
         background_color: None,
         underline: None,
         strikethrough: None,
-    }
+    };
+    text_system.layout_line(text, px(style.size.0), &[run], None)
 }
 
 fn font_family_of(style: TextStyle, font_families: &FontFamilies) -> &SharedString {

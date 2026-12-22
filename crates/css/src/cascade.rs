@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock};
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
 use crate::properties::{
-    BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
+    self, BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
     PROPERTY_COUNT, Property, Specified, attribute_dimension, declarations_of,
 };
 use crate::selector::{Selector, Specificity};
@@ -16,7 +16,7 @@ const HTML_DEFAULT_STYLES: &str = "
     legend, listing, main, p, plaintext, pre, search, xmp, article, aside, h1, h2, h3, h4, h5,
     h6, hgroup, nav, section, dir, dd, dl, dt, menu, ol, ul, details, summary, fieldset,
     optgroup { display: block }
-    li { display: list-item }
+    li { display: list-item; text-align: match-parent }
     table { display: table }
     caption { display: table-caption }
     colgroup { display: table-column-group }
@@ -28,6 +28,15 @@ const HTML_DEFAULT_STYLES: &str = "
     td, th { display: table-cell }
     ruby { display: ruby }
     rt { display: ruby-text }
+    [dir]:dir(ltr), bdi:dir(ltr), math { direction: ltr }
+    [dir]:dir(rtl), bdi:dir(rtl) { direction: rtl }
+    address, blockquote, div, figure, figcaption, footer, form, header, hr, legend, listing,
+    main, p, plaintext, pre, summary, xmp, article, aside, h1, h2, h3, h4, h5, h6, hgroup, nav,
+    search, section, table, caption, colgroup, col, thead, tbody, tfoot, tr, td, th, dir, dd, dl,
+    dt, menu, ol, ul, li, bdi, output, math, [dir=ltr i], [dir=rtl i], [dir=auto i] {
+    unicode-bidi: isolate }
+    bdo, bdo[dir] { unicode-bidi: isolate-override }
+    textarea[dir=auto i], pre[dir=auto i] { unicode-bidi: plaintext }
     i, cite, em, var, address, dfn { font-style: italic }
     b, strong, h1, h2, h3, h4, h5, h6, th { font-weight: bold }
     caption, th { text-align: center }
@@ -42,8 +51,8 @@ const HTML_DEFAULT_STYLES: &str = "
     dir dir, dir dl, dir menu, dir ol, dir ul, dl dir, dl dl, dl menu, dl ol, dl ul,
     menu dir, menu dl, menu menu, menu ol, menu ul, ol dir, ol dl, ol menu, ol ol, ol ul,
     ul dir, ul dl, ul menu, ul ol, ul ul { margin-top: 0; margin-bottom: 0 }
-    dd { margin-left: 40px }
-    dir, menu, ol, ul { padding-left: 40px }
+    dd { margin-inline-start: 40px }
+    dir, menu, ol, ul { padding-inline-start: 40px }
     ol { list-style-type: decimal }
     dir, menu, ul { list-style-type: disc }
     h1 { margin-top: 0.67em; margin-bottom: 0.67em; font-size: 2em }
@@ -139,6 +148,24 @@ fn nested_list_rules() -> String {
         lists_in_list(1),
         lists_in_list(2)
     )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Direction {
+    #[default]
+    LeftToRight,
+    RightToLeft,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UnicodeBidi {
+    #[default]
+    Normal,
+    Embed,
+    Isolate,
+    BidiOverride,
+    IsolateOverride,
+    Plaintext,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -310,6 +337,8 @@ pub struct Sides<T> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Style {
     pub is_italic: bool,
+    pub direction: Direction,
+    pub unicode_bidi: UnicodeBidi,
     pub text_align: TextAlign,
     pub is_displayed: bool,
     pub display: Display,
@@ -369,16 +398,24 @@ enum Strength {
     StyleAttribute,
 }
 
-type Precedence = (bool, Origin, Strength, usize);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Precedence {
+    is_important: bool,
+    origin: Origin,
+    strength: Strength,
+    offers_before: usize,
+}
 
 struct Winners {
     by_property: [Option<(Precedence, Specified)>; PROPERTY_COUNT],
+    offers: usize,
 }
 
 impl Default for Winners {
     fn default() -> Self {
         Winners {
             by_property: std::array::from_fn(|_| None),
+            offers: 0,
         }
     }
 }
@@ -411,6 +448,26 @@ impl Size {
     pub const ZERO: Size = Size::Pixels(0.0);
 }
 
+impl Direction {
+    fn turned<T>(self, [first, second]: [T; 2]) -> [T; 2] {
+        match self {
+            Direction::LeftToRight => [first, second],
+            Direction::RightToLeft => [second, first],
+        }
+    }
+}
+
+impl TextAlign {
+    fn matching_parent(parent: &Style) -> TextAlign {
+        let [start, end] = parent.direction.turned([TextAlign::Left, TextAlign::Right]);
+        match parent.text_align {
+            TextAlign::Start => start,
+            TextAlign::End => end,
+            text_align => text_align,
+        }
+    }
+}
+
 impl BorderStyle {
     fn is_drawn(self) -> bool {
         !matches!(self, BorderStyle::None | BorderStyle::Hidden)
@@ -440,12 +497,41 @@ impl<T: Copy> Sides<T> {
             left: value,
         }
     }
+
+    pub fn map<U>(self, change: impl Fn(T) -> U) -> Sides<U> {
+        Sides {
+            top: change(self.top),
+            right: change(self.right),
+            bottom: change(self.bottom),
+            left: change(self.left),
+        }
+    }
+}
+
+impl Sides<Border> {
+    fn of(widths: Sides<Size>, styles: Sides<BorderStyle>) -> Sides<Border> {
+        let border = |width: Size, style: BorderStyle| Border {
+            width: match style.is_drawn() {
+                true => width,
+                false => Size::ZERO,
+            },
+            style,
+        };
+        Sides {
+            top: border(widths.top, styles.top),
+            right: border(widths.right, styles.right),
+            bottom: border(widths.bottom, styles.bottom),
+            left: border(widths.left, styles.left),
+        }
+    }
 }
 
 impl Default for Style {
     fn default() -> Self {
         Style {
             is_italic: false,
+            direction: Direction::LeftToRight,
+            unicode_bidi: UnicodeBidi::Normal,
             text_align: TextAlign::Start,
             is_displayed: true,
             display: Display::Inline,
@@ -520,31 +606,27 @@ impl RuleList {
         self.with_pseudo_elements.extend(with_pseudo_elements);
     }
 
-    fn every_rule(&self) -> impl Iterator<Item = (usize, &Rule)> {
-        self.rules.iter().enumerate()
-    }
-
-    fn rules_with_pseudo_elements(&self) -> impl Iterator<Item = (usize, &Rule)> {
+    fn rules_with_pseudo_elements(&self) -> impl Iterator<Item = &Rule> {
         self.with_pseudo_elements
             .iter()
-            .filter_map(|position| Some((*position, self.rules.get(*position)?)))
+            .filter_map(|position| self.rules.get(*position))
     }
 }
 
 impl Winners {
-    fn offer(&mut self, precedence: Precedence, declaration: &Declaration) {
-        let winner = &mut self.by_property[declaration.property.index()];
-        let precedence = (
-            declaration.is_important,
-            precedence.1,
-            precedence.2,
-            precedence.3,
-        );
-        if winner
-            .as_ref()
-            .is_none_or(|(current, _)| precedence >= *current)
-        {
-            *winner = Some((precedence, declaration.specified.clone()));
+    fn offer(&mut self, origin: Origin, strength: Strength, declarations: &[Declaration]) {
+        for declaration in declarations {
+            let precedence = Precedence {
+                is_important: declaration.is_important,
+                origin,
+                strength,
+                offers_before: self.offers,
+            };
+            self.offers += 1;
+            if self.precedence_of(declaration.property) < Some(precedence) {
+                self.by_property[declaration.property.index()] =
+                    Some((precedence, declaration.specified.clone()));
+            }
         }
     }
 
@@ -553,10 +635,18 @@ impl Winners {
             .as_ref()
             .map(|(_, specified)| specified.clone())
     }
+
+    fn precedence_of(&self, property: Property) -> Option<Precedence> {
+        self.by_property[property.index()]
+            .as_ref()
+            .map(|(precedence, _)| *precedence)
+    }
 }
 
 struct Computing<'a> {
     winners: &'a Winners,
+    direction: Direction,
+    parent_direction: Direction,
     font_size: Size,
     root_font_size: Size,
 }
@@ -619,29 +709,67 @@ impl Computing<'_> {
         }
     }
 
-    fn sides(&self, properties: [Property; 4], inherited: Sides<Length>) -> Sides<Length> {
-        let [top, right, bottom, left] = properties;
+    fn sides<T: Copy>(
+        &self,
+        properties: &properties::Sides,
+        inherited: Sides<T>,
+        value_of: impl Fn(Property, T) -> T,
+    ) -> Sides<T> {
+        let [logical_left, logical_right] = self
+            .direction
+            .turned([properties.inline_start, properties.inline_end]);
+        let inherited_start_and_end = self
+            .parent_direction
+            .turned([inherited.left, inherited.right]);
+        let [inherited_logical_left, inherited_logical_right] =
+            self.direction.turned(inherited_start_and_end);
+        let stronger = |physical: (Property, T), logical: (Property, T)| {
+            let is_logical_stronger =
+                self.winners.precedence_of(logical.0) > self.winners.precedence_of(physical.0);
+            let (property, inherited) = match is_logical_stronger {
+                true => logical,
+                false => physical,
+            };
+            value_of(property, inherited)
+        };
         Sides {
-            top: self.not_inherited_length(top, Length::ZERO, inherited.top),
-            right: self.not_inherited_length(right, Length::ZERO, inherited.right),
-            bottom: self.not_inherited_length(bottom, Length::ZERO, inherited.bottom),
-            left: self.not_inherited_length(left, Length::ZERO, inherited.left),
+            top: value_of(properties.top, inherited.top),
+            right: stronger(
+                (properties.right, inherited.right),
+                (logical_right, inherited_logical_right),
+            ),
+            bottom: value_of(properties.bottom, inherited.bottom),
+            left: stronger(
+                (properties.left, inherited.left),
+                (logical_left, inherited_logical_left),
+            ),
         }
     }
 
-    fn border(&self, width: Property, style: Property, inherited: Border) -> Border {
-        let style = match self.winners.of(style) {
-            Some(Specified::BorderStyle(style)) => style,
-            Some(Specified::Inherit) => inherited.style,
-            _ => BorderStyle::None,
-        };
-        let width = match self.winners.of(width) {
-            _ if !style.is_drawn() => Size::ZERO,
+    fn space(&self, properties: &properties::Sides, inherited: Sides<Length>) -> Sides<Length> {
+        self.sides(properties, inherited, |property, inherited| {
+            self.not_inherited_length(property, Length::ZERO, inherited)
+        })
+    }
+
+    fn border(&self, inherited: Sides<Border>) -> Sides<Border> {
+        let width_of = |property: Property, inherited: Size| match self.winners.of(property) {
             Some(Specified::Dimension(dimension)) => self.size(dimension).unwrap_or(Size::ZERO),
-            Some(Specified::Inherit) => inherited.width,
+            Some(Specified::Inherit) => inherited,
             _ => Size::Pixels(MEDIUM_BORDER),
         };
-        Border { width, style }
+        let style_of = |property: Property, inherited: BorderStyle| match self.winners.of(property)
+        {
+            Some(Specified::BorderStyle(style)) => style,
+            Some(Specified::Inherit) => inherited,
+            _ => BorderStyle::None,
+        };
+        let inherited_widths = inherited.map(|border| border.width);
+        let inherited_styles = inherited.map(|border| border.style);
+        Sides::of(
+            self.sides(&properties::BORDER_WIDTHS, inherited_widths, width_of),
+            self.sides(&properties::BORDER_STYLES, inherited_styles, style_of),
+        )
     }
 
     fn border_spacing(&self, inherited: BorderSpacing) -> BorderSpacing {
@@ -692,7 +820,7 @@ impl Styles {
                         .map(|rule| (Origin::Book, rule)),
                 )
         };
-        let has_match = candidates().any(|(_, (_, rule))| {
+        let has_match = candidates().any(|(_, rule)| {
             rule.selectors
                 .iter()
                 .any(|selector| selector.matches(element, Some(pseudo_element)))
@@ -715,31 +843,31 @@ impl Styles {
 
     fn winners_on<E: Element>(&self, element: &E) -> Winners {
         let mut winners = Winners::default();
-        let rules = self
-            .default_rules()
-            .every_rule()
-            .map(|rule| (Origin::Default, rule))
-            .chain(
-                self.book_rules
-                    .every_rule()
-                    .map(|rule| (Origin::Book, rule)),
-            );
-        offer_matching_rules(&mut winners, element, None, rules);
-        let weakest_book_precedence = (
-            false,
+        let default_rules = self.default_rules().rules.iter();
+        offer_matching_rules(
+            &mut winners,
+            element,
+            None,
+            default_rules.map(|rule| (Origin::Default, rule)),
+        );
+        winners.offer(
             Origin::Book,
             Strength::Selector(Specificity::ZERO),
-            0,
+            &presentational_hints(element),
         );
-        for declaration in presentational_hints(element) {
-            winners.offer(weakest_book_precedence, &declaration);
-        }
+        let book_rules = self.book_rules.rules.iter();
+        offer_matching_rules(
+            &mut winners,
+            element,
+            None,
+            book_rules.map(|rule| (Origin::Book, rule)),
+        );
         if let Some(style_attribute) = element.attribute("style") {
-            let declarations = declarations_of(style_attribute, &Referrer::Document);
-            for (position, declaration) in declarations.iter().enumerate() {
-                let precedence = (false, Origin::Book, Strength::StyleAttribute, position);
-                winners.offer(precedence, declaration);
-            }
+            winners.offer(
+                Origin::Book,
+                Strength::StyleAttribute,
+                &declarations_of(style_attribute, &Referrer::Document),
+            );
         }
         winners
     }
@@ -749,9 +877,9 @@ fn offer_matching_rules<'a, E: Element>(
     winners: &mut Winners,
     element: &E,
     pseudo_element: Option<PseudoElement>,
-    rules: impl Iterator<Item = (Origin, (usize, &'a Rule))>,
+    rules: impl Iterator<Item = (Origin, &'a Rule)>,
 ) {
-    for (origin, (position, rule)) in rules {
+    for (origin, rule) in rules {
         let Some(specificity) = rule
             .selectors
             .iter()
@@ -761,10 +889,7 @@ fn offer_matching_rules<'a, E: Element>(
         else {
             continue;
         };
-        let precedence = (false, origin, Strength::Selector(specificity), position + 1);
-        for declaration in &rule.declarations {
-            winners.offer(precedence, declaration);
-        }
+        winners.offer(origin, Strength::Selector(specificity), &rule.declarations);
     }
 }
 
@@ -805,8 +930,15 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
     } else {
         parent.root_font_size
     };
+    let direction = match winners.of(Property::Direction) {
+        Some(Specified::Direction(direction)) => direction,
+        Some(Specified::Initial) => Direction::LeftToRight,
+        _ => parent.direction,
+    };
     let computing = Computing {
         winners,
+        direction,
+        parent_direction: parent.direction,
         font_size,
         root_font_size,
     };
@@ -823,9 +955,16 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
             Some(Specified::Initial) => NORMAL_WEIGHT,
             _ => parent.weight,
         },
+        direction,
+        unicode_bidi: match winners.of(Property::UnicodeBidi) {
+            Some(Specified::UnicodeBidi(unicode_bidi)) => unicode_bidi,
+            Some(Specified::Inherit) => parent.unicode_bidi,
+            _ => UnicodeBidi::Normal,
+        },
         text_align: match winners.of(Property::TextAlign) {
             Some(Specified::TextAlign(text_align)) => text_align,
-            Some(Specified::Initial) => TextAlign::Start,
+            Some(Specified::MatchParent) if !is_root => TextAlign::matching_parent(parent),
+            Some(Specified::MatchParent | Specified::Initial) => TextAlign::Start,
             _ => parent.text_align,
         },
         is_displayed: parent.is_displayed
@@ -887,46 +1026,9 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
             Some(Specified::Initial) => Length::ZERO,
             _ => parent.text_indent,
         },
-        margin: computing.sides(
-            [
-                Property::MarginTop,
-                Property::MarginRight,
-                Property::MarginBottom,
-                Property::MarginLeft,
-            ],
-            parent.margin,
-        ),
-        padding: computing.sides(
-            [
-                Property::PaddingTop,
-                Property::PaddingRight,
-                Property::PaddingBottom,
-                Property::PaddingLeft,
-            ],
-            parent.padding,
-        ),
-        border: Sides {
-            top: computing.border(
-                Property::BorderTopWidth,
-                Property::BorderTopStyle,
-                parent.border.top,
-            ),
-            right: computing.border(
-                Property::BorderRightWidth,
-                Property::BorderRightStyle,
-                parent.border.right,
-            ),
-            bottom: computing.border(
-                Property::BorderBottomWidth,
-                Property::BorderBottomStyle,
-                parent.border.bottom,
-            ),
-            left: computing.border(
-                Property::BorderLeftWidth,
-                Property::BorderLeftStyle,
-                parent.border.left,
-            ),
-        },
+        margin: computing.space(&properties::MARGINS, parent.margin),
+        padding: computing.space(&properties::PADDINGS, parent.padding),
+        border: computing.border(parent.border),
         border_spacing: computing.border_spacing(parent.border_spacing),
         borders_collapse: match winners.of(Property::BorderCollapse) {
             Some(Specified::BordersCollapse(borders_collapse)) => borders_collapse,

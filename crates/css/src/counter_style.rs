@@ -1,5 +1,7 @@
 use std::ops::RangeInclusive;
 
+use crate::cascade::Direction;
+
 const SYMBOL_SUFFIX: &str = " ";
 const NUMBER_SUFFIX: &str = ". ";
 const NEGATIVE_SIGN: char = '-';
@@ -213,27 +215,30 @@ impl CounterStyle {
             .map_or(CounterStyle::Decimal, |(_, counter_style)| *counter_style)
     }
 
-    pub fn marker_text(self, number: i64) -> String {
-        let suffix = match self.symbol() {
+    pub fn marker_text(self, number: i64, direction: Direction) -> String {
+        let suffix = match self.symbol(direction) {
             Some(_) => SYMBOL_SUFFIX,
             None => NUMBER_SUFFIX,
         };
-        format!("{}{suffix}", self.representation(number))
+        format!("{}{suffix}", self.representation(number, direction))
     }
 
-    fn symbol(self) -> Option<char> {
+    fn symbol(self, direction: Direction) -> Option<char> {
         match self {
             CounterStyle::Disc => Some('\u{2022}'),
             CounterStyle::Circle => Some('\u{25E6}'),
             CounterStyle::Square => Some('\u{25AA}'),
             CounterStyle::DisclosureOpen => Some('\u{25BE}'),
-            CounterStyle::DisclosureClosed => Some('\u{25B8}'),
+            CounterStyle::DisclosureClosed => Some(match direction {
+                Direction::LeftToRight => '\u{25B8}',
+                Direction::RightToLeft => '\u{25C2}',
+            }),
             _ => None,
         }
     }
 
-    pub fn representation(self, number: i64) -> String {
-        if let Some(symbol) = self.symbol() {
+    pub fn representation(self, number: i64, direction: Direction) -> String {
+        if let Some(symbol) = self.symbol(direction) {
             return symbol.to_string();
         }
         let shown = match self {

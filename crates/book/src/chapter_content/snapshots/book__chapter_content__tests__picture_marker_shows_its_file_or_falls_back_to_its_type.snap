@@ -3,14 +3,14 @@ source: crates/book/src/chapter_content/tests.rs
 expression: "outline_of(\"<ul class=\\\"beacon\\\"><li>From stylesheet</li></ul>\\\n         <ul style=\\\"list-style-image: url(lighthouse.png)\\\"><li>From style attribute</li></ul>\\\n         <ol style=\\\"list-style-image: url(missing.png)\\\"><li>Missing</li></ol>\\\n         <ol style=\\\"list-style: none url(missing.png)\\\"><li>Missing with no type</li></ol>\")"
 ---
 block (margin 1em 0 1em 0, padding 0 0 0 40px)
-  item «picture lighthouse.png»
-    lines: From stylesheet
+  item «picture lighthouse.png» (Left)
+    lines (Left): From stylesheet
 block (margin 1em 0 1em 0, padding 0 0 0 40px)
-  item «picture lighthouse.png»
-    lines: From style attribute
+  item «picture lighthouse.png» (Left)
+    lines (Left): From style attribute
 block (margin 1em 0 1em 0, padding 0 0 0 40px)
-  item «1. »
-    lines: Missing
+  item «1. » (Left)
+    lines (Left): Missing
 block (margin 1em 0 1em 0, padding 0 0 0 40px)
-  item «none»
-    lines: Missing with no type
+  item «none» (Left)
+    lines (Left): Missing with no type

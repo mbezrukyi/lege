@@ -1,6 +1,8 @@
+mod text_direction;
+
 use content::{
     CharacterCount, Description, Inline, LanguageTag, Picture, PictureFile, PictureHref,
-    PictureSize, PictureStyle, Size, Span, WhiteSpace,
+    PictureSize, PictureStyle, Size, Span, TextDirection, TextDirectionSource, WhiteSpace,
 };
 
 use super::{LineBreaker, LineWidths, PictureRoom, Segment, segments_of};
@@ -68,6 +70,15 @@ fn no_language() -> Hyphenator {
     Hyphenator::for_language(None)
 }
 
+fn line_breaker(hyphenator: Hyphenator) -> LineBreaker<'static> {
+    LineBreaker {
+        measurer: &FixedWidthMeasurer,
+        hyphenator,
+        text_size: SIZE,
+        line_spacing: LINE_SPACING,
+    }
+}
+
 fn lines_of(inlines: &[Inline], widths: LineWidths, hyphenator: Hyphenator) -> Vec<String> {
     lines_in_room(inlines, widths, hyphenator, WIDE_ROOM)
 }
@@ -94,12 +105,7 @@ fn lines_with_white_space(
     picture_room: PictureRoom,
     white_space: WhiteSpace,
 ) -> Vec<String> {
-    let line_breaker = LineBreaker {
-        measurer: &FixedWidthMeasurer,
-        hyphenator,
-        text_size: SIZE,
-        line_spacing: LINE_SPACING,
-    };
+    let line_breaker = line_breaker(hyphenator);
     let words = line_breaker.words_of(
         inlines,
         TextStyle::reading(SIZE),
@@ -114,7 +120,11 @@ fn lines_with_white_space(
             let mut text = String::new();
             for (index, word) in line.words.iter().enumerate() {
                 if index > 0 {
-                    text.push_str(if word.is_after_space { " " } else { " | " });
+                    text.push_str(if word.space_before.is_some() {
+                        " "
+                    } else {
+                        " | "
+                    });
                 }
                 let pieces: Vec<String> = word
                     .pieces
@@ -359,6 +369,8 @@ fn line_break_and_kept_newline_cut_inlines_into_segments() {
             plain("three"),
         ],
         CharacterCount(10),
+        TextDirection::LeftToRight,
+        TextDirectionSource::Block,
     );
     let described: Vec<(usize, usize, bool)> = segments
         .iter()

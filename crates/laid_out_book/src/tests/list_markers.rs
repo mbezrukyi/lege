@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use content::ChapterIndex;
-use layout::pages::{Column, Line, Page, Word, window_column};
+use layout::pages::{Line, Page, Word};
 use layout::{FixedWidthMeasurer, Measurer, Pixels, TextStyle};
 
-use super::{BookOnOneThread, TEXT_SIZE, setup_with};
+use super::{BookOnOneThread, TEXT_SIZE, column_left};
 
 const BOOK_WITH_LIST_MARKERS: &str = "list-markers";
 const NAVIGATION_DOCUMENT: ChapterIndex = ChapterIndex(0);
@@ -18,17 +18,6 @@ const LEAF_HEIGHT: Pixels = Pixels(40.0);
 fn pages_of(chapter: ChapterIndex) -> Arc<[Page]> {
     let book = BookOnOneThread::laid_out_whole(BOOK_WITH_LIST_MARKERS);
     book.laid_out_book.pages_of(chapter).unwrap()
-}
-
-fn column_left() -> Pixels {
-    let setup = setup_with(TEXT_SIZE);
-    let column: Column = window_column(
-        setup.dimensions.window_width,
-        TEXT_SIZE,
-        setup.column_width,
-        &FixedWidthMeasurer,
-    );
-    (setup.dimensions.window_width - column.width) / 2.0
 }
 
 fn lines_of(pages: &[Page]) -> impl Iterator<Item = &Line> {

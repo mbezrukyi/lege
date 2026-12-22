@@ -1,9 +1,10 @@
 use content::CharacterCount;
 
 use super::{LineAlignment, LineFrame, position_words};
-use crate::direction::Direction;
+use crate::embedding_levels::levels_in;
+use crate::hebrew_letters::{from_capitals, to_capitals};
 use crate::line_breaking::{BrokenLine, MeasuredPiece, UnbrokenWord};
-use crate::{Pixels, TextStyle};
+use crate::{Pixels, TextDirection, TextStyle};
 
 const SPACE_WIDTH: Pixels = Pixels(5.0);
 const CHARACTER_WIDTH: f32 = 5.0;
@@ -12,44 +13,76 @@ const FRAME: LineFrame = LineFrame {
     width: Pixels(200.0),
 };
 const STYLE: TextStyle = TextStyle::reading(Pixels(10.0));
-const HEBREW_WORD: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
-const ARABIC_WORD: &str = "\u{633}\u{644}\u{627}\u{645}";
+const LEFT_TO_RIGHT: TextDirection = TextDirection::LeftToRight;
+const RIGHT_TO_LEFT: TextDirection = TextDirection::RightToLeft;
 
-fn line(words: &[&[&str]], is_last_in_block: bool) -> BrokenLine {
-    BrokenLine {
-        words: words
-            .iter()
-            .map(|pieces| UnbrokenWord {
-                pieces: pieces
-                    .iter()
-                    .map(|text| MeasuredPiece {
-                        text: text.to_string(),
-                        style: STYLE,
-                        width: Pixels(text.chars().count() as f32 * CHARACTER_WIDTH),
-                        characters_in_chapter: Some(CharacterCount(0)..CharacterCount(0)),
-                        picture: None,
-                    })
-                    .collect(),
-                start: CharacterCount(0),
-                is_after_space: true,
-            })
-            .collect(),
+struct TestLine<'a> {
+    words: &'a [&'a [&'a str]],
+    is_last_in_block: bool,
+}
+
+fn line<'a>(words: &'a [&'a [&'a str]], is_last_in_block: bool) -> TestLine<'a> {
+    TestLine {
+        words,
         is_last_in_block,
     }
 }
 
-fn positioned(line: BrokenLine, alignment: LineAlignment) -> String {
-    positioned_in_block(line, alignment, Direction::LeftToRight)
+impl TestLine<'_> {
+    fn broken(&self, text_direction: TextDirection) -> BrokenLine {
+        let words: Vec<String> = self.words.iter().map(|pieces| pieces.concat()).collect();
+        let mut levels = levels_in(&from_capitals(&words.join(" ")), text_direction).into_iter();
+        let mut words = Vec::new();
+        for pieces in self.words {
+            let space_before = match words.is_empty() {
+                true => None,
+                false => levels.next(),
+            };
+            let pieces = pieces
+                .iter()
+                .map(|piece| {
+                    let text = from_capitals(piece);
+                    let level = levels.by_ref().take(text.len()).last().unwrap();
+                    MeasuredPiece {
+                        width: Pixels(text.chars().count() as f32 * CHARACTER_WIDTH),
+                        text,
+                        style: STYLE,
+                        level,
+                        characters_in_chapter: None,
+                        picture: None,
+                    }
+                })
+                .collect();
+            words.push(UnbrokenWord {
+                pieces,
+                start: CharacterCount(0),
+                space_before,
+            });
+        }
+        BrokenLine {
+            words,
+            is_last_in_block: self.is_last_in_block,
+        }
+    }
 }
 
-fn positioned_in_block(line: BrokenLine, alignment: LineAlignment, direction: Direction) -> String {
-    let words: Vec<String> = position_words(line, FRAME, alignment, SPACE_WIDTH, direction)
+fn positioned(line: TestLine, alignment: LineAlignment) -> String {
+    positioned_in_block(line, alignment, LEFT_TO_RIGHT)
+}
+
+fn positioned_in_block(
+    line: TestLine,
+    alignment: LineAlignment,
+    text_direction: TextDirection,
+) -> String {
+    let line = line.broken(text_direction);
+    let words: Vec<String> = position_words(line, FRAME, alignment, SPACE_WIDTH, text_direction)
         .words
         .iter()
         .map(|word| {
             format!(
                 "{}@{}..{}",
-                word.text,
+                to_capitals(&word.text),
                 word.left.0,
                 (word.left + word.width).0
             )
@@ -151,11 +184,11 @@ fn line_aligned_to_start_keeps_spaces() {
 fn line_from_right_to_left_starts_at_right_edge() {
     assert_eq!(
         positioned_in_block(
-            line(&[&[HEBREW_WORD], &[ARABIC_WORD], &["abc"]], LAST_LINE),
+            line(&[&["ABCD"], &["EFGH"], &["abc"]], LAST_LINE),
             LineAlignment::Justified,
-            Direction::RightToLeft
+            RIGHT_TO_LEFT
         ),
-        format!("abc@235..250 {ARABIC_WORD}@255..275 {HEBREW_WORD}@280..300")
+        "abc@235..250 EFGH@255..275 ABCD@280..300"
     );
 }
 
@@ -163,34 +196,82 @@ fn line_from_right_to_left_starts_at_right_edge() {
 fn justified_line_from_right_to_left_fills_frame() {
     assert_eq!(
         positioned_in_block(
-            line(&[&[HEBREW_WORD], &[ARABIC_WORD]], INNER_LINE),
+            line(&[&["ABCD"], &["EFGH"]], INNER_LINE),
             LineAlignment::Justified,
-            Direction::RightToLeft
+            RIGHT_TO_LEFT
         ),
-        format!("{ARABIC_WORD}@100..120 {HEBREW_WORD}@280..300")
+        "EFGH@100..120 ABCD@280..300"
     );
+}
+
+#[test]
+fn line_from_right_to_left_that_is_wider_than_frame_runs_out_at_left() {
+    let wide_word = "a".repeat(50);
+    for alignment in [
+        LineAlignment::Justified,
+        LineAlignment::End,
+        LineAlignment::Left,
+        LineAlignment::Centred,
+    ] {
+        assert_eq!(
+            positioned_in_block(
+                line(&[&[wide_word.as_str()]], INNER_LINE),
+                alignment,
+                RIGHT_TO_LEFT
+            ),
+            format!("{wide_word}@50..300")
+        );
+    }
 }
 
 #[test]
 fn word_pieces_from_right_to_left_run_from_right() {
     assert_eq!(
         positioned_in_block(
-            line(&[&[HEBREW_WORD, ARABIC_WORD]], LAST_LINE),
+            line(&[&["ABCD", "EFGH"]], LAST_LINE),
             LineAlignment::Start,
-            Direction::RightToLeft
+            RIGHT_TO_LEFT
         ),
-        format!("{ARABIC_WORD}@260..280 {HEBREW_WORD}@280..300")
+        "EFGH@260..280 ABCD@280..300"
+    );
+}
+
+#[test]
+fn word_part_with_other_direction_stands_on_its_own_side() {
+    let words: &[&[&str]] = &[&["see"], &["ABCD", ","], &["there"]];
+    assert_eq!(
+        positioned(line(words, LAST_LINE), LineAlignment::Start),
+        "see@100..115 ABCD@120..140 ,@140..145 there@150..175"
+    );
+    let words: &[&[&str]] = &[&["ABCD"], &["see", ","], &["EF"]];
+    assert_eq!(
+        positioned_in_block(line(words, LAST_LINE), LineAlignment::Start, RIGHT_TO_LEFT),
+        "EF@240..250 ,@255..260 see@260..275 ABCD@280..300"
+    );
+}
+
+#[test]
+fn words_against_block_direction_stand_in_their_own_order() {
+    let words: &[&[&str]] = &[&["one"], &["ABCD"], &["EF"], &["two"]];
+    assert_eq!(
+        positioned(line(words, LAST_LINE), LineAlignment::Start),
+        "one@100..115 EF@120..130 ABCD@135..155 two@160..175"
+    );
+    let words: &[&[&str]] = &[&["ABCD"], &["new"], &["york"], &["EF"]];
+    assert_eq!(
+        positioned_in_block(line(words, LAST_LINE), LineAlignment::Start, RIGHT_TO_LEFT),
+        "EF@220..230 new@235..250 york@255..275 ABCD@280..300"
     );
 }
 
 #[test]
 fn left_and_right_alignment_keep_their_side_in_either_direction() {
-    for direction in [Direction::LeftToRight, Direction::RightToLeft] {
+    for text_direction in [LEFT_TO_RIGHT, RIGHT_TO_LEFT] {
         assert_eq!(
             positioned_in_block(
                 line(&[&["aaaa"], &["bbbb"]], INNER_LINE),
                 LineAlignment::Left,
-                direction
+                text_direction
             ),
             "aaaa@100..120 bbbb@125..145"
         );
@@ -198,7 +279,7 @@ fn left_and_right_alignment_keep_their_side_in_either_direction() {
             positioned_in_block(
                 line(&[&["aaaa"], &["bbbb"]], INNER_LINE),
                 LineAlignment::Right,
-                direction
+                text_direction
             ),
             "aaaa@255..275 bbbb@280..300"
         );
@@ -209,10 +290,10 @@ fn left_and_right_alignment_keep_their_side_in_either_direction() {
 fn line_from_right_to_left_aligned_to_end_stops_at_left_edge() {
     assert_eq!(
         positioned_in_block(
-            line(&[&[HEBREW_WORD], &[ARABIC_WORD]], INNER_LINE),
+            line(&[&["ABCD"], &["EFGH"]], INNER_LINE),
             LineAlignment::End,
-            Direction::RightToLeft
+            RIGHT_TO_LEFT
         ),
-        format!("{ARABIC_WORD}@100..120 {HEBREW_WORD}@125..145")
+        "EFGH@100..120 ABCD@125..145"
     );
 }
