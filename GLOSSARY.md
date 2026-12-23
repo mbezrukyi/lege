@@ -81,6 +81,11 @@ A picture that the book draws behind the words of a box as a part of its look, s
 
 _Avoid_: Background image, background picture, decoration
 
+**Brought font**:
+A font whose file is inside the book, for the text that the book sets in it. It is never a choice in the settings, and other books don't see it.
+
+_Avoid_: Embedded font, book font, web font
+
 **Own size**:
 The width and height that the file of a picture brings, before the book or the page changes them.
 
