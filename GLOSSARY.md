@@ -279,6 +279,11 @@ The small box at the bottom centre where the user types a command or a search, a
 
 _Avoid_: Bottom line, status line, command line, prompt
 
+**Settings box**:
+The box in which the user sees the settings and changes them.
+
+_Avoid_: Preferences, options, settings screen
+
 **Keys box**:
 The box that lists the keys of the current mode and what each one does.
 
@@ -292,9 +297,14 @@ The file that the user writes by hand to change settings. The application reads 
 _Avoid_: Configuration, rc file, preferences
 
 **Setting**:
-A value in the config file that changes how the application looks or lays out a book, such as the reading font or the column width. No key changes it.
+A value that the user chooses to change how the application looks or lays out every book, such as the reading font, the text size or the theme.
 
 _Avoid_: Option, preference, parameter
+
+**Interface scale**:
+A percent by which everything but the page grows or shrinks together: the text, the rows and the icons of the interface.
+
+_Avoid_: Zoom, interface text size
 
 ### Testing
 
