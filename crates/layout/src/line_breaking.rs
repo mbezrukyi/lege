@@ -21,7 +21,7 @@ use crate::hyphenation::{BreakOpportunity, HyphenAtBreak, Hyphenator, first_comp
 use crate::line_box::{PlacedPicture, Strut, VerticalPlace, room_for_picture};
 use crate::pages::{Drawing, marker_extent};
 use crate::picture_size::{self, Extent, Lengths};
-use crate::{Measurer, Pixels, TextSizes, TextStyle, Tone};
+use crate::{LineSpacing, Measurer, Pixels, TextSizes, TextStyle, Tone};
 
 const HYPHEN: char = '-';
 const NON_BREAKING_SPACE: char = '\u{a0}';
@@ -43,6 +43,7 @@ pub(crate) enum Counting {
 pub(crate) struct MeasuredPiece {
     pub(crate) text: String,
     pub(crate) style: TextStyle,
+    pub(crate) line_height: LineHeight,
     pub(crate) level: Level,
     pub(crate) width: Pixels,
     pub(crate) characters_in_chapter: Option<Range<CharacterCount>>,
@@ -72,6 +73,7 @@ pub(crate) struct DrawnPicture {
 pub(crate) struct DescriptionLines {
     pub(crate) lines: Vec<BrokenLine>,
     pub(crate) strut: Strut,
+    pub(crate) text_size: Pixels,
     pub(crate) space_width: Pixels,
     pub(crate) text_direction: TextDirection,
 }
@@ -89,6 +91,12 @@ pub(crate) struct UnbrokenWord {
     pub(crate) pieces: Vec<MeasuredPiece>,
     pub(crate) start: CharacterCount,
     pub(crate) space_before: Option<Level>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LettersLook {
+    pub(crate) style: TextStyle,
+    pub(crate) line_height: LineHeight,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -115,6 +123,7 @@ pub(crate) struct PictureRoom {
     pub(crate) widths: LineWidths,
     pub(crate) height: Pixels,
     pub(crate) strut: Strut,
+    pub(crate) block_line_height: LineHeight,
     pub(crate) percent_base: Option<Pixels>,
     pub(crate) content_width: ContentWidth,
 }
@@ -289,14 +298,14 @@ pub(crate) struct LineBreaker<'a> {
     pub(crate) measurer: &'a dyn Measurer,
     pub(crate) hyphenator: Hyphenator,
     pub(crate) text_size: Pixels,
-    pub(crate) line_spacing: f32,
+    pub(crate) line_spacing: LineSpacing,
     pub(crate) decorated_runs: &'a [DecoratedRun],
 }
 
 impl MeasuredPiece {
     fn measured(
         text: String,
-        style: TextStyle,
+        LettersLook { style, line_height }: LettersLook,
         level: Level,
         characters_in_chapter: Option<Range<CharacterCount>>,
         measurer: &dyn Measurer,
@@ -309,6 +318,7 @@ impl MeasuredPiece {
             width: measurer.width_of(&text, style),
             text,
             style,
+            line_height,
             level,
             characters_in_chapter,
             picture: None,
@@ -321,6 +331,7 @@ impl MeasuredPiece {
         MeasuredPiece {
             text: String::new(),
             style: TextStyle::reading(Pixels::ZERO),
+            line_height: LineHeight::Normal,
             level,
             width: run.width_at(run_edge),
             characters_in_chapter: None,
@@ -340,7 +351,10 @@ impl MeasuredPiece {
             decorated_run: self.decorated_run.clone(),
             ..MeasuredPiece::measured(
                 text,
-                self.style,
+                LettersLook {
+                    style: self.style,
+                    line_height: self.line_height,
+                },
                 self.level,
                 characters_in_chapter,
                 measurer,
@@ -374,6 +388,7 @@ impl MeasuredPiece {
         self.picture.is_none()
             && next.picture.is_none()
             && self.style == next.style
+            && self.line_height == next.line_height
             && self.level == next.level
             && are_characters_side_by_side
     }
@@ -439,13 +454,13 @@ impl LineBreaker<'_> {
                     words.characters += block.length();
                 }
                 Inline::Marker(Marker::Text(span)) => {
-                    let style = self.style_of(span, block_style);
+                    let look = self.look_of(span, block_style, picture_room.block_line_height);
                     let (sign_white_space, counting) = (WhiteSpace::Collapsed, Counting::Uncounted);
                     self.add_text(
                         &mut words,
                         &span.text,
                         levels,
-                        style,
+                        look,
                         sign_white_space,
                         counting,
                     );
@@ -456,14 +471,14 @@ impl LineBreaker<'_> {
                     words.add_space(level);
                 }
                 Inline::Text(span) => {
-                    let style = self.style_of(span, block_style);
+                    let look = self.look_of(span, block_style, picture_room.block_line_height);
                     let counting = Counting::Counted;
-                    self.add_text(&mut words, &span.text, levels, style, white_space, counting);
+                    self.add_text(&mut words, &span.text, levels, look, white_space, counting);
                 }
                 Inline::AddedText(span) => {
-                    let style = self.style_of(span, block_style);
+                    let look = self.look_of(span, block_style, picture_room.block_line_height);
                     let counting = Counting::Uncounted;
-                    self.add_text(&mut words, &span.text, levels, style, white_space, counting);
+                    self.add_text(&mut words, &span.text, levels, look, white_space, counting);
                 }
                 Inline::EmptyBlock(block) => {
                     let level = words.level_in(levels);
@@ -477,16 +492,12 @@ impl LineBreaker<'_> {
                 }
                 Inline::Picture(picture) => match picture.words_in_line() {
                     Some(description) => {
-                        let style = self.description_style(picture, block_style);
+                        let look = LettersLook {
+                            style: self.description_style(picture, block_style),
+                            line_height: self.line_height_of_picture(&picture.style, picture_room),
+                        };
                         let (white_space, counting) = (WhiteSpace::Collapsed, Counting::Counted);
-                        self.add_text(
-                            &mut words,
-                            description,
-                            levels,
-                            style,
-                            white_space,
-                            counting,
-                        );
+                        self.add_text(&mut words, description, levels, look, white_space, counting);
                     }
                     None => {
                         let room_width = match words.words.is_empty() {
@@ -519,14 +530,14 @@ impl LineBreaker<'_> {
     pub(crate) fn words_in(
         &self,
         text: &str,
-        style: TextStyle,
+        look: LettersLook,
         start: CharacterCount,
         counting: Counting,
     ) -> Vec<UnbrokenWord> {
-        let mut words = WordsInWork::after(start, style.text_direction);
-        let levels = levels_in(text, style.text_direction);
+        let mut words = WordsInWork::after(start, look.style.text_direction);
+        let levels = levels_in(text, look.style.text_direction);
         let white_space = WhiteSpace::Collapsed;
-        self.add_text(&mut words, text, &levels, style, white_space, counting);
+        self.add_text(&mut words, text, &levels, look, white_space, counting);
         words.words
     }
 
@@ -535,7 +546,7 @@ impl LineBreaker<'_> {
         words: &mut WordsInWork,
         text: &str,
         levels: &[Level],
-        style: TextStyle,
+        look: LettersLook,
         white_space: WhiteSpace,
         counting: Counting,
     ) {
@@ -566,7 +577,7 @@ impl LineBreaker<'_> {
                 decorated_run,
                 ..MeasuredPiece::measured(
                     piece_text.to_string(),
-                    style,
+                    look,
                     level,
                     characters_in_chapter,
                     self.measurer,
@@ -580,8 +591,23 @@ impl LineBreaker<'_> {
         }
     }
 
-    pub(crate) fn style_of(&self, span: &Span, block_style: TextStyle) -> TextStyle {
-        self.with_font(span.font, block_style)
+    pub(crate) fn look_of(
+        &self,
+        span: &Span,
+        block_style: TextStyle,
+        block_line_height: LineHeight,
+    ) -> LettersLook {
+        LettersLook {
+            style: self.with_font(span.font, block_style),
+            line_height: self
+                .line_spacing
+                .line_height_of_part(span.line_height, block_line_height),
+        }
+    }
+
+    fn line_height_of_picture(&self, style: &PictureStyle, room: PictureRoom) -> LineHeight {
+        self.line_spacing
+            .line_height_of_part(style.line_height, room.block_line_height)
     }
 
     pub(crate) fn with_font(&self, font: Font, style: TextStyle) -> TextStyle {
@@ -698,7 +724,9 @@ impl LineBreaker<'_> {
             percent_base: room.percent_base,
         };
         let sides = picture_size::given_sides(&picture.style, lengths);
-        let words = self.words_in(description, style, start, Counting::Counted);
+        let line_height = self.line_height_of_picture(&picture.style, room);
+        let look = LettersLook { style, line_height };
+        let words = self.words_in(description, look, start, Counting::Counted);
         let space_width = self.measurer.width_of(" ", style);
         let words_width = self.words_width(
             &words,
@@ -719,7 +747,7 @@ impl LineBreaker<'_> {
             space_width,
             WhiteSpace::Collapsed,
         );
-        let strut = self.strut_of(style, picture.style.line_height);
+        let strut = self.strut_of(style, line_height);
         let words_height = strut.line_height() * lines.len() as f32;
         let given_height = sides.height.unwrap_or(Pixels::ZERO).min(room.height);
         DescriptionBox {
@@ -729,6 +757,7 @@ impl LineBreaker<'_> {
             lines: DescriptionLines {
                 lines,
                 strut,
+                text_size: style.size,
                 space_width,
                 text_direction,
             },
@@ -786,6 +815,7 @@ impl LineBreaker<'_> {
         Some(MeasuredPiece {
             text: String::new(),
             style: block_style,
+            line_height: LineHeight::Normal,
             level,
             width: insets.left + described.width + insets.right,
             characters_in_chapter: None,
@@ -818,9 +848,10 @@ impl LineBreaker<'_> {
         let surround = Surround::of(style.margin, style.padding, style.decoration, lengths);
         let insets = surround.insets();
         let spaces = block.spaces.as_ref().map(|spaces| {
-            let text_style = self.style_of(spaces, block_style);
-            let width = self.measurer.width_of(&spaces.text, text_style);
-            (width, self.strut_of(text_style, style.line_height))
+            let look = self.look_of(spaces, block_style, room.block_line_height);
+            let width = self.measurer.width_of(&spaces.text, look.style);
+            let line_height = self.line_height_of_picture(style, room);
+            (width, self.strut_of(look.style, line_height))
         });
         let own = spaces.map_or(Extent::EMPTY, |(width, strut)| Extent {
             width,
@@ -847,6 +878,7 @@ impl LineBreaker<'_> {
         MeasuredPiece {
             text: String::new(),
             style: block_style,
+            line_height: LineHeight::Normal,
             level,
             width: insets.left + extent.width + insets.right,
             characters_in_chapter: None,
@@ -904,6 +936,7 @@ impl LineBreaker<'_> {
         MeasuredPiece {
             text,
             style: block_style,
+            line_height: LineHeight::Normal,
             level,
             width: insets.left + space.width + insets.right,
             characters_in_chapter,
@@ -1518,6 +1551,7 @@ fn marker_picture_piece(file: &PictureFile, block_style: TextStyle, level: Level
     MeasuredPiece {
         text: String::new(),
         style: block_style,
+        line_height: LineHeight::Normal,
         level,
         width: extent.width,
         characters_in_chapter: None,

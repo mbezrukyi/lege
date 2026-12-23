@@ -1,7 +1,9 @@
 use laid_out_book::Direction;
-use layout::{LineHeights, Pixels};
+use layout::{LineHeights, LineSpacing, Pixels};
 
 use super::{Choice, Setting};
+use crate::book_look::BookLook;
+use crate::config::DEFAULT_LINE_SPACING;
 use crate::config::Settings;
 use crate::jump_list::StepCount;
 use crate::search::Step;
@@ -19,12 +21,12 @@ fn text_size_after_step(text_size: f32, direction: Direction, count: usize) -> f
         direction,
         count: StepCount(count),
     };
-    Setting::TextSize.step(&mut settings, step);
+    Setting::TextSize.step(&mut settings, step, BookLook::default());
     settings.text_size.0
 }
 
 fn text_sizes_in_sight(text_size: f32) -> String {
-    in_sight(&Setting::TextSize.choices_in_sight(&with_text_size(text_size)))
+    in_sight(&Setting::TextSize.choices_in_sight(&with_text_size(text_size), BookLook::default()))
 }
 
 fn in_sight(choices: &[Choice]) -> String {
@@ -80,7 +82,92 @@ fn number_written_by_hand_between_two_choices_is_in_sight_and_named() {
     };
     assert_eq!(Setting::VerticalMargin.chosen_name(&settings), "2.5");
     assert_eq!(
-        in_sight(&Setting::VerticalMargin.choices_in_sight(&settings)),
+        in_sight(&Setting::VerticalMargin.choices_in_sight(&settings, BookLook::default())),
         "1 2 [2.5] 3 4"
+    );
+}
+
+fn line_spacing_after(chosen: LineSpacing, steps: &[(Direction, usize)]) -> LineSpacing {
+    let mut settings = Settings {
+        line_spacing: chosen,
+        ..Settings::default()
+    };
+    let book_look = BookLook { line_spacing: 1.2 };
+    for (direction, count) in steps {
+        let step = Step {
+            direction: *direction,
+            count: StepCount(*count),
+        };
+        Setting::LineSpacing.step(&mut settings, step, book_look);
+    }
+    settings.line_spacing
+}
+
+fn line_spacings_in_sight(line_spacing: LineSpacing, in_book: f32) -> String {
+    let settings = Settings {
+        line_spacing,
+        ..Settings::default()
+    };
+    let book_look = BookLook {
+        line_spacing: in_book,
+    };
+    let book_choice = Setting::LineSpacing.book_choice(&settings);
+    let choices = Setting::LineSpacing.choices_in_sight(&settings, book_look);
+    in_sight(&book_choice.into_iter().chain(choices).collect::<Vec<_>>())
+}
+
+#[test]
+fn first_step_from_line_spacing_of_book_takes_number_nearest_to_it() {
+    let after = |count| line_spacing_after(DEFAULT_LINE_SPACING, &[(Direction::Forward, count)]);
+    assert_eq!(after(1), LineSpacing::InEveryBook(1.2));
+    assert_eq!(after(3), LineSpacing::InEveryBook(1.3));
+    assert_eq!(after(usize::MAX), LineSpacing::InEveryBook(3.0));
+    let back = line_spacing_after(DEFAULT_LINE_SPACING, &[(Direction::Back, 1)]);
+    assert_eq!(back, DEFAULT_LINE_SPACING);
+}
+
+#[test]
+fn step_back_from_smallest_line_spacing_goes_to_book() {
+    let after = |factor, count| {
+        line_spacing_after(
+            LineSpacing::InEveryBook(factor),
+            &[(Direction::Back, count)],
+        )
+    };
+    assert_eq!(after(1.05, 1), LineSpacing::InEveryBook(1.0));
+    assert_eq!(after(1.03, 1), LineSpacing::InEveryBook(1.0));
+    assert_eq!(after(1.0, 1), DEFAULT_LINE_SPACING);
+    assert_eq!(after(1.1, 3), DEFAULT_LINE_SPACING);
+    assert_eq!(after(3.0, usize::MAX), DEFAULT_LINE_SPACING);
+}
+
+#[test]
+fn every_line_spacing_is_reached_once_in_steps_of_five_hundredths() {
+    let mut line_spacing = LineSpacing::InEveryBook(1.0);
+    for index in 0..=40 {
+        let expected = (100 + index * 5) as f32 / 100.0;
+        assert_eq!(line_spacing, LineSpacing::InEveryBook(expected));
+        line_spacing = line_spacing_after(line_spacing, &[(Direction::Forward, 1)]);
+    }
+    assert_eq!(line_spacing, LineSpacing::InEveryBook(3.0));
+}
+
+#[test]
+fn line_spacings_stand_around_chosen_one_or_one_of_book() {
+    assert_eq!(
+        line_spacings_in_sight(DEFAULT_LINE_SPACING, 1.2),
+        "[the book’s] 1.1 1.15 1.2 1.25 1.3"
+    );
+    assert_eq!(
+        line_spacings_in_sight(DEFAULT_LINE_SPACING, 0.8),
+        "[the book’s] 1 1.05 1.1 1.15 1.2"
+    );
+    assert_eq!(
+        line_spacings_in_sight(LineSpacing::InEveryBook(1.45), 1.2),
+        "the book’s 1.35 1.4 [1.45] 1.5 1.55"
+    );
+    assert_eq!(
+        line_spacings_in_sight(LineSpacing::InEveryBook(1.33), 1.2),
+        "the book’s 1.25 1.3 [1.33] 1.35 1.4"
     );
 }

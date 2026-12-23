@@ -1,6 +1,6 @@
 use crate::{
-    Block, Chapter, Description, Font, Inline, Inside, ListItem, Picture, PictureFile, PictureHref,
-    PictureSize, PictureStyle, RowGroup, Span, Table, TableCell, TableRow,
+    Block, Chapter, Description, Font, Inline, Inside, LineHeight, ListItem, Picture, PictureFile,
+    PictureHref, PictureSize, PictureStyle, RowGroup, Span, Table, TableCell, TableRow,
 };
 
 fn picture(name: &str) -> Picture {
@@ -32,6 +32,7 @@ fn picture_in_line(name: &str) -> Inline {
 
 fn text(words: &str) -> Inline {
     Inline::Text(Span {
+        line_height: LineHeight::Normal,
         text: words.to_string(),
         font: Font::default(),
         link: None,

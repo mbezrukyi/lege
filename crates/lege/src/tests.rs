@@ -6,7 +6,7 @@ use std::sync::Arc;
 use book::Book;
 use content::ChapterIndex;
 use laid_out_book::{FontFamilies, LaidOutBook, PageSetup, ThreadCount};
-use layout::{CharacterWidths, LineHeights, Pixels, pages};
+use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels, pages};
 
 use crate::gpui_measurer::WordWidths;
 use crate::resources_sharing;
@@ -24,7 +24,7 @@ fn setup_with(window_height: Pixels, text_size: Pixels) -> PageSetup {
         dimensions: pages::Dimensions {
             window_width: WINDOW_WIDER_THAN_COLUMN,
             window_height,
-            line_spacing: 1.5,
+            line_spacing: LineSpacing::WhereBookSetsNone(1.5),
             vertical_margin: LineHeights(2.0),
         },
         text_size,

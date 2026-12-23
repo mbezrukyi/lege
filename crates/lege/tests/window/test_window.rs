@@ -529,7 +529,7 @@ impl TestWindow {
                         words.push('\n');
                         for row in &settings_box.rows {
                             words.push_str(&format!("{} {}", row_sign(row.is_selected), row.name));
-                            for choice in &row.choices {
+                            for choice in row.book_choice.iter().chain(&row.choices) {
                                 words.push_str(&match choice.is_chosen {
                                     true => format!(" [{}]", choice.name),
                                     false => format!(" {}", choice.name),

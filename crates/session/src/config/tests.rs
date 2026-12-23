@@ -2,7 +2,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use layout::{CharacterWidths, LineHeights, Pixels};
+use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels};
 
 use super::{
     Colour, Config, FontFamily, PictureBrightness, ReadConfig, Settings, SystemFontFamilies,
@@ -22,7 +22,7 @@ const DEFAULT_CONFIG_FILE: &str = r##"theme = "dark"
 text_size = 18
 reading_font = "Literata"
 code_font = "JetBrains Mono"
-line_spacing = 1.45
+line_spacing = "book"
 column_width = 66
 vertical_margin = 2
 pictures = "dimmed"
@@ -94,7 +94,7 @@ fn every_line_in_default_config_file_is_read() {
         .replace("code_font = \"JetBrains Mono\"", "code_font = \"Literata\"")
         .replace("= 18", "= 24")
         .replace("= 14", "= 16")
-        .replace("1.45", "1.5")
+        .replace("line_spacing = \"book\"", "line_spacing = 1.5")
         .replace("66", "50")
         .replace("vertical_margin = 2", "vertical_margin = 3")
         .replace("\"#", "\"#0");
@@ -117,7 +117,7 @@ fn every_line_in_default_config_file_is_read() {
     assert_eq!(settings.code_font, FontFamily("Literata".to_string()));
     assert_eq!(settings.text_size, Pixels(24.0));
     assert_eq!(settings.interface_text_size, Pixels(16.0));
-    assert_eq!(settings.line_spacing, 1.5);
+    assert_eq!(settings.line_spacing, LineSpacing::InEveryBook(1.5));
     assert_eq!(settings.column_width, CharacterWidths(50));
     assert_eq!(settings.vertical_margin, LineHeights(3.0));
     for theme in [Theme::Dark, Theme::Light] {
@@ -204,7 +204,7 @@ fn bad_value_keeps_its_default_and_every_valid_entry_applies() {
     assert_eq!(
         read_config.settings,
         Settings {
-            line_spacing: 2.0,
+            line_spacing: LineSpacing::InEveryBook(2.0),
             vertical_margin: LineHeights(1.0),
             ..Settings::default()
         }
@@ -300,6 +300,12 @@ fn number_outside_its_limits_is_mistake() {
         first_mistake_of("line_spacing = nan\n"),
         "config.toml line 1: line_spacing must be a number"
     );
+    for wrong in ["\"wide\"", "true", "[1.2]"] {
+        assert_eq!(
+            first_mistake_of(&format!("line_spacing = {wrong}\n")),
+            "config.toml line 1: line_spacing must be book or a number"
+        );
+    }
 }
 
 #[test]
@@ -467,7 +473,7 @@ fn config_file_mistake_shows_at_start_and_costs_only_its_own_entry() {
         "error: config.toml line 2: column_width must be a number"
     );
     let settings = session.view().settings;
-    assert_eq!(settings.line_spacing, 2.0);
+    assert_eq!(settings.line_spacing, LineSpacing::InEveryBook(2.0));
     assert_eq!(settings.column_width, CharacterWidths(66));
     assert_eq!(settings.vertical_margin, LineHeights(1.0));
 }

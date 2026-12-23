@@ -1,9 +1,9 @@
 use content::{
-    Block, Chapter, Description, Font, Inline, Inside, LanguageTag, ListItem, Marker, Picture,
-    PictureStyle, Span,
+    Block, Chapter, Description, Font, Inline, Inside, LanguageTag, LineHeight, ListItem, Marker,
+    Picture, PictureStyle, Span,
 };
 use layout::pages::{self, Column, Page};
-use layout::{FixedWidthMeasurer, LineHeights, Pixels};
+use layout::{FixedWidthMeasurer, LineHeights, LineSpacing, Pixels};
 
 use super::Letters;
 
@@ -14,12 +14,13 @@ const COLUMN: Column = Column {
 const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(600.0),
     window_height: Pixels(400.0),
-    line_spacing: 1.45,
+    line_spacing: LineSpacing::WhereBookSetsNone(1.45),
     vertical_margin: LineHeights(2.0),
 };
 
 fn plain(text: &str) -> Inline {
     Inline::Text(Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font::default(),
         link: None,
@@ -60,6 +61,7 @@ fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
                 inside: Inside::Blocks(vec![Block {
                     inside: Inside::ListItem(ListItem {
                         outside_marker: Some(Marker::Text(Span {
+                            line_height: LineHeight::Normal,
                             text: "1. ".to_string(),
                             font: Font::default(),
                             link: None,

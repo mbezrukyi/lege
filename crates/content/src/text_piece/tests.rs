@@ -1,11 +1,12 @@
 use crate::{
     Block, BlockStyle, Break, Chapter, CharacterCount, Description, Font, Inline, Inside,
-    LanguageTag, Length, ListItem, Marker, Picture, PictureFile, PictureHref, PictureSize,
-    PictureStyle, RowGroup, Span, Table, TableCell, TableRow, TextSizes,
+    LanguageTag, Length, LineHeight, ListItem, Marker, Picture, PictureFile, PictureHref,
+    PictureSize, PictureStyle, RowGroup, Span, Table, TableCell, TableRow, TextSizes,
 };
 
 fn span(text: &str) -> Span {
     Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font::default(),
         link: None,

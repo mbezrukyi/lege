@@ -1,18 +1,26 @@
 use laid_out_book::Direction;
-use layout::{CharacterWidths, LineHeights, Pixels};
+use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels};
 
+use crate::book_look::BookLook;
 use crate::config::{
-    COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, Limits, PICTURES_KEY, Settings, TEXT_SIZE_KEY,
-    TEXT_SIZE_LIMITS, THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
+    COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, DEFAULT_LINE_SPACING, LINE_SPACING_KEY,
+    LINE_SPACING_LIMITS, Limits, PICTURES_KEY, Settings, TEXT_SIZE_KEY, TEXT_SIZE_LIMITS,
+    THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
 };
 use crate::jump_list::StepCount;
 use crate::named_value::NamedValue;
 use crate::search::Step;
 
 const NUMBERS_IN_SIGHT: usize = 5;
+const HUNDREDTHS_IN_ONE: f32 = 100.0;
+const BOOK_CHOICE_NAME: &str = "the book’s";
 const TEXT_SIZES: Numbers = Numbers {
     limits: TEXT_SIZE_LIMITS,
     distance: 2.0,
+};
+const LINE_SPACINGS: Numbers = Numbers {
+    limits: LINE_SPACING_LIMITS,
+    distance: 0.05,
 };
 const COLUMN_WIDTHS: Numbers = Numbers {
     limits: COLUMN_WIDTH_LIMITS,
@@ -26,6 +34,7 @@ const VERTICAL_MARGINS: Numbers = Numbers {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Setting {
     TextSize,
+    LineSpacing,
     ColumnWidth,
     VerticalMargin,
     Theme,
@@ -47,6 +56,7 @@ impl Setting {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Setting::TextSize => "Size",
+            Setting::LineSpacing => "Spacing",
             Setting::ColumnWidth => "Width",
             Setting::VerticalMargin => "Margin",
             Setting::Theme => "Theme",
@@ -57,6 +67,7 @@ impl Setting {
     pub(crate) fn key(self) -> &'static str {
         match self {
             Setting::TextSize => TEXT_SIZE_KEY,
+            Setting::LineSpacing => LINE_SPACING_KEY,
             Setting::ColumnWidth => COLUMN_WIDTH_KEY,
             Setting::VerticalMargin => VERTICAL_MARGIN_KEY,
             Setting::Theme => THEME_KEY,
@@ -64,28 +75,57 @@ impl Setting {
         }
     }
 
-    pub(crate) fn choices_in_sight(self, settings: &Settings) -> Vec<Choice> {
+    pub(crate) fn book_choice(self, settings: &Settings) -> Option<Choice> {
+        let is_chosen = match self {
+            Setting::LineSpacing => {
+                matches!(settings.line_spacing, LineSpacing::WhereBookSetsNone(_))
+            }
+            Setting::TextSize
+            | Setting::ColumnWidth
+            | Setting::VerticalMargin
+            | Setting::Theme
+            | Setting::Pictures => return None,
+        };
+        Some(Choice {
+            name: BOOK_CHOICE_NAME.to_string(),
+            is_chosen,
+        })
+    }
+
+    pub(crate) fn choices_in_sight(self, settings: &Settings, book_look: BookLook) -> Vec<Choice> {
         match self {
-            Setting::TextSize => TEXT_SIZES.in_sight_around(settings.text_size.0),
-            Setting::ColumnWidth => COLUMN_WIDTHS.in_sight_around(settings.column_width.0 as f32),
-            Setting::VerticalMargin => VERTICAL_MARGINS.in_sight_around(settings.vertical_margin.0),
+            Setting::TextSize => TEXT_SIZES.choices_around(settings.text_size.0),
+            Setting::LineSpacing => match settings.line_spacing {
+                LineSpacing::WhereBookSetsNone(_) => {
+                    let nearest = LINE_SPACINGS.nearest_to(book_look.line_spacing);
+                    let choices = LINE_SPACINGS.choices_around(nearest).into_iter();
+                    choices.map(Choice::not_chosen).collect()
+                }
+                LineSpacing::InEveryBook(factor) => LINE_SPACINGS.choices_around(factor),
+            },
+            Setting::ColumnWidth => COLUMN_WIDTHS.choices_around(settings.column_width.0 as f32),
+            Setting::VerticalMargin => VERTICAL_MARGINS.choices_around(settings.vertical_margin.0),
             Setting::Theme => every_choice(settings.theme),
             Setting::Pictures => every_choice(settings.pictures),
         }
     }
 
     pub(crate) fn chosen_name(self, settings: &Settings) -> String {
-        self.choices_in_sight(settings)
+        self.choices_in_sight(settings, BookLook::default())
             .into_iter()
             .find(|choice| choice.is_chosen)
             .map(|choice| choice.name)
             .unwrap_or_default()
     }
 
-    pub(crate) fn step(self, settings: &mut Settings, step: Step) {
+    pub(crate) fn step(self, settings: &mut Settings, step: Step, book_look: BookLook) {
         match self {
             Setting::TextSize => {
                 settings.text_size = Pixels(TEXT_SIZES.after_step(settings.text_size.0, step));
+            }
+            Setting::LineSpacing => {
+                settings.line_spacing =
+                    line_spacing_after_step(settings.line_spacing, step, book_look);
             }
             Setting::ColumnWidth => {
                 let width = COLUMN_WIDTHS.after_step(settings.column_width.0 as f32, step);
@@ -104,12 +144,49 @@ impl Setting {
         let default = Settings::default();
         match self {
             Setting::TextSize => settings.text_size = default.text_size,
+            Setting::LineSpacing => settings.line_spacing = default.line_spacing,
             Setting::ColumnWidth => settings.column_width = default.column_width,
             Setting::VerticalMargin => settings.vertical_margin = default.vertical_margin,
             Setting::Theme => settings.theme = default.theme,
             Setting::Pictures => settings.pictures = default.pictures,
         }
     }
+}
+
+impl Choice {
+    fn not_chosen(self) -> Choice {
+        Choice {
+            is_chosen: false,
+            ..self
+        }
+    }
+}
+
+fn line_spacing_after_step(chosen: LineSpacing, step: Step, book_look: BookLook) -> LineSpacing {
+    let StepCount(count) = step.count;
+    match (chosen, step.direction) {
+        (LineSpacing::WhereBookSetsNone(_), Direction::Back) => chosen,
+        (LineSpacing::WhereBookSetsNone(_), Direction::Forward) => {
+            let nearest = LINE_SPACINGS.nearest_to(book_look.line_spacing);
+            let steps_from_nearest = Step {
+                count: StepCount(count.saturating_sub(1)),
+                ..step
+            };
+            LineSpacing::InEveryBook(LINE_SPACINGS.after_step(nearest, steps_from_nearest))
+        }
+        (LineSpacing::InEveryBook(factor), Direction::Back)
+            if LINE_SPACINGS.index_of(factor).ceil() < count as f32 =>
+        {
+            DEFAULT_LINE_SPACING
+        }
+        (LineSpacing::InEveryBook(factor), _) => {
+            LineSpacing::InEveryBook(LINE_SPACINGS.after_step(factor, step))
+        }
+    }
+}
+
+fn rounded_to_hundredths(number: f32) -> f32 {
+    (number * HUNDREDTHS_IN_ONE).round() / HUNDREDTHS_IN_ONE
 }
 
 fn every_choice<Value: NamedValue>(chosen: Value) -> Vec<Choice> {
@@ -141,11 +218,16 @@ fn after_step<Value: NamedValue>(chosen: Value, step: Step) -> Value {
 
 impl Numbers {
     fn at(&self, index: f32) -> f32 {
-        (self.limits.least + index * self.distance).clamp(self.limits.least, self.limits.most)
+        rounded_to_hundredths(self.limits.least + index * self.distance)
+            .clamp(self.limits.least, self.limits.most)
     }
 
     fn index_of(&self, number: f32) -> f32 {
-        (number - self.limits.least) / self.distance
+        rounded_to_hundredths((number - self.limits.least) / self.distance)
+    }
+
+    fn nearest_to(&self, number: f32) -> f32 {
+        self.at(self.index_of(number).round())
     }
 
     fn after_step(&self, number: f32, step: Step) -> f32 {
@@ -160,7 +242,7 @@ impl Numbers {
         })
     }
 
-    fn in_sight_around(&self, chosen: f32) -> Vec<Choice> {
+    fn choices_around(&self, chosen: f32) -> Vec<Choice> {
         let last_index = self.index_of(self.limits.most) as usize;
         let mut numbers: Vec<f32> = (0..=last_index)
             .map(|index| self.at(index as f32))

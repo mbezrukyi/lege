@@ -1,12 +1,12 @@
 use content::{
     Block, BlockStyle, BorderModel, Chapter, CharacterCount, Description, Font, Inline, Inside,
-    LanguageTag, Picture, PictureFile, PictureHref, PictureSize, PictureStyle, RowGroup, Size,
-    Span, Table, TableCell, TableRow,
+    LanguageTag, LineHeight, Picture, PictureFile, PictureHref, PictureSize, PictureStyle,
+    RowGroup, Size, Span, Table, TableCell, TableRow,
 };
 
 use super::{Height, Highlight, highlights_of};
 use crate::pages::{self, Column, Page};
-use crate::{FixedWidthMeasurer, LineHeights, Pixels, TextSizes};
+use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, Pixels, TextSizes};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -15,7 +15,7 @@ const COLUMN: Column = Column {
 const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(1000.0),
-    line_spacing: 2.0,
+    line_spacing: LineSpacing::WhereBookSetsNone(2.0),
     vertical_margin: LineHeights(1.0),
 };
 const HEBREW_WORD: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
@@ -29,6 +29,7 @@ fn page_of(text: &str) -> Page {
         language: Some(LanguageTag("en".to_string())),
         blocks: vec![Block {
             inside: Inside::Lines(vec![Inline::Text(Span {
+                line_height: LineHeight::Normal,
                 text: text.to_string(),
                 font: Font::default(),
                 link: None,
@@ -152,6 +153,7 @@ fn words_across_line_break_are_highlighted_with_gap_between_them() {
 
 fn span(text: &str, is_italic: bool) -> Inline {
     Inline::Text(Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font {
             is_italic,

@@ -148,6 +148,7 @@ expression: code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE))
                                 Code,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },

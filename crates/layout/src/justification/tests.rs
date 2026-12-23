@@ -1,4 +1,4 @@
-use content::CharacterCount;
+use content::{CharacterCount, LineHeight};
 
 use super::{LineAlignment, LineFrame, position_words};
 use crate::embedding_levels::levels_in;
@@ -44,6 +44,7 @@ impl TestLine<'_> {
                     let text = from_capitals(piece);
                     let level = levels.by_ref().take(text.len()).last().unwrap();
                     MeasuredPiece {
+                        line_height: LineHeight::Normal,
                         width: Pixels(text.chars().count() as f32 * CHARACTER_WIDTH),
                         text,
                         style: STYLE,

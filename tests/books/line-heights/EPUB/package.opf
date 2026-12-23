@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:2b7f63f2-6a3f-4c58-8f0e-5d1c0b9a7e05</dc:identifier>
+    <dc:title>Line Heights</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-23T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="style" href="css/line-heights.css" media-type="text/css"/>
+    <item id="prose" href="text/prose.xhtml" media-type="application/xhtml+xml"/>
+    <item id="parts" href="text/parts.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="prose"/>
+    <itemref idref="parts"/>
+  </spine>
+</package>

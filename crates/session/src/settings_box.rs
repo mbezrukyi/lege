@@ -3,7 +3,9 @@ use std::ops::Range;
 use content::PictureFile;
 use laid_out_book::{PageSetup, SharedPage, Specimen};
 use layout::Pixels;
+use layout::pages::Page;
 
+use crate::book_look::{self, BookLook};
 use crate::config::Settings;
 use crate::list_box::{ListBox, Motion, RowCounts};
 use crate::setting::Setting;
@@ -20,6 +22,7 @@ const FIRST_ROW: usize = 0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Letters,
+    Lines,
     Page,
 }
 
@@ -33,7 +36,10 @@ pub struct View {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SpecimenView {
-    Text(SharedPage),
+    Text {
+        page: SharedPage,
+        lines_to_mark: Vec<LineToMark>,
+    },
     SmallWindow {
         page: SharedPage,
         window_size: WindowSize,
@@ -49,9 +55,17 @@ pub enum Mark {
     MarginsAround(Range<Pixels>),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct LineToMark {
+    pub heights: Range<Pixels>,
+    pub label: String,
+    pub has_usual_spacing: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub name: &'static str,
+    pub book_choice: Option<Choice>,
     pub choices: Vec<Choice>,
     pub is_selected: bool,
 }
@@ -72,11 +86,12 @@ pub(crate) struct SettingsBox {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 2] = [Tab::Letters, Tab::Page];
+    pub const ALL: [Tab; 3] = [Tab::Letters, Tab::Lines, Tab::Page];
 
     pub fn name(self) -> &'static str {
         match self {
             Tab::Letters => "Letters",
+            Tab::Lines => "Lines",
             Tab::Page => "Page",
         }
     }
@@ -84,6 +99,7 @@ impl Tab {
     fn settings(self) -> &'static [Setting] {
         match self {
             Tab::Letters => &[Setting::TextSize],
+            Tab::Lines => &[Setting::LineSpacing],
             Tab::Page => &[
                 Setting::ColumnWidth,
                 Setting::VerticalMargin,
@@ -111,7 +127,7 @@ impl Tab {
 impl SpecimenView {
     pub fn page(&self) -> Option<&SharedPage> {
         match self {
-            SpecimenView::Text(page) | SpecimenView::SmallWindow { page, .. } => Some(page),
+            SpecimenView::Text { page, .. } | SpecimenView::SmallWindow { page, .. } => Some(page),
             SpecimenView::Picture(_) => None,
         }
     }
@@ -129,8 +145,23 @@ fn mark_of(setting: Setting, specimen: &Specimen, page_setup: &PageSetup) -> Opt
         Setting::VerticalMargin => Some(Mark::MarginsAround(
             specimen.text_area_for(page_setup)?.heights,
         )),
-        Setting::TextSize | Setting::Theme | Setting::Pictures => None,
+        Setting::TextSize | Setting::LineSpacing | Setting::Theme | Setting::Pictures => None,
     }
+}
+
+fn lines_to_mark_on(page: &Page) -> Vec<LineToMark> {
+    let usual_spacing = BookLook::seen_on(page).line_spacing;
+    page.lines
+        .iter()
+        .filter_map(|line| {
+            let spacing = book_look::spacing_of(line)?;
+            Some(LineToMark {
+                heights: line.text_top..line.text_top + line.text_height,
+                label: spacing.to_string(),
+                has_usual_spacing: spacing == usual_spacing,
+            })
+        })
+        .collect()
 }
 
 fn laid_out(
@@ -214,13 +245,29 @@ impl SettingsBox {
         self.open_tab.settings()[self.list_box.selected()]
     }
 
+    pub(crate) fn book_look(&self) -> BookLook {
+        match &self.laid_out_specimen {
+            LaidOutSpecimen::Text(page) => BookLook::seen_on(page),
+            LaidOutSpecimen::SmallWindow { .. } | LaidOutSpecimen::Picture(_) => {
+                BookLook::default()
+            }
+        }
+    }
+
     pub(crate) fn view(&self, settings: &Settings) -> View {
         let dimensions = &self.page_setup.dimensions;
+        let book_look = self.book_look();
         View {
             width: width_in_window(dimensions.window_width),
             open_tab: self.open_tab,
             specimen: match &self.laid_out_specimen {
-                LaidOutSpecimen::Text(page) => SpecimenView::Text(page.clone()),
+                LaidOutSpecimen::Text(page) => SpecimenView::Text {
+                    page: page.clone(),
+                    lines_to_mark: match self.selected_setting() {
+                        Setting::LineSpacing => lines_to_mark_on(page),
+                        _ => Vec::new(),
+                    },
+                },
                 LaidOutSpecimen::SmallWindow { page, mark } => SpecimenView::SmallWindow {
                     page: page.clone(),
                     window_size: WindowSize {
@@ -238,7 +285,8 @@ impl SettingsBox {
                 .iter()
                 .map(|setting| Row {
                     name: setting.name(),
-                    choices: setting.choices_in_sight(settings),
+                    book_choice: setting.book_choice(settings),
+                    choices: setting.choices_in_sight(settings, book_look),
                     is_selected: *setting == self.selected_setting(),
                 })
                 .collect(),

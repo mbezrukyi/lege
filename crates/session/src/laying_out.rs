@@ -17,10 +17,15 @@ impl Session {
     }
 
     pub(crate) fn step_setting(&mut self, setting: Setting, step: Step) -> WindowRequests {
+        let book_look = self
+            .boxes
+            .settings_box()
+            .map(|settings_box| settings_box.book_look())
+            .unwrap_or_default();
         self.lay_out_when_changed_by(|session| {
             session
                 .config
-                .change(|settings| setting.step(settings, step));
+                .change(|settings| setting.step(settings, step, book_look));
         })
     }
 

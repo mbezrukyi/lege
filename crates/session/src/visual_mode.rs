@@ -454,7 +454,7 @@ impl Session {
                     Direction::Forward => Motion::NextLine,
                     Direction::Back => Motion::PreviousLine,
                 };
-                let lines = self.half_rows_on_page().saturating_mul(repeats);
+                let lines = self.half_page_line_count().saturating_mul(repeats);
                 self.move_cursor(motion, lines)
             }
             Action::Run(command) => self.run_or_show_mistake(command, count, typed),
@@ -493,10 +493,10 @@ impl Session {
         }
     }
 
-    fn half_rows_on_page(&self) -> usize {
+    fn half_page_line_count(&self) -> usize {
         self.page_setup()
             .map_or(1, |page_setup| {
-                pages::rows_on_page(page_setup.text_size, &page_setup.dimensions) / 2
+                pages::lines_on_page(page_setup.text_size, &page_setup.dimensions) / 2
             })
             .max(1)
     }

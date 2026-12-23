@@ -1,9 +1,9 @@
 use std::time::Duration;
 
 use laid_out_book::SharedPage;
-use layout::{CharacterWidths, LineHeights, Pixels};
+use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels};
 
-use super::{Mark, SpecimenView, Tab, View};
+use super::{LineToMark, Mark, SpecimenView, Tab, View};
 use crate::config::PictureBrightness;
 use crate::test_session::{
     TestSession, WINDOW, config_file_text, test_book, test_folder, write_config_file,
@@ -26,8 +26,9 @@ fn shown_row(session: &TestSession) -> String {
     let row = settings_box.rows.iter().find(|row| row.is_selected);
     let row = row.unwrap();
     let choices: Vec<String> = row
-        .choices
+        .book_choice
         .iter()
+        .chain(&row.choices)
         .map(|choice| match choice.is_chosen {
             true => format!("[{}]", choice.name),
             false => choice.name.clone(),
@@ -67,7 +68,7 @@ fn small_window(session: &TestSession) -> (SharedPage, Mark, String) {
             assert_eq!(window_size, WINDOW);
             (page, mark, label)
         }
-        SpecimenView::Text(_) | SpecimenView::Picture(_) => panic!("there is no small window"),
+        SpecimenView::Text { .. } | SpecimenView::Picture(_) => panic!("there is no small window"),
     }
 }
 
@@ -91,6 +92,16 @@ fn specimen_text_size(session: &TestSession) -> Pixels {
     let specimen = specimen_page(session);
     let last_line = specimen.lines.last().unwrap();
     last_line.words[0].style.size
+}
+
+fn press_tab(session: &mut TestSession, count: usize) {
+    session.press(&count.to_string());
+    session.press_key(Key::Tab);
+}
+
+fn open_page_tab(session: &mut TestSession) {
+    session.press("s");
+    press_tab(session, 2);
 }
 
 fn empty_window() -> TestSession {
@@ -333,6 +344,9 @@ fn tab_opens_next_tab_and_goes_round_with_count() {
     assert_eq!(open_tab(&session), Tab::Letters);
     assert_eq!(row_names(&session), ["Size"]);
     session.press_key(Key::Tab);
+    assert_eq!(open_tab(&session), Tab::Lines);
+    assert_eq!(row_names(&session), ["Spacing"]);
+    session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Page);
     assert_eq!(
         row_names(&session),
@@ -343,11 +357,9 @@ fn tab_opens_next_tab_and_goes_round_with_count() {
     session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Letters);
     assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
-    session.press("3");
-    session.press_key(Key::Tab);
+    press_tab(&mut session, 5);
     assert_eq!(open_tab(&session), Tab::Page);
-    session.press("2");
-    session.press_key(Key::Tab);
+    press_tab(&mut session, 3);
     assert_eq!(open_tab(&session), Tab::Page);
 }
 
@@ -356,7 +368,7 @@ fn keys_of_lists_go_between_rows_with_counts() {
     let mut session = TestSession::open();
     session.press("s");
     assert_eq!(selected_after(&mut session, "j"), "Size");
-    session.press_key(Key::Tab);
+    press_tab(&mut session, 2);
     assert_eq!(selected_after(&mut session, "j"), "Margin");
     assert_eq!(selected_after(&mut session, "k"), "Width");
     assert_eq!(selected_after(&mut session, "3j"), "Pictures");
@@ -373,8 +385,7 @@ fn keys_of_lists_go_between_rows_with_counts() {
 #[test]
 fn width_margin_and_theme_change_and_stop_at_their_ends() {
     let mut session = TestSession::open();
-    session.press("s");
-    session.press_key(Key::Tab);
+    open_page_tab(&mut session);
     let page_before = session.view().page;
     session.press("5h");
     assert_eq!(shown_row(&session), "Width: 59 60 [61] 62 63");
@@ -406,8 +417,7 @@ fn dd_puts_selected_setting_back_and_takes_its_line_out_of_config_file() {
     let mut session = session_with_config_file(
         "theme = \"light\"\n# narrow\ncolumn_width = 50\nvertical_margin = 4\ntext_size = 24\n",
     );
-    session.press("s");
-    session.press_key(Key::Tab);
+    open_page_tab(&mut session);
     session.press("dd");
     assert_eq!(shown_row(&session), "Width: 64 65 [66] 67 68");
     session.wait_for_saving();
@@ -429,8 +439,7 @@ fn dd_puts_selected_setting_back_and_takes_its_line_out_of_config_file() {
 fn dd_takes_out_line_that_holds_default_or_wrong_value() {
     for line in ["column_width = 66\n", "column_width = 500\n"] {
         let mut session = session_with_config_file(&format!("{line}vertical_margin = 4\n"));
-        session.press("s");
-        session.press_key(Key::Tab);
+        open_page_tab(&mut session);
         session.press("dd");
         session.wait_for_saving();
         assert_eq!(
@@ -452,8 +461,7 @@ fn dd_on_untouched_setting_creates_no_config_file() {
 #[test]
 fn width_and_margin_show_small_window_with_page_behind_box() {
     let mut session = TestSession::open();
-    session.press("s");
-    session.press_key(Key::Tab);
+    open_page_tab(&mut session);
     for keys in ["", "9h", "9l"] {
         session.press(keys);
         let (page, mark, label) = small_window(&session);
@@ -486,14 +494,13 @@ fn width_and_margin_show_small_window_with_page_behind_box() {
     }
     session.press("j");
     let specimen = settings_box(&session).unwrap().specimen;
-    assert!(matches!(specimen, SpecimenView::Text(_)));
+    assert!(matches!(specimen, SpecimenView::Text { .. }));
 }
 
 #[test]
 fn small_window_in_empty_window_shows_built_in_text_in_column() {
     let mut session = empty_window();
-    session.press("s");
-    session.press_key(Key::Tab);
+    open_page_tab(&mut session);
     session.press("40h");
     let (page, mark, label) = small_window(&session);
     assert_eq!(page.lines[0].words[0].text, "The");
@@ -507,8 +514,7 @@ fn small_window_in_empty_window_shows_built_in_text_in_column() {
 #[test]
 fn small_window_follows_new_window_size() {
     let mut session = TestSession::open();
-    session.press("s");
-    session.press_key(Key::Tab);
+    open_page_tab(&mut session);
     let narrower = WindowSize {
         width: Pixels(500.0),
         ..WINDOW
@@ -527,15 +533,14 @@ fn small_window_follows_new_window_size() {
 fn shown_picture(session: &TestSession) -> Option<String> {
     match settings_box(session).unwrap().specimen {
         SpecimenView::Picture(file) => file.href.0.rsplit('/').next().map(str::to_string),
-        SpecimenView::Text(_) | SpecimenView::SmallWindow { .. } => None,
+        SpecimenView::Text { .. } | SpecimenView::SmallWindow { .. } => None,
     }
 }
 
 #[test]
 fn pictures_are_dimmed_or_full_and_saved() {
     let mut session = TestSession::open_book("code-tables-pictures");
-    session.press("s");
-    session.press_key(Key::Tab);
+    open_page_tab(&mut session);
     session.press("G");
     assert_eq!(shown_row(&session), "Pictures: [dimmed] full");
     session.press("ll");
@@ -556,8 +561,7 @@ fn pictures_are_dimmed_or_full_and_saved() {
 #[test]
 fn specimen_shows_picture_of_book_only_while_pictures_is_selected() {
     let mut session = TestSession::open_book("code-tables-pictures");
-    session.press("s");
-    session.press_key(Key::Tab);
+    open_page_tab(&mut session);
     session.press("G");
     assert_eq!(shown_picture(&session), Some("lighthouse.png".to_string()));
     session.send(Event::Resized(WindowSize {
@@ -574,8 +578,7 @@ fn specimen_shows_picture_of_book_only_while_pictures_is_selected() {
 fn pictures_shows_picture_on_page_with_no_text() {
     let mut session = TestSession::open_book("svg-pictures");
     session.press("G");
-    session.press("s");
-    session.press_key(Key::Tab);
+    open_page_tab(&mut session);
     session.press("G");
     assert_eq!(shown_picture(&session), Some("signal-flag.svg".to_string()));
 }
@@ -589,9 +592,102 @@ fn pictures_shows_text_when_book_has_no_picture_or_window_is_empty() {
     empty.press("s");
     let built_in_words = specimen_words(&empty);
     for (mut session, words) in [(with_book, words), (empty, built_in_words)] {
-        session.press_key(Key::Tab);
+        press_tab(&mut session, 2);
         session.press("G");
         assert_eq!(shown_row(&session), "Pictures: [dimmed] full");
         assert_eq!(specimen_words(&session), words);
     }
+}
+
+fn open_lines_tab(session: &mut TestSession) {
+    session.press("s");
+    session.press_key(Key::Tab);
+}
+
+fn usual_lines_to_mark(session: &TestSession) -> Vec<LineToMark> {
+    match settings_box(session).unwrap().specimen {
+        SpecimenView::Text { lines_to_mark, .. } => lines_to_mark
+            .into_iter()
+            .filter(|line| line.has_usual_spacing)
+            .collect(),
+        SpecimenView::SmallWindow { .. } | SpecimenView::Picture(_) => Vec::new(),
+    }
+}
+
+fn line_tops(session: &TestSession) -> Vec<Pixels> {
+    let page = session.view().page.unwrap();
+    page.lines.iter().map(|line| line.top).collect()
+}
+
+fn labelled_line_height(session: &TestSession) -> (String, f32) {
+    let line = usual_lines_to_mark(session).remove(0);
+    let height = line.heights.end - line.heights.start;
+    (line.label, height.0.round())
+}
+
+#[test]
+fn spacing_goes_from_book_to_nearest_number_and_back_and_is_saved() {
+    let mut session = TestSession::open_book("line-heights");
+    open_lines_tab(&mut session);
+    let saved_text = |session: &TestSession| config_file_text(&session.data_folder).unwrap();
+    let tops_in_book = line_tops(&session);
+    assert_eq!(
+        shown_row(&session),
+        "Spacing: [the book’s] 1.1 1.15 1.2 1.25 1.3"
+    );
+    assert_eq!(labelled_line_height(&session), ("1.2".to_string(), 22.0));
+    session.press("l");
+    assert_eq!(
+        shown_row(&session),
+        "Spacing: the book’s 1.1 1.15 [1.2] 1.25 1.3"
+    );
+    let tops_with_nearest = line_tops(&session);
+    assert_eq!(tops_with_nearest.len(), tops_in_book.len());
+    for (top, top_in_book) in tops_with_nearest.into_iter().zip(&tops_in_book) {
+        assert!((top - *top_in_book).0.abs() < 0.01);
+    }
+    session.press("5l");
+    assert_eq!(
+        shown_row(&session),
+        "Spacing: the book’s 1.35 1.4 [1.45] 1.5 1.55"
+    );
+    assert_eq!(labelled_line_height(&session), ("1.45".to_string(), 26.0));
+    assert!(line_tops(&session) != tops_in_book);
+    session.wait_for_saving();
+    assert_eq!(saved_text(&session), "line_spacing = 1.45\n");
+    let settings = session.start_again().view().settings;
+    assert_eq!(settings.line_spacing, LineSpacing::InEveryBook(1.45));
+    session.press("99h");
+    assert_eq!(
+        shown_row(&session),
+        "Spacing: [the book’s] 1.1 1.15 1.2 1.25 1.3"
+    );
+    assert_eq!(line_tops(&session), tops_in_book);
+    session.wait_for_saving();
+    assert_eq!(saved_text(&session), "");
+}
+
+#[test]
+fn spacing_of_book_that_sets_none_is_default_one() {
+    let mut session = empty_window();
+    open_lines_tab(&mut session);
+    assert_eq!(
+        shown_row(&session),
+        "Spacing: [the book’s] 1.35 1.4 1.45 1.5 1.55"
+    );
+    assert_eq!(labelled_line_height(&session).0, "1.45");
+    session.press("ldd");
+    assert_eq!(
+        shown_row(&session),
+        "Spacing: [the book’s] 1.35 1.4 1.45 1.5 1.55"
+    );
+}
+
+#[test]
+fn lines_are_marked_only_while_spacing_is_selected() {
+    let mut session = TestSession::open();
+    session.press("s");
+    assert_eq!(usual_lines_to_mark(&session), []);
+    session.press_key(Key::Tab);
+    assert!(!usual_lines_to_mark(&session).is_empty());
 }

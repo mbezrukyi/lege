@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use content::{
     Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, LanguageTag, Length,
-    PictureFile, Span, TextSizes,
+    LineHeight, PictureFile, Span, TextSizes,
 };
 use layout::pages::{self, Column, Page};
 use layout::painting::Area;
@@ -178,6 +178,7 @@ fn built_in_content() -> Chapter {
         inside: Inside::Lines(vec![Inline::Text(Span {
             text: words.to_string(),
             font: Font::default(),
+            line_height: LineHeight::default(),
             link: None,
             decorated_run: None,
         })]),

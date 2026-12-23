@@ -1285,6 +1285,7 @@ impl ContentBuilder<'_> {
         }
         let counter_style = style.list_style_type?;
         Some(Marker::Text(span_in(
+            style,
             self.font_of(style),
             counter_style.marker_text(number, style.direction),
             None,
@@ -1644,7 +1645,7 @@ impl ContentBuilder<'_> {
             let decorated_run = builder.open_block().decorated_run;
             let span = Span {
                 decorated_run,
-                ..span_in(font, text.to_string(), link)
+                ..span_in(style, font, text.to_string(), link)
             };
             builder.open_block().push(inline_with(span));
         };
@@ -1661,7 +1662,7 @@ impl ContentBuilder<'_> {
         let letter_style = letter_styles.last().unwrap_or(style);
         if letter_styles.iter().any(|style| style.float != Float::None) {
             let font = self.font_of(letter_style);
-            let span = span_in(font, letter_text.to_string(), link);
+            let span = span_in(letter_style, font, letter_text.to_string(), link);
             self.push_first_letter(inline_with(span), &letter_styles);
         } else {
             self.visit_in_decorated_run(letter_style, |builder| {
@@ -1716,7 +1717,10 @@ impl ContentBuilder<'_> {
 }
 
 fn looks_same(span: &Span, other: &Span) -> bool {
-    span.font == other.font && span.link == other.link && span.decorated_run == other.decorated_run
+    span.font == other.font
+        && span.line_height == other.line_height
+        && span.link == other.link
+        && span.decorated_run == other.decorated_run
 }
 
 fn does_end_with_text(block: &Block) -> bool {
@@ -1811,10 +1815,11 @@ fn block_line_runs(style: &Style) -> Vec<DirectedRun> {
     }
 }
 
-fn span_in(font: Font, text: String, link: Option<LinkIndex>) -> Span {
+fn span_in(style: &Style, font: Font, text: String, link: Option<LinkIndex>) -> Span {
     Span {
         text,
         font,
+        line_height: line_height_from(style.line_height),
         link,
         decorated_run: None,
     }

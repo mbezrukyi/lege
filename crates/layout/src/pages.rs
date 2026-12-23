@@ -40,7 +40,9 @@ use crate::links::{ChapterLinks, Link};
 use crate::painting::{Area, Painting, PictureCopies, lay_out_painted_pictures};
 use crate::picture_size::{self, Extent, Lengths};
 use crate::wide_tables::{self, Cut, WideTable};
-use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextDirection, TextStyle, Tone};
+use crate::{
+    CharacterWidths, LineHeights, LineSpacing, Measurer, Pixels, TextDirection, TextStyle, Tone,
+};
 use decorated_block::{DecoratedBlock, end_decoration_in};
 use filling::pages_of;
 use floated_blocks::FloatedBlock;
@@ -56,6 +58,7 @@ use unbroken_text::{BlockLines, FirstLine, FloatedInText, MarkerBeside, TextLook
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);
 const THINNEST_EMPTY_BLOCK: Pixels = Pixels(1.0);
+const ROUNDING_ERROR: f32 = 0.001;
 const NON_BREAKING_SPACE: char = '\u{a0}';
 const SPACE: char = ' ';
 
@@ -69,7 +72,7 @@ pub struct Column {
 pub struct Dimensions {
     pub window_width: Pixels,
     pub window_height: Pixels,
-    pub line_spacing: f32,
+    pub line_spacing: LineSpacing,
     pub vertical_margin: LineHeights,
 }
 
@@ -89,6 +92,7 @@ pub struct Line {
     pub baseline: Pixels,
     pub text_top: Pixels,
     pub text_height: Pixels,
+    pub text_size: Pixels,
     pub start: CharacterCount,
     pub kind: LineKind,
     pub lane: Lane,
@@ -350,9 +354,16 @@ pub fn lay_out_notice(
 }
 
 pub fn rows_on_page(text_size: Pixels, dimensions: &Dimensions) -> usize {
-    let row_height = text_size * dimensions.line_spacing;
+    let row_height = text_size * dimensions.line_spacing.of_rows();
     let margin = row_height * dimensions.vertical_margin;
     (((dimensions.window_height - margin * 2.0) / row_height).floor() as usize).max(1)
+}
+
+pub fn lines_on_page(text_size: Pixels, dimensions: &Dimensions) -> usize {
+    let page_height =
+        text_size * dimensions.line_spacing.of_rows() * rows_on_page(text_size, dimensions) as f32;
+    let line_height = text_size * dimensions.line_spacing;
+    ((page_height / line_height + ROUNDING_ERROR).floor() as usize).max(1)
 }
 
 pub fn page_holding(pages: &[Page], distance_from_chapter_start: CharacterCount) -> usize {
@@ -698,7 +709,7 @@ fn distance_to(position: Pixels, start: Pixels, length: Pixels) -> f32 {
 
 impl Geometry {
     fn new(column: Column, dimensions: &Dimensions) -> Geometry {
-        let row_height = column.text_size * dimensions.line_spacing;
+        let row_height = column.text_size * dimensions.line_spacing.of_rows();
         let rows_on_page = rows_on_page(column.text_size, dimensions);
         Geometry {
             column_left: (dimensions.window_width - column.width) / 2.0,
@@ -954,6 +965,7 @@ fn lines_of(
                 baseline: row_top + description.strut.above_baseline,
                 text_top: row_top,
                 text_height: row_height,
+                text_size: description.text_size,
                 start,
                 kind: LineKind::Wrapped,
                 lane,
@@ -1403,21 +1415,25 @@ impl<'a> Flow<'a> {
     fn picture_room(
         &self,
         widths: LineWidths,
-        strut: Strut,
+        text_style: TextStyle,
+        block_line_height: LineHeight,
         frame: Frame,
         content_width: ContentWidth,
     ) -> PictureRoom {
         PictureRoom {
             widths,
             height: frame.height,
-            strut,
+            strut: self.block_strut(text_style, block_line_height),
+            block_line_height,
             percent_base: frame.percent_base,
             content_width,
         }
     }
 
-    fn strut_of(&self, style: TextStyle, line_height: LineHeight) -> Strut {
-        self.line_breaker.strut_of(style, line_height)
+    fn block_strut(&self, style: TextStyle, line_height: LineHeight) -> Strut {
+        let line_spacing = self.line_breaker.line_spacing;
+        self.line_breaker
+            .strut_of(style, line_spacing.line_height_of_block(line_height))
     }
 
     fn add_lines(&mut self, inlines: &[Inline], style: &BlockStyle, frame: Frame) {
@@ -1486,12 +1502,17 @@ impl<'a> Flow<'a> {
             ..style.text_style
         };
         let space_width = self.line_breaker.measurer.width_of(" ", text_style);
-        let strut = self.strut_of(text_style, style.line_height);
         let line_widths = LineWidths {
             first: frame.width - first_line_indent,
             rest: frame.width,
         };
-        let picture_room = self.picture_room(line_widths, strut, frame, ContentWidth::Natural);
+        let picture_room = self.picture_room(
+            line_widths,
+            text_style,
+            style.line_height,
+            frame,
+            ContentWidth::Natural,
+        );
         let Words { words, floated } =
             self.line_breaker
                 .words_of(segment, text_style, picture_room, style.white_space);
@@ -1500,8 +1521,15 @@ impl<'a> Flow<'a> {
             .into_iter()
             .filter_map(|floated| {
                 let side = floated.block.style.floated_at?;
-                let mut block = self.floated_block(floated.block, side, floated.start, frame);
                 let inside = &floated.block.inside;
+                let line_spacing = self.line_breaker.line_spacing;
+                let is_line_height_own = matches!(inside, Inside::Lines(_))
+                    && floated.block.style.line_height != style.line_height;
+                if is_line_height_own {
+                    self.line_breaker.line_spacing = line_spacing.where_book_sets_none();
+                }
+                let mut block = self.floated_block(floated.block, side, floated.start, frame);
+                self.line_breaker.line_spacing = line_spacing;
                 if floated.point == PointAmongWords::TEXT_START {
                     text_kind = block.take_line_kind(text_kind, inside);
                 } else {
@@ -1533,8 +1561,8 @@ impl<'a> Flow<'a> {
                 markers: Vec::new(),
             }),
             look: TextLook {
-                strut,
-                line_height: style.line_height,
+                strut: picture_room.strut,
+                text_size: text_style.size,
                 alignment: style.alignment,
                 white_space: style.white_space,
                 space_width,
@@ -1613,11 +1641,14 @@ impl<'a> Flow<'a> {
         let text_direction = item_style.text_direction;
         let (words, pictures) = match marker {
             Marker::Text(span) => {
-                let style = self.line_breaker.style_of(span, item_style);
+                let look = self
+                    .line_breaker
+                    .look_of(span, item_style, span.line_height);
+                let style = look.style;
                 let start = self.characters;
                 let words =
                     self.line_breaker
-                        .words_in(&span.text, style, start, Counting::Uncounted);
+                        .words_in(&span.text, look, start, Counting::Uncounted);
                 let width = words
                     .iter()
                     .fold(Pixels::ZERO, |width, word| width + word.width());
@@ -1973,7 +2004,6 @@ impl<'a> Flow<'a> {
                 };
                 self.add_decorated(decorated, |flow| {
                     flow.add_description_box(
-                        picture,
                         described,
                         frame_inside,
                         left,
@@ -2052,13 +2082,14 @@ impl<'a> Flow<'a> {
         start: CharacterCount,
     ) -> Line {
         let text_style = self.line_breaker.text_style_of(style.font);
-        let strut = self.strut_of(text_style, style.line_height);
+        let strut = self.block_strut(text_style, style.line_height);
         Line {
             top: Pixels::ZERO,
             height: space.height,
             baseline: space.height,
             text_top: space.height - strut.above_baseline,
             text_height: strut.line_height(),
+            text_size: text_style.size,
             start,
             kind: LineKind::FirstInBlock,
             lane: self.lane,
@@ -2090,7 +2121,8 @@ impl<'a> Flow<'a> {
         let block_style = self.line_breaker.text_style_of(style.font);
         let room = self.picture_room(
             LineWidths::all(frame.width),
-            self.strut_of(block_style, style.line_height),
+            block_style,
+            style.line_height,
             frame,
             content_width,
         );
@@ -2106,7 +2138,6 @@ impl<'a> Flow<'a> {
 
     fn add_description_box(
         &mut self,
-        picture: &content::Picture,
         described: DescriptionBox,
         frame: Frame,
         left: Pixels,
@@ -2125,7 +2156,7 @@ impl<'a> Flow<'a> {
             }),
             look: TextLook {
                 strut: described.lines.strut,
-                line_height: picture.style.line_height,
+                text_size: described.lines.text_size,
                 alignment: LineAlignment::Start,
                 white_space: WhiteSpace::Collapsed,
                 space_width: described.lines.space_width,
@@ -2184,6 +2215,7 @@ fn grey_text(text: &str, style: TextStyle) -> Inline {
             is_italic: style.is_italic,
             typeface: style.typeface,
         },
+        line_height: LineHeight::Normal,
         link: None,
         decorated_run: None,
     })

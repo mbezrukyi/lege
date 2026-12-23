@@ -15,6 +15,7 @@ mod justification;
 mod line_box;
 mod line_breaking;
 mod line_heights;
+mod line_spacing;
 pub mod links;
 pub mod pages;
 pub mod painting;
@@ -26,6 +27,7 @@ pub use character_widths::CharacterWidths;
 pub use content::{FontWeight, Pixels, TextDirection, TextSizes, Typeface};
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use line_heights::LineHeights;
+pub use line_spacing::{LINE_SPACING_WHERE_BOOK_SETS_NONE, LineSpacing};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {

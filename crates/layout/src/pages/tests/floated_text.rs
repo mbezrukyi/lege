@@ -16,6 +16,7 @@ use crate::{FixedWidthMeasurer, TextSizes};
 fn floated_words(style: BlockStyle, words: &str) -> Inline {
     let words = Inline::Text(Span {
         font: style.font,
+        line_height: style.line_height,
         ..span(words)
     });
     Inline::Floated(Box::new(lines_with(style, vec![words])))

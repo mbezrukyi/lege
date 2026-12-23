@@ -6,7 +6,9 @@ use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use layout::{CharacterWidths, LineHeights, Pixels};
+use layout::{
+    CharacterWidths, LINE_SPACING_WHERE_BOOK_SETS_NONE, LineHeights, LineSpacing, Pixels,
+};
 use toml::de::{DeTable, DeValue};
 
 use crate::named_value::NamedValue;
@@ -27,7 +29,8 @@ const SHIPPED_FONT_FAMILIES: [&str; 3] = [
 ];
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const DEFAULT_INTERFACE_TEXT_SIZE: Pixels = Pixels(14.0);
-const DEFAULT_LINE_SPACING: f32 = 1.45;
+pub(crate) const DEFAULT_LINE_SPACING: LineSpacing =
+    LineSpacing::WhereBookSetsNone(LINE_SPACING_WHERE_BOOK_SETS_NONE);
 const DEFAULT_COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const DEFAULT_VERTICAL_MARGIN: LineHeights = LineHeights(2.0);
 pub(crate) const TEXT_SIZE_LIMITS: Limits = Limits {
@@ -38,7 +41,7 @@ const INTERFACE_TEXT_SIZE_LIMITS: Limits = Limits {
     least: 10.0,
     most: 20.0,
 };
-const LINE_SPACING_LIMITS: Limits = Limits {
+pub(crate) const LINE_SPACING_LIMITS: Limits = Limits {
     least: 1.0,
     most: 3.0,
 };
@@ -82,7 +85,7 @@ const READING_FONT_KEY: &str = "reading_font";
 const INTERFACE_FONT_KEY: &str = "interface_font";
 const CODE_FONT_KEY: &str = "code_font";
 const INTERFACE_TEXT_SIZE_KEY: &str = "interface_text_size";
-const LINE_SPACING_KEY: &str = "line_spacing";
+pub(crate) const LINE_SPACING_KEY: &str = "line_spacing";
 pub(crate) const COLUMN_WIDTH_KEY: &str = "column_width";
 pub(crate) const VERTICAL_MARGIN_KEY: &str = "vertical_margin";
 pub(crate) const PICTURES_KEY: &str = "pictures";
@@ -100,6 +103,7 @@ const THEME_COLOURS: [(&str, ColourField); 11] = [
     ("error", |colours| &mut colours.error),
     ("book_icon", |colours| &mut colours.book_icon),
 ];
+const BOOK_VALUE: &str = "book";
 const COLOUR_SIGN: char = '#';
 const COLOUR_DIGIT_COUNT: usize = 6;
 const COLOUR_DIGIT_BASE: u32 = 16;
@@ -152,7 +156,7 @@ pub struct Settings {
     pub interface_font: FontFamily,
     pub code_font: FontFamily,
     pub interface_text_size: Pixels,
-    pub line_spacing: f32,
+    pub line_spacing: LineSpacing,
     pub column_width: CharacterWidths,
     pub vertical_margin: LineHeights,
     pub pictures: PictureBrightness,
@@ -518,8 +522,9 @@ fn read_into(
             }
             INTERFACE_TEXT_SIZE_KEY => number_within(&INTERFACE_TEXT_SIZE_LIMITS, name, value)
                 .map(|size| settings.interface_text_size = Pixels(size)),
-            LINE_SPACING_KEY => number_within(&LINE_SPACING_LIMITS, name, value)
-                .map(|line_spacing| settings.line_spacing = line_spacing),
+            LINE_SPACING_KEY => {
+                line_spacing(name, value).map(|line_spacing| settings.line_spacing = line_spacing)
+            }
             COLUMN_WIDTH_KEY => whole_number_within(&COLUMN_WIDTH_LIMITS, name, value)
                 .map(|width| settings.column_width = CharacterWidths(width)),
             VERTICAL_MARGIN_KEY => number_within(&VERTICAL_MARGIN_LIMITS, name, value)
@@ -612,6 +617,16 @@ fn font_family(
         return Err(format!("the system has no font {family}"));
     }
     Ok(FontFamily(family.to_string()))
+}
+
+fn line_spacing(name: &str, value: &DeValue<'_>) -> Result<LineSpacing, String> {
+    match value {
+        DeValue::Integer(_) | DeValue::Float(_) => {
+            number_within(&LINE_SPACING_LIMITS, name, value).map(LineSpacing::InEveryBook)
+        }
+        _ if value.as_str() == Some(BOOK_VALUE) => Ok(DEFAULT_LINE_SPACING),
+        _ => Err(format!("{name} must be {BOOK_VALUE} or a number")),
+    }
 }
 
 fn number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Result<f32, String> {

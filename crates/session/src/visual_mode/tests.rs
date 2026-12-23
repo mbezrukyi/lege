@@ -351,7 +351,7 @@ fn far_motion_is_jump_that_ctrl_o_goes_back_from_after_escape() {
     assert_eq!(session.word_under_cursor(), None);
 }
 
-fn half_rows_on_page(session: &mut TestSession) -> usize {
+fn half_page_line_count(session: &mut TestSession) -> usize {
     let text_size = session.text_size();
     let settings = session.view().settings;
     let page_dimensions = pages::Dimensions {
@@ -360,15 +360,27 @@ fn half_rows_on_page(session: &mut TestSession) -> usize {
         line_spacing: settings.line_spacing,
         vertical_margin: settings.vertical_margin,
     };
-    pages::rows_on_page(text_size, &page_dimensions) / 2
+    pages::lines_on_page(text_size, &page_dimensions) / 2
 }
 
 #[test]
-fn ctrl_d_and_ctrl_u_move_cursor_by_half_rows_on_page() {
-    let mut session = TestSession::open();
-    let half = half_rows_on_page(&mut session);
+fn ctrl_d_and_ctrl_u_move_cursor_by_half_of_lines_that_fit() {
+    assert_ctrl_d_and_ctrl_u_go_as_far_as_lines(TestSession::open);
+    assert_ctrl_d_and_ctrl_u_go_as_far_as_lines(|| {
+        let mut session = TestSession::open();
+        session.press("s");
+        session.press_key(Key::Tab);
+        session.press("99l");
+        session.press_key(Key::Escape);
+        session
+    });
+}
+
+fn assert_ctrl_d_and_ctrl_u_go_as_far_as_lines(open: impl Fn() -> TestSession) {
+    let mut session = open();
+    let half = half_page_line_count(&mut session);
     assert!(half > 1);
-    let mut by_lines = TestSession::open();
+    let mut by_lines = open();
     let mut is_where_lines_take_it = |session: &mut TestSession, lines: &str| {
         by_lines.press(lines);
         assert_eq!(session.view().cursor, by_lines.view().cursor);

@@ -15,6 +15,7 @@ const SPECIMEN_WIDTH: u32 = 1072;
 const SPECIMEN_HEIGHT: u32 = 432;
 const PAGE_ABOVE_BOX_HEIGHT: u32 = 400;
 const BOOK_WITH_PICTURES: &str = "code-tables-pictures";
+const BOOK_WITH_LINE_HEIGHTS: &str = "line-heights";
 const FIRST_PICTURE: usize = 0;
 const LIGHTHOUSE_MIDDLE: Rgba<u8> = Rgba([217, 72, 59, 255]);
 const PAGE_TAB_SPECIMEN_MIDDLE: (u32, u32) = (900, 598);
@@ -31,6 +32,11 @@ fn specimen_picture(window: &mut TestWindow) -> RgbaImage {
     .to_image()
 }
 
+fn open_page_tab(window: &mut TestWindow) {
+    window.type_keys("s2");
+    window.press("tab");
+}
+
 fn page_above_box(window: &mut TestWindow) -> RgbaImage {
     let picture = window.picture();
     image::imageops::crop_imm(&picture, 0, 0, picture.width(), PAGE_ABOVE_BOX_HEIGHT).to_image()
@@ -42,7 +48,7 @@ fn specimen_and_dimmed_page_change_at_each_key() {
     window.press("s");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\n[Letters] Page \n> Size 14 16 [18] 20 22\n"
+        "a page\nsettings box\n[Letters] Lines Page \n> Size 14 16 [18] 20 22\n"
     );
     for key in ["l", "l", "h", "h", "h"] {
         let specimen_before = specimen_picture(&mut window);
@@ -89,6 +95,8 @@ fn settings_box_fits_in_small_window() {
     let mut window = TestWindow::open_in_window_of(size(px(420.0), px(240.0)), BOOK);
     window.press("s");
     assert_matches_reference("settings-box-in-small-window", &window.picture());
+    window.press("tab");
+    assert_matches_reference("settings-box-lines-tab-in-small-window", &window.picture());
 }
 
 #[test]
@@ -109,7 +117,7 @@ fn new_start_keeps_text_size_that_box_changed() {
     started_again.press("s");
     assert_eq!(
         started_again.words(),
-        "a page\nsettings box\n[Letters] Page \n> Size 18 20 [22] 24 26\n"
+        "a page\nsettings box\n[Letters] Lines Page \n> Size 18 20 [22] 24 26\n"
     );
 }
 
@@ -117,11 +125,10 @@ fn new_start_keeps_text_size_that_box_changed() {
 fn page_tab_is_drawn_as_its_reference_picture_with_each_row_selected() {
     let mut window = TestWindow::open(BOOK);
     window.press("j");
-    window.press("s");
-    window.press("tab");
+    open_page_tab(&mut window);
     assert_eq!(
         window.words(),
-        "a page\nsettings box\nLetters [Page] \n> Width 64 65 [66] 67 68\n  Margin 0 1 [2] 3 4\n  Theme [dark] light\n  Pictures [dimmed] full\n"
+        "a page\nsettings box\nLetters Lines [Page] \n> Width 64 65 [66] 67 68\n  Margin 0 1 [2] 3 4\n  Theme [dark] light\n  Pictures [dimmed] full\n"
     );
     assert_matches_reference("settings-box-page-tab", &window.picture());
     window.press("j");
@@ -135,8 +142,7 @@ fn page_tab_is_drawn_as_its_reference_picture_with_each_row_selected() {
 #[test]
 fn small_window_changes_at_each_key() {
     let mut window = TestWindow::open(BOOK);
-    window.press("s");
-    window.press("tab");
+    open_page_tab(&mut window);
     for key in ["h", "h", "l", "j", "l", "l", "h"] {
         let specimen_before = specimen_picture(&mut window);
         window.press(key);
@@ -152,8 +158,7 @@ fn small_window_shows_pictures_borders_and_scrolled_table() {
         ("wide-tables", "settings-box-small-wide-table"),
     ] {
         let mut window = TestWindow::open(book);
-        window.press("s");
-        window.press("tab");
+        open_page_tab(&mut window);
         assert_matches_reference(name, &window.picture());
     }
 }
@@ -161,19 +166,16 @@ fn small_window_shows_pictures_borders_and_scrolled_table() {
 #[test]
 fn low_window_shortens_specimen_first_and_then_shows_rows_around_selected_one() {
     let mut window = TestWindow::open_in_window_of(size(px(900.0), px(360.0)), BOOK);
-    window.press("s");
-    window.press("tab");
+    open_page_tab(&mut window);
     assert_matches_reference("settings-box-in-low-window", &window.picture());
     let mut window = TestWindow::open_in_window_of(size(px(900.0), px(180.0)), BOOK);
-    window.press("s");
-    window.press("tab");
+    open_page_tab(&mut window);
     window.press("G");
     assert_matches_reference("settings-box-in-lowest-window", &window.picture());
 }
 
 fn select_pictures(window: &mut TestWindow) {
-    window.press("s");
-    window.press("tab");
+    open_page_tab(window);
     window.press("G");
 }
 
@@ -228,9 +230,34 @@ fn pictures_shows_text_of_book_with_no_picture() {
     let mut window = TestWindow::open(BOOK);
     window.press("s");
     let words = window.specimen_words();
+    window.type_keys("2");
     window.press("tab");
     window.press("G");
     assert!(!words.is_empty());
     assert_eq!(window.specimen_words(), words);
     assert_matches_reference("settings-box-pictures-with-no-picture", &window.picture());
+}
+
+#[test]
+fn lines_tab_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_LINE_HEIGHTS);
+    window.press("s");
+    window.press("tab");
+    assert_eq!(
+        window.words(),
+        "a page\nsettings box\nLetters [Lines] Page \n> Spacing [the book’s] 1.1 1.15 1.2 1.25 1.3\n"
+    );
+    assert_matches_reference("settings-box-lines-tab", &window.picture());
+    window.type_keys("6l");
+    assert_matches_reference("settings-box-line-spacing-picked", &window.picture());
+    window.type_keys("99l");
+    assert_matches_reference("settings-box-widest-line-spacing", &window.picture());
+}
+
+#[test]
+fn cut_off_line_is_marked_when_no_whole_one_is_in_sight() {
+    let mut window = TestWindow::open_in_window_of(size(px(900.0), px(230.0)), BOOK);
+    window.press("s");
+    window.press("tab");
+    assert_matches_reference("settings-box-lines-tab-in-low-window", &window.picture());
 }

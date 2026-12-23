@@ -43,6 +43,7 @@ fn shrink_line(line: &mut Line, share: f32) {
             &mut line.baseline,
             &mut line.text_top,
             &mut line.text_height,
+            &mut line.text_size,
             left,
             right,
         ],

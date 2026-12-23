@@ -2,13 +2,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use layout::LineSpacing;
 use toml::de::{DeString, DeTable, DeValue};
 use toml::{Spanned, Value};
 
 use super::{
-    CODE_FONT_KEY, COLUMN_WIDTH_KEY, FILE_NAME, INTERFACE_FONT_KEY, INTERFACE_TEXT_SIZE_KEY,
-    LINE_SPACING_KEY, LineNumber, Mistake, PICTURES_KEY, READING_FONT_KEY, Settings, TEXT_SIZE_KEY,
-    THEME_KEY, VERTICAL_MARGIN_KEY, WORDS_FOR_UNREADABLE_FILE,
+    BOOK_VALUE, CODE_FONT_KEY, COLUMN_WIDTH_KEY, FILE_NAME, INTERFACE_FONT_KEY,
+    INTERFACE_TEXT_SIZE_KEY, LINE_SPACING_KEY, LineNumber, Mistake, PICTURES_KEY, READING_FONT_KEY,
+    Settings, TEXT_SIZE_KEY, THEME_KEY, VERTICAL_MARGIN_KEY, WORDS_FOR_UNREADABLE_FILE,
 };
 use crate::named_value::NamedValue;
 use crate::replaced_file::replace_in_one_step;
@@ -28,7 +29,10 @@ const ENTRIES: [(&str, ValueInSettings); 10] = [
     (CODE_FONT_KEY, |settings| {
         Value::from(settings.code_font.0.as_str())
     }),
-    (LINE_SPACING_KEY, |settings| number(settings.line_spacing)),
+    (LINE_SPACING_KEY, |settings| match settings.line_spacing {
+        LineSpacing::WhereBookSetsNone(_) => Value::from(BOOK_VALUE),
+        LineSpacing::InEveryBook(factor) => number(factor),
+    }),
     (COLUMN_WIDTH_KEY, |settings| {
         number(settings.column_width.0 as f32)
     }),

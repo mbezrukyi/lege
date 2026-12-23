@@ -5,15 +5,16 @@ use std::ops::Range;
 
 use content::{
     Block, BlockStyle, Border, BorderModel, BorderStyle, Chapter, ChapterIndex, CharacterCount,
-    ColumnSpan, Decoration, Font, Inline, Inside, LanguageTag, Length, LinkIndex, LinkTarget,
-    ListItem, Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow, TextSide,
+    ColumnSpan, Decoration, Font, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex,
+    LinkTarget, ListItem, Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow,
+    TextSide,
 };
 
 use super::{Cut, Positions, Scroll};
 use crate::highlights::{Height, highlights_of};
 use crate::links::{LabelSide, end_of, link_at};
 use crate::pages::{Column, Dimensions, Lane, Line, Page, Side, Word, lay_out};
-use crate::{FixedWidthMeasurer, LineHeights, Pixels};
+use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, Pixels};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -22,7 +23,7 @@ const COLUMN: Column = Column {
 const DIMENSIONS: Dimensions = Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(1000.0),
-    line_spacing: 2.0,
+    line_spacing: LineSpacing::WhereBookSetsNone(2.0),
     vertical_margin: LineHeights(1.0),
 };
 const COLUMN_LANE: Lane = Lane {
@@ -44,6 +45,7 @@ const LINK_TARGET: LinkTarget = LinkTarget::InBook {
 
 fn span(text: &str, link: Option<LinkIndex>) -> Span {
     Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font::default(),
         link,

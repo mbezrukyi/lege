@@ -8,7 +8,7 @@ use gpui::{
 use laid_out_book::SharedPage;
 use layout::pages::Page;
 use session::WindowSize;
-use session::settings_box::{Choice, Mark, Row, SpecimenView, Tab, View};
+use session::settings_box::{Choice, LineToMark, Mark, Row, SpecimenView, Tab, View};
 
 use super::plain_box;
 use crate::page::{self, Highlights};
@@ -31,6 +31,9 @@ const TAB_PAGE_PADDING: Pixels = px(2.0);
 const TAB_PAGE_LINE_WIDTHS: [Pixels; 3] = [px(9.0), px(9.0), px(6.0)];
 const TAB_PAGE_LINE_HEIGHT: Pixels = px(1.0);
 const TAB_PAGE_LINE_GAP: Pixels = px(3.0);
+const TAB_LINE_WIDTHS: [Pixels; 3] = [px(19.0), px(19.0), px(12.0)];
+const TAB_LINE_HEIGHT: Pixels = px(1.0);
+const TAB_LINE_GAP: Pixels = px(5.0);
 const OPEN_TAB_OPACITY: f32 = 0.5;
 const GAP_ABOVE_SPECIMEN: Pixels = px(10.0);
 const LEAST_SPECIMEN_HEIGHT: Pixels = px(24.0);
@@ -44,11 +47,14 @@ const LABEL_TEXT_SIZE: Pixels = px(13.0);
 const LABEL_PADDING: Pixels = px(7.0);
 const LABEL_GAP: Pixels = px(4.0);
 const LABEL_CORNER_RADIUS: Pixels = px(3.0);
+const LABEL_RIGHT: Pixels = px(8.0);
 const GAP_ABOVE_ROWS: Pixels = px(12.0);
 const ROW_HEIGHT: Pixels = px(32.0);
 const ROW_GAP: Pixels = px(4.0);
 const NAME_WIDTH: Pixels = px(106.0);
 const NAME_PADDING: Pixels = px(10.0);
+const BOOK_CHOICE_WIDTH: Pixels = px(92.0);
+const BOOK_CHOICE_GAP: Pixels = px(6.0);
 const CHOICE_GAP: Pixels = px(2.0);
 const CHOICE_CORNER_RADIUS: Pixels = px(4.0);
 
@@ -139,6 +145,16 @@ fn drawn_tab(tab: Tab, is_open: bool, colours: &Colours) -> Div {
 fn tab_picture(tab: Tab, colours: &Colours) -> Div {
     match tab {
         Tab::Letters => div().text_size(TAB_LETTERS_SIZE).child(TAB_LETTERS),
+        Tab::Lines => {
+            let lines = TAB_LINE_WIDTHS
+                .map(|width| div().w(width).h(TAB_LINE_HEIGHT).bg(colours.grey_text));
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(TAB_LINE_GAP)
+                .children(lines)
+        }
         Tab::Page => {
             let lines = TAB_PAGE_LINE_WIDTHS
                 .map(|width| div().w(width).h(TAB_PAGE_LINE_HEIGHT).bg(colours.grey_text));
@@ -165,9 +181,12 @@ fn drawn_specimen(
     page_look: &PageLook,
 ) -> Div {
     let inside = match specimen {
-        SpecimenView::Text(page) => {
+        SpecimenView::Text {
+            page,
+            lines_to_mark,
+        } => {
             let page = page.clone();
-            div().size_full().child(painted_page(
+            let text = painted_page(
                 move |left, top| {
                     page.moved_by(
                         left + whole(SPECIMEN_PADDING),
@@ -175,7 +194,16 @@ fn drawn_specimen(
                     )
                 },
                 page_look,
-            ))
+            );
+            div()
+                .size_full()
+                .relative()
+                .child(text)
+                .children(drawn_line_mark(
+                    lines_to_mark,
+                    specimen_size.height,
+                    &page_look.colours,
+                ))
         }
         SpecimenView::SmallWindow {
             page,
@@ -194,6 +222,41 @@ fn drawn_specimen(
         .rounded(CORNER_RADIUS)
         .bg(page_look.colours.ground)
         .child(inside)
+}
+
+fn drawn_line_mark(
+    lines: &[LineToMark],
+    specimen_height: Pixels,
+    colours: &Colours,
+) -> Option<Div> {
+    let edge = |height: layout::Pixels| px(whole(px(height.0) + SPECIMEN_PADDING).0);
+    let line = lines
+        .iter()
+        .filter(|line| edge(line.heights.start) < specimen_height)
+        .min_by_key(|line| {
+            let (top, bottom) = (edge(line.heights.start), edge(line.heights.end));
+            let is_cut_off = bottom > specimen_height;
+            let distance = ((top + bottom - specimen_height) / 2.0).abs();
+            (is_cut_off, !line.has_usual_spacing, distance)
+        })?;
+    let accent = Hsla::from(colours.accent);
+    let top = edge(line.heights.start);
+    let band = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(top)
+        .h(edge(line.heights.end).min(specimen_height) - top)
+        .bg(accent.opacity(MARK_OPACITY))
+        .border_color(accent)
+        .border_t_1()
+        .border_b_1()
+        .flex()
+        .items_center()
+        .justify_end()
+        .pr(LABEL_RIGHT)
+        .child(drawn_label(&line.label, colours));
+    Some(band)
 }
 
 fn painted_page(
@@ -370,10 +433,25 @@ fn drawn_label(label: &str, colours: &Colours) -> Div {
 }
 
 fn drawn_row(row: &Row, colours: &Colours) -> Div {
-    let choices = row
-        .choices
-        .iter()
-        .map(|choice| drawn_choice(choice, row.is_selected, colours));
+    let choices_together = |choices: &[Choice]| {
+        let drawn = choices
+            .iter()
+            .map(|choice| drawn_choice(choice, row.is_selected, colours));
+        div()
+            .h_full()
+            .flex()
+            .gap(CHOICE_GAP)
+            .p(CHOICE_GAP)
+            .rounded(CORNER_RADIUS)
+            .bg(colours.ground)
+            .children(drawn)
+    };
+    let book_choice = row.book_choice.as_ref().map(|choice| {
+        choices_together(std::slice::from_ref(choice))
+            .flex_none()
+            .w(BOOK_CHOICE_WIDTH)
+            .mr(BOOK_CHOICE_GAP)
+    });
     let name_colour = match row.is_selected {
         true => colours.accent,
         false => colours.text,
@@ -391,18 +469,8 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
                 .text_color(name_colour)
                 .child(row.name),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .gap(CHOICE_GAP)
-                .p(CHOICE_GAP)
-                .rounded(CORNER_RADIUS)
-                .bg(colours.ground)
-                .children(choices),
-        )
+        .children(book_choice)
+        .child(choices_together(&row.choices).flex_1().min_w_0())
 }
 
 fn drawn_choice(choice: &Choice, is_row_selected: bool, colours: &Colours) -> Div {

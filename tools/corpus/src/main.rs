@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use book::{Book, TableOfContents};
 use content::ChapterIndex;
-use layout::{CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, pages};
+use layout::{CharacterWidths, FixedWidthMeasurer, LineHeights, LineSpacing, Pixels, pages};
 
 use findings::{Finding, Part};
 use letters::Letters;
@@ -22,7 +22,7 @@ const COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(1600.0),
     window_height: Pixels(900.0),
-    line_spacing: 1.45,
+    line_spacing: LineSpacing::WhereBookSetsNone(1.45),
     vertical_margin: LineHeights(2.0),
 };
 

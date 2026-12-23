@@ -454,6 +454,7 @@ pub enum Alignment {
 pub struct Span {
     pub text: String,
     pub font: Font,
+    pub line_height: LineHeight,
     pub link: Option<LinkIndex>,
     pub decorated_run: Option<DecoratedRunIndex>,
 }

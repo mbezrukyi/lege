@@ -231,7 +231,9 @@ fn pictures_in_use(page: &Page) -> Vec<PictureInUse> {
 
 fn pictures_in_specimen(specimen: &SpecimenView) -> Vec<PictureInUse> {
     match specimen {
-        SpecimenView::Text(page) | SpecimenView::SmallWindow { page, .. } => pictures_in_use(page),
+        SpecimenView::Text { page, .. } | SpecimenView::SmallWindow { page, .. } => {
+            pictures_in_use(page)
+        }
         SpecimenView::Picture(file) => vec![PictureInUse::once(&file.href)],
     }
 }
