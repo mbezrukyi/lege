@@ -22,6 +22,8 @@ pub(crate) enum Action {
     GoUpFolder,
     Narrow,
     StepSelectedSetting(Direction),
+    ResetSelectedSetting,
+    OpenNextTab,
 }
 
 pub(crate) struct Binding {
@@ -35,6 +37,7 @@ const BOXES_WITH_ROWS: &[boxes::Kind] = &[
     boxes::Kind::RecentBooks,
     boxes::Kind::FilePicker,
     boxes::Kind::Keys,
+    boxes::Kind::Settings,
 ];
 const BOXES_WITH_ROWS_TO_CHOOSE: &[boxes::Kind] = &[
     boxes::Kind::TableOfContents,
@@ -47,7 +50,7 @@ const BOXES_THAT_NARROW: &[boxes::Kind] = &[
     boxes::Kind::Keys,
 ];
 
-static BINDINGS: [Binding; 13] = [
+static BINDINGS: [Binding; 15] = [
     Binding {
         keys: &[Key::Character('j')],
         action: Action::Move(Motion::Down),
@@ -111,6 +114,16 @@ static BINDINGS: [Binding; 13] = [
     Binding {
         keys: &[Key::Character('h')],
         action: Action::StepSelectedSetting(Direction::Back),
+        boxes: &[boxes::Kind::Settings],
+    },
+    Binding {
+        keys: &[Key::Character('d'), Key::Character('d')],
+        action: Action::ResetSelectedSetting,
+        boxes: &[boxes::Kind::Settings],
+    },
+    Binding {
+        keys: &[Key::Tab],
+        action: Action::OpenNextTab,
         boxes: &[boxes::Kind::Settings],
     },
 ];
@@ -203,6 +216,7 @@ impl Session {
             }
             Request::JumpToContentsTarget(target) => Ok(self.jump_to_contents_target(target)),
             Request::StepSetting(setting, step) => Ok(self.step_setting(setting, step)),
+            Request::ResetSetting(setting) => Ok(self.reset_setting(setting)),
             Request::ShowError(reason) => Err(reason),
         };
         self.requests_or_shown_mistake(done, typed)

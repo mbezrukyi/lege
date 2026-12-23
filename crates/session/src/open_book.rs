@@ -121,6 +121,10 @@ impl OpenBook {
             })
     }
 
+    pub(crate) fn shown_page(&self) -> Option<SharedPage> {
+        self.shown.as_ref().map(|shown| shown.page.clone())
+    }
+
     pub(crate) fn chapter_lengths(&self) -> ChapterLengths {
         ChapterLengths(self.laid_out_book.chapter_lengths())
     }

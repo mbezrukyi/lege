@@ -1,7 +1,10 @@
 use laid_out_book::Direction;
-use layout::Pixels;
+use layout::{CharacterWidths, LineHeights, Pixels};
 
-use crate::config::{Limits, Settings, TEXT_SIZE_LIMITS};
+use crate::config::{
+    COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, Limits, Settings, TEXT_SIZE_KEY, TEXT_SIZE_LIMITS,
+    THEME_KEY, THEMES, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
+};
 use crate::jump_list::StepCount;
 use crate::search::Step;
 
@@ -10,10 +13,21 @@ const TEXT_SIZES: Numbers = Numbers {
     limits: TEXT_SIZE_LIMITS,
     distance: 2.0,
 };
+const COLUMN_WIDTHS: Numbers = Numbers {
+    limits: COLUMN_WIDTH_LIMITS,
+    distance: 1.0,
+};
+const VERTICAL_MARGINS: Numbers = Numbers {
+    limits: VERTICAL_MARGIN_LIMITS,
+    distance: 1.0,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Setting {
     TextSize,
+    ColumnWidth,
+    VerticalMargin,
+    Theme,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,13 +45,42 @@ impl Setting {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Setting::TextSize => "Size",
+            Setting::ColumnWidth => "Width",
+            Setting::VerticalMargin => "Margin",
+            Setting::Theme => "Theme",
+        }
+    }
+
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Setting::TextSize => TEXT_SIZE_KEY,
+            Setting::ColumnWidth => COLUMN_WIDTH_KEY,
+            Setting::VerticalMargin => VERTICAL_MARGIN_KEY,
+            Setting::Theme => THEME_KEY,
         }
     }
 
     pub(crate) fn choices_in_sight(self, settings: &Settings) -> Vec<Choice> {
         match self {
             Setting::TextSize => TEXT_SIZES.in_sight_around(settings.text_size.0),
+            Setting::ColumnWidth => COLUMN_WIDTHS.in_sight_around(settings.column_width.0 as f32),
+            Setting::VerticalMargin => VERTICAL_MARGINS.in_sight_around(settings.vertical_margin.0),
+            Setting::Theme => THEMES
+                .iter()
+                .map(|theme| Choice {
+                    name: theme.name().to_string(),
+                    is_chosen: *theme == settings.theme,
+                })
+                .collect(),
         }
+    }
+
+    pub(crate) fn chosen_name(self, settings: &Settings) -> String {
+        self.choices_in_sight(settings)
+            .into_iter()
+            .find(|choice| choice.is_chosen)
+            .map(|choice| choice.name)
+            .unwrap_or_default()
     }
 
     pub(crate) fn step(self, settings: &mut Settings, step: Step) {
@@ -45,8 +88,43 @@ impl Setting {
             Setting::TextSize => {
                 settings.text_size = Pixels(TEXT_SIZES.after_step(settings.text_size.0, step));
             }
+            Setting::ColumnWidth => {
+                let width = COLUMN_WIDTHS.after_step(settings.column_width.0 as f32, step);
+                settings.column_width = CharacterWidths(width as usize);
+            }
+            Setting::VerticalMargin => {
+                let margin = VERTICAL_MARGINS.after_step(settings.vertical_margin.0, step);
+                settings.vertical_margin = LineHeights(margin);
+            }
+            Setting::Theme => settings.theme = after_step(&THEMES, settings.theme, step),
         }
     }
+
+    pub(crate) fn reset(self, settings: &mut Settings) {
+        let default = Settings::default();
+        match self {
+            Setting::TextSize => settings.text_size = default.text_size,
+            Setting::ColumnWidth => settings.column_width = default.column_width,
+            Setting::VerticalMargin => settings.vertical_margin = default.vertical_margin,
+            Setting::Theme => settings.theme = default.theme,
+        }
+    }
+}
+
+fn after_step<Value: Copy + PartialEq>(values: &[Value], chosen: Value, step: Step) -> Value {
+    let Step {
+        direction,
+        count: StepCount(count),
+    } = step;
+    let index = values
+        .iter()
+        .position(|value| *value == chosen)
+        .unwrap_or_default();
+    let index_after_step = match direction {
+        Direction::Forward => index.saturating_add(count).min(values.len() - 1),
+        Direction::Back => index.saturating_sub(count),
+    };
+    values[index_after_step]
 }
 
 impl Numbers {

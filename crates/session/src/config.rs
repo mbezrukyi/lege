@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use layout::{CharacterWidths, LineHeights, Pixels};
 use toml::de::{DeTable, DeValue};
 
+use crate::setting::Setting;
 use crate::{Session, Theme, WindowRequests};
 use saving::{Entry, NotSaved, entries_of, save_entries};
 
@@ -39,11 +40,11 @@ const LINE_SPACING_LIMITS: Limits = Limits {
     least: 1.0,
     most: 3.0,
 };
-const COLUMN_WIDTH_LIMITS: Limits = Limits {
+pub(crate) const COLUMN_WIDTH_LIMITS: Limits = Limits {
     least: 20.0,
     most: 200.0,
 };
-const VERTICAL_MARGIN_LIMITS: Limits = Limits {
+pub(crate) const VERTICAL_MARGIN_LIMITS: Limits = Limits {
     least: 0.0,
     most: 10.0,
 };
@@ -73,17 +74,17 @@ const DEFAULT_LIGHT_THEME: ThemeColours = ThemeColours {
     error: Colour::of(0xa23b1f),
     book_icon: Colour::of(0x2f6ea8),
 };
-const THEME_KEY: &str = "theme";
-const TEXT_SIZE_KEY: &str = "text_size";
+pub(crate) const THEME_KEY: &str = "theme";
+pub(crate) const TEXT_SIZE_KEY: &str = "text_size";
 const READING_FONT_KEY: &str = "reading_font";
 const INTERFACE_FONT_KEY: &str = "interface_font";
 const CODE_FONT_KEY: &str = "code_font";
 const INTERFACE_TEXT_SIZE_KEY: &str = "interface_text_size";
 const LINE_SPACING_KEY: &str = "line_spacing";
-const COLUMN_WIDTH_KEY: &str = "column_width";
-const VERTICAL_MARGIN_KEY: &str = "vertical_margin";
+pub(crate) const COLUMN_WIDTH_KEY: &str = "column_width";
+pub(crate) const VERTICAL_MARGIN_KEY: &str = "vertical_margin";
 const COLOURS_KEY: &str = "colours";
-const THEMES: [Theme; 2] = [Theme::Dark, Theme::Light];
+pub(crate) const THEMES: [Theme; 2] = [Theme::Dark, Theme::Light];
 const THEME_COLOURS: [(&str, ColourField); 11] = [
     ("ground", |colours| &mut colours.ground),
     ("text", |colours| &mut colours.text),
@@ -169,7 +170,7 @@ pub(crate) struct Config {
     folder: PathBuf,
     font_families: SystemFontFamilies,
     settings: Settings,
-    saved: Vec<Entry>,
+    saved: Vec<Option<Entry>>,
     failed_save: Option<FailedSave>,
 }
 
@@ -223,7 +224,7 @@ impl SystemFontFamilies {
 }
 
 impl Theme {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Theme::Dark => "dark",
             Theme::Light => "light",
@@ -284,7 +285,7 @@ impl Config {
         let config = Config {
             folder: folder.to_path_buf(),
             font_families,
-            saved: entries_of(&settings).collect(),
+            saved: entries_of(&settings).map(Some).collect(),
             settings,
             failed_save: None,
         };
@@ -298,7 +299,7 @@ impl Config {
             Ok(read_config) => {
                 let unsaved = self.unsaved_entries();
                 self.settings = read_config.settings;
-                self.saved = entries_of(&self.settings).collect();
+                self.saved = entries_of(&self.settings).map(Some).collect();
                 self.keep_unsaved(&unsaved);
                 read_config.first_mistake
             }
@@ -321,7 +322,7 @@ impl Config {
     fn unsaved_entries(&self) -> Vec<Entry> {
         entries_of(&self.settings)
             .zip(&self.saved)
-            .filter(|(entry, saved)| entry != *saved)
+            .filter(|(entry, saved)| saved.as_ref() != Some(entry))
             .map(|(entry, _)| entry)
             .collect()
     }
@@ -332,6 +333,18 @@ impl Config {
         if let Some(failed_save) = &mut self.failed_save
             && self.settings != settings_before
         {
+            failed_save.is_followed_by_change = true;
+        }
+    }
+
+    pub(crate) fn reset(&mut self, setting: Setting) {
+        setting.reset(&mut self.settings);
+        for (saved, entry) in self.saved.iter_mut().zip(entries_of(&self.settings)) {
+            if entry.name == setting.key() {
+                *saved = None;
+            }
+        }
+        if let Some(failed_save) = &mut self.failed_save {
             failed_save.is_followed_by_change = true;
         }
     }
@@ -347,14 +360,14 @@ impl Config {
     pub(crate) fn save(&mut self) {
         let unsaved = self.unsaved_entries();
         let Err(NotSaved { entries, mistake }) = save_entries(&self.folder, &unsaved) else {
-            self.saved = entries_of(&self.settings).collect();
+            self.saved = entries_of(&self.settings).map(Some).collect();
             self.failed_save = None;
             return;
         };
         eprintln!("lege: {WORDS_FOR_FAILED_SAVE}: {mistake}");
         for (saved, entry) in self.saved.iter_mut().zip(entries_of(&self.settings)) {
             if !entries.contains(&entry) {
-                *saved = entry;
+                *saved = Some(entry);
             }
         }
         let is_told = self

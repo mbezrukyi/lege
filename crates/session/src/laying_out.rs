@@ -1,6 +1,7 @@
 use laid_out_book::{FontFamilies, PageSetup};
 use layout::pages;
 
+use crate::open_book::OpenBook;
 use crate::search::Step;
 use crate::setting::Setting;
 use crate::{Session, WindowRequests, WindowSize};
@@ -20,6 +21,12 @@ impl Session {
             session
                 .config
                 .change(|settings| setting.step(settings, step));
+        })
+    }
+
+    pub(crate) fn reset_setting(&mut self, setting: Setting) -> WindowRequests {
+        self.lay_out_when_changed_by(|session| {
+            session.config.reset(setting);
         })
     }
 
@@ -47,7 +54,8 @@ impl Session {
         }
         let requests = self.show_page_at_place();
         if let Some(settings_box) = self.boxes.settings_box() {
-            settings_box.lay_out_specimen(&page_setup);
+            let shown_page = self.open_book.as_ref().and_then(OpenBook::shown_page);
+            settings_box.lay_out_for(page_setup, shown_page);
         }
         requests
     }

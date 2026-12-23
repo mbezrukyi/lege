@@ -54,6 +54,7 @@ pub(crate) enum Request {
     ForgetBook(SavedBook),
     JumpToContentsTarget(ContentsTarget),
     StepSetting(Setting, Step),
+    ResetSetting(Setting),
     ShowError(&'static str),
 }
 
@@ -252,7 +253,9 @@ impl Boxes {
                 Action::RemoveSelectedRow
                 | Action::GoUpFolder
                 | Action::Narrow
-                | Action::StepSelectedSetting(_) => {}
+                | Action::StepSelectedSetting(_)
+                | Action::ResetSelectedSetting
+                | Action::OpenNextTab => {}
             },
             OpenBox::RecentBooks(recent_books) => match action {
                 Action::Move(motion) => recent_books.rows.move_by(motion, count, rows_that_fit),
@@ -281,7 +284,10 @@ impl Boxes {
                     let file_picker = FilePicker::for_moved_book(chosen, rows_that_fit);
                     self.stack.push(OpenBox::FilePicker(file_picker));
                 }
-                Action::GoUpFolder | Action::StepSelectedSetting(_) => {}
+                Action::GoUpFolder
+                | Action::StepSelectedSetting(_)
+                | Action::ResetSelectedSetting
+                | Action::OpenNextTab => {}
             },
             OpenBox::FilePicker(file_picker) => match action {
                 Action::Move(motion) => file_picker.rows.move_by(motion, count, rows_that_fit),
@@ -299,7 +305,10 @@ impl Boxes {
                         }
                     }
                 }
-                Action::RemoveSelectedRow | Action::StepSelectedSetting(_) => {}
+                Action::RemoveSelectedRow
+                | Action::StepSelectedSetting(_)
+                | Action::ResetSelectedSetting
+                | Action::OpenNextTab => {}
             },
             OpenBox::Keys(keys_box) => match action {
                 Action::Move(motion) => keys_box.scroll_by(motion, count, rows_that_fit),
@@ -310,17 +319,28 @@ impl Boxes {
                 Action::ChooseSelectedRow
                 | Action::RemoveSelectedRow
                 | Action::GoUpFolder
-                | Action::StepSelectedSetting(_) => {}
+                | Action::StepSelectedSetting(_)
+                | Action::ResetSelectedSetting
+                | Action::OpenNextTab => {}
             },
-            OpenBox::Settings(settings_box) => {
-                if let Action::StepSelectedSetting(direction) = action {
+            OpenBox::Settings(settings_box) => match action {
+                Action::Move(motion) => settings_box.move_by(motion, count),
+                Action::OpenNextTab => settings_box.open_next_tab(count),
+                Action::StepSelectedSetting(direction) => {
                     let step = Step {
                         direction,
                         count: StepCount(count.unwrap_or(1)),
                     };
                     return Some(Request::StepSetting(settings_box.selected_setting(), step));
                 }
-            }
+                Action::ResetSelectedSetting => {
+                    return Some(Request::ResetSetting(settings_box.selected_setting()));
+                }
+                Action::ChooseSelectedRow
+                | Action::RemoveSelectedRow
+                | Action::GoUpFolder
+                | Action::Narrow => {}
+            },
         }
         None
     }

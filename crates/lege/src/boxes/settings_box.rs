@@ -1,46 +1,207 @@
-use gpui::{ContentMask, Div, ParentElement, Pixels, SharedString, Styled, canvas, div, px};
-use session::settings_box::{Choice, Line, View};
+use std::ops::Range;
+
+use gpui::{
+    Canvas, ContentMask, Div, Hsla, ParentElement, Pixels, SharedString, Size, Styled, canvas, div,
+    px, size,
+};
+use laid_out_book::SharedPage;
+use layout::pages::Page;
+use session::WindowSize;
+use session::settings_box::{Choice, Mark, Row, SpecimenView, Tab, View};
 
 use super::plain_box;
 use crate::page::{self, Highlights};
 use crate::theme::Colours;
 use crate::window::PageLook;
 
+const HEIGHT: Pixels = px(408.0);
 const PADDING: Pixels = px(12.0);
-const SPECIMEN_HEIGHT: Pixels = px(216.0);
-const SPECIMEN_PADDING: Pixels = px(22.0);
 const CORNER_RADIUS: Pixels = px(6.0);
-const LINE_HEIGHT: Pixels = px(32.0);
+const TAB_HEIGHT: Pixels = px(40.0);
+const TAB_GAP: Pixels = px(4.0);
+const TAB_PICTURE_GAP: Pixels = px(10.0);
+const TAB_FONT: &str = "Literata";
+const TAB_NAME_SIZE: Pixels = px(16.0);
+const TAB_LETTERS: &str = "Aa";
+const TAB_LETTERS_SIZE: Pixels = px(19.0);
+const TAB_PAGE_SIZE: Size<Pixels> = size(px(15.0), px(19.0));
+const TAB_PAGE_CORNER_RADIUS: Pixels = px(2.5);
+const TAB_PAGE_PADDING: Pixels = px(2.0);
+const TAB_PAGE_LINE_WIDTHS: [Pixels; 3] = [px(9.0), px(9.0), px(6.0)];
+const TAB_PAGE_LINE_HEIGHT: Pixels = px(1.0);
+const TAB_PAGE_LINE_GAP: Pixels = px(3.0);
+const OPEN_TAB_OPACITY: f32 = 0.5;
+const GAP_ABOVE_SPECIMEN: Pixels = px(10.0);
+const LEAST_SPECIMEN_HEIGHT: Pixels = px(24.0);
+const SPECIMEN_PADDING: Pixels = px(22.0);
+const SMALL_WINDOW_GAP: Size<Pixels> = size(px(44.0), px(14.0));
+const EDGE_WIDTH: Pixels = px(1.0);
+const MARK_OPACITY: f32 = 0.14;
+const LABEL_HEIGHT: Pixels = px(20.0);
+const LABEL_TEXT_SIZE: Pixels = px(13.0);
+const LABEL_PADDING: Pixels = px(7.0);
+const LABEL_GAP: Pixels = px(4.0);
+const LABEL_CORNER_RADIUS: Pixels = px(3.0);
+const GAP_ABOVE_ROWS: Pixels = px(12.0);
+const ROW_HEIGHT: Pixels = px(32.0);
+const ROW_GAP: Pixels = px(4.0);
 const NAME_WIDTH: Pixels = px(106.0);
 const NAME_PADDING: Pixels = px(10.0);
 const CHOICE_GAP: Pixels = px(2.0);
 const CHOICE_CORNER_RADIUS: Pixels = px(4.0);
 
-pub(super) fn drawn(settings_box: &View, page_look: &PageLook, highest: Pixels) -> Div {
-    let colours = &page_look.colours;
-    let lines = settings_box
-        .lines
-        .iter()
-        .map(|line| drawn_line(line, colours));
-    plain_box(px(settings_box.width.0), colours)
-        .max_h(highest)
-        .p(PADDING)
-        .gap(PADDING)
-        .child(drawn_specimen(settings_box, page_look))
-        .children(lines)
+struct Heights {
+    settings_box: Pixels,
+    specimen: Option<Pixels>,
+    shown_rows: Range<usize>,
 }
 
-fn drawn_specimen(settings_box: &View, page_look: &PageLook) -> Div {
-    let specimen = settings_box.specimen.clone();
-    let ground = page_look.colours.ground;
+impl Heights {
+    fn within(highest: Pixels, rows: &[Row]) -> Heights {
+        let settings_box = HEIGHT.min(highest);
+        let below_tabs = settings_box - PADDING * 2.0 - TAB_HEIGHT;
+        let rows_that_fit = (below_tabs - GAP_ABOVE_ROWS + ROW_GAP) / (ROW_HEIGHT + ROW_GAP);
+        let shown_row_count = (rows_that_fit as usize).max(1).min(rows.len());
+        let selected = rows.iter().position(|row| row.is_selected).unwrap_or(0);
+        let first_shown_row = (selected + 1).saturating_sub(shown_row_count);
+        let rows_height = (ROW_HEIGHT + ROW_GAP) * shown_row_count - ROW_GAP;
+        let specimen = below_tabs - GAP_ABOVE_SPECIMEN - GAP_ABOVE_ROWS - rows_height;
+        Heights {
+            settings_box,
+            specimen: (specimen >= LEAST_SPECIMEN_HEIGHT).then_some(specimen),
+            shown_rows: first_shown_row..first_shown_row + shown_row_count,
+        }
+    }
+}
+
+pub(super) fn drawn(settings_box: &View, page_look: &PageLook, highest: Pixels) -> Div {
+    let colours = &page_look.colours;
+    let width = px(settings_box.width.0);
+    let heights = Heights::within(highest, &settings_box.rows);
+    let specimen = heights.specimen.map(|height| {
+        let specimen_size = size((width - PADDING * 2.0).max(Pixels::ZERO), height);
+        drawn_specimen(&settings_box.specimen, specimen_size, page_look).mt(GAP_ABOVE_SPECIMEN)
+    });
+    let rows = settings_box.rows[heights.shown_rows]
+        .iter()
+        .map(|row| drawn_row(row, colours));
+    plain_box(width, colours)
+        .h(heights.settings_box)
+        .overflow_hidden()
+        .p(PADDING)
+        .child(drawn_tabs(settings_box.open_tab, colours))
+        .children(specimen)
+        .child(
+            div()
+                .mt(GAP_ABOVE_ROWS)
+                .flex()
+                .flex_none()
+                .flex_col()
+                .gap(ROW_GAP)
+                .children(rows),
+        )
+}
+
+fn drawn_tabs(open_tab: Tab, colours: &Colours) -> Div {
+    let tabs = Tab::ALL.map(|tab| drawn_tab(tab, tab == open_tab, colours));
+    div()
+        .flex()
+        .flex_none()
+        .h(TAB_HEIGHT)
+        .gap(TAB_GAP)
+        .children(tabs)
+}
+
+fn drawn_tab(tab: Tab, is_open: bool, colours: &Colours) -> Div {
+    let drawn = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(TAB_PICTURE_GAP)
+        .rounded(CORNER_RADIUS)
+        .font_family(TAB_FONT)
+        .text_size(TAB_NAME_SIZE)
+        .text_color(colours.grey_text)
+        .child(tab_picture(tab, colours));
+    let name = div().child(tab.name());
+    match is_open {
+        true => drawn
+            .bg(Hsla::from(colours.grey_fill).opacity(OPEN_TAB_OPACITY))
+            .child(name.text_color(colours.text)),
+        false => drawn.child(name),
+    }
+}
+
+fn tab_picture(tab: Tab, colours: &Colours) -> Div {
+    match tab {
+        Tab::Letters => div().text_size(TAB_LETTERS_SIZE).child(TAB_LETTERS),
+        Tab::Page => {
+            let lines = TAB_PAGE_LINE_WIDTHS
+                .map(|width| div().w(width).h(TAB_PAGE_LINE_HEIGHT).bg(colours.grey_text));
+            div()
+                .flex_none()
+                .w(TAB_PAGE_SIZE.width)
+                .h(TAB_PAGE_SIZE.height)
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(TAB_PAGE_LINE_GAP)
+                .px(TAB_PAGE_PADDING)
+                .border_1()
+                .border_color(colours.grey_text)
+                .rounded(TAB_PAGE_CORNER_RADIUS)
+                .children(lines)
+        }
+    }
+}
+
+fn drawn_specimen(
+    specimen: &SpecimenView,
+    specimen_size: Size<Pixels>,
+    page_look: &PageLook,
+) -> Div {
+    let inside = match specimen {
+        SpecimenView::Text(page) => {
+            let page = page.clone();
+            div().size_full().child(painted_page(
+                move |left, top| {
+                    page.moved_by(
+                        left + whole(SPECIMEN_PADDING),
+                        top + whole(SPECIMEN_PADDING),
+                    )
+                },
+                page_look,
+            ))
+        }
+        SpecimenView::SmallWindow {
+            page,
+            window_size,
+            mark,
+            label,
+        } => drawn_small_window(page, *window_size, mark, label, specimen_size, page_look),
+    };
+    div()
+        .flex_none()
+        .h(specimen_size.height)
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(CORNER_RADIUS)
+        .bg(page_look.colours.ground)
+        .child(inside)
+}
+
+fn painted_page(
+    page_at: impl Fn(layout::Pixels, layout::Pixels) -> Page + 'static,
+    page_look: &PageLook,
+) -> Canvas<()> {
     let page_look = page_look.clone();
-    let text = canvas(
+    canvas(
         |_, _, _| {},
         move |bounds, (), window, cx| {
-            let page = specimen.moved_by(
-                whole_pixels(bounds.left() + SPECIMEN_PADDING),
-                whole_pixels(bounds.top() + SPECIMEN_PADDING),
-            );
+            let page = page_at(whole(bounds.left()), whole(bounds.top()));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 page::paint(
                     &page,
@@ -53,36 +214,143 @@ fn drawn_specimen(settings_box: &View, page_look: &PageLook) -> Div {
                 );
             });
         },
-    );
-    div()
-        .h(SPECIMEN_HEIGHT)
-        .min_h_0()
-        .rounded(CORNER_RADIUS)
-        .bg(ground)
-        .child(text.size_full())
+    )
+    .size_full()
 }
 
-fn whole_pixels(length: Pixels) -> layout::Pixels {
+fn whole(length: Pixels) -> layout::Pixels {
     layout::Pixels(f32::from(length).round())
 }
 
-fn drawn_line(line: &Line, colours: &Colours) -> Div {
-    let choices = line
+fn drawn_small_window(
+    page: &SharedPage,
+    window_size: WindowSize,
+    mark: &Mark,
+    label: &str,
+    specimen_size: Size<Pixels>,
+    page_look: &PageLook,
+) -> Div {
+    let colours = &page_look.colours;
+    let share_of = |room: Pixels, gap: Pixels, length: layout::Pixels| {
+        f32::from(room - gap * 2.0).max(1.0) / length.0
+    };
+    let across = share_of(
+        specimen_size.width,
+        SMALL_WINDOW_GAP.width,
+        window_size.width,
+    );
+    let down = share_of(
+        specimen_size.height,
+        SMALL_WINDOW_GAP.height,
+        window_size.height,
+    );
+    let share = across.min(down);
+    let shrunk = |length: layout::Pixels| px((length.0 * share).round());
+    let page = page.clone();
+    let edge = div()
+        .absolute()
+        .inset(-EDGE_WIDTH)
+        .border_1()
+        .border_color(colours.grey_fill);
+    div()
+        .flex_none()
+        .relative()
+        .w(shrunk(window_size.width))
+        .h(shrunk(window_size.height))
+        .child(edge)
+        .child(painted_page(
+            move |left, top| page.small_drawing(share).moved_by(left, top),
+            page_look,
+        ))
+        .children(drawn_mark(mark, label, shrunk, colours))
+}
+
+fn drawn_mark(
+    mark: &Mark,
+    label: &str,
+    shrunk: impl Fn(layout::Pixels) -> Pixels,
+    colours: &Colours,
+) -> Vec<Div> {
+    let accent = Hsla::from(colours.accent);
+    let band = || {
+        div()
+            .absolute()
+            .bg(accent.opacity(MARK_OPACITY))
+            .border_color(accent)
+    };
+    let label_beside_band = div()
+        .absolute()
+        .left_full()
+        .top_0()
+        .bottom_0()
+        .pl(LABEL_GAP)
+        .flex()
+        .items_center()
+        .child(drawn_label(label, colours));
+    match mark {
+        Mark::Column(sides) => vec![
+            band()
+                .top_0()
+                .bottom_0()
+                .left(shrunk(sides.start) - EDGE_WIDTH)
+                .w(shrunk(sides.end) - shrunk(sides.start) + EDGE_WIDTH * 2.0)
+                .border_l_1()
+                .border_r_1()
+                .child(label_beside_band),
+        ],
+        Mark::MarginsAround(heights) => vec![
+            band()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .top(shrunk(heights.end))
+                .border_t_1(),
+            band()
+                .left_0()
+                .right_0()
+                .top_0()
+                .h(shrunk(heights.start))
+                .border_b_1()
+                .child(label_beside_band),
+        ],
+    }
+}
+
+fn drawn_label(label: &str, colours: &Colours) -> Div {
+    div()
+        .flex_none()
+        .h(LABEL_HEIGHT)
+        .flex()
+        .items_center()
+        .px(LABEL_PADDING)
+        .rounded(LABEL_CORNER_RADIUS)
+        .bg(colours.accent)
+        .text_color(colours.ground)
+        .text_size(LABEL_TEXT_SIZE)
+        .child(SharedString::new(label))
+}
+
+fn drawn_row(row: &Row, colours: &Colours) -> Div {
+    let choices = row
         .choices
         .iter()
-        .map(|choice| drawn_choice(choice, colours));
+        .map(|choice| drawn_choice(choice, row.is_selected, colours));
+    let name_colour = match row.is_selected {
+        true => colours.accent,
+        false => colours.text,
+    };
     div()
         .flex()
         .flex_none()
         .items_center()
-        .h(LINE_HEIGHT)
+        .h(ROW_HEIGHT)
         .child(
             div()
                 .flex_none()
                 .w(NAME_WIDTH)
                 .pl(NAME_PADDING)
-                .text_color(colours.accent)
-                .child(line.name),
+                .text_color(name_colour)
+                .child(row.name),
         )
         .child(
             div()
@@ -98,7 +366,7 @@ fn drawn_line(line: &Line, colours: &Colours) -> Div {
         )
 }
 
-fn drawn_choice(choice: &Choice, colours: &Colours) -> Div {
+fn drawn_choice(choice: &Choice, is_row_selected: bool, colours: &Colours) -> Div {
     let drawn = div()
         .flex_1()
         .min_w_0()
@@ -107,8 +375,9 @@ fn drawn_choice(choice: &Choice, colours: &Colours) -> Div {
         .justify_center()
         .rounded(CHOICE_CORNER_RADIUS)
         .child(SharedString::new(choice.name.as_str()));
-    match choice.is_chosen {
-        true => drawn.bg(colours.accent).text_color(colours.ground),
-        false => drawn.text_color(colours.grey_text),
+    match (choice.is_chosen, is_row_selected) {
+        (true, true) => drawn.bg(colours.accent).text_color(colours.ground),
+        (true, false) => drawn.bg(colours.grey_fill).text_color(colours.text),
+        (false, _) => drawn.text_color(colours.grey_text),
     }
 }

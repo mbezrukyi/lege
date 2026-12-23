@@ -38,7 +38,7 @@ fn specimen_and_dimmed_page_change_at_each_key() {
     window.press("s");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\nSize 14 16 [18] 20 22\n"
+        "a page\nsettings box\n[Letters] Page \n> Size 14 16 [18] 20 22\n"
     );
     for key in ["l", "l", "h", "h", "h"] {
         let specimen_before = specimen_picture(&mut window);
@@ -105,6 +105,64 @@ fn new_start_keeps_text_size_that_box_changed() {
     started_again.press("s");
     assert_eq!(
         started_again.words(),
-        "a page\nsettings box\nSize 18 20 [22] 24 26\n"
+        "a page\nsettings box\n[Letters] Page \n> Size 18 20 [22] 24 26\n"
     );
+}
+
+#[test]
+fn page_tab_is_drawn_as_its_reference_picture_with_each_row_selected() {
+    let mut window = TestWindow::open(BOOK);
+    window.press("j");
+    window.press("s");
+    window.press("tab");
+    assert_eq!(
+        window.words(),
+        "a page\nsettings box\nLetters [Page] \n> Width 64 65 [66] 67 68\n  Margin 0 1 [2] 3 4\n  Theme [dark] light\n"
+    );
+    assert_matches_reference("settings-box-page-tab", &window.picture());
+    window.press("j");
+    window.press("l");
+    assert_matches_reference("settings-box-margin", &window.picture());
+    window.press("j");
+    window.press("l");
+    assert_matches_reference("settings-box-theme", &window.picture());
+}
+
+#[test]
+fn small_window_changes_at_each_key() {
+    let mut window = TestWindow::open(BOOK);
+    window.press("s");
+    window.press("tab");
+    for key in ["h", "h", "l", "j", "l", "l", "h"] {
+        let specimen_before = specimen_picture(&mut window);
+        window.press(key);
+        assert!(specimen_picture(&mut window) != specimen_before);
+    }
+}
+
+#[test]
+fn small_window_shows_pictures_borders_and_scrolled_table() {
+    for (book, name) in [
+        ("borders-and-grounds", "settings-box-small-borders"),
+        ("painted-pictures", "settings-box-small-painted-pictures"),
+        ("wide-tables", "settings-box-small-wide-table"),
+    ] {
+        let mut window = TestWindow::open(book);
+        window.press("s");
+        window.press("tab");
+        assert_matches_reference(name, &window.picture());
+    }
+}
+
+#[test]
+fn low_window_shortens_specimen_first_and_then_shows_rows_around_selected_one() {
+    let mut window = TestWindow::open_in_window_of(size(px(900.0), px(360.0)), BOOK);
+    window.press("s");
+    window.press("tab");
+    assert_matches_reference("settings-box-in-low-window", &window.picture());
+    let mut window = TestWindow::open_in_window_of(size(px(900.0), px(180.0)), BOOK);
+    window.press("s");
+    window.press("tab");
+    window.press("G");
+    assert_matches_reference("settings-box-in-lowest-window", &window.picture());
 }

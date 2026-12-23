@@ -1,12 +1,13 @@
 use std::time::Duration;
 
-use layout::Pixels;
+use laid_out_book::SharedPage;
+use layout::{CharacterWidths, LineHeights, Pixels};
 
-use super::View;
+use super::{Mark, SpecimenView, Tab, View};
 use crate::test_session::{
     TestSession, WINDOW, config_file_text, test_book, test_folder, write_config_file,
 };
-use crate::{Event, Key, Start, WindowSize, boxes};
+use crate::{Event, Key, Start, Theme, WindowSize, boxes};
 
 const SHORTER_THAN_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(900);
 const REMAINING_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(100);
@@ -19,10 +20,11 @@ fn settings_box(session: &TestSession) -> Option<View> {
     }
 }
 
-fn shown_line(session: &TestSession) -> String {
+fn shown_row(session: &TestSession) -> String {
     let settings_box = settings_box(session).unwrap();
-    let line = &settings_box.lines[0];
-    let choices: Vec<String> = line
+    let row = settings_box.rows.iter().find(|row| row.is_selected);
+    let row = row.unwrap();
+    let choices: Vec<String> = row
         .choices
         .iter()
         .map(|choice| match choice.is_chosen {
@@ -30,11 +32,46 @@ fn shown_line(session: &TestSession) -> String {
             false => choice.name.clone(),
         })
         .collect();
-    format!("{}: {}", line.name, choices.join(" "))
+    format!("{}: {}", row.name, choices.join(" "))
+}
+
+fn row_names(session: &TestSession) -> Vec<&'static str> {
+    let rows = settings_box(session).unwrap().rows;
+    rows.iter().map(|row| row.name).collect()
+}
+
+fn selected_after(session: &mut TestSession, keys: &str) -> &'static str {
+    session.press(keys);
+    let rows = settings_box(session).unwrap().rows;
+    rows.iter().find(|row| row.is_selected).unwrap().name
+}
+
+fn session_with_config_file(text: &str) -> TestSession {
+    let data_folder = test_folder::empty();
+    write_config_file(&data_folder, text);
+    let book = Start::Path(test_book::zipped("three-chapters"));
+    let mut session = TestSession::start(book, &data_folder);
+    session.send(Event::Resized(WINDOW));
+    session
+}
+
+fn small_window(session: &TestSession) -> (SharedPage, Mark, String) {
+    match settings_box(session).unwrap().specimen {
+        SpecimenView::SmallWindow {
+            page,
+            window_size,
+            mark,
+            label,
+        } => {
+            assert_eq!(window_size, WINDOW);
+            (page, mark, label)
+        }
+        SpecimenView::Text(_) => panic!("the specimen shows text"),
+    }
 }
 
 fn specimen_words(session: &TestSession) -> String {
-    let specimen = settings_box(session).unwrap().specimen;
+    let specimen = settings_box(session).unwrap().specimen.page().clone();
     let words: Vec<&str> = specimen
         .lines
         .iter()
@@ -45,7 +82,7 @@ fn specimen_words(session: &TestSession) -> String {
 }
 
 fn specimen_text_size(session: &TestSession) -> Pixels {
-    let specimen = settings_box(session).unwrap().specimen;
+    let specimen = settings_box(session).unwrap().specimen.page().clone();
     let last_line = specimen.lines.last().unwrap();
     last_line.words[0].style.size
 }
@@ -61,29 +98,29 @@ fn s_and_settings_command_open_box_and_escape_closes_it() {
     let mut session = TestSession::open();
     let page = session.lines();
     session.press("s");
-    assert_eq!(shown_line(&session), "Size: 14 16 [18] 20 22");
+    assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
     session.press_key(Key::Escape);
     assert_eq!(settings_box(&session), None);
     assert_eq!(session.lines(), page);
     session.run("settings");
-    assert_eq!(shown_line(&session), "Size: 14 16 [18] 20 22");
+    assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
 }
 
 #[test]
 fn h_and_l_take_previous_and_next_number_with_count_and_stop_at_ends() {
     let mut session = TestSession::open();
     session.press("sl");
-    assert_eq!(shown_line(&session), "Size: 16 18 [20] 22 24");
+    assert_eq!(shown_row(&session), "Size: 16 18 [20] 22 24");
     session.press("hh");
-    assert_eq!(shown_line(&session), "Size: 12 14 [16] 18 20");
+    assert_eq!(shown_row(&session), "Size: 12 14 [16] 18 20");
     session.press("5l");
-    assert_eq!(shown_line(&session), "Size: 22 24 [26] 28 30");
+    assert_eq!(shown_row(&session), "Size: 22 24 [26] 28 30");
     session.press("99h");
-    assert_eq!(shown_line(&session), "Size: [10] 12 14 16 18");
+    assert_eq!(shown_row(&session), "Size: [10] 12 14 16 18");
     session.press("h");
-    assert_eq!(shown_line(&session), "Size: [10] 12 14 16 18");
+    assert_eq!(shown_row(&session), "Size: [10] 12 14 16 18");
     session.press("99l");
-    assert_eq!(shown_line(&session), "Size: 32 34 36 38 [40]");
+    assert_eq!(shown_row(&session), "Size: 32 34 36 38 [40]");
 }
 
 #[test]
@@ -91,10 +128,10 @@ fn specimen_and_page_follow_each_key_and_change_stays_after_escape() {
     let mut session = TestSession::open();
     session.press("s");
     let page_before = session.view().page;
-    let specimen_before = settings_box(&session).unwrap().specimen;
+    let specimen_before = settings_box(&session).unwrap().specimen.page().clone();
     session.press("l");
     assert_eq!(specimen_text_size(&session), Pixels(20.0));
-    assert!(settings_box(&session).unwrap().specimen != specimen_before);
+    assert!(settings_box(&session).unwrap().specimen.page() != &specimen_before);
     assert!(session.view().page != page_before);
     session.press_key(Key::Escape);
     assert_eq!(session.view().settings.text_size, Pixels(20.0));
@@ -126,7 +163,7 @@ fn specimen_starts_at_its_top_left_corner_in_every_place() {
         let mut session = TestSession::open_book(book);
         for _ in 0..4 {
             session.press("s");
-            let specimen = settings_box(&session).unwrap().specimen;
+            let specimen = settings_box(&session).unwrap().specimen.page().clone();
             let top = specimen
                 .lines
                 .iter()
@@ -146,7 +183,7 @@ fn empty_window_shows_built_in_text() {
     assert!(specimen_words(&session).starts_with("The keeper climbed the stairs"));
     session.press("l");
     assert_eq!(specimen_text_size(&session), Pixels(20.0));
-    assert_eq!(shown_line(&session), "Size: 16 18 [20] 22 24");
+    assert_eq!(shown_row(&session), "Size: 16 18 [20] 22 24");
 }
 
 #[test]
@@ -171,7 +208,7 @@ fn box_and_specimen_get_narrower_with_window() {
     let mut session = TestSession::open();
     session.press("s");
     let specimen_right = |session: &TestSession| {
-        let specimen = settings_box(session).unwrap().specimen;
+        let specimen = settings_box(session).unwrap().specimen.page().clone();
         let words = specimen.lines.iter().flat_map(|line| &line.words);
         words.fold(0.0, |right: f32, word| {
             right.max((word.left + word.width).0)
@@ -280,4 +317,200 @@ fn broken_config_file_is_tried_once_for_each_change_and_never_touched() {
         config_file_text(&data_folder).unwrap(),
         "column_width = 50\ntext_size = 22\n"
     );
+}
+
+#[test]
+fn tab_opens_next_tab_and_goes_round_with_count() {
+    let mut session = TestSession::open();
+    session.press("s");
+    let open_tab = |session: &TestSession| settings_box(session).unwrap().open_tab;
+    assert_eq!(open_tab(&session), Tab::Letters);
+    assert_eq!(row_names(&session), ["Size"]);
+    session.press_key(Key::Tab);
+    assert_eq!(open_tab(&session), Tab::Page);
+    assert_eq!(row_names(&session), ["Width", "Margin", "Theme"]);
+    assert_eq!(shown_row(&session), "Width: 64 65 [66] 67 68");
+    session.press("j");
+    session.press_key(Key::Tab);
+    assert_eq!(open_tab(&session), Tab::Letters);
+    assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
+    session.press("3");
+    session.press_key(Key::Tab);
+    assert_eq!(open_tab(&session), Tab::Page);
+    session.press("2");
+    session.press_key(Key::Tab);
+    assert_eq!(open_tab(&session), Tab::Page);
+}
+
+#[test]
+fn keys_of_lists_go_between_rows_with_counts() {
+    let mut session = TestSession::open();
+    session.press("s");
+    assert_eq!(selected_after(&mut session, "j"), "Size");
+    session.press_key(Key::Tab);
+    assert_eq!(selected_after(&mut session, "j"), "Margin");
+    assert_eq!(selected_after(&mut session, "k"), "Width");
+    assert_eq!(selected_after(&mut session, "2j"), "Theme");
+    assert_eq!(selected_after(&mut session, "j"), "Theme");
+    assert_eq!(selected_after(&mut session, "9k"), "Width");
+    assert_eq!(selected_after(&mut session, "G"), "Theme");
+    assert_eq!(selected_after(&mut session, "gg"), "Width");
+    session.press_key(Key::Control('d'));
+    assert_eq!(selected_after(&mut session, ""), "Margin");
+    session.press_key(Key::Control('u'));
+    assert_eq!(selected_after(&mut session, ""), "Width");
+}
+
+#[test]
+fn width_margin_and_theme_change_and_stop_at_their_ends() {
+    let mut session = TestSession::open();
+    session.press("s");
+    session.press_key(Key::Tab);
+    let page_before = session.view().page;
+    session.press("5h");
+    assert_eq!(shown_row(&session), "Width: 59 60 [61] 62 63");
+    assert!(session.view().page != page_before);
+    session.press("999l");
+    assert_eq!(shown_row(&session), "Width: 196 197 198 199 [200]");
+    session.press("999h");
+    assert_eq!(shown_row(&session), "Width: [20] 21 22 23 24");
+    session.press("j3l");
+    assert_eq!(shown_row(&session), "Margin: 3 4 [5] 6 7");
+    session.press("99l");
+    assert_eq!(shown_row(&session), "Margin: 6 7 8 9 [10]");
+    session.press("99h");
+    assert_eq!(shown_row(&session), "Margin: [0] 1 2 3 4");
+    session.press("jh");
+    assert_eq!(shown_row(&session), "Theme: [dark] light");
+    session.press("l");
+    assert_eq!(shown_row(&session), "Theme: dark [light]");
+    session.press("l");
+    assert_eq!(shown_row(&session), "Theme: dark [light]");
+    let settings = session.view().settings;
+    assert_eq!(settings.column_width, CharacterWidths(20));
+    assert_eq!(settings.vertical_margin, LineHeights(0.0));
+    assert_eq!(settings.theme, Theme::Light);
+}
+
+#[test]
+fn dd_puts_selected_setting_back_and_takes_its_line_out_of_config_file() {
+    let mut session = session_with_config_file(
+        "theme = \"light\"\n# narrow\ncolumn_width = 50\nvertical_margin = 4\ntext_size = 24\n",
+    );
+    session.press("s");
+    session.press_key(Key::Tab);
+    session.press("dd");
+    assert_eq!(shown_row(&session), "Width: 64 65 [66] 67 68");
+    session.wait_for_saving();
+    let saved_text = |session: &TestSession| config_file_text(&session.data_folder).unwrap();
+    assert_eq!(
+        saved_text(&session),
+        "theme = \"light\"\n# narrow\nvertical_margin = 4\ntext_size = 24\n"
+    );
+    session.press("jddjdd");
+    assert_eq!(shown_row(&session), "Theme: [dark] light");
+    session.press_key(Key::Tab);
+    session.press("dd");
+    assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
+    session.wait_for_saving();
+    assert_eq!(saved_text(&session), "# narrow\n");
+}
+
+#[test]
+fn dd_takes_out_line_that_holds_default_or_wrong_value() {
+    for line in ["column_width = 66\n", "column_width = 500\n"] {
+        let mut session = session_with_config_file(&format!("{line}vertical_margin = 4\n"));
+        session.press("s");
+        session.press_key(Key::Tab);
+        session.press("dd");
+        session.wait_for_saving();
+        assert_eq!(
+            config_file_text(&session.data_folder).unwrap(),
+            "vertical_margin = 4\n"
+        );
+        assert_eq!(session.wake_at, None);
+    }
+}
+
+#[test]
+fn dd_on_untouched_setting_creates_no_config_file() {
+    let mut session = TestSession::open();
+    session.press("sdd");
+    session.wait_for_saving();
+    assert_eq!(config_file_text(&session.data_folder), None);
+}
+
+#[test]
+fn width_and_margin_show_small_window_with_page_behind_box() {
+    let mut session = TestSession::open();
+    session.press("s");
+    session.press_key(Key::Tab);
+    for keys in ["", "9h", "9l"] {
+        session.press(keys);
+        let (page, mark, label) = small_window(&session);
+        assert!(session.view().page.unwrap() == page);
+        let Mark::Column(sides) = mark else {
+            panic!("the column is not marked");
+        };
+        let words = page.lines.iter().flat_map(|line| &line.words);
+        assert_eq!(page.lines[0].words[0].left, sides.start);
+        assert!(
+            words.fold(0.0, |right: f32, word| right
+                .max(word.left.0 + word.width.0))
+                <= sides.end.0 + 0.5
+        );
+        assert_eq!(sides.start, WINDOW.width - sides.end);
+        assert_eq!(label, session.view().settings.column_width.0.to_string());
+    }
+    session.press("j");
+    for keys in ["", "2h", "4l"] {
+        session.press(keys);
+        let (page, mark, label) = small_window(&session);
+        assert!(session.view().page.unwrap() == page);
+        let Mark::MarginsAround(text) = mark else {
+            panic!("the margins are not marked");
+        };
+        let last_line = page.lines.last().unwrap();
+        assert!(page.lines[0].top >= text.start);
+        assert!(last_line.top + last_line.height <= text.end + Pixels(0.5));
+        assert_eq!(label, session.view().settings.vertical_margin.0.to_string());
+    }
+    session.press("j");
+    let specimen = settings_box(&session).unwrap().specimen;
+    assert!(matches!(specimen, SpecimenView::Text(_)));
+}
+
+#[test]
+fn small_window_in_empty_window_shows_built_in_text_in_column() {
+    let mut session = empty_window();
+    session.press("s");
+    session.press_key(Key::Tab);
+    session.press("40h");
+    let (page, mark, label) = small_window(&session);
+    assert_eq!(page.lines[0].words[0].text, "The");
+    let Mark::Column(sides) = mark else {
+        panic!("the column is not marked");
+    };
+    assert_eq!(page.lines[0].words[0].left, sides.start);
+    assert_eq!(label, "26");
+}
+
+#[test]
+fn small_window_follows_new_window_size() {
+    let mut session = TestSession::open();
+    session.press("s");
+    session.press_key(Key::Tab);
+    let narrower = WindowSize {
+        width: Pixels(500.0),
+        ..WINDOW
+    };
+    session.send(Event::Resized(narrower));
+    let SpecimenView::SmallWindow {
+        page, window_size, ..
+    } = settings_box(&session).unwrap().specimen
+    else {
+        panic!("the specimen shows text");
+    };
+    assert_eq!(window_size, narrower);
+    assert!(session.view().page.unwrap() == page);
 }

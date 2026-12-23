@@ -44,7 +44,7 @@ const ENTRIES: [(&str, ValueInSettings); 9] = [
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Entry {
-    name: &'static str,
+    pub(super) name: &'static str,
     value: Value,
 }
 

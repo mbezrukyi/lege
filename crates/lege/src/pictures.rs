@@ -77,7 +77,7 @@ impl PagePictures {
         let is_same_book = self.book == view.book;
         self.book = view.book.clone();
         let specimen = match &view.shown_box {
-            Some(boxes::View::Settings(settings_box)) => Some(&settings_box.specimen),
+            Some(boxes::View::Settings(settings_box)) => Some(settings_box.specimen.page()),
             _ => None,
         };
         let shown: Vec<PictureInUse> = view

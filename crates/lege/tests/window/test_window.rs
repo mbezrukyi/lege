@@ -17,6 +17,7 @@ use session::file_picker::FileKind;
 use session::narrowed_rows::Narrowing;
 use session::position_box::Inside;
 use session::recent_books::StateMark;
+use session::settings_box::Tab;
 use session::{
     BookEdge, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box, mark_list,
 };
@@ -509,9 +510,16 @@ impl TestWindow {
                     }
                     Some(boxes::View::Settings(settings_box)) => {
                         words.push_str("settings box\n");
-                        for line in &settings_box.lines {
-                            words.push_str(line.name);
-                            for choice in &line.choices {
+                        for tab in Tab::ALL {
+                            words.push_str(&match tab == settings_box.open_tab {
+                                true => format!("[{}] ", tab.name()),
+                                false => format!("{} ", tab.name()),
+                            });
+                        }
+                        words.push('\n');
+                        for row in &settings_box.rows {
+                            words.push_str(&format!("{} {}", row_sign(row.is_selected), row.name));
+                            for choice in &row.choices {
                                 words.push_str(&match choice.is_chosen {
                                     true => format!(" [{}]", choice.name),
                                     false => format!(" {}", choice.name),
@@ -616,6 +624,7 @@ impl TestWindow {
                 };
                 let words: Vec<&str> = settings_box
                     .specimen
+                    .page()
                     .lines
                     .iter()
                     .flat_map(|line| &line.words)
