@@ -18,6 +18,9 @@ const ROWS_MOVED_EACH_WAY: usize = 25;
 const LARGER_THEN_SMALLER_KEYS: [char; 2] = ['+', '-'];
 const NEXT_THEN_PREVIOUS_CHOICE_KEYS: [char; 2] = ['l', 'h'];
 const TEXT_SIZE_STEPS_EACH_WAY: usize = 10;
+const FONT_STEPS_EACH_WAY: usize = 8;
+const TIMES_BOX_IS_OPENED_AGAIN: usize = 10;
+const KEY_TO_LINE_WITH_TEXT_SIZE: &str = "j";
 const FAR_PLACES: [Percent; 20] = [
     Percent(5.0),
     Percent(95.0),
@@ -60,6 +63,7 @@ pub enum Scenario {
     Box,
     Resize,
     Settings,
+    Fonts,
     Jump,
     Search,
     WholeBook,
@@ -67,12 +71,13 @@ pub enum Scenario {
 }
 
 impl Scenario {
-    pub const EVERY: [Scenario; 9] = [
+    pub const EVERY: [Scenario; 10] = [
         Scenario::Start,
         Scenario::Turn,
         Scenario::Box,
         Scenario::Resize,
         Scenario::Settings,
+        Scenario::Fonts,
         Scenario::Jump,
         Scenario::Search,
         Scenario::WholeBook,
@@ -86,6 +91,7 @@ impl Scenario {
             Scenario::Box => "box",
             Scenario::Resize => "resize",
             Scenario::Settings => "settings",
+            Scenario::Fonts => "fonts",
             Scenario::Jump => "jump",
             Scenario::Search => "search",
             Scenario::WholeBook => "whole-book",
@@ -209,16 +215,26 @@ fn press_as_held_key(
     Ok(times)
 }
 
+fn step(
+    lege: &mut RunningLege<'_>,
+    key: char,
+    step_count: usize,
+) -> Result<Vec<Duration>, Box<dyn Error>> {
+    let mut times = Vec::with_capacity(step_count);
+    for _ in 0..step_count {
+        times.push(lege.time_from_key_to_picture(KeyToPress::Character(key))?);
+        lege.wait_for_still_picture();
+    }
+    Ok(times)
+}
+
 fn step_text_size_each_way(
     lege: &mut RunningLege<'_>,
     keys: [char; 2],
 ) -> Result<Vec<Duration>, Box<dyn Error>> {
     let mut times = Vec::new();
     for key in keys {
-        for _ in 0..TEXT_SIZE_STEPS_EACH_WAY {
-            times.push(lege.time_from_key_to_picture(KeyToPress::Character(key))?);
-            lege.wait_for_still_picture();
-        }
+        times.extend(step(lege, key, TEXT_SIZE_STEPS_EACH_WAY)?);
     }
     Ok(times)
 }
@@ -297,6 +313,7 @@ impl<'a> Run<'a> {
             Scenario::Box => self.move_in_box(&run_folder),
             Scenario::Resize => self.resize(&run_folder),
             Scenario::Settings => self.change_text_size_in_settings_box(&run_folder),
+            Scenario::Fonts => self.change_font_in_settings_box(&run_folder),
             Scenario::Jump => self.jump(&run_folder),
             Scenario::Search => self.search(&run_folder),
             Scenario::WholeBook => self.pass_over_whole_book(&run_folder),
@@ -384,6 +401,8 @@ impl<'a> Run<'a> {
         let mut lege = self.open_on_text_page(run_folder)?;
         lege.time_from_key_to_picture(KeyToPress::Character(SETTINGS_BOX_KEY))?;
         lege.wait_for_still_picture();
+        lege.type_text(KEY_TO_LINE_WITH_TEXT_SIZE)?;
+        lege.wait_for_still_picture();
         let times = step_text_size_each_way(&mut lege, NEXT_THEN_PREVIOUS_CHOICE_KEYS)?;
         let window_size = lege.window_size();
         lege.time_from_key_to_picture(KeyToPress::Escape)?;
@@ -394,6 +413,64 @@ impl<'a> Run<'a> {
                 times,
                 Targets::NEW_TEXT_SIZE,
             )],
+            window_size,
+        })
+    }
+
+    fn change_font_in_settings_box(
+        &self,
+        run_folder: &RunFolder,
+    ) -> Result<Outcome, Box<dyn Error>> {
+        let mut lege = self.open_on_text_page(run_folder)?;
+        let memory_before = memory_in_use_of(lege.process_id())?;
+        let open_box = KeyToPress::Character(SETTINGS_BOX_KEY);
+        let first_opening = lege.time_from_key_to_picture(open_box)?;
+        lege.wait_for_still_picture();
+        let mut later_openings = Vec::new();
+        for _ in 0..TIMES_BOX_IS_OPENED_AGAIN {
+            lege.time_from_key_to_picture(KeyToPress::Escape)?;
+            lege.wait_for_still_picture();
+            later_openings.push(lege.time_from_key_to_picture(open_box)?);
+            lege.wait_for_still_picture();
+        }
+        let [next, previous] = NEXT_THEN_PREVIOUS_CHOICE_KEYS;
+        let fonts_shown_first = step(&mut lege, next, FONT_STEPS_EACH_WAY)?;
+        let fonts_shown_again = step(&mut lege, previous, FONT_STEPS_EACH_WAY)?;
+        let memory_after = memory_in_use_of(lege.process_id())?;
+        let window_size = lege.window_size();
+        lege.time_from_key_to_picture(KeyToPress::Escape)?;
+        lege.quit()?;
+        let memory = |what, memory| Measured {
+            what,
+            number: Number::Memory(memory),
+            lowest_and_highest: None,
+            target: Targets::MEMORY,
+        };
+        Ok(Outcome {
+            measured: vec![
+                one_time(
+                    "key to picture, the settings box opened first",
+                    first_opening,
+                    Targets::NEW_TEXT_SIZE,
+                ),
+                median_with_target(
+                    "key to picture, the settings box opened again",
+                    later_openings,
+                    Targets::NEW_TEXT_SIZE,
+                ),
+                median_with_target(
+                    "key to picture, a font shown first",
+                    fonts_shown_first,
+                    Targets::NEW_TEXT_SIZE,
+                ),
+                median_with_target(
+                    "key to picture, a font shown again",
+                    fonts_shown_again,
+                    Targets::NEW_TEXT_SIZE,
+                ),
+                memory("memory before the settings box", memory_before),
+                memory("memory after the fonts", memory_after),
+            ],
             window_size,
         })
     }
