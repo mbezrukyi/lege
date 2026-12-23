@@ -105,3 +105,12 @@ fn cursor_covers_whole_ligature_from_either_letter() {
     window.press("l");
     assert!(window.picture() != picture_on_first_letter);
 }
+
+const BOOK_WITH_TABLE_CELLS: &str = "table-cells";
+
+#[test]
+fn selection_in_table_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_TABLE_CELLS);
+    window.type_keys("]]]]]]vjwwwwvjjjj");
+    assert_matches_reference("selection-in-table", &window.picture());
+}

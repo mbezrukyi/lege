@@ -60,6 +60,16 @@ fn line_keys_stay_in_cell_line() {
 }
 
 #[test]
+fn capital_v_then_j_takes_rest_of_row_too() {
+    let mut session = session_on("Tuesday");
+    session.press("Vj");
+    assert_eq!(
+        session.copy().as_deref(),
+        Some("Tuesday\nRain.\nFrom the north\nFriday")
+    );
+}
+
+#[test]
 fn w_and_b_go_through_cells_in_text_order() {
     let mut session = session_on("wall.");
     assert_eq!(

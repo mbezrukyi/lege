@@ -552,7 +552,7 @@ impl Line {
                 .all(|picture| picture.character_in_chapter.is_none())
     }
 
-    fn chapter_words(&self) -> impl Iterator<Item = &Word> {
+    pub(crate) fn chapter_words(&self) -> impl Iterator<Item = &Word> {
         self.words.iter().filter(|word| {
             word.characters_in_chapter
                 .as_ref()

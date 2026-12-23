@@ -573,6 +573,23 @@ fn picture_in_sentence_is_link_with_no_underline_and_words_beside_it_are_no_link
 }
 
 #[test]
+fn link_in_both_directions_is_underlined_piece_by_piece() {
+    let pages = pages_of(vec![lines(vec![
+        text("See ", None),
+        text("Tide \u{5d0}\u{5d1}\u{5d2}", Some(COAST_LINK)),
+        text(" \u{5d3}\u{5d4} now.", None),
+    ])]);
+    let page = &pages[0];
+    assert_eq!(
+        first_link_underlines(page),
+        [
+            word_edges(page, "Tide"),
+            word_edges(page, "\u{5d0}\u{5d1}\u{5d2}")
+        ]
+    );
+}
+
+#[test]
 fn words_and_picture_in_one_link_are_one_link_underlined_beside_picture_only() {
     let pages = pages_of(vec![lines(vec![
         text("Ask at ", None),
@@ -596,8 +613,7 @@ fn words_and_picture_in_one_link_are_one_link_underlined_beside_picture_only() {
         panic!("the link ends in letters");
     };
     let beacon = word_of(page, "beacon");
-    assert_eq!(end.left, word_of(page, "the").left);
-    assert_eq!(end.left + end.width, beacon.left + beacon.width);
+    assert_eq!((end.left, end.width), (beacon.left, beacon.width));
 }
 
 #[test]

@@ -105,6 +105,34 @@ fn right_to_left_word_part_is_highlighted_from_word_right_edge() {
 }
 
 #[test]
+fn line_in_both_directions_is_highlighted_piece_by_piece() {
+    let text = "The words \u{5d0}\u{5d1}\u{5d2} \u{5d3}\u{5d4} lie";
+    let page = page_of(text);
+    let edges_over = |highlighted: &str, height: Height| -> Vec<(f32, f32)> {
+        let start = text[..text.find(highlighted).unwrap()].chars().count();
+        character_highlights(&page, start..start + highlighted.chars().count(), height)
+            .iter()
+            .map(|highlight| (highlight.left.0, (highlight.left + highlight.width).0))
+            .collect()
+    };
+    for height in [Height::Letters, Height::Line] {
+        assert_eq!(
+            edges_over("words \u{5d0}\u{5d1}\u{5d2}", height),
+            [(145.0, 170.0), (190.0, 205.0)]
+        );
+        assert_eq!(
+            edges_over("words \u{5d0}", height),
+            [(145.0, 170.0), (200.0, 205.0)]
+        );
+        assert_eq!(edges_over("\u{5d2} \u{5d3}", height), [(180.0, 195.0)]);
+        assert_eq!(
+            edges_over("words \u{5d0}\u{5d1}\u{5d2} \u{5d3}\u{5d4} lie", height),
+            [(145.0, 225.0)]
+        );
+    }
+}
+
+#[test]
 fn word_across_added_hyphen_is_highlighted_on_both_lines() {
     let page = page_of(SENTENCE_WITH_LONG_WORDS);
     assert_eq!(

@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use content::{CharacterCount, Inline, LinkIndex, LinkTarget, PICTURE_LENGTH};
 
-use crate::highlights::{Highlight, letters_highlight_in, whole_letters_highlight_in};
+use crate::highlights::{Highlight, letter_highlights_in, whole_letter_highlights_in};
 use crate::pages::{Line, Page, Word};
 use crate::wide_tables::past_signs_beside;
 use crate::{Measurer, Pixels};
@@ -81,9 +81,7 @@ pub fn link_at(page: &Page, left: Pixels, top: Pixels) -> Option<&Link> {
 pub fn underlines_of(page: &Page, link: &Link, measurer: &dyn Measurer) -> Vec<Highlight> {
     page.drawn_lines()
         .flat_map(|line| {
-            underlined_characters(line, link)
-                .into_iter()
-                .filter_map(move |characters| letters_highlight_in(line, &characters, measurer))
+            letter_highlights_in(line, &characters_between_brackets(line, link), measurer)
         })
         .collect()
 }
@@ -104,7 +102,7 @@ pub fn end_of(
             .max();
         if let Some(last_letter) = last_letter
             && end.is_none_or(|(last, _, _)| last < last_letter)
-            && let Some(highlight) = whole_letters_highlight_in(line, characters, measurer)
+            && let Some(highlight) = whole_letter_highlights_in(line, characters, measurer).pop()
         {
             end = Some((last_letter, LastPart::Letters(highlight), line));
         }
@@ -155,29 +153,6 @@ fn words_edges(line: &Line, link: &Link) -> Option<(Pixels, Pixels)> {
         })
         .map(Word::edges)
         .reduce(|(leftmost, rightmost), (left, right)| (leftmost.min(left), rightmost.max(right)))
-}
-
-fn underlined_characters(line: &Line, link: &Link) -> Vec<Range<CharacterCount>> {
-    let underlined = characters_between_brackets(line, link);
-    let mut pictures: Vec<CharacterCount> = line
-        .pictures
-        .iter()
-        .filter_map(|picture| picture.character_in_chapter)
-        .filter(|character| underlined.contains(character))
-        .collect();
-    pictures.sort();
-    let mut pieces = Vec::new();
-    let mut start = underlined.start;
-    for picture in pictures {
-        if start < picture {
-            pieces.push(start..picture);
-        }
-        start = CharacterCount(picture.0 + 1);
-    }
-    if start < underlined.end {
-        pieces.push(start..underlined.end);
-    }
-    pieces
 }
 
 fn characters_between_brackets(line: &Line, link: &Link) -> Range<CharacterCount> {

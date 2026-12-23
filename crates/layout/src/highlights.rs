@@ -14,6 +14,13 @@ pub struct Highlight {
     pub height: Pixels,
 }
 
+struct LinePart {
+    edges: (Pixels, Pixels),
+    highlighted: Option<(Pixels, Pixels)>,
+}
+
+const ROUNDING_ERROR: Pixels = Pixels(0.01);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Height {
     Letters,
@@ -38,28 +45,25 @@ pub fn highlights_in(
     height: Height,
     measurer: &dyn Measurer,
 ) -> Vec<Highlight> {
-    let pictures = line
-        .pictures
-        .iter()
-        .filter(|picture| picture.is_among(characters));
     let whole_highlights: Vec<Highlight> = match height {
-        Height::Letters => whole_letters_highlight_in(line, characters, measurer)
+        Height::Letters => {
+            let pictures = line
+                .pictures
+                .iter()
+                .filter(|picture| picture.is_among(characters));
+            whole_letter_highlights_in(line, characters, measurer)
+                .into_iter()
+                .chain(pictures.map(Highlight::over))
+                .collect()
+        }
+        Height::Line => highlighted_pieces_in(line, characters, height, measurer)
             .into_iter()
-            .chain(pictures.map(Highlight::over))
-            .collect(),
-        Height::Line => pictures
-            .map(Picture::edges)
-            .chain(letter_edges_in(line, characters, measurer))
-            .reduce(|(leftmost, rightmost), (left, right)| {
-                (leftmost.min(left), rightmost.max(right))
-            })
             .map(|(left, right)| Highlight {
                 left,
                 top: line.top,
                 width: right - left,
                 height: line.height,
             })
-            .into_iter()
             .collect(),
     };
     whole_highlights
@@ -68,25 +72,31 @@ pub fn highlights_in(
         .collect()
 }
 
-pub(crate) fn letters_highlight_in(
+pub(crate) fn letter_highlights_in(
     line: &Line,
     characters: &Range<CharacterCount>,
     measurer: &dyn Measurer,
-) -> Option<Highlight> {
-    whole_letters_highlight_in(line, characters, measurer)?.cut_at(line.cut())
+) -> Vec<Highlight> {
+    whole_letter_highlights_in(line, characters, measurer)
+        .into_iter()
+        .filter_map(|highlight| highlight.cut_at(line.cut()))
+        .collect()
 }
 
-pub(crate) fn whole_letters_highlight_in(
+pub(crate) fn whole_letter_highlights_in(
     line: &Line,
     characters: &Range<CharacterCount>,
     measurer: &dyn Measurer,
-) -> Option<Highlight> {
-    letter_edges_in(line, characters, measurer).map(|(left, right)| Highlight {
-        left,
-        top: line.text_top,
-        width: right - left,
-        height: line.text_height,
-    })
+) -> Vec<Highlight> {
+    highlighted_pieces_in(line, characters, Height::Letters, measurer)
+        .into_iter()
+        .map(|(left, right)| Highlight {
+            left,
+            top: line.text_top,
+            width: right - left,
+            height: line.text_height,
+        })
+        .collect()
 }
 
 impl Highlight {
@@ -113,15 +123,47 @@ impl Highlight {
     }
 }
 
-fn letter_edges_in(
+fn highlighted_pieces_in(
     line: &Line,
     characters: &Range<CharacterCount>,
+    height: Height,
     measurer: &dyn Measurer,
-) -> Option<(Pixels, Pixels)> {
-    line.words
+) -> Vec<(Pixels, Pixels)> {
+    let words = line.chapter_words().map(|word| LinePart {
+        edges: word.edges(),
+        highlighted: edges_in_word(word, characters, measurer),
+    });
+    let pictures = line
+        .pictures
         .iter()
-        .filter_map(|word| edges_in_word(word, characters, measurer))
-        .reduce(|(leftmost, rightmost), (left, right)| (leftmost.min(left), rightmost.max(right)))
+        .filter(|picture| picture.character_in_chapter.is_some())
+        .map(|picture| LinePart {
+            edges: picture.edges(),
+            highlighted: (height == Height::Line && picture.is_among(characters))
+                .then(|| picture.edges()),
+        });
+    let mut parts: Vec<LinePart> = words.chain(pictures).collect();
+    if parts.iter().all(|part| part.highlighted.is_none()) {
+        return Vec::new();
+    }
+    parts.sort_by(|part, other| part.edges.0.0.total_cmp(&other.edges.0.0));
+    let mut pieces: Vec<(Pixels, Pixels)> = Vec::new();
+    let mut can_piece_go_on = false;
+    for LinePart { edges, highlighted } in parts {
+        let Some((left, right)) = highlighted else {
+            can_piece_go_on = false;
+            continue;
+        };
+        let starts_at_part_left = left <= edges.0 + ROUNDING_ERROR;
+        match pieces.last_mut() {
+            Some((_, piece_right)) if can_piece_go_on && starts_at_part_left => {
+                *piece_right = piece_right.max(right);
+            }
+            _ => pieces.push((left, right)),
+        }
+        can_piece_go_on = right + ROUNDING_ERROR >= edges.1;
+    }
+    pieces
 }
 
 fn edges_in_word(
