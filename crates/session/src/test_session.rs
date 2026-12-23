@@ -13,6 +13,7 @@ use laid_out_book::ThreadCount;
 use layout::pages::{Line, Page, Word};
 use layout::{FixedWidthMeasurer, Pixels, TextDirection};
 
+use crate::config::Config;
 use crate::saved_state::{SavedBook, SavedState};
 use crate::{
     Event, Folders, HeldKey, Key, NotchCount, PressCount, Response, Session, Start,
@@ -67,6 +68,10 @@ pub(crate) fn one_thread_resources() -> laid_out_book::Resources {
 
 pub(crate) fn config_folder_of(data_folder: &Path) -> PathBuf {
     data_folder.join("config")
+}
+
+pub(crate) fn config_file_text(data_folder: &Path) -> Option<String> {
+    std::fs::read_to_string(config_folder_of(data_folder).join("config.toml")).ok()
 }
 
 pub(crate) fn write_config_file(data_folder: &Path, text: &str) {
@@ -184,10 +189,14 @@ impl TestSession {
             .then(|| self.send(Event::Wake))
     }
 
-    fn saved_state(&mut self) -> SavedState {
+    pub(crate) fn wait_for_saving(&mut self) {
         if let Some(wake_at) = self.wake_at {
             self.wait(wake_at.saturating_duration_since(self.now.monotonic));
         }
+    }
+
+    fn saved_state(&mut self) -> SavedState {
+        self.wait_for_saving();
         SavedState::in_folder(&self.data_folder)
     }
 
@@ -213,7 +222,12 @@ impl TestSession {
     }
 
     pub(crate) fn text_size(&mut self) -> Pixels {
-        self.saved_state().for_all_books().text_size
+        self.wait_for_saving();
+        let (config, _) = Config::read_in(
+            &config_folder_of(&self.data_folder),
+            SystemFontFamilies::default(),
+        );
+        config.settings().text_size
     }
 
     pub(crate) fn turn_wheel(&mut self, direction: WheelDirection, held_key: HeldKey) {

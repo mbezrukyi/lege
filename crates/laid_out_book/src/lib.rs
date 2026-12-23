@@ -1,6 +1,8 @@
 mod chapters;
 pub mod search;
+mod specimen;
 mod text_between;
+mod thread_measurer;
 mod workers;
 
 use std::ops::{Deref, Range};
@@ -15,6 +17,9 @@ use layout::{CharacterWidths, Measurer, Pixels};
 use chapters::{AskedChapter, ChapterToLayOut, Chapters, LaidOutChapter, NotLaidOutYet};
 use search::{BookSearch, Matches, SearchedText};
 use text_between::{ChapterContent, text_between};
+use thread_measurer::{MeasurerSource, ThreadMeasurer};
+
+pub use specimen::Specimen;
 
 const UNREADABLE_CHAPTER_NOTICE: &str = "this chapter cannot be read";
 const PAGES_ASKED_FOR_BEFORE_ANY_SETUP: &str =
@@ -35,7 +40,7 @@ pub struct PageSetup {
 }
 
 pub type MeasurerMaker =
-    Arc<dyn Fn(&Arc<Book>, &FontFamilies) -> Box<dyn Measurer + Send> + Send + Sync>;
+    Arc<dyn Fn(Option<&Arc<Book>>, &FontFamilies) -> Box<dyn Measurer + Send> + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThreadCount(pub usize);
@@ -64,7 +69,7 @@ pub struct EveryChapterIsEmpty;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoSuchChapter;
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct SharedPage {
     pages: Arc<[Page]>,
     index: usize,
@@ -113,39 +118,15 @@ impl BookPage {
     }
 }
 
-pub(crate) struct ThreadMeasurer {
-    font_families: FontFamilies,
-    measurer: Box<dyn Measurer + Send>,
-}
-
-fn measurer_of<'a>(
-    font_families: &FontFamilies,
-    thread_measurer: &'a mut Option<ThreadMeasurer>,
-    shared: &Shared,
-) -> &'a (dyn Measurer + Send) {
-    let has_same_font_families = thread_measurer
-        .as_ref()
-        .is_some_and(|measurer| measurer.font_families == *font_families);
-    if !has_same_font_families {
-        *thread_measurer = None;
-    }
-    &*thread_measurer
-        .get_or_insert_with(|| ThreadMeasurer {
-            font_families: font_families.clone(),
-            measurer: (shared.measurer_maker)(&shared.book, font_families),
-        })
-        .measurer
-}
-
 pub struct LaidOutBook {
     shared: Arc<Shared>,
-    calling_thread_measurer: Mutex<Option<ThreadMeasurer>>,
+    calling_thread_measurer: Arc<Mutex<Option<ThreadMeasurer>>>,
     chapter_lengths: OnceLock<Vec<CharacterCount>>,
 }
 
 pub(crate) struct Shared {
     book: Arc<Book>,
-    measurer_maker: MeasurerMaker,
+    measurer_source: MeasurerSource,
     chapters: Mutex<Chapters>,
     has_work_or_is_closed: Condvar,
     has_new_pages: Condvar,
@@ -223,7 +204,9 @@ impl Shared {
         thread_measurer: &mut Option<ThreadMeasurer>,
     ) -> Vec<Page> {
         let setup = &to_lay_out.setup;
-        let measurer = measurer_of(&setup.font_families, thread_measurer, self);
+        let measurer = self
+            .measurer_source
+            .measurer_for(&setup.font_families, thread_measurer);
         let column = pages::window_column(
             setup.dimensions.window_width,
             setup.text_size,
@@ -255,15 +238,18 @@ impl LaidOutBook {
     pub fn of(book: Arc<Book>, resources: &Resources) -> LaidOutBook {
         let shared = Arc::new(Shared {
             chapters: Mutex::new(Chapters::new(book.chapter_count())),
+            measurer_source: MeasurerSource {
+                maker: resources.measurer_maker.clone(),
+                book: Some(book.clone()),
+            },
             book,
-            measurer_maker: resources.measurer_maker.clone(),
             has_work_or_is_closed: Condvar::new(),
             has_new_pages: Condvar::new(),
         });
         workers::start(&shared, resources.threads);
         LaidOutBook {
             shared,
-            calling_thread_measurer: Mutex::new(None),
+            calling_thread_measurer: Arc::default(),
             chapter_lengths: OnceLock::new(),
         }
     }
@@ -420,13 +406,25 @@ impl LaidOutBook {
         text_between(places, &contents)
     }
 
+    pub fn specimen_from(&self, place: Place) -> Option<Specimen> {
+        Specimen::of_chapter(
+            &*self.shared.read(place.chapter)?,
+            place.distance_from_chapter_start,
+            self.shared.measurer_source.clone(),
+            self.calling_thread_measurer.clone(),
+        )
+    }
+
     pub fn character_under(&self, point: &WordPoint) -> Option<CharacterCount> {
         let font_families = self.shared.chapters().font_families()?;
         let mut thread_measurer = self
             .calling_thread_measurer
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let measurer = measurer_of(&font_families, &mut thread_measurer, &self.shared);
+        let measurer = self
+            .shared
+            .measurer_source
+            .measurer_for(&font_families, &mut thread_measurer);
         point.word.character_at(point.left, measurer)
     }
 }

@@ -2,6 +2,7 @@ mod fonts;
 mod name;
 mod painted_pictures;
 mod pixels;
+mod text_piece;
 mod text_sizes;
 
 use std::iter::Sum;

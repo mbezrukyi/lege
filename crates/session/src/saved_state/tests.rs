@@ -5,9 +5,8 @@ use std::time::{Duration, SystemTime};
 
 use book::Fingerprint;
 use content::{ChapterIndex, CharacterCount, Name, Place, TextDirection};
-use layout::Pixels;
 
-use super::{Cause, Current, CurrentBook, ForAllBooks, SavedBook, SavedState, WAIT_AFTER_LAST_KEY};
+use super::{Current, CurrentBook, ForAllBooks, SavedBook, SavedState};
 use crate::mark::{MarkLetter, Marks};
 use crate::percent::Percent;
 use crate::test_session::{TestSession, test_book, test_folder, test_time};
@@ -219,43 +218,26 @@ fn book_file_with_progress_above_100_fails_to_read() {
 }
 
 #[test]
-fn text_size_and_theme_are_defaults_until_they_are_written() {
+fn theme_is_default_until_it_is_written() {
     let folder = test_folder::empty();
     let mut saved_state = SavedState::in_folder(&folder);
     assert_eq!(saved_state.for_all_books(), ForAllBooks::default());
     assert_eq!(ForAllBooks::default().theme, Theme::Dark);
     let chosen = ForAllBooks {
-        text_size: Pixels(21.0),
         theme: Theme::Light,
     };
     saved_state.write_for_all_books(chosen).unwrap();
     assert_eq!(SavedState::in_folder(&folder).for_all_books(), chosen);
-    insta::assert_snapshot!(fs::read_to_string(folder.join("all-books.toml")).unwrap(), @r#"
-    text_size = 21.0
-    theme = "light"
-    "#);
+    insta::assert_snapshot!(fs::read_to_string(folder.join("all-books.toml")).unwrap(), @r#"theme = "light""#);
 }
 
 #[test]
 fn file_for_all_books_that_cannot_be_read_gives_defaults() {
     let folder = test_folder::empty();
-    fs::write(folder.join("all-books.toml"), "text_size = \"large\"").unwrap();
+    fs::write(folder.join("all-books.toml"), "theme = \"sepia\"").unwrap();
     assert_eq!(
         SavedState::in_folder(&folder).for_all_books(),
         ForAllBooks::default()
-    );
-}
-
-#[test]
-fn missing_entry_for_all_books_keeps_its_default() {
-    let folder = test_folder::empty();
-    fs::write(folder.join("all-books.toml"), "theme = \"light\"").unwrap();
-    assert_eq!(
-        SavedState::in_folder(&folder).for_all_books(),
-        ForAllBooks {
-            theme: Theme::Light,
-            ..ForAllBooks::default()
-        }
     );
 }
 
@@ -320,37 +302,6 @@ fn mark_in_book_file_with_no_lowercase_letter_is_left_out() {
     assert_eq!(letters, "b");
 }
 
-#[test]
-fn text_size_outside_its_limits_is_read_as_nearest_limit_and_counts_as_written() {
-    for (written, read) in [(4.0, 10.0), (100.0, 40.0)] {
-        let folder = test_folder::empty();
-        fs::write(
-            folder.join("all-books.toml"),
-            format!("text_size = {written:?}"),
-        )
-        .unwrap();
-        let mut saved_state = SavedState::in_folder(&folder);
-        let for_all_books = saved_state.for_all_books();
-        assert_eq!(for_all_books.text_size, Pixels(read));
-        let current = Current {
-            book: None,
-            for_all_books,
-        };
-        let wake_at = saved_state.after_event(test_time(), Cause::Key, &current);
-        assert_eq!(wake_at, None);
-    }
-}
-
-#[test]
-fn text_size_that_is_no_number_gives_defaults() {
-    let folder = test_folder::empty();
-    fs::write(folder.join("all-books.toml"), "text_size = nan").unwrap();
-    assert_eq!(
-        SavedState::in_folder(&folder).for_all_books(),
-        ForAllBooks::default()
-    );
-}
-
 struct BookInHand {
     found: SavedBook,
     place: Place,
@@ -390,62 +341,19 @@ impl BookInHand {
     }
 }
 
-fn later(now: Time, duration: Duration) -> Time {
-    Time {
-        monotonic: now.monotonic + duration,
-        wall_clock: now.wall_clock + duration,
-    }
-}
-
-fn saved_place(folder: &Path) -> Option<Place> {
-    SavedState::in_folder(folder)
-        .last_book()
-        .map(|book| book.place)
-}
-
 #[test]
-fn key_starts_wait_again_and_other_event_does_not() {
-    let folder = test_folder::empty();
-    let mut saved_state = SavedState::in_folder(&folder);
-    let mut book = BookInHand::new(&saved_state, "00aa");
-    let start = test_time();
-    book.move_to(10);
-    let first_due = saved_state.after_event(start, Cause::Key, &book.current());
-    assert_eq!(first_due, Some(start.monotonic + WAIT_AFTER_LAST_KEY));
-    let half_way = later(start, WAIT_AFTER_LAST_KEY / 2);
-    book.move_to(20);
-    let after_other_event = saved_state.after_event(half_way, Cause::Other, &book.current());
-    assert_eq!(after_other_event, first_due);
-    let after_key = saved_state.after_event(half_way, Cause::Key, &book.current());
-    assert_eq!(after_key, Some(half_way.monotonic + WAIT_AFTER_LAST_KEY));
-    let at_first_due = later(start, WAIT_AFTER_LAST_KEY);
-    let still_due = saved_state.after_event(at_first_due, Cause::Other, &book.current());
-    assert_eq!(still_due, after_key);
-    assert_eq!(saved_place(&folder), None);
-    let at_second_due = later(half_way, WAIT_AFTER_LAST_KEY);
-    let after_write = saved_state.after_event(at_second_due, Cause::Other, &book.current());
-    assert_eq!(after_write, None);
-    assert_eq!(saved_place(&folder), Some(book.place));
-}
-
-#[test]
-fn values_changed_back_to_written_ones_wait_for_no_write() {
+fn book_is_unsaved_until_its_place_is_written_or_changed_back() {
     let mut saved_state = SavedState::in_folder(&test_folder::empty());
     let mut book = BookInHand::new(&saved_state, "00aa");
     let now = test_time();
     book.move_to(10);
+    assert!(saved_state.is_unsaved(&book.current()));
     saved_state.write_now(now, &book.current());
+    assert!(!saved_state.is_unsaved(&book.current()));
     book.move_to(20);
-    assert!(
-        saved_state
-            .after_event(now, Cause::Key, &book.current())
-            .is_some()
-    );
+    assert!(saved_state.is_unsaved(&book.current()));
     book.move_to(10);
-    assert_eq!(
-        saved_state.after_event(now, Cause::Key, &book.current()),
-        None
-    );
+    assert!(!saved_state.is_unsaved(&book.current()));
 }
 
 #[test]

@@ -4,9 +4,10 @@ use layout::Pixels;
 use layout::wide_tables::Scroll;
 
 use crate::jump_list::{JumpList, StepCount};
-use crate::laying_out::TEXT_SIZE_STEP;
 use crate::mark::MarkLetter;
 use crate::percent::Percent;
+use crate::search::Step;
+use crate::setting::Setting;
 use crate::{HeldKey, NotchCount, Session, WheelDirection, WindowRequests};
 
 const WORDS_FOR_UNSET_MARK: &str = "mark not set";
@@ -32,7 +33,6 @@ impl Session {
             self.turn_wheel_over_mark_list(direction, notches);
             return WindowRequests::default();
         }
-        let text_size_change = TEXT_SIZE_STEP.0 * notches as f32;
         match (held_key, direction) {
             (HeldKey::None, wheel_direction) => {
                 let direction = match wheel_direction {
@@ -45,11 +45,15 @@ impl Session {
                     self.turn(direction, PageCount(notches))
                 }
             }
-            (HeldKey::Control, WheelDirection::AwayFromUser) => {
-                self.change_text_size(Pixels(self.text_size.0 + text_size_change))
-            }
-            (HeldKey::Control, WheelDirection::TowardsUser) => {
-                self.change_text_size(Pixels(self.text_size.0 - text_size_change))
+            (HeldKey::Control, wheel_direction) => {
+                let step = Step {
+                    direction: match wheel_direction {
+                        WheelDirection::AwayFromUser => Direction::Forward,
+                        WheelDirection::TowardsUser => Direction::Back,
+                    },
+                    count: StepCount(notches),
+                };
+                self.step_setting(Setting::TextSize, step)
             }
         }
     }

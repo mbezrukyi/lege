@@ -138,6 +138,8 @@ fn tab_walks_completions_and_comes_back_to_first() {
     let mut session = TestSession::open();
     session.press(":s");
     session.press_key(Key::Tab);
+    assert_eq!(session.command_box(), ":s[ettings]");
+    session.press_key(Key::Tab);
     assert_eq!(session.command_box(), ":s[maller]");
     session.press_key(Key::Tab);
     assert_eq!(session.command_box(), ":s[tart]");
@@ -150,7 +152,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut session = TestSession::open();
     session.press(":");
     let mut walked = Vec::new();
-    for _ in 0..32 {
+    for _ in 0..33 {
         session.press_key(Key::Tab);
         walked.push(session.command_box());
     }
@@ -184,6 +186,7 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[reload]",
             ":[return]",
             ":[search]",
+            ":[settings]",
             ":[smaller]",
             ":[start]",
             ":[theme]",
@@ -216,6 +219,7 @@ fn enter_runs_typed_text_with_its_completion() {
 fn enter_after_tab_runs_completion_that_tab_walked_to() {
     let mut session = TestSession::open();
     session.press("j:s");
+    session.press_key(Key::Tab);
     session.press_key(Key::Tab);
     session.press_key(Key::Tab);
     assert_eq!(session.command_box(), ":s[tart]");

@@ -43,11 +43,11 @@ pub fn laid_out_book_resources(threads: ThreadCount) -> laid_out_book::Resources
 fn resources_sharing(widths: Arc<WordWidths>, threads: ThreadCount) -> laid_out_book::Resources {
     laid_out_book::Resources {
         measurer_maker: Arc::new(
-            move |book: &Arc<Book>, font_families: &laid_out_book::FontFamilies| {
+            move |book: Option<&Arc<Book>>, font_families: &laid_out_book::FontFamilies| {
                 let page_fonts = PageFonts::new(
                     gpui_measurer::worker_text_system(),
                     FontFamilies::of(font_families),
-                    Some(book.clone()),
+                    book.cloned(),
                 );
                 Box::new(GpuiMeasurer::new(Arc::new(page_fonts), widths.clone()))
             },

@@ -1,12 +1,16 @@
+mod saving;
+
 use std::fmt;
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use layout::{CharacterWidths, LineHeights, Pixels};
 use toml::de::{DeTable, DeValue};
 
 use crate::{Session, Theme, WindowRequests};
+use saving::{entries_of, save_changes};
 
 const FILE_NAME: &str = "config.toml";
 const DEFAULT_READING_FONT: &str = "Literata";
@@ -17,10 +21,15 @@ const SHIPPED_FONT_FAMILIES: [&str; 3] = [
     DEFAULT_INTERFACE_FONT,
     DEFAULT_CODE_FONT,
 ];
+const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const DEFAULT_INTERFACE_TEXT_SIZE: Pixels = Pixels(14.0);
 const DEFAULT_LINE_SPACING: f32 = 1.45;
 const DEFAULT_COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const DEFAULT_VERTICAL_MARGIN: LineHeights = LineHeights(2.0);
+pub(crate) const TEXT_SIZE_LIMITS: Limits = Limits {
+    least: 10.0,
+    most: 40.0,
+};
 const INTERFACE_TEXT_SIZE_LIMITS: Limits = Limits {
     least: 10.0,
     most: 20.0,
@@ -63,6 +72,7 @@ const DEFAULT_LIGHT_THEME: ThemeColours = ThemeColours {
     error: Colour::of(0xa23b1f),
     book_icon: Colour::of(0x2f6ea8),
 };
+const TEXT_SIZE_KEY: &str = "text_size";
 const READING_FONT_KEY: &str = "reading_font";
 const INTERFACE_FONT_KEY: &str = "interface_font";
 const CODE_FONT_KEY: &str = "code_font";
@@ -125,6 +135,7 @@ pub struct SystemFontFamilies(pub Vec<String>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
+    pub text_size: Pixels,
     pub reading_font: FontFamily,
     pub interface_font: FontFamily,
     pub code_font: FontFamily,
@@ -155,11 +166,13 @@ pub(crate) struct Config {
     folder: PathBuf,
     font_families: SystemFontFamilies,
     settings: Settings,
+    saved: Settings,
+    failed_to_save: Option<Settings>,
 }
 
-struct Limits {
-    least: f32,
-    most: f32,
+pub(crate) struct Limits {
+    pub(crate) least: f32,
+    pub(crate) most: f32,
 }
 
 impl Colour {
@@ -203,6 +216,7 @@ impl SystemFontFamilies {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
+            text_size: DEFAULT_TEXT_SIZE,
             reading_font: FontFamily(DEFAULT_READING_FONT.to_string()),
             interface_font: FontFamily(DEFAULT_INTERFACE_FONT.to_string()),
             code_font: FontFamily(DEFAULT_CODE_FONT.to_string()),
@@ -237,7 +251,9 @@ impl Config {
         let config = Config {
             folder: folder.to_path_buf(),
             font_families,
+            saved: settings.clone(),
             settings,
+            failed_to_save: None,
         };
         (config, first_mistake)
     }
@@ -247,8 +263,31 @@ impl Config {
             settings,
             first_mistake,
         } = read_file_in(&self.folder, &self.font_families);
+        self.saved = settings.clone();
         self.settings = settings;
+        self.failed_to_save = None;
         first_mistake
+    }
+
+    pub(crate) fn change(&mut self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings);
+    }
+
+    pub(crate) fn is_waiting_for_save(&self) -> bool {
+        self.settings != self.saved && self.failed_to_save.as_ref() != Some(&self.settings)
+    }
+
+    pub(crate) fn save(&mut self) {
+        match save_changes(&self.folder, &self.saved, &self.settings) {
+            Ok(()) => {
+                self.saved = self.settings.clone();
+                self.failed_to_save = None;
+            }
+            Err(mistake) => {
+                eprintln!("lege: not saved: {mistake}");
+                self.failed_to_save = Some(self.settings.clone());
+            }
+        }
     }
 
     pub(crate) fn settings(&self) -> &Settings {
@@ -267,6 +306,23 @@ impl LineNumber {
     }
 }
 
+impl Mistake {
+    fn about_invalid_toml(span: Option<Range<usize>>, text: &str) -> Mistake {
+        Mistake {
+            line: span.map(|span| LineNumber::holding(span.start, text)),
+            what_is_wrong: WORDS_FOR_INVALID_TOML.to_string(),
+        }
+    }
+
+    fn about_file(what_is_wrong: &str, error: &io::Error) -> Mistake {
+        eprintln!("lege: {FILE_NAME}: {error}");
+        Mistake {
+            line: None,
+            what_is_wrong: what_is_wrong.to_string(),
+        }
+    }
+}
+
 impl fmt::Display for Mistake {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.line {
@@ -280,18 +336,9 @@ impl fmt::Display for Mistake {
 
 pub fn default_config_file() -> String {
     let settings = Settings::default();
-    let mut lines = vec![
-        format!("{READING_FONT_KEY} = \"{}\"", settings.reading_font.0),
-        format!("{INTERFACE_FONT_KEY} = \"{}\"", settings.interface_font.0),
-        format!("{CODE_FONT_KEY} = \"{}\"", settings.code_font.0),
-        format!(
-            "{INTERFACE_TEXT_SIZE_KEY} = {}",
-            settings.interface_text_size.0
-        ),
-        format!("{LINE_SPACING_KEY} = {}", settings.line_spacing),
-        format!("{COLUMN_WIDTH_KEY} = {}", settings.column_width.0),
-        format!("{VERTICAL_MARGIN_KEY} = {}", settings.vertical_margin.0),
-    ];
+    let mut lines: Vec<String> = entries_of(&settings)
+        .map(|entry| entry.to_string())
+        .collect();
     let themes = [
         (DARK_THEME_KEY, settings.dark_theme),
         (LIGHT_THEME_KEY, settings.light_theme),
@@ -314,16 +361,10 @@ fn read_file_in(folder: &Path, font_families: &SystemFontFamilies) -> ReadConfig
             settings: Settings::default(),
             first_mistake: None,
         },
-        Err(error) => {
-            eprintln!("lege: {FILE_NAME}: {error}");
-            ReadConfig {
-                settings: Settings::default(),
-                first_mistake: Some(Mistake {
-                    line: None,
-                    what_is_wrong: WORDS_FOR_UNREADABLE_FILE.to_string(),
-                }),
-            }
-        }
+        Err(error) => ReadConfig {
+            settings: Settings::default(),
+            first_mistake: Some(Mistake::about_file(WORDS_FOR_UNREADABLE_FILE, &error)),
+        },
     }
 }
 
@@ -334,12 +375,7 @@ fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
         Err(error) => {
             return ReadConfig {
                 settings,
-                first_mistake: Some(Mistake {
-                    line: error
-                        .span()
-                        .map(|span| LineNumber::holding(span.start, text)),
-                    what_is_wrong: WORDS_FOR_INVALID_TOML.to_string(),
-                }),
+                first_mistake: Some(Mistake::about_invalid_toml(error.span(), text)),
             };
         }
     };
@@ -350,6 +386,8 @@ fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
         let line = LineNumber::holding(spanned_name.span().start, text);
         let read =
             match name {
+                TEXT_SIZE_KEY => number_within(&TEXT_SIZE_LIMITS, name, value)
+                    .map(|size| settings.text_size = Pixels(size)),
                 READING_FONT_KEY => font_family(name, value, font_families)
                     .map(|family| settings.reading_font = family),
                 INTERFACE_FONT_KEY => font_family(name, value, font_families)
@@ -492,14 +530,12 @@ impl Session {
     }
 
     pub(crate) fn reload_config_file(&mut self) -> WindowRequests {
-        let page_setup_before = self.page_setup();
-        if let Some(mistake) = self.config.reload() {
-            self.show_config_mistake(&mistake);
-        }
-        if self.page_setup() == page_setup_before {
-            return WindowRequests::default();
-        }
-        self.lay_out_again()
+        self.config.save();
+        self.lay_out_when_changed_by(|session| {
+            if let Some(mistake) = session.config.reload() {
+                session.show_config_mistake(&mistake);
+            }
+        })
     }
 }
 

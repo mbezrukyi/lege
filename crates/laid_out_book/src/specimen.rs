@@ -1,0 +1,139 @@
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use content::{
+    Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, LanguageTag, Length, Span,
+    TextSizes,
+};
+use layout::pages::{self, Column, Page};
+use layout::{LineHeights, Measurer, Pixels};
+
+use crate::thread_measurer::{MeasurerSource, ThreadMeasurer};
+use crate::{PageSetup, Resources, SharedPage};
+
+const LONGEST_TEXT: CharacterCount = CharacterCount(3000);
+const NO_VERTICAL_MARGIN: LineHeights = LineHeights(0.0);
+const BUILT_IN_LANGUAGE: &str = "en";
+const BUILT_IN_INDENT: TextSizes = TextSizes(1.5);
+const BUILT_IN_PARAGRAPHS: [&str; 3] = [
+    "The keeper climbed the stairs at dusk, as on every evening, and lit the lamp before the first \
+     star came out. Below, the fishing boats turned for home one after another, and their lanterns \
+     drew a crooked line across the harbour.",
+    "“You are late,” said the old woman at the window. She had counted the boats since noon, and \
+     two were still missing.",
+    "Nobody answered. The wind had gone round to the north, and somewhere beyond the breakwater a \
+     bell rang, stopped, and rang again. The keeper trimmed the wick, wiped the salt from the glass \
+     with a sleeve, and began to write down the weather, slowly and in a careful hand, as if the \
+     whole coast were waiting to read it.",
+];
+
+pub struct Specimen {
+    content: Chapter,
+    measurer_source: MeasurerSource,
+    calling_thread_measurer: Arc<Mutex<Option<ThreadMeasurer>>>,
+}
+
+impl Specimen {
+    pub(crate) fn of_chapter(
+        chapter: &Chapter,
+        start: CharacterCount,
+        measurer_source: MeasurerSource,
+        calling_thread_measurer: Arc<Mutex<Option<ThreadMeasurer>>>,
+    ) -> Option<Specimen> {
+        Some(Specimen {
+            content: chapter.text_piece(start..start + LONGEST_TEXT)?,
+            measurer_source,
+            calling_thread_measurer,
+        })
+    }
+
+    pub fn built_in(resources: &Resources) -> Specimen {
+        Specimen {
+            content: built_in_content(),
+            measurer_source: MeasurerSource {
+                maker: resources.measurer_maker.clone(),
+                book: None,
+            },
+            calling_thread_measurer: Arc::default(),
+        }
+    }
+
+    pub fn laid_out_for(&self, setup: &PageSetup, widest: Pixels) -> SharedPage {
+        let mut thread_measurer = self
+            .calling_thread_measurer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let laid_out = catch_unwind(AssertUnwindSafe(|| {
+            let measurer = self
+                .measurer_source
+                .measurer_for(&setup.font_families, &mut thread_measurer);
+            lay_out_from_top(&self.content, setup, widest, measurer)
+        }));
+        let page = laid_out.unwrap_or_else(|_| {
+            *thread_measurer = None;
+            Page::default()
+        });
+        SharedPage::from(page)
+    }
+}
+
+fn lay_out_from_top(
+    content: &Chapter,
+    setup: &PageSetup,
+    widest: Pixels,
+    measurer: &dyn Measurer,
+) -> Page {
+    let page_column = pages::window_column(
+        setup.dimensions.window_width,
+        setup.text_size,
+        setup.column_width,
+        measurer,
+    );
+    let column = Column {
+        width: page_column.width.min(widest),
+        ..page_column
+    };
+    let dimensions = pages::Dimensions {
+        window_width: column.width,
+        vertical_margin: NO_VERTICAL_MARGIN,
+        ..setup.dimensions
+    };
+    let first_page = pages::lay_out(content, column, &dimensions, measurer)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let text_top = first_page
+        .lines
+        .iter()
+        .map(|line| line.top)
+        .reduce(Pixels::min)
+        .unwrap_or(Pixels::ZERO);
+    first_page.moved_by(Pixels::ZERO, -text_top)
+}
+
+fn built_in_content() -> Chapter {
+    let paragraph = |(index, words): (usize, &str)| Block {
+        style: BlockStyle {
+            text_indent: match index {
+                0 => Length::ZERO,
+                _ => Length::TextSizes(BUILT_IN_INDENT),
+            },
+            ..BlockStyle::default()
+        },
+        inside: Inside::Lines(vec![Inline::Text(Span {
+            text: words.to_string(),
+            font: Font::default(),
+            link: None,
+            decorated_run: None,
+        })]),
+    };
+    Chapter {
+        language: Some(LanguageTag(BUILT_IN_LANGUAGE.to_string())),
+        blocks: BUILT_IN_PARAGRAPHS
+            .into_iter()
+            .enumerate()
+            .map(paragraph)
+            .collect(),
+        ..Chapter::default()
+    }
+}

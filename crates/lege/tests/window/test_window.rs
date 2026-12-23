@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 use content::CharacterCount;
 use gpui::{
     AppContext, HeadlessAppContext, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, Size,
     WindowHandle, point, px, size,
 };
 use image::RgbaImage;
@@ -51,6 +51,14 @@ impl TestWindow {
         TestWindow::start(Start::Path(test_book::zipped(test_book_name)))
     }
 
+    pub fn open_in_window_of(window_size: Size<Pixels>, test_book_name: &str) -> TestWindow {
+        TestWindow::start_in_window_of(
+            window_size,
+            Start::Path(test_book::zipped(test_book_name)),
+            first_start_folders(),
+        )
+    }
+
     pub fn animated(mut self) -> TestWindow {
         self.cx.update(|cx| cx.set_reduce_motion(false));
         self.settle();
@@ -87,6 +95,10 @@ impl TestWindow {
     }
 
     fn start_at(start: Start, folders: Folders) -> TestWindow {
+        TestWindow::start_in_window_of(size(WINDOW_WIDTH, WINDOW_HEIGHT), start, folders)
+    }
+
+    fn start_in_window_of(window_size: Size<Pixels>, start: Start, folders: Folders) -> TestWindow {
         let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new(FALLBACK_FONT_FAMILY));
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
             gpui_platform::current_headless_renderer()
@@ -101,7 +113,7 @@ impl TestWindow {
         let resources = lege::laid_out_book_resources(NO_WORKER);
         let session = Session::start(start.clone(), &folders, font_families, resources, now);
         let handle = cx
-            .open_window(size(WINDOW_WIDTH, WINDOW_HEIGHT), |window, cx| {
+            .open_window(window_size, |window, cx| {
                 cx.new(|cx| Window::new(session, window, cx))
             })
             .unwrap();
@@ -491,6 +503,19 @@ impl TestWindow {
                             ));
                         }
                     }
+                    Some(boxes::View::Settings(settings_box)) => {
+                        words.push_str("settings box\n");
+                        for line in &settings_box.lines {
+                            words.push_str(line.name);
+                            for choice in &line.choices {
+                                words.push_str(&match choice.is_chosen {
+                                    true => format!(" [{}]", choice.name),
+                                    false => format!(" {}", choice.name),
+                                });
+                            }
+                            words.push('\n');
+                        }
+                    }
                     Some(boxes::View::Keys(keys_box)) => {
                         words.push_str("keys box\n");
                         words.push_str(&narrowing_words(keys_box.narrowing));
@@ -574,6 +599,25 @@ impl TestWindow {
                     ));
                 }
                 text
+            })
+            .unwrap()
+    }
+
+    pub fn specimen_words(&mut self) -> String {
+        self.cx
+            .read_window(&self.handle, |this, cx| {
+                let Some(boxes::View::Settings(settings_box)) = this.read(cx).view().shown_box
+                else {
+                    return String::new();
+                };
+                let words: Vec<&str> = settings_box
+                    .specimen
+                    .lines
+                    .iter()
+                    .flat_map(|line| &line.words)
+                    .map(|word| word.text.as_str())
+                    .collect();
+                words.join(" ")
             })
             .unwrap()
     }

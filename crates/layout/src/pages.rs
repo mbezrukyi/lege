@@ -415,6 +415,29 @@ impl Page {
             .any(|(ground, _)| ground.fill != Fill::Grey)
     }
 
+    pub fn moved_by(&self, right: Pixels, down: Pixels) -> Page {
+        let mut page = self.clone();
+        for line in page.drawn_lines_mut() {
+            line.move_down(down);
+            line.move_right(right, Lane::EVERYWHERE);
+        }
+        for ground in &mut page.grounds {
+            ground.left += right;
+            ground.top += down;
+            if let Some(part) = &mut ground.wide_table_part {
+                part.move_right(right);
+            }
+        }
+        for border in &mut page.borders {
+            border.left += right;
+            border.top += down;
+            if let Some(part) = &mut border.wide_table_part {
+                part.move_right(right);
+            }
+        }
+        page
+    }
+
     pub fn drawn_grounds(&self) -> impl Iterator<Item = (&Ground, Cut)> {
         let block_grounds = self.grounds.iter().map(|ground| (ground, ground.cut()));
         let line_grounds = self
@@ -566,6 +589,10 @@ impl Lane {
     pub(crate) const NOWHERE: Lane = Lane {
         left: Pixels(f32::INFINITY),
         right: Pixels(f32::NEG_INFINITY),
+    };
+    const EVERYWHERE: Lane = Lane {
+        left: Pixels(f32::NEG_INFINITY),
+        right: Pixels(f32::INFINITY),
     };
 
     pub fn holds(&self, left: Pixels) -> bool {

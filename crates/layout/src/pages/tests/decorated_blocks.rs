@@ -470,3 +470,44 @@ fn ground_ends_before_page_break_inside_it() {
         ]
     );
 }
+
+#[test]
+fn moved_page_moves_its_words_pictures_grounds_and_borders_together() {
+    let style = BlockStyle {
+        decoration: Decoration {
+            has_ground: true,
+            ..FRAME
+        },
+        ..BlockStyle::default()
+    };
+    let chapter = english(vec![
+        lines_with(style, vec![text("The gulls walked along.")]),
+        centred_picture(40, 30),
+    ]);
+    let page = lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0);
+    let (right, down) = (Pixels(30.0), Pixels(-5.0));
+    let moved = page.moved_by(right, down);
+    let places_on = |page: &Page| -> Vec<(Pixels, Pixels)> {
+        let lines = page.lines.iter().flat_map(|line| {
+            let words = line.words.iter().map(|word| (word.left, line.top));
+            let pictures = line
+                .pictures
+                .iter()
+                .map(|picture| (picture.left, picture.top));
+            words.chain(pictures)
+        });
+        let grounds = page
+            .drawn_grounds()
+            .map(|(ground, _)| (ground.left, ground.top));
+        let borders = page
+            .drawn_borders()
+            .map(|(border, _)| (border.left, border.top));
+        lines.chain(grounds).chain(borders).collect()
+    };
+    let expected: Vec<(Pixels, Pixels)> = places_on(&page)
+        .into_iter()
+        .map(|(left, top)| (left + right, top + down))
+        .collect();
+    assert_eq!(expected.len(), 4 + 1 + 1 + 4);
+    assert_eq!(places_on(&moved), expected);
+}

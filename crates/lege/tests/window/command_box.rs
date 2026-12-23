@@ -30,9 +30,9 @@ fn tab_walks_completions() {
     let mut window = TestWindow::open("three-chapters");
     window.type_keys(":s");
     window.press("tab");
-    assert_eq!(window.words(), page_with_command_box(":s[maller]"));
+    assert_eq!(window.words(), page_with_command_box(":s[ettings]"));
     window.press("tab");
-    assert_eq!(window.words(), page_with_command_box(":s[tart]"));
+    assert_eq!(window.words(), page_with_command_box(":s[maller]"));
 }
 
 #[test]

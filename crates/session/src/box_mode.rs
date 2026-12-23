@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use book::{ContentsTarget, TableOfContents};
+use laid_out_book::Direction;
 
 use crate::boxes::Request;
 use crate::command::listed_normal_mode_bindings;
@@ -20,6 +21,7 @@ pub(crate) enum Action {
     RemoveSelectedRow,
     GoUpFolder,
     Narrow,
+    StepSelectedSetting(Direction),
 }
 
 pub(crate) struct Binding {
@@ -28,7 +30,7 @@ pub(crate) struct Binding {
     boxes: &'static [boxes::Kind],
 }
 
-const EVERY_BOX: &[boxes::Kind] = &[
+const BOXES_WITH_ROWS: &[boxes::Kind] = &[
     boxes::Kind::TableOfContents,
     boxes::Kind::RecentBooks,
     boxes::Kind::FilePicker,
@@ -45,36 +47,36 @@ const BOXES_THAT_NARROW: &[boxes::Kind] = &[
     boxes::Kind::Keys,
 ];
 
-static BINDINGS: [Binding; 11] = [
+static BINDINGS: [Binding; 13] = [
     Binding {
         keys: &[Key::Character('j')],
         action: Action::Move(Motion::Down),
-        boxes: EVERY_BOX,
+        boxes: BOXES_WITH_ROWS,
     },
     Binding {
         keys: &[Key::Character('k')],
         action: Action::Move(Motion::Up),
-        boxes: EVERY_BOX,
+        boxes: BOXES_WITH_ROWS,
     },
     Binding {
         keys: &[Key::Character('g'), Key::Character('g')],
         action: Action::Move(Motion::ToFirstRow),
-        boxes: EVERY_BOX,
+        boxes: BOXES_WITH_ROWS,
     },
     Binding {
         keys: &[Key::Character('G')],
         action: Action::Move(Motion::ToLastRow),
-        boxes: EVERY_BOX,
+        boxes: BOXES_WITH_ROWS,
     },
     Binding {
         keys: &[Key::Control('d')],
         action: Action::Move(Motion::HalfBoxDown),
-        boxes: EVERY_BOX,
+        boxes: BOXES_WITH_ROWS,
     },
     Binding {
         keys: &[Key::Control('u')],
         action: Action::Move(Motion::HalfBoxUp),
-        boxes: EVERY_BOX,
+        boxes: BOXES_WITH_ROWS,
     },
     Binding {
         keys: &[Key::Enter],
@@ -100,6 +102,16 @@ static BINDINGS: [Binding; 11] = [
         keys: &[Key::Character('h')],
         action: Action::GoUpFolder,
         boxes: &[boxes::Kind::FilePicker],
+    },
+    Binding {
+        keys: &[Key::Character('l')],
+        action: Action::StepSelectedSetting(Direction::Forward),
+        boxes: &[boxes::Kind::Settings],
+    },
+    Binding {
+        keys: &[Key::Character('h')],
+        action: Action::StepSelectedSetting(Direction::Back),
+        boxes: &[boxes::Kind::Settings],
     },
 ];
 
@@ -190,6 +202,7 @@ impl Session {
                 Ok(WindowRequests::default())
             }
             Request::JumpToContentsTarget(target) => Ok(self.jump_to_contents_target(target)),
+            Request::StepSetting(setting, step) => Ok(self.step_setting(setting, step)),
             Request::ShowError(reason) => Err(reason),
         };
         self.requests_or_shown_mistake(done, typed)

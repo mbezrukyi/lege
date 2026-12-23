@@ -26,6 +26,7 @@ mod reference_picture;
 mod repeated_heads;
 mod saved_state;
 mod search;
+mod settings_box;
 mod spanning_cells;
 mod starts;
 mod test_window;

@@ -22,11 +22,15 @@ mod pending_keys;
 mod percent;
 pub mod position_box;
 pub mod recent_books;
+mod replaced_file;
 mod saved_state;
 mod search;
+mod setting;
+pub mod settings_box;
 mod shown_text;
 pub mod view;
 mod visual_mode;
+mod write_timer;
 
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
@@ -45,9 +49,10 @@ use mouse::{Mouse, PressCount};
 use open_book::OpenBook;
 use pending_keys::{PendingKeys, Pressed};
 pub use percent::Percent;
-use saved_state::{Cause, SavedState};
+use saved_state::SavedState;
 pub use view::View;
 use visual_mode::VisualMode;
+use write_timer::{Cause, NextWrite, Unsaved, WriteTimer};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Start {
@@ -170,10 +175,10 @@ pub struct Session {
     mark_list: MarkList,
     window_size: Option<WindowSize>,
     laid_out_book_resources: laid_out_book::Resources,
-    text_size: Pixels,
     theme: Theme,
     config: Config,
     saved_state: SavedState,
+    write_timer: WriteTimer,
 }
 
 impl Session {
@@ -200,10 +205,10 @@ impl Session {
             mark_list: MarkList::default(),
             window_size: None,
             laid_out_book_resources,
-            text_size: for_all_books.text_size,
             theme: for_all_books.theme,
             config,
             saved_state,
+            write_timer: WriteTimer::default(),
         };
         if let Some(mistake) = mistake {
             session.show_config_mistake(&mistake);
@@ -265,12 +270,35 @@ impl Session {
             Event::Wake => WindowRequests::default(),
         };
         if requests.should_quit {
-            self.write_saved_state();
+            self.save();
             return requests;
         }
         let cause = if is_key { Cause::Key } else { Cause::Other };
         requests.wake_at = self.save_after_event(cause);
         requests
+    }
+
+    fn save(&mut self) {
+        self.write_saved_state();
+        self.config.save();
+    }
+
+    fn save_after_event(&mut self, cause: Cause) -> Option<Instant> {
+        let unsaved = match self.is_saved_state_unsaved() || self.config.is_waiting_for_save() {
+            true => Unsaved::Something,
+            false => Unsaved::Nothing,
+        };
+        match self
+            .write_timer
+            .after_event(self.now.monotonic, cause, unsaved)
+        {
+            NextWrite::None => None,
+            NextWrite::Now => {
+                self.save();
+                None
+            }
+            NextWrite::At(due) => Some(due),
+        }
     }
 
     fn is_page_covered(&self) -> bool {

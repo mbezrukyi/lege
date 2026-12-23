@@ -108,7 +108,9 @@ impl Session {
             settings: self.config.settings().clone(),
             empty_window_hints: self.open_book.is_none().then_some(&EMPTY_WINDOW_HINTS),
             command_box: self.command_box.view(),
-            shown_box: self.boxes.view(self.open_book.as_ref(), mark_list),
+            shown_box: self
+                .boxes
+                .view(self.open_book.as_ref(), mark_list, self.config.settings()),
             pending_key_and_count: Some(self.pending_keys.text()).filter(|text| !text.is_empty()),
         }
     }

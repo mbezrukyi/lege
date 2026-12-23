@@ -7,8 +7,8 @@ use gpui::{AppContext, Context, Image, ImageFormat, RenderImage, Rgba, SvgRender
 use image::{ColorType, DynamicImage, Frame, ImageDecoder, ImageReader, ImageResult, RgbaImage};
 use layout::pages::Page;
 use layout::painting::PictureCopies;
-use session::View;
 use session::view::ShownBook;
+use session::{View, boxes};
 
 use crate::window::Window;
 
@@ -76,15 +76,20 @@ impl PagePictures {
     ) {
         let is_same_book = self.book == view.book;
         self.book = view.book.clone();
-        let on_page: Vec<PictureInUse> = view
+        let specimen = match &view.shown_box {
+            Some(boxes::View::Settings(settings_box)) => Some(&settings_box.specimen),
+            _ => None,
+        };
+        let shown: Vec<PictureInUse> = view
             .page
             .iter()
+            .chain(specimen)
             .flat_map(|page| pictures_in_use(page))
             .collect();
         let to_drop: Vec<PictureInUse> = self
             .loaded
             .keys()
-            .filter(|picture| !is_same_book || !on_page.contains(picture))
+            .filter(|picture| !is_same_book || !shown.contains(picture))
             .cloned()
             .collect();
         for picture in to_drop {
@@ -94,7 +99,7 @@ impl PagePictures {
                 eprintln!("lege: a picture was not dropped: {error}");
             }
         }
-        for picture in on_page {
+        for picture in shown {
             if self.loaded.contains_key(&picture) {
                 continue;
             }

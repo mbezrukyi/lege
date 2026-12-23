@@ -8,7 +8,8 @@ use crate::test_session::{
 };
 use crate::{Start, Theme};
 
-const DEFAULT_CONFIG_FILE: &str = r##"reading_font = "Literata"
+const DEFAULT_CONFIG_FILE: &str = r##"text_size = 18
+reading_font = "Literata"
 interface_font = "Inter"
 code_font = "JetBrains Mono"
 interface_text_size = 14
@@ -74,6 +75,7 @@ fn every_line_in_default_config_file_is_read() {
         .replace("Literata", "Inter")
         .replace("\"Inter\"\ncode", "\"JetBrains Mono\"\ncode")
         .replace("code_font = \"JetBrains Mono\"", "code_font = \"Literata\"")
+        .replace("= 18", "= 24")
         .replace("= 14", "= 16")
         .replace("1.45", "1.5")
         .replace("66", "50")
@@ -94,6 +96,7 @@ fn every_line_in_default_config_file_is_read() {
         FontFamily("JetBrains Mono".to_string())
     );
     assert_eq!(settings.code_font, FontFamily("Literata".to_string()));
+    assert_eq!(settings.text_size, Pixels(24.0));
     assert_eq!(settings.interface_text_size, Pixels(16.0));
     assert_eq!(settings.line_spacing, 1.5);
     assert_eq!(settings.column_width, CharacterWidths(50));
@@ -216,8 +219,8 @@ fn unknown_name_is_mistake() {
         "config.toml line 2: unknown setting theme.dark.pdf_icon"
     );
     assert_eq!(
-        first_mistake_of("text_size = 20\n"),
-        "config.toml line 1: unknown setting text_size"
+        first_mistake_of("font_size = 20\n"),
+        "config.toml line 1: unknown setting font_size"
     );
 }
 
@@ -230,6 +233,10 @@ fn number_outside_its_limits_is_mistake() {
     assert_eq!(
         first_mistake_of("line_spacing = 0.5\n"),
         "config.toml line 1: line_spacing must be from 1 to 3"
+    );
+    assert_eq!(
+        first_mistake_of("text_size = 42\n"),
+        "config.toml line 1: text_size must be from 10 to 40"
     );
     assert_eq!(
         first_mistake_of("interface_text_size = 40\n"),
@@ -334,6 +341,7 @@ fn reload_that_changes_no_layout_setting_keeps_page_as_it_was() {
 #[test]
 fn reload_lays_book_out_again_for_each_layout_setting() {
     for changed_setting in [
+        "text_size = 24",
         "reading_font = \"Inter\"",
         "code_font = \"Inter\"",
         "line_spacing = 2",

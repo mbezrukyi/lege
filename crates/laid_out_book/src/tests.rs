@@ -13,6 +13,7 @@ mod picture_sizes;
 mod pictures_that_cannot_be_shown;
 mod repeated_heads;
 mod spanning_cells;
+mod specimen;
 mod table_cells;
 mod table_rows;
 mod text_direction;
