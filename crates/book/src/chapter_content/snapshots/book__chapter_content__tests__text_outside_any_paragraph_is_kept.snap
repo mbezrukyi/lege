@@ -95,6 +95,7 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -248,6 +249,7 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -401,6 +403,7 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(

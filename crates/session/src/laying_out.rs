@@ -73,6 +73,8 @@ impl Session {
                 window_width: window_size.width,
                 window_height: window_size.height,
                 line_spacing: settings.line_spacing,
+                picked_alignment: settings.picked_alignment,
+                long_words: settings.long_words,
                 vertical_margin: settings.vertical_margin,
             },
             text_size: settings.text_size,

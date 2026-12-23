@@ -16,6 +16,7 @@ const SPECIMEN_HEIGHT: u32 = 432;
 const PAGE_ABOVE_BOX_HEIGHT: u32 = 400;
 const BOOK_WITH_PICTURES: &str = "code-tables-pictures";
 const BOOK_WITH_LINE_HEIGHTS: &str = "line-heights";
+const BOOK_WITH_ALIGNMENTS: &str = "alignments";
 const FIRST_PICTURE: usize = 0;
 const LIGHTHOUSE_MIDDLE: Rgba<u8> = Rgba([217, 72, 59, 255]);
 const PAGE_TAB_SPECIMEN_MIDDLE: (u32, u32) = (900, 598);
@@ -245,7 +246,7 @@ fn lines_tab_is_drawn_as_its_reference_picture() {
     window.press("tab");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\nLetters [Lines] Page \n> Spacing [the book’s] 1.1 1.15 1.2 1.25 1.3\n"
+        "a page\nsettings box\nLetters [Lines] Page \n> Spacing [the book’s] 1.1 1.15 1.2 1.25 1.3\n  Alignment [the book’s] justified uneven\n  Long words whole [split]\n"
     );
     assert_matches_reference("settings-box-lines-tab", &window.picture());
     window.type_keys("6l");
@@ -256,8 +257,28 @@ fn lines_tab_is_drawn_as_its_reference_picture() {
 
 #[test]
 fn cut_off_line_is_marked_when_no_whole_one_is_in_sight() {
-    let mut window = TestWindow::open_in_window_of(size(px(900.0), px(230.0)), BOOK);
+    let mut window = TestWindow::open_in_window_of(size(px(900.0), px(302.0)), BOOK);
     window.press("s");
     window.press("tab");
     assert_matches_reference("settings-box-lines-tab-in-low-window", &window.picture());
+}
+
+#[test]
+fn specimen_follows_alignment_and_long_words() {
+    let mut window = TestWindow::open(BOOK_WITH_ALIGNMENTS);
+    window.press("s");
+    window.press("tab");
+    window.press("j");
+    let in_book = specimen_picture(&mut window);
+    assert_matches_reference("settings-box-alignment-of-book", &window.picture());
+    window.press("l");
+    assert!(specimen_picture(&mut window) == in_book);
+    window.press("l");
+    let uneven = specimen_picture(&mut window);
+    assert!(uneven != in_book);
+    assert_matches_reference("settings-box-uneven-alignment", &window.picture());
+    window.press("j");
+    window.press("h");
+    assert!(specimen_picture(&mut window) != uneven);
+    assert_matches_reference("settings-box-whole-long-words", &window.picture());
 }

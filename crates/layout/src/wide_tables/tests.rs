@@ -14,7 +14,7 @@ use super::{Cut, Positions, Scroll};
 use crate::highlights::{Height, highlights_of};
 use crate::links::{LabelSide, end_of, link_at};
 use crate::pages::{Column, Dimensions, Lane, Line, Page, Side, Word, lay_out};
-use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, Pixels};
+use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -24,6 +24,8 @@ const DIMENSIONS: Dimensions = Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(1000.0),
     line_spacing: LineSpacing::WhereBookSetsNone(2.0),
+    picked_alignment: None,
+    long_words: LongWords::Split,
     vertical_margin: LineHeights(1.0),
 };
 const COLUMN_LANE: Lane = Lane {

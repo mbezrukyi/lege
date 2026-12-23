@@ -1,11 +1,11 @@
 use laid_out_book::Direction;
-use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels};
+use layout::{CharacterWidths, LineHeights, LineSpacing, ParagraphAlignment, Pixels};
 
 use crate::book_look::BookLook;
 use crate::config::{
-    COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, DEFAULT_LINE_SPACING, LINE_SPACING_KEY,
-    LINE_SPACING_LIMITS, Limits, PICTURES_KEY, Settings, TEXT_SIZE_KEY, TEXT_SIZE_LIMITS,
-    THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
+    ALIGNMENT_KEY, COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, DEFAULT_LINE_SPACING, LINE_SPACING_KEY,
+    LINE_SPACING_LIMITS, LONG_WORDS_KEY, Limits, PICTURES_KEY, Settings, TEXT_SIZE_KEY,
+    TEXT_SIZE_LIMITS, THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
 };
 use crate::jump_list::StepCount;
 use crate::named_value::NamedValue;
@@ -35,6 +35,8 @@ const VERTICAL_MARGINS: Numbers = Numbers {
 pub(crate) enum Setting {
     TextSize,
     LineSpacing,
+    Alignment,
+    LongWords,
     ColumnWidth,
     VerticalMargin,
     Theme,
@@ -57,6 +59,8 @@ impl Setting {
         match self {
             Setting::TextSize => "Size",
             Setting::LineSpacing => "Spacing",
+            Setting::Alignment => "Alignment",
+            Setting::LongWords => "Long words",
             Setting::ColumnWidth => "Width",
             Setting::VerticalMargin => "Margin",
             Setting::Theme => "Theme",
@@ -68,6 +72,8 @@ impl Setting {
         match self {
             Setting::TextSize => TEXT_SIZE_KEY,
             Setting::LineSpacing => LINE_SPACING_KEY,
+            Setting::Alignment => ALIGNMENT_KEY,
+            Setting::LongWords => LONG_WORDS_KEY,
             Setting::ColumnWidth => COLUMN_WIDTH_KEY,
             Setting::VerticalMargin => VERTICAL_MARGIN_KEY,
             Setting::Theme => THEME_KEY,
@@ -80,7 +86,9 @@ impl Setting {
             Setting::LineSpacing => {
                 matches!(settings.line_spacing, LineSpacing::WhereBookSetsNone(_))
             }
+            Setting::Alignment => settings.picked_alignment.is_none(),
             Setting::TextSize
+            | Setting::LongWords
             | Setting::ColumnWidth
             | Setting::VerticalMargin
             | Setting::Theme
@@ -103,10 +111,12 @@ impl Setting {
                 }
                 LineSpacing::InEveryBook(factor) => LINE_SPACINGS.choices_around(factor),
             },
+            Setting::Alignment => every_choice(settings.picked_alignment),
+            Setting::LongWords => every_choice(Some(settings.long_words)),
             Setting::ColumnWidth => COLUMN_WIDTHS.choices_around(settings.column_width.0 as f32),
             Setting::VerticalMargin => VERTICAL_MARGINS.choices_around(settings.vertical_margin.0),
-            Setting::Theme => every_choice(settings.theme),
-            Setting::Pictures => every_choice(settings.pictures),
+            Setting::Theme => every_choice(Some(settings.theme)),
+            Setting::Pictures => every_choice(Some(settings.pictures)),
         }
     }
 
@@ -127,6 +137,11 @@ impl Setting {
                 settings.line_spacing =
                     line_spacing_after_step(settings.line_spacing, step, book_look);
             }
+            Setting::Alignment => {
+                settings.picked_alignment =
+                    alignment_after_step(settings.picked_alignment, step, book_look);
+            }
+            Setting::LongWords => settings.long_words = after_step(settings.long_words, step),
             Setting::ColumnWidth => {
                 let width = COLUMN_WIDTHS.after_step(settings.column_width.0 as f32, step);
                 settings.column_width = CharacterWidths(width as usize);
@@ -145,6 +160,8 @@ impl Setting {
         match self {
             Setting::TextSize => settings.text_size = default.text_size,
             Setting::LineSpacing => settings.line_spacing = default.line_spacing,
+            Setting::Alignment => settings.picked_alignment = default.picked_alignment,
+            Setting::LongWords => settings.long_words = default.long_words,
             Setting::ColumnWidth => settings.column_width = default.column_width,
             Setting::VerticalMargin => settings.vertical_margin = default.vertical_margin,
             Setting::Theme => settings.theme = default.theme,
@@ -168,11 +185,7 @@ fn line_spacing_after_step(chosen: LineSpacing, step: Step, book_look: BookLook)
         (LineSpacing::WhereBookSetsNone(_), Direction::Back) => chosen,
         (LineSpacing::WhereBookSetsNone(_), Direction::Forward) => {
             let nearest = LINE_SPACINGS.nearest_to(book_look.line_spacing);
-            let steps_from_nearest = Step {
-                count: StepCount(count.saturating_sub(1)),
-                ..step
-            };
-            LineSpacing::InEveryBook(LINE_SPACINGS.after_step(nearest, steps_from_nearest))
+            LineSpacing::InEveryBook(LINE_SPACINGS.after_step(nearest, after_first(step)))
         }
         (LineSpacing::InEveryBook(factor), Direction::Back)
             if LINE_SPACINGS.index_of(factor).ceil() < count as f32 =>
@@ -185,18 +198,45 @@ fn line_spacing_after_step(chosen: LineSpacing, step: Step, book_look: BookLook)
     }
 }
 
+fn alignment_after_step(
+    picked: Option<ParagraphAlignment>,
+    step: Step,
+    book_look: BookLook,
+) -> Option<ParagraphAlignment> {
+    let StepCount(count) = step.count;
+    match (picked, step.direction) {
+        (None, Direction::Back) => None,
+        (None, Direction::Forward) => Some(after_step(book_look.alignment, after_first(step))),
+        (Some(alignment), Direction::Back) if index_of(alignment) < count => None,
+        (Some(alignment), _) => Some(after_step(alignment, step)),
+    }
+}
+
+fn after_first(step: Step) -> Step {
+    let StepCount(count) = step.count;
+    Step {
+        count: StepCount(count.saturating_sub(1)),
+        ..step
+    }
+}
+
 fn rounded_to_hundredths(number: f32) -> f32 {
     (number * HUNDREDTHS_IN_ONE).round() / HUNDREDTHS_IN_ONE
 }
 
-fn every_choice<Value: NamedValue>(chosen: Value) -> Vec<Choice> {
+fn every_choice<Value: NamedValue>(chosen: Option<Value>) -> Vec<Choice> {
     Value::ALL
         .iter()
         .map(|value| Choice {
             name: value.name().to_string(),
-            is_chosen: *value == chosen,
+            is_chosen: Some(*value) == chosen,
         })
         .collect()
+}
+
+fn index_of<Value: NamedValue>(value: Value) -> usize {
+    let mut values = Value::ALL.iter();
+    values.position(|other| *other == value).unwrap_or_default()
 }
 
 fn after_step<Value: NamedValue>(chosen: Value, step: Step) -> Value {
@@ -205,10 +245,7 @@ fn after_step<Value: NamedValue>(chosen: Value, step: Step) -> Value {
         count: StepCount(count),
     } = step;
     let values = Value::ALL;
-    let index = values
-        .iter()
-        .position(|value| *value == chosen)
-        .unwrap_or_default();
+    let index = index_of(chosen);
     let index_after_step = match direction {
         Direction::Forward => index.saturating_add(count).min(values.len() - 1),
         Direction::Back => index.saturating_sub(count),

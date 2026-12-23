@@ -2,7 +2,7 @@ use content::CharacterCount;
 use layout::pages::{Line, LineKind, Page, Word};
 use layout::{Pixels, TextStyle};
 
-use super::{BookLook, spacing_of};
+use super::{spacing_of, usual_spacing_on};
 
 fn line(text: &str, text_size: f32, text_height: f32) -> Line {
     let words = text.split_whitespace().map(|word| Word {
@@ -36,7 +36,7 @@ fn line_spacing_on(lines: Vec<Line>) -> f32 {
         lines,
         ..Page::default()
     };
-    BookLook::seen_on(&page).line_spacing
+    usual_spacing_on(&page)
 }
 
 #[test]

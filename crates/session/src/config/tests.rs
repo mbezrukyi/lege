@@ -2,7 +2,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels};
+use layout::{CharacterWidths, LineHeights, LineSpacing, LongWords, ParagraphAlignment, Pixels};
 
 use super::{
     Colour, Config, FontFamily, PictureBrightness, ReadConfig, Settings, SystemFontFamilies,
@@ -23,6 +23,8 @@ text_size = 18
 reading_font = "Literata"
 code_font = "JetBrains Mono"
 line_spacing = "book"
+alignment = "book"
+long_words = "split"
 column_width = 66
 vertical_margin = 2
 pictures = "dimmed"
@@ -95,6 +97,8 @@ fn every_line_in_default_config_file_is_read() {
         .replace("= 18", "= 24")
         .replace("= 14", "= 16")
         .replace("line_spacing = \"book\"", "line_spacing = 1.5")
+        .replace("alignment = \"book\"", "alignment = \"uneven\"")
+        .replace("\"split\"", "\"whole\"")
         .replace("66", "50")
         .replace("vertical_margin = 2", "vertical_margin = 3")
         .replace("\"#", "\"#0");
@@ -118,6 +122,8 @@ fn every_line_in_default_config_file_is_read() {
     assert_eq!(settings.text_size, Pixels(24.0));
     assert_eq!(settings.interface_text_size, Pixels(16.0));
     assert_eq!(settings.line_spacing, LineSpacing::InEveryBook(1.5));
+    assert_eq!(settings.picked_alignment, Some(ParagraphAlignment::Uneven));
+    assert_eq!(settings.long_words, LongWords::Whole);
     assert_eq!(settings.column_width, CharacterWidths(50));
     assert_eq!(settings.vertical_margin, LineHeights(3.0));
     for theme in [Theme::Dark, Theme::Light] {
@@ -270,6 +276,20 @@ fn pictures_are_dimmed_or_full() {
         assert_eq!(
             first_mistake_of(wrong),
             "config.toml line 1: pictures must be dimmed or full"
+        );
+    }
+}
+
+#[test]
+fn wrong_alignment_and_long_words_name_their_values() {
+    for wrong in ["\"left\"", "true", "1"] {
+        assert_eq!(
+            first_mistake_of(&format!("alignment = {wrong}\n")),
+            "config.toml line 1: alignment must be book, justified or uneven"
+        );
+        assert_eq!(
+            first_mistake_of(&format!("long_words = {wrong}\n")),
+            "config.toml line 1: long_words must be whole or split"
         );
     }
 }

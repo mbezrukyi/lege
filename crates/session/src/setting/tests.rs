@@ -1,5 +1,5 @@
 use laid_out_book::Direction;
-use layout::{LineHeights, LineSpacing, Pixels};
+use layout::{LineHeights, LineSpacing, ParagraphAlignment, Pixels};
 
 use super::{Choice, Setting};
 use crate::book_look::BookLook;
@@ -92,7 +92,10 @@ fn line_spacing_after(chosen: LineSpacing, steps: &[(Direction, usize)]) -> Line
         line_spacing: chosen,
         ..Settings::default()
     };
-    let book_look = BookLook { line_spacing: 1.2 };
+    let book_look = BookLook {
+        line_spacing: 1.2,
+        ..BookLook::default()
+    };
     for (direction, count) in steps {
         let step = Step {
             direction: *direction,
@@ -110,6 +113,7 @@ fn line_spacings_in_sight(line_spacing: LineSpacing, in_book: f32) -> String {
     };
     let book_look = BookLook {
         line_spacing: in_book,
+        ..BookLook::default()
     };
     let book_choice = Setting::LineSpacing.book_choice(&settings);
     let choices = Setting::LineSpacing.choices_in_sight(&settings, book_look);
@@ -169,5 +173,51 @@ fn line_spacings_stand_around_chosen_one_or_one_of_book() {
     assert_eq!(
         line_spacings_in_sight(LineSpacing::InEveryBook(1.33), 1.2),
         "the book’s 1.25 1.3 [1.33] 1.35 1.4"
+    );
+}
+
+fn alignment_after(
+    picked: Option<ParagraphAlignment>,
+    in_book: ParagraphAlignment,
+    (direction, count): (Direction, usize),
+) -> Option<ParagraphAlignment> {
+    let mut settings = Settings {
+        picked_alignment: picked,
+        ..Settings::default()
+    };
+    let book_look = BookLook {
+        alignment: in_book,
+        ..BookLook::default()
+    };
+    let step = Step {
+        direction,
+        count: StepCount(count),
+    };
+    Setting::Alignment.step(&mut settings, step, book_look);
+    settings.picked_alignment
+}
+
+#[test]
+fn first_step_from_alignment_of_book_takes_same_one() {
+    let (justified, uneven) = (ParagraphAlignment::Justified, ParagraphAlignment::Uneven);
+    let after = |in_book, count| alignment_after(None, in_book, (Direction::Forward, count));
+    assert_eq!(after(justified, 1), Some(justified));
+    assert_eq!(after(justified, 2), Some(uneven));
+    assert_eq!(after(uneven, 1), Some(uneven));
+    assert_eq!(after(uneven, usize::MAX), Some(uneven));
+    assert_eq!(alignment_after(None, uneven, (Direction::Back, 1)), None);
+}
+
+#[test]
+fn step_back_from_justified_goes_to_alignment_of_book() {
+    let (justified, uneven) = (ParagraphAlignment::Justified, ParagraphAlignment::Uneven);
+    let back_from = |picked, count| alignment_after(Some(picked), uneven, (Direction::Back, count));
+    assert_eq!(back_from(uneven, 1), Some(justified));
+    assert_eq!(back_from(uneven, 2), None);
+    assert_eq!(back_from(justified, 1), None);
+    let forward = (Direction::Forward, 1);
+    assert_eq!(
+        alignment_after(Some(justified), uneven, forward),
+        Some(uneven)
     );
 }

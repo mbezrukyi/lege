@@ -3,7 +3,7 @@ use content::{
     Sides, Span, Table, TableCell, TableRow, TextDirection, TextSide, WhiteSpace,
 };
 use layout::pages::{Column, Dimensions, Lane, Line, LineKind, Page, Word, lay_out};
-use layout::{FixedWidthMeasurer, LineHeights, LineSpacing, Pixels, TextStyle};
+use layout::{FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels, TextStyle};
 
 use super::{CursorToLandOn, Motion, Moved, PageCursor, ShownText};
 
@@ -389,6 +389,8 @@ fn pages_with(blocks: Vec<Block>) -> Vec<Page> {
         window_width: Pixels(400.0),
         window_height: Pixels(60.0),
         line_spacing: LineSpacing::WhereBookSetsNone(2.0),
+        picked_alignment: None,
+        long_words: LongWords::Split,
         vertical_margin: LineHeights(0.5),
     };
     lay_out(&chapter, column, &dimensions, &FixedWidthMeasurer)

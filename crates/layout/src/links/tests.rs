@@ -7,7 +7,7 @@ use content::{
 use super::{LabelSide, LastPart, LinkEnd, end_of, link_at, underlines_of};
 use crate::highlights::Highlight;
 use crate::pages::{self, Column, Page, Word};
-use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, Pixels};
+use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -17,6 +17,8 @@ const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(200.0),
     line_spacing: LineSpacing::WhereBookSetsNone(2.0),
+    picked_alignment: None,
+    long_words: LongWords::Split,
     vertical_margin: LineHeights(1.0),
 };
 const TO_COAST: LinkTarget = LinkTarget::InBook {

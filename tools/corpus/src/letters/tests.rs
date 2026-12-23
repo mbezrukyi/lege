@@ -3,7 +3,7 @@ use content::{
     Picture, PictureStyle, Span,
 };
 use layout::pages::{self, Column, Page};
-use layout::{FixedWidthMeasurer, LineHeights, LineSpacing, Pixels};
+use layout::{FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels};
 
 use super::Letters;
 
@@ -15,6 +15,8 @@ const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(600.0),
     window_height: Pixels(400.0),
     line_spacing: LineSpacing::WhereBookSetsNone(1.45),
+    picked_alignment: None,
+    long_words: LongWords::Split,
     vertical_margin: LineHeights(2.0),
 };
 

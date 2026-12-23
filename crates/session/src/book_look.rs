@@ -1,13 +1,14 @@
 use std::collections::BTreeMap;
 
-use layout::LINE_SPACING_WHERE_BOOK_SETS_NONE;
 use layout::pages::{Line, Page};
+use layout::{LINE_SPACING_WHERE_BOOK_SETS_NONE, ParagraphAlignment};
 
 const HUNDREDTHS_IN_ONE: f32 = 100.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct BookLook {
     pub(crate) line_spacing: f32,
+    pub(crate) alignment: ParagraphAlignment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -17,27 +18,8 @@ impl Default for BookLook {
     fn default() -> BookLook {
         BookLook {
             line_spacing: LINE_SPACING_WHERE_BOOK_SETS_NONE,
+            alignment: ParagraphAlignment::Uneven,
         }
-    }
-}
-
-impl BookLook {
-    pub(crate) fn seen_on(page: &Page) -> BookLook {
-        let mut character_counts: BTreeMap<Hundredths, usize> = BTreeMap::new();
-        for line in &page.lines {
-            if let Some(spacing) = spacing_in_hundredths(line) {
-                let words = line.words.iter();
-                *character_counts.entry(spacing).or_default() +=
-                    words.map(|word| word.text.chars().count()).sum::<usize>();
-            }
-        }
-        character_counts
-            .into_iter()
-            .max_by_key(|(_, character_count)| *character_count)
-            .map(|(spacing, _)| BookLook {
-                line_spacing: spacing.as_number(),
-            })
-            .unwrap_or_default()
     }
 }
 
@@ -45,6 +27,23 @@ impl Hundredths {
     fn as_number(self) -> f32 {
         self.0 as f32 / HUNDREDTHS_IN_ONE
     }
+}
+
+pub(crate) fn usual_spacing_on(page: &Page) -> f32 {
+    let mut character_counts: BTreeMap<Hundredths, usize> = BTreeMap::new();
+    for line in &page.lines {
+        if let Some(spacing) = spacing_in_hundredths(line) {
+            let words = line.words.iter();
+            *character_counts.entry(spacing).or_default() +=
+                words.map(|word| word.text.chars().count()).sum::<usize>();
+        }
+    }
+    character_counts
+        .into_iter()
+        .max_by_key(|(_, character_count)| *character_count)
+        .map_or(LINE_SPACING_WHERE_BOOK_SETS_NONE, |(spacing, _)| {
+            spacing.as_number()
+        })
 }
 
 pub(crate) fn spacing_of(line: &Line) -> Option<f32> {

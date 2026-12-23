@@ -12,8 +12,8 @@ use super::{
     lay_out_notice, lines_on_page, page_holding, rows_on_page, text_area, window_column,
 };
 use crate::{
-    CharacterWidths, FixedWidthMeasurer, LineHeights, LineSpacing, Pixels, TextSizes, TextStyle,
-    Tone, Typeface,
+    CharacterWidths, FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels, TextSizes,
+    TextStyle, Tone, Typeface,
 };
 
 const MOST_BYTES_IN_WORD: usize = 72;
@@ -25,6 +25,8 @@ const DIMENSIONS: Dimensions = Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(200.0),
     line_spacing: LineSpacing::WhereBookSetsNone(2.0),
+    picked_alignment: None,
+    long_words: LongWords::Split,
     vertical_margin: LineHeights(1.0),
 };
 const COLUMN_WIDTH: CharacterWidths = CharacterWidths(30);
@@ -1118,6 +1120,8 @@ fn full_page_holds_as_many_lines_as_it_has_room_for_at_every_text_size() {
         window_width: Pixels(900.0),
         window_height: Pixels(650.0),
         line_spacing: LineSpacing::WhereBookSetsNone(1.45),
+        picked_alignment: None,
+        long_words: LongWords::Split,
         vertical_margin: LineHeights(2.0),
     };
     for text_size in (8..=40).map(|size| Pixels(size as f32)) {

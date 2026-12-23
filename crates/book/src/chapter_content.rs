@@ -1,3 +1,5 @@
+mod code_lines;
+
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, BoxArea,
     Break, BreakInside, CellVerticalAlign, Chapter, CharacterCount, CharacterRanges, Clear,
@@ -27,6 +29,7 @@ use crate::first_letter::first_letter_in;
 use crate::tree::{NodeId, NodeKind, Tree};
 use crate::tree_element::{TreeElement, text_direction_from};
 use crate::with_single_spaces;
+use code_lines::set_code_apart_from_paragraphs;
 
 const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template", "title"];
 const ELEMENTS_WHOSE_SPACE_COLUMN_TAKES: &[&str] = &["html", "body"];
@@ -200,9 +203,11 @@ pub(crate) fn read_chapter(
     builder.visit(tree.root());
     let chapter_block = builder.closed_open_block();
     builder.add_waiting_anchors_at(builder.characters);
+    let mut blocks = chapter_block.into_blocks();
+    set_code_apart_from_paragraphs(&mut blocks, &builder.code_typefaces());
     Chapter {
         language: builder.language,
-        blocks: chapter_block.into_blocks(),
+        blocks,
         anchors: builder.anchors,
         links: builder.links,
         decorated_runs: builder.decorated_runs,
@@ -801,6 +806,14 @@ impl ContentBuilder<'_> {
         };
         self.typefaces.push((families.clone(), typeface));
         typeface
+    }
+
+    fn code_typefaces(&self) -> Vec<Typeface> {
+        self.typefaces
+            .iter()
+            .filter(|(families, _)| families.generic == Some(GenericFamily::Monospace))
+            .map(|(_, typeface)| *typeface)
+            .collect()
     }
 
     fn font_family_named(&self, name: &str) -> FontFamily {
@@ -2021,6 +2034,7 @@ fn lines_style_of(style: &Style, font: Font) -> BlockStyle {
         },
         text_indent: length_from(style.text_indent),
         alignment: alignment_from(style.text_align),
+        is_paragraph: style.is_paragraph(),
         font,
         line_height: line_height_from(style.line_height),
         white_space: match style.white_space {

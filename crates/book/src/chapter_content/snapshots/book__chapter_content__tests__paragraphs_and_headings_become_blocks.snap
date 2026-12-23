@@ -95,6 +95,7 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 ),
             ),
             alignment: Start,
+            is_paragraph: false,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -248,6 +249,7 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -401,6 +403,7 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -529,6 +532,7 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                             ),
                         ),
                         alignment: Start,
+                        is_paragraph: true,
                         font: Font {
                             size: TextSizes(
                                 TextSizes(

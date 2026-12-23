@@ -2,6 +2,7 @@
 mod test_book;
 
 mod added_text;
+mod alignment;
 mod block_styles;
 mod borders_and_grounds;
 mod floated_pictures;
@@ -29,8 +30,8 @@ use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::pages::{Column, Line, Page, WordPoint, window_column};
 use layout::{
-    CharacterWidths, FixedWidthMeasurer, FontMetrics, LineHeights, LineSpacing, Measurer, Pixels,
-    TextStyle, pages,
+    CharacterWidths, FixedWidthMeasurer, FontMetrics, LineHeights, LineSpacing, LongWords,
+    Measurer, Pixels, TextStyle, pages,
 };
 
 use crate::chapters::{
@@ -62,6 +63,8 @@ fn setup_with(text_size: Pixels) -> PageSetup {
             window_width: Pixels(500.0),
             window_height: Pixels(300.0),
             line_spacing: LineSpacing::WhereBookSetsNone(1.5),
+            picked_alignment: None,
+            long_words: LongWords::Split,
             vertical_margin: LineHeights(2.0),
         },
         text_size,

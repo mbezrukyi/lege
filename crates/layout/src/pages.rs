@@ -38,10 +38,12 @@ use crate::line_breaking::{
 };
 use crate::links::{ChapterLinks, Link};
 use crate::painting::{Area, Painting, PictureCopies, lay_out_painted_pictures};
+use crate::paragraph_alignment::line_alignment;
 use crate::picture_size::{self, Extent, Lengths};
 use crate::wide_tables::{self, Cut, WideTable};
 use crate::{
-    CharacterWidths, LineHeights, LineSpacing, Measurer, Pixels, TextDirection, TextStyle, Tone,
+    CharacterWidths, LineHeights, LineSpacing, LongWords, Measurer, ParagraphAlignment, Pixels,
+    TextDirection, TextStyle, Tone,
 };
 use decorated_block::{DecoratedBlock, end_decoration_in};
 use filling::pages_of;
@@ -73,6 +75,8 @@ pub struct Dimensions {
     pub window_width: Pixels,
     pub window_height: Pixels,
     pub line_spacing: LineSpacing,
+    pub picked_alignment: Option<ParagraphAlignment>,
+    pub long_words: LongWords,
     pub vertical_margin: LineHeights,
 }
 
@@ -260,7 +264,8 @@ struct TableInFrame<'a> {
 struct LinesStyle {
     text_style: TextStyle,
     line_height: LineHeight,
-    alignment: LineAlignment,
+    alignment: Alignment,
+    picked_alignment: Option<ParagraphAlignment>,
     white_space: WhiteSpace,
     first_line_indent: Pixels,
     text_direction_source: TextDirectionSource,
@@ -270,6 +275,7 @@ struct LinesStyle {
 struct Flow<'a> {
     geometry: &'a Geometry,
     line_breaker: LineBreaker<'a>,
+    picked_alignment: Option<ParagraphAlignment>,
     items: Vec<FlowItem>,
     lane: Lane,
     wide_table_cell: Option<wide_tables::Cell>,
@@ -897,17 +903,6 @@ fn holds_nothing(inside: &Inside) -> bool {
     }
 }
 
-fn line_alignment(alignment: Alignment) -> LineAlignment {
-    match alignment {
-        Alignment::Start => LineAlignment::Start,
-        Alignment::End => LineAlignment::End,
-        Alignment::Left => LineAlignment::Left,
-        Alignment::Right => LineAlignment::Right,
-        Alignment::Centred => LineAlignment::Centred,
-        Alignment::Justified => LineAlignment::Justified,
-    }
-}
-
 fn is_missing_picture_alone(inlines: &[Inline]) -> bool {
     let mut shown = inlines.iter().filter(|inline| match inline {
         Inline::Text(span) | Inline::AddedText(span) => !span
@@ -1032,15 +1027,17 @@ impl<'a> Flow<'a> {
         link_targets: &'a [LinkTarget],
         decorated_runs: &'a [DecoratedRun],
     ) -> Flow<'a> {
+        let language_to_split = language.filter(|_| dimensions.long_words == LongWords::Split);
         Flow {
             geometry,
             line_breaker: LineBreaker {
                 measurer,
-                hyphenator: Hyphenator::for_language(language),
+                hyphenator: Hyphenator::for_language(language_to_split),
                 text_size: geometry.text_size,
                 line_spacing: dimensions.line_spacing,
                 decorated_runs,
             },
+            picked_alignment: dimensions.picked_alignment,
             items: Vec::new(),
             lane: geometry.column_lane(),
             wide_table_cell: None,
@@ -1404,7 +1401,8 @@ impl<'a> Flow<'a> {
                 ..self.line_breaker.text_style_of(style.font)
             },
             line_height: style.line_height,
-            alignment: line_alignment(style.alignment),
+            alignment: style.alignment,
+            picked_alignment: self.picked_alignment.filter(|_| style.is_paragraph),
             white_space: style.white_space,
             first_line_indent: self.geometry.resolved(style.text_indent, containing_width),
             text_direction_source: style.text_direction_source,
@@ -1439,7 +1437,7 @@ impl<'a> Flow<'a> {
     fn add_lines(&mut self, inlines: &[Inline], style: &BlockStyle, frame: Frame) {
         let mut lines_style = self.lines_style_of(style, frame.width);
         if is_missing_picture_alone(inlines) {
-            lines_style.alignment = LineAlignment::Centred;
+            lines_style.alignment = Alignment::Centred;
         }
         self.add_segments(inlines, self.characters, &lines_style, frame);
         self.links.add_inlines(inlines, self.characters);
@@ -1563,7 +1561,7 @@ impl<'a> Flow<'a> {
             look: TextLook {
                 strut: picture_room.strut,
                 text_size: text_style.size,
-                alignment: style.alignment,
+                alignment: line_alignment(style.alignment, style.picked_alignment, text_direction),
                 white_space: style.white_space,
                 space_width,
                 text_direction,

@@ -7,7 +7,7 @@ use content::{
 };
 use layout::pages::{self, Column, Page};
 use layout::painting::Area;
-use layout::{LineHeights, Measurer, Pixels};
+use layout::{LineHeights, Measurer, ParagraphAlignment, Pixels};
 
 use crate::book_picture::BookPicture;
 use crate::thread_measurer::{MeasurerSource, ThreadMeasurer};
@@ -34,6 +34,13 @@ pub struct Specimen {
     book_picture: Option<BookPicture>,
     measurer_source: MeasurerSource,
     calling_thread_measurer: Arc<Mutex<Option<ThreadMeasurer>>>,
+}
+
+#[derive(Default)]
+struct AlignedLetters {
+    characters: CharacterCount,
+    justified: usize,
+    uneven: usize,
 }
 
 impl Specimen {
@@ -89,6 +96,20 @@ impl Specimen {
         self.book_picture.as_ref()?.file()
     }
 
+    pub fn alignment_in_book(&self, laid_out: &Page) -> ParagraphAlignment {
+        let words = laid_out.lines.iter().flat_map(|line| &line.words);
+        let text_end = words
+            .filter_map(|word| Some(word.characters_in_chapter.as_ref()?.end))
+            .max()
+            .unwrap_or_default();
+        let mut letters = AlignedLetters::default();
+        letters.add_blocks(&self.content.blocks, text_end);
+        match letters.justified > letters.uneven {
+            true => ParagraphAlignment::Justified,
+            false => ParagraphAlignment::Uneven,
+        }
+    }
+
     fn page_from(
         &self,
         setup: &PageSetup,
@@ -116,6 +137,33 @@ impl Specimen {
             *thread_measurer = None;
         }
         measured.ok()
+    }
+}
+
+impl AlignedLetters {
+    fn add_blocks(&mut self, blocks: &[Block], text_end: CharacterCount) {
+        for block in blocks {
+            match &block.inside {
+                Inside::Blocks(blocks) => self.add_blocks(blocks, text_end),
+                Inside::ListItem(item) => self.add_blocks(&item.blocks, text_end),
+                Inside::Lines(_) | Inside::Table(_) | Inside::Picture(_) => {
+                    self.add_block(block, text_end);
+                }
+            }
+        }
+    }
+
+    fn add_block(&mut self, block: &Block, text_end: CharacterCount) {
+        let start = self.characters;
+        self.characters += block.length();
+        let letters = self.characters.min(text_end).0.saturating_sub(start.0);
+        let style = &block.style;
+        let in_book = ParagraphAlignment::in_book(style.alignment, style.text_direction);
+        match in_book.filter(|_| style.is_paragraph) {
+            Some(ParagraphAlignment::Justified) => self.justified += letters,
+            Some(ParagraphAlignment::Uneven) => self.uneven += letters,
+            None => {}
+        }
     }
 }
 

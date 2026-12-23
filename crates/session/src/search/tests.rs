@@ -4,7 +4,7 @@ use book::Book;
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::search::SearchedText;
 use laid_out_book::{BookPage, Direction, FontFamilies, LaidOutBook, PageSetup};
-use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels, pages};
+use layout::{CharacterWidths, LineHeights, LineSpacing, LongWords, Pixels, pages};
 
 use super::{HighlightedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
@@ -24,6 +24,8 @@ fn laid_out_book() -> LaidOutBook {
             window_width: WINDOW.width,
             window_height: WINDOW.height,
             line_spacing: LineSpacing::WhereBookSetsNone(1.5),
+            picked_alignment: None,
+            long_words: LongWords::Split,
             vertical_margin: LineHeights(2.0),
         },
         text_size: Pixels(18.0),

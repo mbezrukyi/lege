@@ -1,4 +1,5 @@
 mod code;
+mod paragraph;
 
 use std::ops::Mul;
 use std::sync::{Arc, LazyLock};
@@ -408,6 +409,7 @@ pub struct Style {
     backgrounds: Backgrounds,
     quotes: Option<Arc<[QuotePair]>>,
     code_around: Option<Code>,
+    is_in_title_or_cell: bool,
     pub weight: u16,
     root_font_size: Size,
 }
@@ -618,6 +620,7 @@ impl Default for Style {
             backgrounds: Backgrounds::default(),
             quotes: None,
             code_around: None,
+            is_in_title_or_cell: false,
             weight: NORMAL_WEIGHT,
             root_font_size: ROOT_FONT_SIZE,
         }
@@ -957,6 +960,7 @@ impl Styles {
         let winners = self.winners_on(element);
         computed_style(&winners, parent, element.parent().is_none())
             .with_code_ground(element.name())
+            .with_title_or_cell(element.name())
     }
 
     pub fn pseudo_element_style_of<E: Element>(
@@ -1246,6 +1250,7 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
             _ => parent.quotes.clone(),
         },
         code_around: parent.code_around,
+        is_in_title_or_cell: parent.is_in_title_or_cell,
         root_font_size,
     }
 }

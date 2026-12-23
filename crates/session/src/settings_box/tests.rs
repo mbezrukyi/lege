@@ -345,7 +345,7 @@ fn tab_opens_next_tab_and_goes_round_with_count() {
     assert_eq!(row_names(&session), ["Size"]);
     session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Lines);
-    assert_eq!(row_names(&session), ["Spacing"]);
+    assert_eq!(row_names(&session), ["Spacing", "Alignment", "Long words"]);
     session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Page);
     assert_eq!(
@@ -690,4 +690,52 @@ fn lines_are_marked_only_while_spacing_is_selected() {
     assert_eq!(usual_lines_to_mark(&session), []);
     session.press_key(Key::Tab);
     assert!(!usual_lines_to_mark(&session).is_empty());
+}
+
+#[test]
+fn alignment_and_long_words_change_page_and_specimen_and_are_saved() {
+    let mut session = TestSession::open_book("alignments");
+    open_lines_tab(&mut session);
+    assert_eq!(row_names(&session), ["Spacing", "Alignment", "Long words"]);
+    session.press("j");
+    let look_of = |session: &TestSession| {
+        let page = session.view().page.unwrap();
+        (page.lines.clone(), specimen_page(session).lines.clone())
+    };
+    let in_book = look_of(&session);
+    assert_eq!(
+        shown_row(&session),
+        "Alignment: [the book’s] justified uneven"
+    );
+    session.press("l");
+    assert_eq!(
+        shown_row(&session),
+        "Alignment: the book’s [justified] uneven"
+    );
+    assert_eq!(look_of(&session), in_book);
+    session.press("l");
+    assert_eq!(
+        shown_row(&session),
+        "Alignment: the book’s justified [uneven]"
+    );
+    let uneven = look_of(&session);
+    assert_ne!(uneven.0, in_book.0);
+    assert_ne!(uneven.1, in_book.1);
+    session.press("j");
+    assert_eq!(shown_row(&session), "Long words: whole [split]");
+    session.press("h");
+    assert_eq!(shown_row(&session), "Long words: [whole] split");
+    let whole = look_of(&session);
+    assert_ne!(whole.0, uneven.0);
+    assert_ne!(whole.1, uneven.1);
+    session.wait_for_saving();
+    let saved_text = |session: &TestSession| config_file_text(&session.data_folder).unwrap();
+    assert_eq!(
+        saved_text(&session),
+        "alignment = \"uneven\"\nlong_words = \"whole\"\n"
+    );
+    session.press("ddkdd");
+    assert_eq!(look_of(&session), in_book);
+    session.wait_for_saving();
+    assert_eq!(saved_text(&session), "");
 }

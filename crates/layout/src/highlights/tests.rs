@@ -6,7 +6,7 @@ use content::{
 
 use super::{Height, Highlight, highlights_of};
 use crate::pages::{self, Column, Page};
-use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, Pixels, TextSizes};
+use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels, TextSizes};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -16,6 +16,8 @@ const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(1000.0),
     line_spacing: LineSpacing::WhereBookSetsNone(2.0),
+    picked_alignment: None,
+    long_words: LongWords::Split,
     vertical_margin: LineHeights(1.0),
 };
 const HEBREW_WORD: &str = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";

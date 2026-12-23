@@ -95,6 +95,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(

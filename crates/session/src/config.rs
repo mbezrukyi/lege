@@ -7,7 +7,8 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use layout::{
-    CharacterWidths, LINE_SPACING_WHERE_BOOK_SETS_NONE, LineHeights, LineSpacing, Pixels,
+    CharacterWidths, LINE_SPACING_WHERE_BOOK_SETS_NONE, LineHeights, LineSpacing, LongWords,
+    ParagraphAlignment, Pixels,
 };
 use toml::de::{DeTable, DeValue};
 
@@ -31,6 +32,7 @@ const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const DEFAULT_INTERFACE_TEXT_SIZE: Pixels = Pixels(14.0);
 pub(crate) const DEFAULT_LINE_SPACING: LineSpacing =
     LineSpacing::WhereBookSetsNone(LINE_SPACING_WHERE_BOOK_SETS_NONE);
+const DEFAULT_LONG_WORDS: LongWords = LongWords::Split;
 const DEFAULT_COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const DEFAULT_VERTICAL_MARGIN: LineHeights = LineHeights(2.0);
 pub(crate) const TEXT_SIZE_LIMITS: Limits = Limits {
@@ -86,6 +88,8 @@ const INTERFACE_FONT_KEY: &str = "interface_font";
 const CODE_FONT_KEY: &str = "code_font";
 const INTERFACE_TEXT_SIZE_KEY: &str = "interface_text_size";
 pub(crate) const LINE_SPACING_KEY: &str = "line_spacing";
+pub(crate) const ALIGNMENT_KEY: &str = "alignment";
+pub(crate) const LONG_WORDS_KEY: &str = "long_words";
 pub(crate) const COLUMN_WIDTH_KEY: &str = "column_width";
 pub(crate) const VERTICAL_MARGIN_KEY: &str = "vertical_margin";
 pub(crate) const PICTURES_KEY: &str = "pictures";
@@ -157,6 +161,8 @@ pub struct Settings {
     pub code_font: FontFamily,
     pub interface_text_size: Pixels,
     pub line_spacing: LineSpacing,
+    pub picked_alignment: Option<ParagraphAlignment>,
+    pub long_words: LongWords,
     pub column_width: CharacterWidths,
     pub vertical_margin: LineHeights,
     pub pictures: PictureBrightness,
@@ -258,6 +264,29 @@ impl NamedValue for PictureBrightness {
     }
 }
 
+impl NamedValue for ParagraphAlignment {
+    const ALL: &'static [ParagraphAlignment] =
+        &[ParagraphAlignment::Justified, ParagraphAlignment::Uneven];
+
+    fn name(self) -> &'static str {
+        match self {
+            ParagraphAlignment::Justified => "justified",
+            ParagraphAlignment::Uneven => "uneven",
+        }
+    }
+}
+
+impl NamedValue for LongWords {
+    const ALL: &'static [LongWords] = &[LongWords::Whole, LongWords::Split];
+
+    fn name(self) -> &'static str {
+        match self {
+            LongWords::Whole => "whole",
+            LongWords::Split => "split",
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
@@ -268,6 +297,8 @@ impl Default for Settings {
             code_font: FontFamily(DEFAULT_CODE_FONT.to_string()),
             interface_text_size: DEFAULT_INTERFACE_TEXT_SIZE,
             line_spacing: DEFAULT_LINE_SPACING,
+            picked_alignment: None,
+            long_words: DEFAULT_LONG_WORDS,
             column_width: DEFAULT_COLUMN_WIDTH,
             vertical_margin: DEFAULT_VERTICAL_MARGIN,
             pictures: DEFAULT_PICTURES,
@@ -525,6 +556,12 @@ fn read_into(
             LINE_SPACING_KEY => {
                 line_spacing(name, value).map(|line_spacing| settings.line_spacing = line_spacing)
             }
+            ALIGNMENT_KEY => {
+                picked_value(name, value).map(|picked| settings.picked_alignment = picked)
+            }
+            LONG_WORDS_KEY => {
+                named_value(name, value).map(|long_words| settings.long_words = long_words)
+            }
             COLUMN_WIDTH_KEY => whole_number_within(&COLUMN_WIDTH_LIMITS, name, value)
                 .map(|width| settings.column_width = CharacterWidths(width)),
             VERTICAL_MARGIN_KEY => number_within(&VERTICAL_MARGIN_LIMITS, name, value)
@@ -599,10 +636,30 @@ fn what_is_wrong_with_colour(name: &str) -> String {
 }
 
 fn named_value<Value: NamedValue>(name: &str, value: &DeValue<'_>) -> Result<Value, String> {
-    value.as_str().and_then(Value::named).ok_or_else(|| {
-        let names: Vec<&str> = Value::ALL.iter().map(|value| value.name()).collect();
-        format!("{name} must be {}", names.join(" or "))
-    })
+    value
+        .as_str()
+        .and_then(Value::named)
+        .ok_or_else(|| what_is_wrong_with_named_value::<Value>(name, &[]))
+}
+
+fn picked_value<Value: NamedValue>(
+    name: &str,
+    value: &DeValue<'_>,
+) -> Result<Option<Value>, String> {
+    match value.as_str() {
+        Some(BOOK_VALUE) => Ok(None),
+        written => written
+            .and_then(Value::named)
+            .map(Some)
+            .ok_or_else(|| what_is_wrong_with_named_value::<Value>(name, &[BOOK_VALUE])),
+    }
+}
+
+fn what_is_wrong_with_named_value<Value: NamedValue>(name: &str, other_names: &[&str]) -> String {
+    let value_names = Value::ALL.iter().map(|value| value.name());
+    let mut names: Vec<&str> = other_names.iter().copied().chain(value_names).collect();
+    let last = names.pop().unwrap_or_default();
+    format!("{name} must be {} or {last}", names.join(", "))
 }
 
 fn font_family(

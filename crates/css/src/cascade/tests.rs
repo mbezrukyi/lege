@@ -1041,6 +1041,35 @@ fn code_is_monospace_and_keeps_its_white_space() {
 }
 
 #[test]
+fn text_is_paragraph_outside_titles_cells_and_code() {
+    let is_paragraph = |css_text, markup| style_of(css_text, markup).is_paragraph();
+    for markup in [
+        "<p ask></p>",
+        "<ul><li ask></li></ul>",
+        "<blockquote><p ask></p></blockquote>",
+        "<p><code>x</code><span ask></span></p>",
+    ] {
+        assert!(is_paragraph("", markup), "{markup}");
+    }
+    for markup in [
+        "<h1 ask></h1>",
+        "<h6><span ask></span></h6>",
+        "<hgroup><p ask></p></hgroup>",
+        "<table><caption ask></caption></table>",
+        "<table><tr><th ask></th></tr></table>",
+        "<table><tr><td><p ask></p></td></tr></table>",
+        "<pre ask></pre>",
+        "<pre><div ask></div></pre>",
+    ] {
+        assert!(!is_paragraph("", markup), "{markup}");
+    }
+    assert!(!is_paragraph(
+        "p { font-family: Consolas, monospace }",
+        "<p ask></p>"
+    ));
+}
+
+#[test]
 fn display_says_which_elements_are_blocks() {
     let display = |css_text, markup| style_of(css_text, markup).display;
     assert_eq!(display("", "<p ask></p>"), Display::Block);

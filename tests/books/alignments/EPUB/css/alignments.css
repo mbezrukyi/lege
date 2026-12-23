@@ -1,0 +1,11 @@
+p, h1, h2, h3, pre { margin: 0 }
+.justified { text-align: justify }
+.start { text-align: start }
+.left { text-align: left }
+.right { text-align: right }
+.end { text-align: end }
+.centred { text-align: center }
+.code { font-family: monospace }
+.wrapped { white-space: normal }
+.listed-code { font-family: "No Such Font", monospace }
+.next-page { page-break-before: always }

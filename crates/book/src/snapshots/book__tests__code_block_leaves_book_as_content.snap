@@ -95,6 +95,7 @@ expression: code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE))
                 ),
             ),
             alignment: Start,
+            is_paragraph: false,
             font: Font {
                 size: TextSizes(
                     TextSizes(

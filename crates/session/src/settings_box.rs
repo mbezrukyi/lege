@@ -99,7 +99,7 @@ impl Tab {
     fn settings(self) -> &'static [Setting] {
         match self {
             Tab::Letters => &[Setting::TextSize],
-            Tab::Lines => &[Setting::LineSpacing],
+            Tab::Lines => &[Setting::LineSpacing, Setting::Alignment, Setting::LongWords],
             Tab::Page => &[
                 Setting::ColumnWidth,
                 Setting::VerticalMargin,
@@ -145,12 +145,17 @@ fn mark_of(setting: Setting, specimen: &Specimen, page_setup: &PageSetup) -> Opt
         Setting::VerticalMargin => Some(Mark::MarginsAround(
             specimen.text_area_for(page_setup)?.heights,
         )),
-        Setting::TextSize | Setting::LineSpacing | Setting::Theme | Setting::Pictures => None,
+        Setting::TextSize
+        | Setting::LineSpacing
+        | Setting::Alignment
+        | Setting::LongWords
+        | Setting::Theme
+        | Setting::Pictures => None,
     }
 }
 
 fn lines_to_mark_on(page: &Page) -> Vec<LineToMark> {
-    let usual_spacing = BookLook::seen_on(page).line_spacing;
+    let usual_spacing = book_look::usual_spacing_on(page);
     page.lines
         .iter()
         .filter_map(|line| {
@@ -247,7 +252,10 @@ impl SettingsBox {
 
     pub(crate) fn book_look(&self) -> BookLook {
         match &self.laid_out_specimen {
-            LaidOutSpecimen::Text(page) => BookLook::seen_on(page),
+            LaidOutSpecimen::Text(page) => BookLook {
+                line_spacing: book_look::usual_spacing_on(page),
+                alignment: self.specimen.alignment_in_book(page),
+            },
             LaidOutSpecimen::SmallWindow { .. } | LaidOutSpecimen::Picture(_) => {
                 BookLook::default()
             }

@@ -17,8 +17,10 @@ mod line_breaking;
 mod line_heights;
 mod line_spacing;
 pub mod links;
+mod long_words;
 pub mod pages;
 pub mod painting;
+mod paragraph_alignment;
 mod picture_size;
 mod table;
 pub mod wide_tables;
@@ -28,6 +30,8 @@ pub use content::{FontWeight, Pixels, TextDirection, TextSizes, Typeface};
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use line_heights::LineHeights;
 pub use line_spacing::{LINE_SPACING_WHERE_BOOK_SETS_NONE, LineSpacing};
+pub use long_words::LongWords;
+pub use paragraph_alignment::ParagraphAlignment;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {

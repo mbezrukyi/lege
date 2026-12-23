@@ -358,6 +358,8 @@ fn half_page_line_count(session: &mut TestSession) -> usize {
         window_width: WINDOW.width,
         window_height: WINDOW.height,
         line_spacing: settings.line_spacing,
+        picked_alignment: settings.picked_alignment,
+        long_words: settings.long_words,
         vertical_margin: settings.vertical_margin,
     };
     pages::lines_on_page(text_size, &page_dimensions) / 2

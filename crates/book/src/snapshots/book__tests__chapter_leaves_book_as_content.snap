@@ -101,6 +101,7 @@ Chapter {
                     ),
                 ),
                 alignment: Start,
+                is_paragraph: false,
                 font: Font {
                     size: TextSizes(
                         TextSizes(
@@ -254,6 +255,7 @@ Chapter {
                     ),
                 ),
                 alignment: Start,
+                is_paragraph: true,
                 font: Font {
                     size: TextSizes(
                         TextSizes(
@@ -539,6 +541,7 @@ Chapter {
                     ),
                 ),
                 alignment: Start,
+                is_paragraph: true,
                 font: Font {
                     size: TextSizes(
                         TextSizes(
@@ -692,6 +695,7 @@ Chapter {
                     ),
                 ),
                 alignment: Start,
+                is_paragraph: true,
                 font: Font {
                     size: TextSizes(
                         TextSizes(
