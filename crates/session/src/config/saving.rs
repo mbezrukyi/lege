@@ -2,34 +2,30 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use toml::Value;
-use toml::de::{DeTable, DeValue};
+use toml::de::{DeString, DeTable, DeValue};
+use toml::{Spanned, Value};
 
 use super::{
     CODE_FONT_KEY, COLUMN_WIDTH_KEY, FILE_NAME, INTERFACE_FONT_KEY, INTERFACE_TEXT_SIZE_KEY,
-    LINE_SPACING_KEY, LineNumber, Mistake, READING_FONT_KEY, Settings, TEXT_SIZE_KEY,
+    LINE_SPACING_KEY, LineNumber, Mistake, READING_FONT_KEY, Settings, TEXT_SIZE_KEY, THEME_KEY,
     VERTICAL_MARGIN_KEY, WORDS_FOR_UNREADABLE_FILE,
 };
 use crate::replaced_file::replace_in_one_step;
 
 const WORDS_FOR_UNWRITABLE_FILE: &str = "cannot be written";
+const VALUE_SIGN: &str = "=";
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
 type ValueInSettings = fn(&Settings) -> Value;
 
-const ENTRIES: [(&str, ValueInSettings); 8] = [
+const ENTRIES: [(&str, ValueInSettings); 9] = [
+    (THEME_KEY, |settings| Value::from(settings.theme.name())),
     (TEXT_SIZE_KEY, |settings| number(settings.text_size.0)),
     (READING_FONT_KEY, |settings| {
         Value::from(settings.reading_font.0.as_str())
     }),
-    (INTERFACE_FONT_KEY, |settings| {
-        Value::from(settings.interface_font.0.as_str())
-    }),
     (CODE_FONT_KEY, |settings| {
         Value::from(settings.code_font.0.as_str())
-    }),
-    (INTERFACE_TEXT_SIZE_KEY, |settings| {
-        number(settings.interface_text_size.0)
     }),
     (LINE_SPACING_KEY, |settings| number(settings.line_spacing)),
     (COLUMN_WIDTH_KEY, |settings| {
@@ -38,11 +34,24 @@ const ENTRIES: [(&str, ValueInSettings); 8] = [
     (VERTICAL_MARGIN_KEY, |settings| {
         number(settings.vertical_margin.0)
     }),
+    (INTERFACE_FONT_KEY, |settings| {
+        Value::from(settings.interface_font.0.as_str())
+    }),
+    (INTERFACE_TEXT_SIZE_KEY, |settings| {
+        number(settings.interface_text_size.0)
+    }),
 ];
 
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Entry {
     name: &'static str,
     value: Value,
+}
+
+#[derive(Debug)]
+pub(super) struct NotSaved {
+    pub(super) entries: Vec<Entry>,
+    pub(super) mistake: Mistake,
 }
 
 impl std::fmt::Display for Entry {
@@ -58,30 +67,52 @@ pub(super) fn entries_of(settings: &Settings) -> impl Iterator<Item = Entry> {
     })
 }
 
-pub(super) fn save_changes(
-    folder: &Path,
-    saved: &Settings,
-    settings: &Settings,
-) -> Result<(), Mistake> {
-    let changed: Vec<Entry> = entries_of(settings)
-        .zip(entries_of(saved))
-        .filter(|(entry, saved_entry)| entry.value != saved_entry.value)
-        .map(|(entry, _)| entry)
-        .collect();
-    if changed.is_empty() {
+pub(super) fn save_entries(folder: &Path, entries: &[Entry]) -> Result<(), NotSaved> {
+    if entries.is_empty() {
         return Ok(());
     }
+    let nothing_saved = |mistake| NotSaved {
+        entries: entries.to_vec(),
+        mistake,
+    };
     let file = file_behind_links(folder.join(FILE_NAME));
-    let mut text = match fs::read_to_string(&file) {
+    let old_text = match fs::read_to_string(&file) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(Mistake::about_file(WORDS_FOR_UNREADABLE_FILE, &error)),
+        Err(error) => {
+            return Err(nothing_saved(Mistake::about_file(
+                WORDS_FOR_UNREADABLE_FILE,
+                &error,
+            )));
+        }
     };
-    for entry in &changed {
-        text = with_entry(&text, entry)?;
+    let mut text = old_text.clone();
+    let mut not_saved: Option<NotSaved> = None;
+    for entry in entries {
+        match with_entry(&text, entry) {
+            Ok(changed) => text = changed,
+            Err(mistake) => not_saved
+                .get_or_insert(NotSaved {
+                    entries: Vec::new(),
+                    mistake,
+                })
+                .entries
+                .push(entry.clone()),
+        }
     }
-    replace_in_one_step(&file, &text)
-        .map_err(|error| Mistake::about_file(WORDS_FOR_UNWRITABLE_FILE, &error))
+    if text != old_text {
+        replace_writable_file(&file, &text)
+            .map_err(|error| Mistake::about_file(WORDS_FOR_UNWRITABLE_FILE, &error))
+            .map_err(nothing_saved)?;
+    }
+    not_saved.map_or(Ok(()), Err)
+}
+
+fn replace_writable_file(file: &Path, text: &str) -> io::Result<()> {
+    match fs::OpenOptions::new().write(true).open(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => replace_in_one_step(file, text),
+    }
 }
 
 fn file_behind_links(file: PathBuf) -> PathBuf {
@@ -102,28 +133,36 @@ fn with_entry(text: &str, entry: &Entry) -> Result<String, Mistake> {
     let old_value = entries
         .iter()
         .find(|(name, _)| name.get_ref() == entry.name);
+    let has_default_value = entries_of(&Settings::default()).any(|default| default == *entry);
     if let Some((name, value)) = old_value {
-        if !is_single_value(value.get_ref()) {
+        if !is_value_on_line_of(name, value, text) {
             return Err(Mistake {
                 line: Some(LineNumber::holding(name.span().start, text)),
                 what_is_wrong: format!("{} must be a single value", entry.name),
             });
         }
+        if has_default_value {
+            let (before, after) = (
+                &text[..line_start_before(name.span().start, text)],
+                &text[line_end_after(value.span().end, text)..],
+            );
+            return Ok(format!("{before}{after}"));
+        }
         let (before, after) = (&text[..value.span().start], &text[value.span().end..]);
         return Ok(format!("{before}{}{after}", entry.value));
     }
+    if has_default_value {
+        return Ok(text.to_string());
+    }
     let last_value_end = entries
         .iter()
-        .filter(|(_, value)| is_single_value(value.get_ref()))
+        .filter(|(name, value)| is_value_on_line_of(name, value, text))
         .map(|(_, value)| value.span().end)
         .max();
     let new_line_start = match last_value_end {
-        Some(end) => text[end..]
-            .find('\n')
-            .map_or(text.len(), |distance| end + distance + 1),
+        Some(end) => line_end_after(end, text),
         None if entries.is_empty() => text.len(),
-        None if text.starts_with(BYTE_ORDER_MARK) => BYTE_ORDER_MARK.len_utf8(),
-        None => 0,
+        None => line_start_before(0, text),
     };
     let line_end = match text.contains("\r\n") {
         true => "\r\n",
@@ -140,8 +179,27 @@ fn with_entry(text: &str, entry: &Entry) -> Result<String, Mistake> {
     ))
 }
 
-fn is_single_value(value: &DeValue<'_>) -> bool {
-    !matches!(value, DeValue::Table(_) | DeValue::Array(_))
+fn line_start_before(offset: usize, text: &str) -> usize {
+    match text[..offset].rfind('\n') {
+        Some(line_break) => line_break + 1,
+        None if text.starts_with(BYTE_ORDER_MARK) => BYTE_ORDER_MARK.len_utf8(),
+        None => 0,
+    }
+}
+
+fn line_end_after(offset: usize, text: &str) -> usize {
+    text[offset..]
+        .find('\n')
+        .map_or(text.len(), |distance| offset + distance + 1)
+}
+
+fn is_value_on_line_of(
+    name: &Spanned<DeString<'_>>,
+    value: &Spanned<DeValue<'_>>,
+    text: &str,
+) -> bool {
+    text.get(name.span().end..value.span().start)
+        .is_some_and(|between| between.trim() == VALUE_SIGN)
 }
 
 fn number(number: f32) -> Value {

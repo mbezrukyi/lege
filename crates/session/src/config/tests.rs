@@ -1,23 +1,33 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
 use layout::{CharacterWidths, LineHeights, Pixels};
 
 use super::{
     Colour, Config, FontFamily, ReadConfig, Settings, SystemFontFamilies, default_config_file, read,
 };
 use crate::test_session::{
-    TestSession, config_folder_of, test_book, test_folder, test_time, write_config_file,
+    TestSession, WINDOW, config_file_text, config_folder_of, test_book, test_folder, test_time,
+    write_config_file,
 };
-use crate::{Start, Theme};
+use crate::{Event, Key, Start, Theme};
 
-const DEFAULT_CONFIG_FILE: &str = r##"text_size = 18
+const WAIT_BEFORE_WRITE: Duration = Duration::from_secs(1);
+const BROKEN_CONFIG_FILE: &str = "column_width = 50\nreading_font = \"Inter\n";
+const NOT_SAVED: &str = "error: not saved: config.toml line 2: the file is not valid TOML";
+
+const DEFAULT_CONFIG_FILE: &str = r##"theme = "dark"
+text_size = 18
 reading_font = "Literata"
-interface_font = "Inter"
 code_font = "JetBrains Mono"
-interface_text_size = 14
 line_spacing = 1.45
 column_width = 66
 vertical_margin = 2
+interface_font = "Inter"
+interface_text_size = 14
 
-[theme.dark]
+[colours.dark]
 ground = "#16181c"
 text = "#d6d3cc"
 grey_text = "#9197a1"
@@ -30,7 +40,7 @@ other_matches = "#5c4826"
 error = "#e27d60"
 book_icon = "#7fb0e0"
 
-[theme.light]
+[colours.light]
 ground = "#d3ccbc"
 text = "#2b2722"
 grey_text = "#5e574b"
@@ -45,7 +55,7 @@ book_icon = "#2f6ea8"
 "##;
 
 fn read_with_no_system_font(text: &str) -> ReadConfig {
-    read(text, &SystemFontFamilies::default())
+    read(text, &SystemFontFamilies::default()).unwrap()
 }
 
 fn settings_of(text: &str) -> Settings {
@@ -72,8 +82,12 @@ fn default_config_file_reads_back_as_defaults() {
 #[test]
 fn every_line_in_default_config_file_is_read() {
     let changed = default_config_file()
-        .replace("Literata", "Inter")
-        .replace("\"Inter\"\ncode", "\"JetBrains Mono\"\ncode")
+        .replace("theme = \"dark\"", "theme = \"light\"")
+        .replace(
+            "interface_font = \"Inter\"",
+            "interface_font = \"JetBrains Mono\"",
+        )
+        .replace("reading_font = \"Literata\"", "reading_font = \"Inter\"")
         .replace("code_font = \"JetBrains Mono\"", "code_font = \"Literata\"")
         .replace("= 18", "= 24")
         .replace("= 14", "= 16")
@@ -90,6 +104,7 @@ fn every_line_in_default_config_file_is_read() {
         .collect();
     let settings = settings_of(&changed);
     let defaults = Settings::default();
+    assert_eq!(settings.theme, Theme::Light);
     assert_eq!(settings.reading_font, FontFamily("Inter".to_string()));
     assert_eq!(
         settings.interface_font,
@@ -130,7 +145,7 @@ fn empty_file_gives_every_default() {
 
 #[test]
 fn one_colour_in_one_theme_is_overridden_on_its_own() {
-    let settings = settings_of("[theme.light]\naccent = \"#0a1B2c\"\n");
+    let settings = settings_of("[colours.light]\naccent = \"#0a1B2c\"\n");
     let accent = Colour {
         red: 0x0a,
         green: 0x1b,
@@ -151,7 +166,7 @@ fn one_colour_in_one_theme_is_overridden_on_its_own() {
 #[test]
 fn colour_is_written_as_rrggbb_only() {
     for written in ["\"#abc\"", "\"a8690a\"", "\"#a8690a80\"", "\"amber\"", "7"] {
-        let text = format!("[theme.dark]\nground = \"#000000\"\naccent = {written}\n");
+        let text = format!("[colours.dark]\nground = \"#000000\"\naccent = {written}\n");
         let read_config = read_with_no_system_font(&text);
         assert_eq!(
             read_config.first_mistake.unwrap().to_string(),
@@ -199,7 +214,7 @@ fn first_bad_line_is_named_whatever_its_setting() {
         "config.toml line 1: vertical_margin must be a number"
     );
     assert_eq!(
-        first_mistake_of("[theme.dark]\naccent = 1\n\n[theme.light]\naccent = 1\n"),
+        first_mistake_of("[colours.dark]\naccent = 1\n\n[colours.light]\naccent = 1\n"),
         "config.toml line 2: accent must be a colour written as #rrggbb"
     );
 }
@@ -211,17 +226,29 @@ fn unknown_name_is_mistake() {
         "config.toml line 1: unknown setting colum_width"
     );
     assert_eq!(
-        first_mistake_of("[theme.sepia]\nground = \"#000000\"\n"),
-        "config.toml line 1: unknown setting theme.sepia"
+        first_mistake_of("[colours.sepia]\nground = \"#000000\"\n"),
+        "config.toml line 1: unknown setting colours.sepia"
     );
     assert_eq!(
-        first_mistake_of("[theme.dark]\npdf_icon = \"#000000\"\n"),
-        "config.toml line 2: unknown setting theme.dark.pdf_icon"
+        first_mistake_of("[colours.dark]\npdf_icon = \"#000000\"\n"),
+        "config.toml line 2: unknown setting colours.dark.pdf_icon"
     );
     assert_eq!(
         first_mistake_of("font_size = 20\n"),
         "config.toml line 1: unknown setting font_size"
     );
+}
+
+#[test]
+fn theme_is_dark_or_light() {
+    assert_eq!(settings_of("theme = \"light\"\n").theme, Theme::Light);
+    assert_eq!(settings_of("theme = \"dark\"\n").theme, Theme::Dark);
+    for wrong in ["theme = \"sepia\"\n", "theme = 1\n", "[theme.dark]\n"] {
+        assert_eq!(
+            first_mistake_of(wrong),
+            "config.toml line 1: theme must be dark or light"
+        );
+    }
 }
 
 #[test]
@@ -273,7 +300,8 @@ fn font_must_be_name_that_system_has() {
     let read_config = read(
         "reading_font = \"Charter\"\ninterface_font = \"Charte\"\n",
         &known,
-    );
+    )
+    .unwrap();
     assert_eq!(
         read_config.first_mistake.unwrap().to_string(),
         "config.toml line 2: the system has no font Charte"
@@ -289,10 +317,15 @@ fn font_must_be_name_that_system_has() {
 
 #[test]
 fn file_that_is_not_toml_gives_every_default_and_names_line() {
-    let read_config = read_with_no_system_font("column_width = 30\nline_spacing = = 2\n");
-    assert_eq!(read_config.settings, Settings::default());
+    let data_folder = test_folder::empty();
+    write_config_file(&data_folder, "column_width = 30\nline_spacing = = 2\n");
+    let (config, mistake) = Config::read_in(
+        &config_folder_of(&data_folder),
+        SystemFontFamilies::default(),
+    );
+    assert_eq!(*config.settings(), Settings::default());
     assert_eq!(
-        read_config.first_mistake.unwrap().to_string(),
+        mistake.unwrap().to_string(),
         "config.toml line 2: the file is not valid TOML"
     );
 }
@@ -330,7 +363,7 @@ fn reload_that_changes_no_layout_setting_keeps_page_as_it_was() {
     let before = session.view();
     write_config_file(
         &session.data_folder,
-        "interface_font = \"Literata\"\ninterface_text_size = 16\n[theme.dark]\naccent = \"#000000\"\n",
+        "interface_font = \"Literata\"\ninterface_text_size = 16\n[colours.dark]\naccent = \"#000000\"\n",
     );
     session.run("reload");
     let after = session.view();
@@ -453,4 +486,199 @@ fn system_font_is_taken_and_missing_font_falls_back_to_shipped_font() {
         session.command_box(),
         "error: config.toml line 2: the system has no font No Such Font"
     );
+}
+
+fn started_with(config_file: &str) -> TestSession {
+    let data_folder = test_folder::empty();
+    write_config_file(&data_folder, config_file);
+    let book_path = test_book::zipped("three-chapters");
+    TestSession::open_at(&book_path, &data_folder, test_time())
+}
+
+fn saved_text(session: &TestSession) -> String {
+    config_file_text(&session.data_folder).unwrap()
+}
+
+#[test]
+fn ctrl_r_saves_theme_in_config_file_for_every_book() {
+    let mut session = TestSession::open();
+    assert_eq!(session.view().settings.theme, Theme::Dark);
+    session.press_control('r');
+    assert_eq!(session.view().settings.theme, Theme::Light);
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(saved_text(&session), "theme = \"light\"\n");
+    let other_book = session.open_another_book(&test_book::zipped("page-structure"));
+    assert_eq!(other_book.view().settings.theme, Theme::Light);
+    session.press_control('r');
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(saved_text(&session), "");
+}
+
+#[test]
+fn saved_state_holds_only_books() {
+    let session = TestSession::start(Start::LastBook, &test_folder::empty());
+    let mut session = session.open_another_book(&test_book::zipped("three-chapters"));
+    session.press_control('r');
+    session.press("+jq");
+    let mut names: Vec<_> = fs::read_dir(&session.data_folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["books", "config"]);
+}
+
+#[test]
+fn edit_by_hand_between_two_changes_stays() {
+    let mut session = started_with("column_width = 50\n");
+    session.press("+");
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(saved_text(&session), "column_width = 50\ntext_size = 20\n");
+    write_config_file(
+        &session.data_folder,
+        "# wide\ncolumn_width = 90\ntext_size = 30\n",
+    );
+    session.press_control('r');
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(
+        saved_text(&session),
+        "# wide\ncolumn_width = 90\ntext_size = 30\ntheme = \"light\"\n"
+    );
+}
+
+#[test]
+fn change_that_broken_file_keeps_unsaved_is_told_once() {
+    let mut session = started_with(BROKEN_CONFIG_FILE);
+    session.press("+");
+    assert_eq!(session.command_box(), "closed");
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(session.command_box(), NOT_SAVED);
+    assert_eq!(session.view().settings.text_size, Pixels(20.0));
+    session.press("+");
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(session.command_box(), "closed");
+    assert_eq!(saved_text(&session), BROKEN_CONFIG_FILE);
+    write_config_file(&session.data_folder, &format!("\n{BROKEN_CONFIG_FILE}"));
+    session.press("+");
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(
+        session.command_box(),
+        "error: not saved: config.toml line 3: the file is not valid TOML"
+    );
+}
+
+#[test]
+fn failed_save_waits_to_be_told_until_command_box_is_free() {
+    let mut session = started_with(BROKEN_CONFIG_FILE);
+    session.press("+:q");
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(session.command_box(), ":q[uit]");
+    session.press_key(Key::Escape);
+    assert_eq!(session.command_box(), NOT_SAVED);
+    session.press("j");
+    assert_eq!(session.command_box(), "closed");
+}
+
+#[test]
+fn failed_save_is_not_told_once_change_is_taken_back() {
+    let mut session = started_with(BROKEN_CONFIG_FILE);
+    session.press("+:smaller");
+    session.wait(WAIT_BEFORE_WRITE);
+    session.press_key(Key::Enter);
+    assert_eq!(session.view().settings.text_size, Pixels(18.0));
+    assert_eq!(session.command_box(), "closed");
+}
+
+#[test]
+fn change_made_again_after_failed_save_is_tried_again() {
+    let mut session = started_with(BROKEN_CONFIG_FILE);
+    for _ in 0..2 {
+        session.press_control('r');
+        session.wait(WAIT_BEFORE_WRITE);
+    }
+    write_config_file(&session.data_folder, "column_width = 50\n");
+    session.press_control('r');
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(
+        saved_text(&session),
+        "column_width = 50\ntheme = \"light\"\n"
+    );
+}
+
+#[test]
+fn page_turns_do_not_try_failed_save_again() {
+    let mut session = started_with(BROKEN_CONFIG_FILE);
+    session.press("+");
+    session.wait(WAIT_BEFORE_WRITE);
+    write_config_file(&session.data_folder, "");
+    session.press("j");
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(saved_text(&session), "");
+    session.press("q");
+    assert_eq!(saved_text(&session), "text_size = 20\n");
+}
+
+#[test]
+fn reload_of_broken_file_leaves_every_setting_as_it_is() {
+    let mut session = started_with("column_width = 50\ntheme = \"light\"\ntext_size = 24\n");
+    let settings = session.view().settings;
+    write_config_file(&session.data_folder, BROKEN_CONFIG_FILE);
+    session.run("reload");
+    assert_eq!(session.view().settings, settings);
+    assert_eq!(
+        session.command_box(),
+        "error: config.toml line 2: the file is not valid TOML"
+    );
+    assert_eq!(session.wake_at, None);
+}
+
+#[test]
+fn reload_of_broken_file_tells_that_change_is_not_saved_and_repair_saves_it() {
+    let mut session = started_with(BROKEN_CONFIG_FILE);
+    session.press("+");
+    session.wait(WAIT_BEFORE_WRITE);
+    session.run("reload");
+    assert_eq!(session.command_box(), NOT_SAVED);
+    assert_eq!(session.view().settings.text_size, Pixels(20.0));
+    write_config_file(&session.data_folder, "column_width = 50\ntext_size = 30\n");
+    session.run("reload");
+    assert_eq!(session.command_box(), "closed");
+    assert_eq!(saved_text(&session), "column_width = 50\ntext_size = 20\n");
+    let settings = session.view().settings;
+    assert_eq!(settings.text_size, Pixels(20.0));
+    assert_eq!(settings.column_width, CharacterWidths(50));
+}
+
+#[test]
+fn reload_of_file_that_cannot_be_written_keeps_unsaved_change() {
+    let mut session = started_with("column_width = 50\n");
+    let file = config_folder_of(&session.data_folder).join("config.toml");
+    let set_mode = |mode| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+    set_mode(0o644);
+    write_config_file(&session.data_folder, "column_width = 40\n");
+    set_mode(0o444);
+    session.press("+");
+    session.wait(WAIT_BEFORE_WRITE);
+    let not_saved = "error: not saved: config.toml cannot be written";
+    assert_eq!(session.command_box(), not_saved);
+    session.run("reload");
+    assert_eq!(session.command_box(), not_saved);
+    let settings = session.view().settings;
+    assert_eq!(settings.text_size, Pixels(20.0));
+    assert_eq!(settings.column_width, CharacterWidths(40));
+    assert_eq!(session.wake_at, None);
+    set_mode(0o644);
+    session.press("q");
+    assert_eq!(saved_text(&session), "column_width = 40\ntext_size = 20\n");
+}
+
+#[test]
+fn change_in_empty_window_is_told_when_it_is_not_saved() {
+    let data_folder = test_folder::empty();
+    write_config_file(&data_folder, BROKEN_CONFIG_FILE);
+    let mut session = TestSession::start(Start::LastBook, &data_folder);
+    session.send(Event::Resized(WINDOW));
+    session.press_control('r');
+    session.wait(WAIT_BEFORE_WRITE);
+    assert_eq!(session.command_box(), NOT_SAVED);
 }

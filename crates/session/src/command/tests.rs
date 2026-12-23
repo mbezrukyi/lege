@@ -17,11 +17,11 @@ fn theme_switches_in_empty_window_and_q_quits_and_saves_it() {
     let mut session = TestSession::start(Start::LastBook, &data_folder);
     session.send(Event::Resized(WINDOW));
     session.press_control('r');
-    assert_eq!(session.view().theme, Theme::Light);
+    assert_eq!(session.view().settings.theme, Theme::Light);
     let response = session.press_key(Key::Character('q'));
     assert!(response.should_quit);
     let started_again = TestSession::start(Start::LastBook, &data_folder);
-    assert_eq!(started_again.view().theme, Theme::Light);
+    assert_eq!(started_again.view().settings.theme, Theme::Light);
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn every_command_runs_by_its_one_name() {
     run(&mut session, "smaller");
     assert_eq!(session.text_size(), Pixels(18.0));
     run(&mut session, "theme");
-    assert_eq!(session.view().theme, Theme::Light);
+    assert_eq!(session.view().settings.theme, Theme::Light);
     assert!(run(&mut session, "quit").should_quit);
 }
 

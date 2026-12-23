@@ -10,9 +10,10 @@ use layout::{CharacterWidths, LineHeights, Pixels};
 use toml::de::{DeTable, DeValue};
 
 use crate::{Session, Theme, WindowRequests};
-use saving::{entries_of, save_changes};
+use saving::{Entry, NotSaved, entries_of, save_entries};
 
 const FILE_NAME: &str = "config.toml";
+const DEFAULT_THEME: Theme = Theme::Dark;
 const DEFAULT_READING_FONT: &str = "Literata";
 const DEFAULT_INTERFACE_FONT: &str = "Inter";
 const DEFAULT_CODE_FONT: &str = "JetBrains Mono";
@@ -72,6 +73,7 @@ const DEFAULT_LIGHT_THEME: ThemeColours = ThemeColours {
     error: Colour::of(0xa23b1f),
     book_icon: Colour::of(0x2f6ea8),
 };
+const THEME_KEY: &str = "theme";
 const TEXT_SIZE_KEY: &str = "text_size";
 const READING_FONT_KEY: &str = "reading_font";
 const INTERFACE_FONT_KEY: &str = "interface_font";
@@ -80,9 +82,8 @@ const INTERFACE_TEXT_SIZE_KEY: &str = "interface_text_size";
 const LINE_SPACING_KEY: &str = "line_spacing";
 const COLUMN_WIDTH_KEY: &str = "column_width";
 const VERTICAL_MARGIN_KEY: &str = "vertical_margin";
-const THEMES_KEY: &str = "theme";
-const DARK_THEME_KEY: &str = "dark";
-const LIGHT_THEME_KEY: &str = "light";
+const COLOURS_KEY: &str = "colours";
+const THEMES: [Theme; 2] = [Theme::Dark, Theme::Light];
 const THEME_COLOURS: [(&str, ColourField); 11] = [
     ("ground", |colours| &mut colours.ground),
     ("text", |colours| &mut colours.text),
@@ -101,6 +102,7 @@ const COLOUR_DIGIT_COUNT: usize = 6;
 const COLOUR_DIGIT_BASE: u32 = 16;
 const DECIMAL_BASE: u32 = 10;
 const WORDS_FOR_INVALID_TOML: &str = "the file is not valid TOML";
+const WORDS_FOR_FAILED_SAVE: &str = "not saved";
 const WORDS_FOR_UNREADABLE_FILE: &str = "cannot be read";
 
 type ColourField = fn(&mut ThemeColours) -> &mut Colour;
@@ -135,6 +137,7 @@ pub struct SystemFontFamilies(pub Vec<String>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
+    pub theme: Theme,
     pub text_size: Pixels,
     pub reading_font: FontFamily,
     pub interface_font: FontFamily,
@@ -166,8 +169,14 @@ pub(crate) struct Config {
     folder: PathBuf,
     font_families: SystemFontFamilies,
     settings: Settings,
-    saved: Settings,
-    failed_to_save: Option<Settings>,
+    saved: Vec<Entry>,
+    failed_save: Option<FailedSave>,
+}
+
+struct FailedSave {
+    mistake: Mistake,
+    is_told: bool,
+    is_followed_by_change: bool,
 }
 
 pub(crate) struct Limits {
@@ -213,9 +222,23 @@ impl SystemFontFamilies {
     }
 }
 
+impl Theme {
+    fn name(self) -> &'static str {
+        match self {
+            Theme::Dark => "dark",
+            Theme::Light => "light",
+        }
+    }
+
+    fn named(name: &str) -> Option<Theme> {
+        THEMES.into_iter().find(|theme| theme.name() == name)
+    }
+}
+
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
+            theme: DEFAULT_THEME,
             text_size: DEFAULT_TEXT_SIZE,
             reading_font: FontFamily(DEFAULT_READING_FONT.to_string()),
             interface_font: FontFamily(DEFAULT_INTERFACE_FONT.to_string()),
@@ -237,6 +260,13 @@ impl Settings {
             Theme::Light => &self.light_theme,
         }
     }
+
+    fn colours_to_change_of(&mut self, theme: Theme) -> &mut ThemeColours {
+        match theme {
+            Theme::Dark => &mut self.dark_theme,
+            Theme::Light => &mut self.light_theme,
+        }
+    }
 }
 
 impl Config {
@@ -247,47 +277,105 @@ impl Config {
         let ReadConfig {
             settings,
             first_mistake,
-        } = read_file_in(folder, &font_families);
+        } = read_file_in(folder, &font_families).unwrap_or_else(|mistake| ReadConfig {
+            settings: Settings::default(),
+            first_mistake: Some(mistake),
+        });
         let config = Config {
             folder: folder.to_path_buf(),
             font_families,
-            saved: settings.clone(),
+            saved: entries_of(&settings).collect(),
             settings,
-            failed_to_save: None,
+            failed_save: None,
         };
         (config, first_mistake)
     }
 
     pub(crate) fn reload(&mut self) -> Option<Mistake> {
-        let ReadConfig {
-            settings,
-            first_mistake,
-        } = read_file_in(&self.folder, &self.font_families);
-        self.saved = settings.clone();
-        self.settings = settings;
-        self.failed_to_save = None;
-        first_mistake
+        self.failed_save = None;
+        self.save();
+        let mistake = match read_file_in(&self.folder, &self.font_families) {
+            Ok(read_config) => {
+                let unsaved = self.unsaved_entries();
+                self.settings = read_config.settings;
+                self.saved = entries_of(&self.settings).collect();
+                self.keep_unsaved(&unsaved);
+                read_config.first_mistake
+            }
+            Err(mistake) => Some(mistake),
+        };
+        if self.unsaved_entries().is_empty() {
+            self.failed_save = None;
+        }
+        mistake.filter(|_| self.failed_save.is_none())
+    }
+
+    fn keep_unsaved(&mut self, unsaved: &[Entry]) {
+        let lines: Vec<String> = unsaved.iter().map(Entry::to_string).collect();
+        if let Err(mistake) = read_into(&mut self.settings, &lines.join("\n"), &self.font_families)
+        {
+            eprintln!("lege: an unsaved change was lost: {mistake}");
+        }
+    }
+
+    fn unsaved_entries(&self) -> Vec<Entry> {
+        entries_of(&self.settings)
+            .zip(&self.saved)
+            .filter(|(entry, saved)| entry != *saved)
+            .map(|(entry, _)| entry)
+            .collect()
     }
 
     pub(crate) fn change(&mut self, change: impl FnOnce(&mut Settings)) {
+        let settings_before = self.settings.clone();
         change(&mut self.settings);
+        if let Some(failed_save) = &mut self.failed_save
+            && self.settings != settings_before
+        {
+            failed_save.is_followed_by_change = true;
+        }
     }
 
     pub(crate) fn is_waiting_for_save(&self) -> bool {
-        self.settings != self.saved && self.failed_to_save.as_ref() != Some(&self.settings)
+        let is_worth_trying = self
+            .failed_save
+            .as_ref()
+            .is_none_or(|failed_save| failed_save.is_followed_by_change);
+        is_worth_trying && !self.unsaved_entries().is_empty()
     }
 
     pub(crate) fn save(&mut self) {
-        match save_changes(&self.folder, &self.saved, &self.settings) {
-            Ok(()) => {
-                self.saved = self.settings.clone();
-                self.failed_to_save = None;
-            }
-            Err(mistake) => {
-                eprintln!("lege: not saved: {mistake}");
-                self.failed_to_save = Some(self.settings.clone());
+        let unsaved = self.unsaved_entries();
+        let Err(NotSaved { entries, mistake }) = save_entries(&self.folder, &unsaved) else {
+            self.saved = entries_of(&self.settings).collect();
+            self.failed_save = None;
+            return;
+        };
+        eprintln!("lege: {WORDS_FOR_FAILED_SAVE}: {mistake}");
+        for (saved, entry) in self.saved.iter_mut().zip(entries_of(&self.settings)) {
+            if !entries.contains(&entry) {
+                *saved = entry;
             }
         }
+        let is_told = self
+            .failed_save
+            .as_ref()
+            .is_some_and(|earlier| earlier.is_told && earlier.mistake == mistake);
+        self.failed_save = Some(FailedSave {
+            mistake,
+            is_told,
+            is_followed_by_change: false,
+        });
+    }
+
+    fn why_change_was_not_saved(&mut self) -> Option<String> {
+        let is_everything_saved = self.unsaved_entries().is_empty();
+        let failed_save = self.failed_save.as_mut()?;
+        if failed_save.is_told || is_everything_saved {
+            return None;
+        }
+        failed_save.is_told = true;
+        Some(format!("{WORDS_FOR_FAILED_SAVE}: {}", failed_save.mistake))
     }
 
     pub(crate) fn settings(&self) -> &Settings {
@@ -339,13 +427,10 @@ pub fn default_config_file() -> String {
     let mut lines: Vec<String> = entries_of(&settings)
         .map(|entry| entry.to_string())
         .collect();
-    let themes = [
-        (DARK_THEME_KEY, settings.dark_theme),
-        (LIGHT_THEME_KEY, settings.light_theme),
-    ];
-    for (theme_name, mut colours) in themes {
+    for theme in THEMES {
+        let mut colours = *settings.colours_of(theme);
         lines.push(String::new());
-        lines.push(format!("[{THEMES_KEY}.{theme_name}]"));
+        lines.push(format!("[{COLOURS_KEY}.{}]", theme.name()));
         for (name, colour_of) in THEME_COLOURS {
             lines.push(format!("{name} = \"{}\"", colour_of(&mut colours)));
         }
@@ -354,31 +439,34 @@ pub fn default_config_file() -> String {
     lines.join("\n")
 }
 
-fn read_file_in(folder: &Path, font_families: &SystemFontFamilies) -> ReadConfig {
+fn read_file_in(folder: &Path, font_families: &SystemFontFamilies) -> Result<ReadConfig, Mistake> {
     match fs::read_to_string(folder.join(FILE_NAME)) {
         Ok(text) => read(&text, font_families),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => ReadConfig {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(ReadConfig {
             settings: Settings::default(),
             first_mistake: None,
-        },
-        Err(error) => ReadConfig {
-            settings: Settings::default(),
-            first_mistake: Some(Mistake::about_file(WORDS_FOR_UNREADABLE_FILE, &error)),
-        },
+        }),
+        Err(error) => Err(Mistake::about_file(WORDS_FOR_UNREADABLE_FILE, &error)),
     }
 }
 
-fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
+fn read(text: &str, font_families: &SystemFontFamilies) -> Result<ReadConfig, Mistake> {
     let mut settings = Settings::default();
-    let entries = match DeTable::parse(text) {
-        Ok(entries) => entries.into_inner(),
-        Err(error) => {
-            return ReadConfig {
-                settings,
-                first_mistake: Some(Mistake::about_invalid_toml(error.span(), text)),
-            };
-        }
-    };
+    let first_mistake = read_into(&mut settings, text, font_families)?;
+    Ok(ReadConfig {
+        settings,
+        first_mistake,
+    })
+}
+
+fn read_into(
+    settings: &mut Settings,
+    text: &str,
+    font_families: &SystemFontFamilies,
+) -> Result<Option<Mistake>, Mistake> {
+    let entries = DeTable::parse(text)
+        .map_err(|error| Mistake::about_invalid_toml(error.span(), text))?
+        .into_inner();
     let mut mistakes: Vec<Mistake> = Vec::new();
     for (spanned_name, spanned_value) in &entries {
         let name = spanned_name.get_ref().as_ref();
@@ -386,6 +474,7 @@ fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
         let line = LineNumber::holding(spanned_name.span().start, text);
         let read =
             match name {
+                THEME_KEY => theme(name, value).map(|theme| settings.theme = theme),
                 TEXT_SIZE_KEY => number_within(&TEXT_SIZE_LIMITS, name, value)
                     .map(|size| settings.text_size = Pixels(size)),
                 READING_FONT_KEY => font_family(name, value, font_families)
@@ -402,9 +491,9 @@ fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
                     .map(|width| settings.column_width = CharacterWidths(width)),
                 VERTICAL_MARGIN_KEY => number_within(&VERTICAL_MARGIN_LIMITS, name, value)
                     .map(|margin| settings.vertical_margin = LineHeights(margin)),
-                THEMES_KEY => match value {
+                COLOURS_KEY => match value {
                     DeValue::Table(themes) => {
-                        mistakes.extend(read_themes(themes, &mut settings, text));
+                        mistakes.extend(read_colours(themes, settings, text));
                         Ok(())
                     }
                     _ => Err(format!("{name} must be a table")),
@@ -418,36 +507,26 @@ fn read(text: &str, font_families: &SystemFontFamilies) -> ReadConfig {
             });
         }
     }
-    ReadConfig {
-        settings,
-        first_mistake: mistakes.into_iter().min_by_key(|mistake| mistake.line),
-    }
+    Ok(mistakes.into_iter().min_by_key(|mistake| mistake.line))
 }
 
-fn read_themes(themes: &DeTable<'_>, settings: &mut Settings, text: &str) -> Vec<Mistake> {
+fn read_colours(themes: &DeTable<'_>, settings: &mut Settings, text: &str) -> Vec<Mistake> {
     let mut mistakes = Vec::new();
     for (spanned_name, spanned_value) in themes {
         let theme_name = spanned_name.get_ref().as_ref();
         let theme_line = LineNumber::holding(spanned_name.span().start, text);
-        let theme_colours = match theme_name {
-            DARK_THEME_KEY => Some(&mut settings.dark_theme),
-            LIGHT_THEME_KEY => Some(&mut settings.light_theme),
-            _ => None,
-        };
-        let (Some(theme_colours), DeValue::Table(colours)) =
-            (theme_colours, spanned_value.get_ref())
-        else {
-            let is_theme_name = [DARK_THEME_KEY, LIGHT_THEME_KEY].contains(&theme_name);
+        let theme = Theme::named(theme_name);
+        let (Some(theme), DeValue::Table(colours)) = (theme, spanned_value.get_ref()) else {
             mistakes.push(Mistake {
                 line: Some(theme_line),
-                what_is_wrong: if is_theme_name {
-                    format!("{THEMES_KEY}.{theme_name} must be a table")
-                } else {
-                    format!("unknown setting {THEMES_KEY}.{theme_name}")
+                what_is_wrong: match theme {
+                    Some(_) => format!("{COLOURS_KEY}.{theme_name} must be a table"),
+                    None => format!("unknown setting {COLOURS_KEY}.{theme_name}"),
                 },
             });
             continue;
         };
+        let theme_colours = settings.colours_to_change_of(theme);
         for (spanned_name, spanned_value) in colours {
             let name = spanned_name.get_ref().as_ref();
             let colour_of = THEME_COLOURS
@@ -456,7 +535,7 @@ fn read_themes(themes: &DeTable<'_>, settings: &mut Settings, text: &str) -> Vec
                 .map(|(_, colour_of)| colour_of);
             let what_is_wrong = match (colour_of, spanned_value.get_ref()) {
                 (None, _) => {
-                    format!("unknown setting {THEMES_KEY}.{theme_name}.{name}")
+                    format!("unknown setting {COLOURS_KEY}.{theme_name}.{name}")
                 }
                 (Some(colour_of), DeValue::String(written)) => match Colour::written_as(written) {
                     Some(colour) => {
@@ -478,6 +557,13 @@ fn read_themes(themes: &DeTable<'_>, settings: &mut Settings, text: &str) -> Vec
 
 fn what_is_wrong_with_colour(name: &str) -> String {
     format!("{name} must be a colour written as #rrggbb")
+}
+
+fn theme(name: &str, value: &DeValue<'_>) -> Result<Theme, String> {
+    value
+        .as_str()
+        .and_then(Theme::named)
+        .ok_or_else(|| format!("{name} must be {}", THEMES.map(Theme::name).join(" or ")))
 }
 
 fn font_family(
@@ -529,8 +615,15 @@ impl Session {
         self.command_box.show_error(mistake.to_string(), None);
     }
 
+    pub(crate) fn tell_why_change_was_not_saved(&mut self) {
+        if self.command_box.view().is_none()
+            && let Some(reason) = self.config.why_change_was_not_saved()
+        {
+            self.command_box.show_error(reason, None);
+        }
+    }
+
     pub(crate) fn reload_config_file(&mut self) -> WindowRequests {
-        self.config.save();
         self.lay_out_when_changed_by(|session| {
             if let Some(mistake) = session.config.reload() {
                 session.show_config_mistake(&mistake);

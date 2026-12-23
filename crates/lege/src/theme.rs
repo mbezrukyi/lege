@@ -71,10 +71,10 @@ fn rgba_of(colour: Colour) -> Rgba {
 }
 
 impl Colours {
-    pub(crate) fn of(theme: Theme, settings: &Settings) -> Colours {
-        let colours = settings.colours_of(theme);
+    pub(crate) fn of(settings: &Settings) -> Colours {
+        let colours = settings.colours_of(settings.theme);
         let border_shades = BorderShades::of(colours.grey_text);
-        let (picture_ground_share, shadow_haze, shadow_edge) = match theme {
+        let (picture_ground_share, shadow_haze, shadow_edge) = match settings.theme {
             Theme::Dark => (
                 DARK_PICTURE_GROUND_SHARE,
                 DARK_SHADOW_HAZE,

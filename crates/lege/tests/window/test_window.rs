@@ -87,6 +87,10 @@ impl TestWindow {
         fs::write(self.config_folder.join(CONFIG_FILE_NAME), text).unwrap();
     }
 
+    pub fn config_file_text(&self) -> String {
+        fs::read_to_string(self.config_folder.join(CONFIG_FILE_NAME)).unwrap()
+    }
+
     fn folders(&self) -> Folders {
         Folders {
             data: self.data_folder.clone(),
@@ -332,7 +336,7 @@ impl TestWindow {
 
     pub fn theme(&mut self) -> Theme {
         self.cx
-            .read_window(&self.handle, |this, cx| this.read(cx).view().theme)
+            .read_window(&self.handle, |this, cx| this.read(cx).view().settings.theme)
             .unwrap()
     }
 

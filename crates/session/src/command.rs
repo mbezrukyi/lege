@@ -718,10 +718,12 @@ impl Session {
     }
 
     fn switch_theme(&mut self) -> WindowRequests {
-        self.theme = match self.theme {
-            Theme::Dark => Theme::Light,
-            Theme::Light => Theme::Dark,
-        };
+        self.config.change(|settings| {
+            settings.theme = match settings.theme {
+                Theme::Dark => Theme::Light,
+                Theme::Light => Theme::Dark,
+            };
+        });
         WindowRequests::default()
     }
 }

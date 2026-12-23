@@ -314,7 +314,7 @@ fn command_box_works_in_empty_window() {
     ] {
         session.press_key(key);
     }
-    assert_eq!(session.view().theme, Theme::Light);
+    assert_eq!(session.view().settings.theme, Theme::Light);
     assert!(session.view().command_box.is_none());
 }
 

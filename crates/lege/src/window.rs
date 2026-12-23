@@ -242,7 +242,7 @@ impl Render for Window {
         self.follow_window_size(window, cx);
         let view = self.session.view();
         self.pictures.follow_page(&view, window, cx);
-        let colours = Colours::of(view.theme, &view.settings);
+        let colours = Colours::of(&view.settings);
         let fonts = Fonts {
             page: self.page_fonts_for(&view, cx),
             interface: SharedString::new(view.settings.interface_font.0.as_str()),

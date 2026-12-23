@@ -10,7 +10,7 @@ use crate::config::Settings;
 use crate::link_labels::LinkLabel;
 use crate::open_book::OpenBook;
 use crate::search::HighlightedMatches;
-use crate::{KeyHint, Session, Theme, boxes, command_box};
+use crate::{KeyHint, Session, boxes, command_box};
 
 const EMPTY_WINDOW_TITLE: &str = "lege";
 const EMPTY_WINDOW_HINTS: [KeyHint; 4] = [
@@ -42,7 +42,6 @@ pub struct View {
     pub link_labels: Option<Vec<LinkLabel>>,
     pub cursor: Option<Range<CharacterCount>>,
     pub selection: Option<Range<CharacterCount>>,
-    pub theme: Theme,
     pub settings: Settings,
     pub empty_window_hints: Option<&'static [KeyHint]>,
     pub command_box: Option<command_box::View>,
@@ -104,7 +103,6 @@ impl Session {
                 .as_ref()
                 .zip(shown)
                 .and_then(|(visual_mode, shown)| visual_mode.selected_in(shown.chapter)),
-            theme: self.theme,
             settings: self.config.settings().clone(),
             empty_window_hints: self.open_book.is_none().then_some(&EMPTY_WINDOW_HINTS),
             command_box: self.command_box.view(),

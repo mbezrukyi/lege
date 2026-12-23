@@ -37,7 +37,6 @@ use std::time::{Instant, SystemTime};
 
 use content::WebAddress;
 use layout::Pixels;
-use serde::{Deserialize, Serialize};
 
 pub use book_edge::BookEdge;
 use boxes::Boxes;
@@ -88,10 +87,8 @@ pub struct Time {
     pub wall_clock: SystemTime,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
-    #[default]
     Dark,
     Light,
 }
@@ -175,7 +172,6 @@ pub struct Session {
     mark_list: MarkList,
     window_size: Option<WindowSize>,
     laid_out_book_resources: laid_out_book::Resources,
-    theme: Theme,
     config: Config,
     saved_state: SavedState,
     write_timer: WriteTimer,
@@ -191,7 +187,6 @@ impl Session {
     ) -> Session {
         let saved_state = SavedState::in_folder(&folders.data);
         let (config, mistake) = Config::read_in(&folders.config, font_families);
-        let for_all_books = saved_state.for_all_books();
         let mut session = Session {
             now,
             open_book: None,
@@ -205,7 +200,6 @@ impl Session {
             mark_list: MarkList::default(),
             window_size: None,
             laid_out_book_resources,
-            theme: for_all_books.theme,
             config,
             saved_state,
             write_timer: WriteTimer::default(),
@@ -270,17 +264,14 @@ impl Session {
             Event::Wake => WindowRequests::default(),
         };
         if requests.should_quit {
-            self.save();
+            self.write_saved_state();
+            self.config.save();
             return requests;
         }
         let cause = if is_key { Cause::Key } else { Cause::Other };
         requests.wake_at = self.save_after_event(cause);
+        self.tell_why_change_was_not_saved();
         requests
-    }
-
-    fn save(&mut self) {
-        self.write_saved_state();
-        self.config.save();
     }
 
     fn save_after_event(&mut self, cause: Cause) -> Option<Instant> {
@@ -294,7 +285,10 @@ impl Session {
         {
             NextWrite::None => None,
             NextWrite::Now => {
-                self.save();
+                self.write_saved_state();
+                if self.config.is_waiting_for_save() {
+                    self.config.save();
+                }
                 None
             }
             NextWrite::At(due) => Some(due),

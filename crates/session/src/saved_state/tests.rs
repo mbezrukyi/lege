@@ -6,11 +6,11 @@ use std::time::{Duration, SystemTime};
 use book::Fingerprint;
 use content::{ChapterIndex, CharacterCount, Name, Place, TextDirection};
 
-use super::{Current, CurrentBook, ForAllBooks, SavedBook, SavedState};
+use super::{CurrentBook, SavedBook, SavedState};
 use crate::mark::{MarkLetter, Marks};
 use crate::percent::Percent;
 use crate::test_session::{TestSession, test_book, test_folder, test_time};
-use crate::{Event, Theme, Time, view};
+use crate::{Event, Time, view};
 
 const SAVED_CHAPTER: ChapterIndex = ChapterIndex(2);
 const SAVED_DISTANCE_FROM_CHAPTER_START: CharacterCount = CharacterCount(1530);
@@ -218,30 +218,6 @@ fn book_file_with_progress_above_100_fails_to_read() {
 }
 
 #[test]
-fn theme_is_default_until_it_is_written() {
-    let folder = test_folder::empty();
-    let mut saved_state = SavedState::in_folder(&folder);
-    assert_eq!(saved_state.for_all_books(), ForAllBooks::default());
-    assert_eq!(ForAllBooks::default().theme, Theme::Dark);
-    let chosen = ForAllBooks {
-        theme: Theme::Light,
-    };
-    saved_state.write_for_all_books(chosen).unwrap();
-    assert_eq!(SavedState::in_folder(&folder).for_all_books(), chosen);
-    insta::assert_snapshot!(fs::read_to_string(folder.join("all-books.toml")).unwrap(), @r#"theme = "light""#);
-}
-
-#[test]
-fn file_for_all_books_that_cannot_be_read_gives_defaults() {
-    let folder = test_folder::empty();
-    fs::write(folder.join("all-books.toml"), "theme = \"sepia\"").unwrap();
-    assert_eq!(
-        SavedState::in_folder(&folder).for_all_books(),
-        ForAllBooks::default()
-    );
-}
-
-#[test]
 fn marks_are_in_book_file_and_come_back() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
@@ -321,18 +297,15 @@ impl BookInHand {
         }
     }
 
-    fn current(&self) -> Current<'_> {
-        Current {
-            book: Some(CurrentBook {
-                found: &self.found,
-                place: self.place,
-                marks: &self.marks,
-                count_percent: Box::new(|| {
-                    self.percent_counts.set(self.percent_counts.get() + 1);
-                    counted_percent()
-                }),
+    fn current(&self) -> CurrentBook<'_> {
+        CurrentBook {
+            found: &self.found,
+            place: self.place,
+            marks: &self.marks,
+            count_percent: Box::new(|| {
+                self.percent_counts.set(self.percent_counts.get() + 1);
+                counted_percent()
             }),
-            for_all_books: ForAllBooks::default(),
         }
     }
 
@@ -452,19 +425,6 @@ fn session_asks_for_no_wake_when_nothing_is_unsaved() {
     assert!(session.wake_at.is_some());
     session.wait(SHORTER_THAN_WAIT_BEFORE_WRITE + REMAINING_WAIT_BEFORE_WRITE);
     assert!(session.wake_at.is_none());
-}
-
-#[test]
-fn ctrl_r_switches_theme_for_all_books() {
-    let mut session = TestSession::open();
-    assert_eq!(session.view().theme, Theme::Dark);
-    session.press_control('r');
-    assert_eq!(session.view().theme, Theme::Light);
-    session.wait(SHORTER_THAN_WAIT_BEFORE_WRITE + REMAINING_WAIT_BEFORE_WRITE);
-    let other_book = session.open_another_book(&test_book::zipped("page-structure"));
-    assert_eq!(other_book.view().theme, Theme::Light);
-    session.press_control('r');
-    assert_eq!(session.view().theme, Theme::Dark);
 }
 
 #[test]

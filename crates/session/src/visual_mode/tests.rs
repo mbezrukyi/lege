@@ -437,9 +437,9 @@ fn look_keys_and_wheel_with_control_keep_cursor_and_selection() {
     session.press("-");
     assert_eq!(session.text_size(), Pixels(18.0));
     keeps_them(&session);
-    let theme = session.view().theme;
+    let theme = session.view().settings.theme;
     session.press_control('r');
-    assert_ne!(session.view().theme, theme);
+    assert_ne!(session.view().settings.theme, theme);
     keeps_them(&session);
     assert!(
         session

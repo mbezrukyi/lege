@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use super::WORDS_FOR_EMPTY_BOOK;
 use crate::percent::Percent;
-use crate::saved_state::{Current, CurrentBook, SavedBook, SavedState};
+use crate::saved_state::{CurrentBook, SavedBook, SavedState};
 use crate::test_session::{
     MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES, TestSession, WINDOW, test_book, test_folder, test_time,
 };
@@ -479,14 +479,11 @@ fn session_closed_with_percent_that_no_page_gives() -> TestSession {
     let mut saved_state = SavedState::in_folder(&session.data_folder);
     let mut found = saved_state.last_book().unwrap();
     found.is_progress_outdated = true;
-    let current = Current {
-        book: Some(CurrentBook {
-            found: &found,
-            place: found.place,
-            marks: &found.marks,
-            count_percent: Box::new(percent_that_no_page_gives),
-        }),
-        for_all_books: saved_state.for_all_books(),
+    let current = CurrentBook {
+        found: &found,
+        place: found.place,
+        marks: &found.marks,
+        count_percent: Box::new(percent_that_no_page_gives),
     };
     saved_state.write_now(session.now, &current);
     session

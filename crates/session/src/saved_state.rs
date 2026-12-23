@@ -12,17 +12,15 @@ use crate::mark::{MarkLetter, Marks};
 use crate::open_book::OpenBook;
 use crate::percent::Percent;
 use crate::replaced_file::replace_in_one_step;
-use crate::{Session, Theme, Time};
+use crate::{Session, Time};
 
 const BOOKS_FOLDER: &str = "books";
-const FILE_FOR_ALL_BOOKS: &str = "all-books.toml";
 const BOOK_FILE_EXTENSION: &str = "toml";
 const SECOND_FILE_NUMBER: usize = 2;
 const LAST_READ_STEP: Duration = Duration::from_secs(1);
 
 pub(crate) struct SavedState {
     folder: PathBuf,
-    written_for_all_books: ForAllBooks,
     written_book: Option<WrittenBook>,
 }
 
@@ -30,11 +28,6 @@ pub(crate) struct SavedState {
 struct WrittenBook {
     book: SavedBook,
     newest_time_another_book_was_read: Option<SystemTime>,
-}
-
-pub(crate) struct Current<'a> {
-    pub(crate) book: Option<CurrentBook<'a>>,
-    pub(crate) for_all_books: ForAllBooks,
 }
 
 pub(crate) struct CurrentBook<'a> {
@@ -82,12 +75,6 @@ impl SavedBook {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct ForAllBooks {
-    pub(crate) theme: Theme,
-}
-
 #[derive(Serialize, Deserialize)]
 struct BookFile {
     path: PathBuf,
@@ -128,32 +115,21 @@ impl SavedState {
     pub(crate) fn in_folder(folder: &Path) -> SavedState {
         SavedState {
             folder: folder.to_path_buf(),
-            written_for_all_books: read_for_all_books(folder),
             written_book: None,
         }
     }
 
-    pub(crate) fn write_now(&mut self, now: Time, current: &Current) {
-        let mut written = Ok(());
-        if let Some(book) = &current.book {
-            written = self.write_current_book(now, book);
-        }
-        if current.for_all_books != self.written_for_all_books {
-            written = written.and(self.write_for_all_books(current.for_all_books));
-        }
-        if let Err(error) = written {
+    pub(crate) fn write_now(&mut self, now: Time, current: &CurrentBook) {
+        if let Err(error) = self.write_current_book(now, current) {
             eprintln!("lege: the saved state was not written: {error}");
         }
     }
 
-    pub(crate) fn is_unsaved(&self, current: &Current) -> bool {
-        let is_book_unsaved = current.book.as_ref().is_some_and(|book| {
-            let written = self
-                .written(book.found)
-                .map_or(book.found, |written| &written.book);
-            written.place != book.place || written.marks != *book.marks
-        });
-        is_book_unsaved || current.for_all_books != self.written_for_all_books
+    pub(crate) fn is_unsaved(&self, current: &CurrentBook) -> bool {
+        let written = self
+            .written(current.found)
+            .map_or(current.found, |written| &written.book);
+        written.place != current.place || written.marks != *current.marks
     }
 
     fn written(&self, found: &SavedBook) -> Option<&WrittenBook> {
@@ -276,18 +252,6 @@ impl SavedState {
         replace_in_one_step(&book.file, &to_toml(&book_file)?)
     }
 
-    pub(crate) fn for_all_books(&self) -> ForAllBooks {
-        self.written_for_all_books
-    }
-
-    fn write_for_all_books(&mut self, for_all_books: ForAllBooks) -> io::Result<()> {
-        self.written_for_all_books = for_all_books;
-        replace_in_one_step(
-            &self.folder.join(FILE_FOR_ALL_BOOKS),
-            &to_toml(&for_all_books)?,
-        )
-    }
-
     fn books(&self) -> Vec<SavedBook> {
         let Ok(entries) = fs::read_dir(self.folder.join(BOOKS_FOLDER)) else {
             return Vec::new();
@@ -321,13 +285,6 @@ impl SavedState {
     }
 }
 
-fn read_for_all_books(folder: &Path) -> ForAllBooks {
-    fs::read_to_string(folder.join(FILE_FOR_ALL_BOOKS))
-        .ok()
-        .and_then(|text| toml::from_str(&text).ok())
-        .unwrap_or_default()
-}
-
 fn read_book(file: PathBuf) -> Option<SavedBook> {
     let book_file: BookFile = toml::from_str(&fs::read_to_string(&file).ok()?).ok()?;
     Some(SavedBook {
@@ -355,20 +312,16 @@ fn to_toml(value: &impl Serialize) -> io::Result<String> {
 
 impl Session {
     pub(crate) fn is_saved_state_unsaved(&self) -> bool {
-        let current = current_values(self.open_book.as_ref(), self.theme);
-        self.saved_state.is_unsaved(&current)
+        self.open_book
+            .as_ref()
+            .and_then(OpenBook::to_save)
+            .is_some_and(|current| self.saved_state.is_unsaved(&current))
     }
 
     pub(crate) fn write_saved_state(&mut self) {
-        let current = current_values(self.open_book.as_ref(), self.theme);
-        self.saved_state.write_now(self.now, &current);
-    }
-}
-
-fn current_values(open_book: Option<&OpenBook>, theme: Theme) -> Current<'_> {
-    Current {
-        book: open_book.and_then(OpenBook::to_save),
-        for_all_books: ForAllBooks { theme },
+        if let Some(current) = self.open_book.as_ref().and_then(OpenBook::to_save) {
+            self.saved_state.write_now(self.now, &current);
+        }
     }
 }
 
