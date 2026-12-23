@@ -315,18 +315,6 @@ impl WideTable {
             line.move_left(offset);
             line.lane = self.lane_after(line.lane, offset);
         }
-        page.horizontal_rules.retain_mut(|horizontal_rule| {
-            if cell_in(self, &mut horizontal_rule.wide_table_cell).is_none() {
-                return true;
-            }
-            let left = horizontal_rule.left - offset;
-            let shown_part = cut.shown_part_of((left, left + horizontal_rule.width));
-            if let Some((left, right)) = shown_part {
-                horizontal_rule.left = left;
-                horizontal_rule.width = right - left;
-            }
-            shown_part.is_some()
-        });
         page.grounds.retain_mut(|ground| {
             let part = ground.wide_table_part.as_mut();
             self.moves_and_shows(part, &mut ground.left, ground.width, offset)
@@ -409,6 +397,8 @@ impl WideTable {
             lane: self.lane,
             words,
             pictures: Vec::new(),
+            grounds: Vec::new(),
+            borders: Vec::new(),
             wide_table_cell: None,
             ..*first_line
         })
@@ -495,14 +485,9 @@ fn filled(table_columns: &[Range<Pixels>]) -> impl DoubleEndedIterator<Item = &R
 
 fn tables_on(page: &Page) -> Vec<&Arc<WideTable>> {
     let line_cells = page.drawn_lines().map(|line| &line.wide_table_cell);
-    let horizontal_rule_cells = page
-        .horizontal_rules
-        .iter()
-        .map(|horizontal_rule| &horizontal_rule.wide_table_cell);
     let ground_parts = page.grounds.iter().map(|ground| &ground.wide_table_part);
     let border_parts = page.borders.iter().map(|border| &border.wide_table_part);
     let parts = line_cells
-        .chain(horizontal_rule_cells)
         .flatten()
         .map(|cell| &cell.part)
         .chain(ground_parts.chain(border_parts).flatten());

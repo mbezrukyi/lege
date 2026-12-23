@@ -22,6 +22,7 @@ pub struct Chapter {
     pub blocks: Vec<Block>,
     pub anchors: Vec<Anchor>,
     pub links: Vec<LinkTarget>,
+    pub decorated_runs: Vec<DecoratedRun>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +61,22 @@ pub enum LinkTarget {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkIndex(pub usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecoratedRunIndex(pub usize);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DecoratedRun {
+    pub decoration: Decoration,
+    pub margin: Sides<Length>,
+    pub padding: Sides<Length>,
+    pub text_direction: TextDirection,
+    pub is_italic: bool,
+    pub is_bold: bool,
+    pub is_monospace: bool,
+    pub size: Size,
+    pub outer: Option<DecoratedRunIndex>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageTag(pub String);
@@ -210,7 +227,7 @@ pub enum Break {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Inline {
     Text(Span),
-    Picture(Picture),
+    Picture(Box<Picture>),
     Floated(Box<Block>),
     LineBreak,
     Marker(Marker),
@@ -309,6 +326,7 @@ pub struct Picture {
     pub description: Description,
     pub style: PictureStyle,
     pub link: Option<LinkIndex>,
+    pub decorated_run: Option<DecoratedRunIndex>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -330,6 +348,9 @@ pub enum Shown<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PictureStyle {
+    pub margin: Sides<Length>,
+    pub padding: Sides<Length>,
+    pub decoration: Decoration,
     pub width: Length,
     pub height: Length,
     pub min_width: Length,
@@ -399,6 +420,7 @@ pub struct Span {
     pub is_monospace: bool,
     pub size: Size,
     pub link: Option<LinkIndex>,
+    pub decorated_run: Option<DecoratedRunIndex>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -444,6 +466,45 @@ impl Default for Border {
 impl Decoration {
     pub fn border_widths(&self) -> Sides<Size> {
         self.border.map(|border| border.width)
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.has_ground || self.border_widths() != Sides::all(Size::ZERO)
+    }
+}
+
+impl DecoratedRun {
+    pub fn without_start(self) -> DecoratedRun {
+        self.without_side(self.text_direction)
+    }
+
+    pub fn without_end(self) -> DecoratedRun {
+        self.without_side(match self.text_direction {
+            TextDirection::LeftToRight => TextDirection::RightToLeft,
+            TextDirection::RightToLeft => TextDirection::LeftToRight,
+        })
+    }
+
+    fn without_side(mut self, starts_there: TextDirection) -> DecoratedRun {
+        let DecoratedRun {
+            decoration: Decoration { border, .. },
+            margin,
+            padding,
+            ..
+        } = &mut self;
+        match starts_there {
+            TextDirection::LeftToRight => {
+                border.left = Border::NONE;
+                margin.left = Length::ZERO;
+                padding.left = Length::ZERO;
+            }
+            TextDirection::RightToLeft => {
+                border.right = Border::NONE;
+                margin.right = Length::ZERO;
+                padding.right = Length::ZERO;
+            }
+        }
+        self
     }
 }
 
@@ -542,6 +603,9 @@ impl Default for TableCell {
 impl Default for PictureStyle {
     fn default() -> Self {
         PictureStyle {
+            margin: Sides::all(Length::ZERO),
+            padding: Sides::all(Length::ZERO),
+            decoration: Decoration::default(),
             width: Length::Auto,
             height: Length::Auto,
             min_width: Length::ZERO,

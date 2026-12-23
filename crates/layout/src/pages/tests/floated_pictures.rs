@@ -7,7 +7,7 @@ use super::{
     pages_in_tall_window, paragraph, picture, picture_of, plain, px, table, table_with_cells, text,
     title,
 };
-use crate::pages::{Lane, Line, Page, lay_out};
+use crate::pages::{Lane, Line, Page, Side, lay_out};
 use crate::{FixedWidthMeasurer, Pixels};
 
 pub(super) fn floating(side: TextSide) -> BlockStyle {
@@ -28,7 +28,7 @@ fn floated(side: TextSide, width: u32, height: u32) -> Inline {
     floated_with(floating(side), width, height)
 }
 
-fn floated_block(side: TextSide, width: u32, height: u32) -> Block {
+pub(super) fn floated_block(side: TextSide, width: u32, height: u32) -> Block {
     Block {
         style: floating(side),
         ..picture(width, height)
@@ -85,11 +85,15 @@ pub(super) fn shown_on(page: &Page) -> Vec<String> {
             ));
         }
     }
-    for rule in &page.horizontal_rules {
+    let top_borders = page
+        .borders
+        .iter()
+        .filter(|border| border.side == Side::Top);
+    for border in top_borders {
         shown.push(format!(
-            "{} rule {} wide",
-            spot_text(rule.left, rule.vertical_centre),
-            rule.width.0
+            "{} border {} wide",
+            spot_text(border.left, border.top),
+            border.width.0
         ));
     }
     shown
@@ -475,7 +479,7 @@ fn block_picture_and_table_go_below_picture_only_when_they_do_not_fit_beside_it(
 fn horizontal_rule_takes_room_beside_picture() {
     assert_eq!(
         shown(vec![floated_block(Left, 60, 50), horizontal_rule()]),
-        ["0,5 picture 60x50", "60,6 rule 90 wide"]
+        ["0,5 picture 60x50", "60,5 border 90 wide"]
     );
 }
 

@@ -80,6 +80,8 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
                 words,
                 pictures: Vec::new(),
                 wide_table_cell: None,
+                borders: Vec::new(),
+                grounds: Vec::new(),
             });
         }
         let page_start = lines
@@ -342,6 +344,7 @@ fn lines_of(text: String) -> Inside {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link: None,
+        decorated_run: None,
     })])
 }
 

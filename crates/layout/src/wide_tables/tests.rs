@@ -50,6 +50,7 @@ fn span(text: &str, link: Option<LinkIndex>) -> Span {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link,
+        decorated_run: None,
     }
 }
 
@@ -141,6 +142,7 @@ fn chapter_of(language: Option<&str>, blocks: Vec<Block>) -> Chapter {
         blocks,
         anchors: Vec::new(),
         links: vec![LINK_TARGET],
+        decorated_runs: Vec::new(),
     }
 }
 
@@ -686,7 +688,7 @@ fn table_in_cell_moves_with_table_around_it() {
 }
 
 #[test]
-fn horizontal_rule_in_cell_moves_with_its_table_column_and_is_cut_at_edge() {
+fn horizontal_rule_in_cell_moves_with_its_table_column() {
     let rule = Block {
         style: BlockStyle {
             decoration: Decoration {
@@ -708,18 +710,19 @@ fn horizontal_rule_in_cell_moves_with_its_table_column_and_is_cut_at_edge() {
     ])]);
     let edges_after = |scroll: Scroll| -> Vec<(f32, f32)> {
         scrolled_by(&page, &[scroll])
-            .horizontal_rules
+            .borders
             .iter()
-            .map(|rule| (rule.left.0, (rule.left + rule.width).0))
+            .filter(|border| border.side == Side::Top)
+            .map(|border| (border.left.0, (border.left + border.width).0))
             .collect()
     };
     assert_eq!(
         edges_after(right_by(0.0)),
-        [(130.0, 190.0), (195.0, 255.0), (260.0, 275.0)]
+        [(130.0, 190.0), (195.0, 255.0), (260.0, 320.0)]
     );
     assert_eq!(
         edges_after(right_by(1000.0)),
-        [(125.0, 140.0), (145.0, 205.0), (210.0, 270.0)]
+        [(80.0, 140.0), (145.0, 205.0), (210.0, 270.0)]
     );
 }
 

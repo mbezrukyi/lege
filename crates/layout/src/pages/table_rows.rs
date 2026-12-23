@@ -399,9 +399,16 @@ impl TallPicture {
 impl Item {
     pub(super) fn is_solid(&self) -> bool {
         match self {
-            Item::Line(_) | Item::BlockPicture(_) | Item::Uncut(_) | Item::Rule { .. } => true,
+            Item::Line(_) | Item::BlockPicture(_) | Item::Uncut(_) | Item::EmptyBlock { .. } => {
+                true
+            }
             Item::Table(rows) => rows.is_solid(),
-            Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Floated { .. } => false,
+            Item::Space(_)
+            | Item::PageBreak
+            | Item::DecorationStart(_)
+            | Item::DecorationEnd
+            | Item::Beside(_)
+            | Item::Floated { .. } => false,
         }
     }
 }
@@ -434,7 +441,9 @@ impl Stack {
             | Item::Beside(_)
             | Item::Uncut(_)
             | Item::Floated { .. }
-            | Item::Rule { .. } => false,
+            | Item::DecorationStart(_)
+            | Item::DecorationEnd
+            | Item::EmptyBlock { .. } => false,
         })
     }
 
@@ -452,42 +461,58 @@ impl Stack {
             | Item::BlockPicture(_)
             | Item::Beside(_)
             | Item::Floated { .. }
-            | Item::Rule { .. } => None,
+            | Item::DecorationStart(_)
+            | Item::DecorationEnd
+            | Item::EmptyBlock { .. } => None,
         })
     }
 
     pub(super) fn room_for_first_line(&self, kept_below: Option<Pixels>) -> Option<Pixels> {
-        let kept_below_item = kept_below_each_of(&self.items, kept_below);
+        let kept_below_items = kept_below_each_of(&self.items, kept_below);
         self.items_before_page_break()
             .enumerate()
             .find_map(|(index, (top, item))| match item {
-                Item::Line(_) | Item::BlockPicture(_) | Item::Uncut(_) | Item::Rule { .. } => {
-                    let kept_below = kept_below_item(index).unwrap_or(Pixels::ZERO);
+                Item::Line(_)
+                | Item::BlockPicture(_)
+                | Item::Uncut(_)
+                | Item::EmptyBlock { .. } => {
+                    let kept_below = kept_below_items[index].unwrap_or(Pixels::ZERO);
                     Some(top + item.height() + kept_below)
                 }
-                Item::Table(rows) => Some(top + rows.room_for_first_line(kept_below_item(index))?),
-                Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Floated { .. } => None,
+                Item::Table(rows) => Some(top + rows.room_for_first_line(kept_below_items[index])?),
+                Item::Space(_)
+                | Item::PageBreak
+                | Item::DecorationStart(_)
+                | Item::DecorationEnd
+                | Item::Beside(_)
+                | Item::Floated { .. } => None,
             })
     }
 
     fn room_for_every_line(&self) -> Option<Pixels> {
         self.items_with_tops()
             .filter_map(|(top, item)| match item {
-                Item::Line(_) | Item::BlockPicture(_) | Item::Uncut(_) | Item::Rule { .. } => {
-                    Some(top + item.height())
-                }
+                Item::Line(_)
+                | Item::BlockPicture(_)
+                | Item::Uncut(_)
+                | Item::EmptyBlock { .. } => Some(top + item.height()),
                 Item::Table(rows) => Some(top + rows.room_for_every_line()?),
-                Item::Space(_) | Item::PageBreak | Item::Beside(_) | Item::Floated { .. } => None,
+                Item::Space(_)
+                | Item::PageBreak
+                | Item::DecorationStart(_)
+                | Item::DecorationEnd
+                | Item::Beside(_)
+                | Item::Floated { .. } => None,
             })
             .reduce(Pixels::max)
     }
 
     fn tall_pictures(&self, kept_below: Option<Pixels>) -> Vec<TallPicture> {
-        let kept_below_item = kept_below_each_of(&self.items, kept_below);
+        let kept_below_items = kept_below_each_of(&self.items, kept_below);
         let tall_picture = |index: usize, top: Pixels, height: Pixels| TallPicture {
             top,
             bottom: top + height,
-            kept_below: kept_below_item(index).unwrap_or(Pixels::ZERO),
+            kept_below: kept_below_items[index].unwrap_or(Pixels::ZERO),
         };
         self.items_before_page_break()
             .enumerate()
@@ -497,7 +522,7 @@ impl Stack {
                 }
                 Item::Uncut(stack) => vec![tall_picture(index, top, stack.height)],
                 Item::Table(rows) => rows
-                    .tall_pictures(kept_below_item(index))
+                    .tall_pictures(kept_below_items[index])
                     .into_iter()
                     .map(|picture| picture.lower_by(top))
                     .collect(),
@@ -507,7 +532,9 @@ impl Stack {
                 | Item::PageBreak
                 | Item::Beside(_)
                 | Item::Floated { .. }
-                | Item::Rule { .. } => Vec::new(),
+                | Item::DecorationStart(_)
+                | Item::DecorationEnd
+                | Item::EmptyBlock { .. } => Vec::new(),
             })
             .collect()
     }
@@ -524,18 +551,23 @@ impl Line {
 pub(super) fn kept_below_each_of(
     items: &[Item],
     kept_below: Option<Pixels>,
-) -> impl Fn(usize) -> Option<Pixels> + use<> {
-    let last_solid = items.iter().rposition(Item::is_solid);
-    let after_last_solid = &items[last_solid.map_or(items.len(), |last| last + 1)..];
-    let ends_its_page = after_last_solid
-        .iter()
-        .any(|item| matches!(item, Item::PageBreak));
-    let kept_below = kept_below.filter(|_| !ends_its_page).map(|kept_below| {
-        after_last_solid
-            .iter()
-            .fold(kept_below, |sum, item| sum + item.height())
-    });
-    move |index| kept_below.filter(|_| last_solid == Some(index))
+) -> Vec<Option<Pixels>> {
+    let mut kept_below_items = vec![None; items.len()];
+    let mut kept_below_next = kept_below;
+    for (item, kept_below_item) in items.iter().zip(&mut kept_below_items).rev() {
+        match item {
+            Item::PageBreak => kept_below_next = None,
+            Item::DecorationEnd => {
+                kept_below_next = Some(kept_below_next.unwrap_or(Pixels::ZERO));
+                *kept_below_item = kept_below_next;
+            }
+            item if item.is_solid() => *kept_below_item = kept_below_next.take(),
+            item => {
+                kept_below_next = kept_below_next.map(|kept_below| kept_below + item.height());
+            }
+        }
+    }
+    kept_below_items
 }
 
 pub(super) fn make_room_for_spanning_cells(rows: &mut [Row], first_row: usize, gap: Pixels) {

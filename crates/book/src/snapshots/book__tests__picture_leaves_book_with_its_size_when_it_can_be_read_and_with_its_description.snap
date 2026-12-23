@@ -19,6 +19,87 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             "The lighthouse, drawn by its keeper",
         ),
         style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+            },
             width: Auto,
             height: Auto,
             min_width: Pixels(
@@ -44,6 +125,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             display: Inline,
         },
         link: None,
+        decorated_run: None,
     },
     Picture {
         file: None,
@@ -51,6 +133,87 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             "The lost chart of the harbour",
         ),
         style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+            },
             width: Auto,
             height: Auto,
             min_width: Pixels(
@@ -76,6 +239,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             display: Inline,
         },
         link: None,
+        decorated_run: None,
     },
     Picture {
         file: None,
@@ -83,6 +247,87 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             "The torn chart",
         ),
         style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+            },
             width: Auto,
             height: Auto,
             min_width: Pixels(
@@ -108,11 +353,93 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             display: Inline,
         },
         link: None,
+        decorated_run: None,
     },
     Picture {
         file: None,
         description: Absent,
         style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+            },
             width: Auto,
             height: Auto,
             min_width: Pixels(
@@ -138,6 +465,7 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             display: Inline,
         },
         link: None,
+        decorated_run: None,
     },
     Picture {
         file: Some(
@@ -155,6 +483,87 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             "The evening sky over the harbour",
         ),
         style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+            },
             width: Auto,
             height: Auto,
             min_width: Pixels(
@@ -180,5 +589,6 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             display: Inline,
         },
         link: None,
+        decorated_run: None,
     },
 ]

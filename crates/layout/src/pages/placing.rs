@@ -1,7 +1,8 @@
 use content::Clear;
 
+use super::decorated_block::DecoratedBlock;
 use super::floated_blocks::FloatedBlock;
-use super::flow_items::{FlowItem, Piece};
+use super::flow_items::{FlowItem, Piece, keep_room_below_last_lines};
 use super::margins::Margins;
 use super::unbroken_text::UnbrokenText;
 use crate::Pixels;
@@ -16,6 +17,10 @@ pub(super) trait Placer {
     fn place_piece(&mut self, piece: Piece);
 
     fn place_floated(&mut self, block: FloatedBlock);
+
+    fn start_decoration(&mut self, block: DecoratedBlock);
+
+    fn end_decoration(&mut self);
 
     fn has_to_clear(&self, clear: Clear, space_above: Pixels) -> bool;
 
@@ -52,14 +57,16 @@ enum AtBlockTop {
         clear: Clear,
         margins_before: Margins,
     },
+    DecorationStart(Box<DecoratedBlock>),
     HeightStart,
 }
 
 pub(super) fn place_all(
     placer: &mut impl Placer,
-    items: Vec<FlowItem>,
+    mut items: Vec<FlowItem>,
     top_margin: TopMargin,
 ) -> Pixels {
+    keep_room_below_last_lines(&mut items);
     let mut placing = Placing {
         placer,
         margins: Margins::default(),
@@ -86,6 +93,10 @@ impl<P: Placer> Placing<'_, P> {
         match item {
             FlowItem::BlockStart { margin_top, clear } => self.start_block(margin_top, clear),
             FlowItem::BlockEnd { margin_bottom } => self.end_block(margin_bottom),
+            FlowItem::DecorationStart(block) => {
+                self.at_block_top.push(AtBlockTop::DecorationStart(block));
+            }
+            FlowItem::DecorationEnd => self.end_decoration(),
             FlowItem::HeightStart if self.is_block_top_open() => {
                 self.at_block_top.push(AtBlockTop::HeightStart);
             }
@@ -187,8 +198,32 @@ impl<P: Placer> Placing<'_, P> {
             .enumerate()
             .find_map(|(index, waiting)| match waiting {
                 AtBlockTop::Clear { clear, .. } => has_to_clear(index, *clear).then_some(index),
-                AtBlockTop::Floated(_) | AtBlockTop::HeightStart => None,
+                AtBlockTop::Floated(_)
+                | AtBlockTop::DecorationStart(_)
+                | AtBlockTop::HeightStart => None,
             })
+    }
+
+    fn end_decoration(&mut self) {
+        let waiting_start = self
+            .at_block_top
+            .iter()
+            .rposition(|waiting| matches!(waiting, AtBlockTop::DecorationStart(_)));
+        match waiting_start {
+            Some(index) => {
+                self.at_block_top.remove(index);
+            }
+            None => {
+                let distance_to_bottom =
+                    match self.margins_end_with_block == Some(self.open_blocks.len()) {
+                        true => self.margins.unsettled_space(),
+                        false => -self.margins.settled_space(),
+                    };
+                self.add_space(distance_to_bottom);
+                self.placer.end_decoration();
+                self.add_space(-distance_to_bottom);
+            }
+        }
     }
 
     fn end_height(&mut self, height: Pixels) {
@@ -237,6 +272,7 @@ impl<P: Placer> Placing<'_, P> {
                     }
                     self.placer.clear(clear);
                 }
+                AtBlockTop::DecorationStart(block) => self.placer.start_decoration(*block),
                 AtBlockTop::HeightStart => self.height_starts.push(self.placer.height_so_far()),
             }
         }

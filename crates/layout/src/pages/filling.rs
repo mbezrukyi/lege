@@ -7,9 +7,11 @@ use content::CharacterCount;
 
 pub(super) use flow::pages_of;
 
+use super::decorated_block::DecoratedBlock;
 use super::floated_blocks::Room;
+use super::table_look::Slice;
 use super::table_rows::kept_below_each_of;
-use super::{Geometry, HorizontalRule, Item, Line, Page, Word};
+use super::{Geometry, Item, Line, Page, Word};
 use crate::Pixels;
 
 const ROUNDING_ERROR: Pixels = Pixels(0.01);
@@ -22,6 +24,24 @@ struct Position {
     used: Pixels,
     space_before: Pixels,
     last_line_top: Pixels,
+    waiting_blocks: Option<WaitingBlocks>,
+}
+
+#[derive(Clone, Copy)]
+struct WaitingBlocks {
+    top: Pixels,
+    count: usize,
+}
+
+struct OpenBlock {
+    block: DecoratedBlock,
+    top: BlockTop,
+}
+
+#[derive(Clone, Copy)]
+enum BlockTop {
+    Waiting { distance_from_first: Pixels },
+    OnPage(PagePoint),
 }
 
 #[derive(Clone, Copy)]
@@ -42,6 +62,7 @@ struct PagesInWork<'a> {
     pages: Vec<Page>,
     runs: Vec<CharacterRun>,
     points_left_by_pictures: Vec<PagePoint>,
+    open_blocks: Vec<OpenBlock>,
 }
 
 impl Position {
@@ -52,9 +73,11 @@ impl Position {
         used: Pixels::ZERO,
         space_before: Pixels::ZERO,
         last_line_top: Pixels::ZERO,
+        waiting_blocks: None,
     };
 
     fn go_to_next_page(&mut self, room: Room) {
+        let space_in_waiting_blocks = self.space_in_waiting_blocks();
         if self.is_on_page {
             self.page += 1;
             self.is_on_page = false;
@@ -62,6 +85,16 @@ impl Position {
             self.used = room.top;
         }
         self.space_before = Pixels::ZERO;
+        let top = self.next_top();
+        if let Some(waiting) = &mut self.waiting_blocks {
+            waiting.top = top;
+            self.lower_to(top + space_in_waiting_blocks);
+        }
+    }
+
+    fn space_in_waiting_blocks(&self) -> Pixels {
+        self.waiting_blocks
+            .map_or(Pixels::ZERO, |waiting| self.next_top() - waiting.top)
     }
 
     fn room_on_page(&self, room: Room) -> Pixels {
@@ -130,7 +163,12 @@ impl Position {
 
     fn keep_space_that_fits_above(&mut self, height: Pixels, room: Room) {
         if !self.is_on_page && !fits(self.next_top() + height, room.bottom) {
+            let top_before = self.next_top();
             self.space_before = (room.bottom - height).max(self.page_top) - self.used;
+            let distance_up = top_before - self.next_top();
+            if let Some(waiting) = &mut self.waiting_blocks {
+                waiting.top = (waiting.top - distance_up).max(self.page_top);
+            }
         }
     }
 
@@ -163,17 +201,23 @@ impl PagesInWork<'_> {
             pages: Vec::new(),
             runs: Vec::new(),
             points_left_by_pictures: Vec::new(),
+            open_blocks: Vec::new(),
         }
     }
 
     fn place(&mut self, items: Vec<Item>, start: Position, kept_below: Option<Pixels>) -> Position {
-        let kept_below_item = kept_below_each_of(&items, kept_below);
+        let kept_below_items = kept_below_each_of(&items, kept_below);
         let mut position = start;
         for (index, item) in items.into_iter().enumerate() {
-            let kept_below = kept_below_item(index);
+            let kept_below = kept_below_items[index];
             match item {
                 Item::Space(space) => position.space_before += space,
                 Item::PageBreak => position.go_to_next_page(self.room),
+                Item::DecorationStart(block) => self.start_block(block, &mut position),
+                Item::DecorationEnd => self.end_block(kept_below, &mut position),
+                Item::EmptyBlock { block, height } => {
+                    self.place_empty_block(&block, height, kept_below, &mut position);
+                }
                 Item::Line(line) | Item::BlockPicture(line) => {
                     let before = position;
                     position.last_line_top = self.take_room(line.height, kept_below, &mut position);
@@ -193,16 +237,10 @@ impl PagesInWork<'_> {
                 }
                 Item::Uncut(stack) => position = self.place(stack.items, position, kept_below),
                 Item::Floated { space_above, stack } => {
+                    self.settle_waiting_blocks(&mut position);
                     let top = self.geometry.first_row_top + position.next_top() + space_above;
                     self.add_pages_up_to(position.page);
                     self.put_items(stack.items, position.page, top);
-                }
-                Item::Rule {
-                    horizontal_rule,
-                    height,
-                } => {
-                    let top = self.take_room(height, kept_below, &mut position);
-                    self.put_rule(horizontal_rule, position.page, top);
                 }
                 Item::Table(rows) => position = self.place_rows(*rows, position, kept_below),
             }
@@ -219,7 +257,7 @@ impl PagesInWork<'_> {
         let room = self.room;
         let most_room = match room.bottom - position.used {
             room_in_cell if !position.is_on_page && fits(height, room_in_cell) => room_in_cell,
-            _ if position.is_on_page => room.height(),
+            _ if position.is_on_page => room.height() - position.space_in_waiting_blocks(),
             _ => position.room_on_page(room),
         };
         let needed = Some(height + kept_below.unwrap_or(Pixels::ZERO))
@@ -235,10 +273,120 @@ impl PagesInWork<'_> {
     fn take_room_on_page(&mut self, height: Pixels, position: &mut Position) -> Pixels {
         position.is_on_page = true;
         self.add_pages_up_to(position.page);
+        self.settle_waiting_blocks(position);
         let top_on_page = position.next_top();
         position.used = top_on_page + height;
         position.space_before = Pixels::ZERO;
         self.geometry.first_row_top + top_on_page
+    }
+
+    fn start_block(&mut self, block: DecoratedBlock, position: &mut Position) {
+        let top = position.next_top();
+        let waiting = position
+            .waiting_blocks
+            .get_or_insert(WaitingBlocks { top, count: 0 });
+        waiting.count += 1;
+        self.open_blocks.push(OpenBlock {
+            block,
+            top: BlockTop::Waiting {
+                distance_from_first: top - waiting.top,
+            },
+        });
+    }
+
+    fn settle_waiting_blocks(&mut self, position: &mut Position) {
+        let Some(WaitingBlocks { top, count }) = position.waiting_blocks.take() else {
+            return;
+        };
+        for open in self.open_blocks.iter_mut().rev().take(count) {
+            if let BlockTop::Waiting {
+                distance_from_first,
+            } = open.top
+            {
+                open.top = BlockTop::OnPage(PagePoint {
+                    page: position.page,
+                    top: top + distance_from_first,
+                });
+            }
+        }
+    }
+
+    fn end_block(&mut self, kept_below: Option<Pixels>, position: &mut Position) {
+        let Some(OpenBlock { block, top }) = self.open_blocks.pop() else {
+            return;
+        };
+        match top {
+            BlockTop::OnPage(top) => {
+                position.use_space_before(self.room);
+                self.draw_block(&block, top, position.point());
+            }
+            BlockTop::Waiting {
+                distance_from_first,
+            } => {
+                let Some(waiting) = &mut position.waiting_blocks else {
+                    return;
+                };
+                let block_top = waiting.top + distance_from_first;
+                waiting.count -= 1;
+                if waiting.count == 0 {
+                    position.waiting_blocks = None;
+                }
+                let height = position.next_top() - block_top;
+                if height > Pixels::ZERO {
+                    position.lower_to(block_top);
+                    self.place_empty_block(&block, height, kept_below, position);
+                }
+            }
+        }
+    }
+
+    fn place_empty_block(
+        &mut self,
+        block: &DecoratedBlock,
+        height: Pixels,
+        kept_below: Option<Pixels>,
+        position: &mut Position,
+    ) {
+        let top = self.take_room(height, kept_below, position);
+        block.draw_on(&mut self.pages[position.page], &Slice::whole(top, height));
+    }
+
+    fn draw_block(&mut self, block: &DecoratedBlock, top: PagePoint, bottom: PagePoint) {
+        self.add_pages_up_to(bottom.page);
+        for (page, slice) in self.page_slices(top, bottom) {
+            block.draw_on(&mut self.pages[page], &slice);
+        }
+    }
+
+    fn page_slices(
+        &self,
+        top: PagePoint,
+        bottom: PagePoint,
+    ) -> impl Iterator<Item = (usize, Slice)> + use<> {
+        let first_row_top = self.geometry.first_row_top;
+        let edges = self.edges_of(self.room);
+        (top.page..=bottom.page).map(move |page| {
+            let is_cut_above = page > top.page;
+            let is_cut_below = page < bottom.page;
+            let slice = Slice {
+                top: match is_cut_above {
+                    true => edges.start,
+                    false => first_row_top + top.top,
+                },
+                bottom: match is_cut_below {
+                    true => edges.end,
+                    false => first_row_top + bottom.top,
+                },
+                is_cut_above,
+                is_cut_below,
+            };
+            (page, slice)
+        })
+    }
+
+    fn edges_of(&self, room: Room) -> Range<Pixels> {
+        let first_row_top = self.geometry.first_row_top;
+        first_row_top + room.top..first_row_top + room.bottom
     }
 
     fn add_pages_up_to(&mut self, page: usize) {
@@ -253,6 +401,22 @@ impl PagesInWork<'_> {
             let height = item.height();
             match item {
                 Item::Space(_) | Item::PageBreak => {}
+                Item::DecorationStart(block) => self.open_blocks.push(OpenBlock {
+                    block,
+                    top: BlockTop::OnPage(self.point_at(page, top)),
+                }),
+                Item::DecorationEnd => {
+                    if let Some(OpenBlock {
+                        block,
+                        top: BlockTop::OnPage(block_top),
+                    }) = self.open_blocks.pop()
+                    {
+                        self.draw_block(&block, block_top, self.point_at(page, top));
+                    }
+                }
+                Item::EmptyBlock { block, height } => {
+                    block.draw_on(&mut self.pages[page], &Slice::whole(top, height));
+                }
                 Item::Line(line) | Item::BlockPicture(line) => {
                     last_line_top = top;
                     self.put_line(line, page, top);
@@ -262,9 +426,6 @@ impl PagesInWork<'_> {
                 Item::Floated { space_above, stack } => {
                     self.put_items(stack.items, page, top + space_above);
                 }
-                Item::Rule {
-                    horizontal_rule, ..
-                } => self.put_rule(horizontal_rule, page, top),
                 Item::Table(rows) => self.put_rows(*rows, page, top),
             }
             top += height;
@@ -288,9 +449,11 @@ impl PagesInWork<'_> {
         }
     }
 
-    fn put_rule(&mut self, mut horizontal_rule: HorizontalRule, page: usize, top: Pixels) {
-        horizontal_rule.vertical_centre += top;
-        self.pages[page].horizontal_rules.push(horizontal_rule);
+    fn point_at(&self, page: usize, top: Pixels) -> PagePoint {
+        PagePoint {
+            page,
+            top: top - self.geometry.first_row_top,
+        }
     }
 
     fn with_characters(mut self) -> Vec<Page> {

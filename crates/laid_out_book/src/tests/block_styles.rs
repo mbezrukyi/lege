@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use content::ChapterIndex;
-use layout::pages::{Line, Page, rows_on_page};
+use content::{BorderStyle, ChapterIndex};
+use layout::pages::{Line, Page, Side, rows_on_page};
 use layout::{Pixels, Typeface};
 
 use super::{BookOnOneThread, TEXT_SIZE, column, column_left, column_right, setup_with};
@@ -179,23 +179,23 @@ fn titles_with_no_style_take_html_sizes_and_margins() {
 }
 
 #[test]
-fn horizontal_rule_is_one_pixel_line_across_column() {
+fn horizontal_rule_is_drawn_by_its_borders_across_column() {
     let pages = pages_of(HORIZONTAL_RULE);
-    let [horizontal_rule] = pages[0].horizontal_rules.as_slice() else {
-        panic!("the page holds no one horizontal rule");
+    let border_at = |side: Side| {
+        let border = pages[0].borders.iter().find(|border| border.side == side);
+        border.expect("the horizontal rule has a border at each side")
     };
-    assert_eq!(horizontal_rule.left, column_left());
-    assert_eq!(horizontal_rule.width, column().width);
+    let (top_border, bottom_border) = (border_at(Side::Top), border_at(Side::Bottom));
+    assert_eq!(top_border.left, column_left());
+    assert_eq!(top_border.width, column().width);
+    assert_eq!(top_border.style, BorderStyle::Inset);
     let before = line_starting(&pages, "Before");
     let after = line_starting(&pages, "After");
     let rule_margin = PARAGRAPH_MARGIN.max(TEXT_SIZE * HORIZONTAL_RULE_MARGIN);
-    assert_near(
-        horizontal_rule.vertical_centre,
-        before.top + before.height + rule_margin + HORIZONTAL_RULE_BORDER,
-    );
+    assert_near(top_border.top, before.top + before.height + rule_margin);
     assert_near(
         after.top,
-        horizontal_rule.vertical_centre + HORIZONTAL_RULE_BORDER + rule_margin,
+        bottom_border.top + HORIZONTAL_RULE_BORDER + rule_margin,
     );
 }
 

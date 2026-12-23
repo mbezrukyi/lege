@@ -1,5 +1,6 @@
 use content::Clear;
 
+use super::decorated_block::{DecoratedBlock, end_decoration_in};
 use super::filling::fits;
 use super::floated_blocks::{FloatedAreas, FloatedBlock, Room, Spot};
 use super::flow_items::{FlowItem, Piece};
@@ -151,6 +152,15 @@ impl Placer for Strip<'_> {
         if let Some(spot) = self.areas.place(&block, self.stack.height) {
             self.put_floated(block, spot);
         }
+    }
+
+    fn start_decoration(&mut self, block: DecoratedBlock) {
+        self.push(Item::DecorationStart(block));
+    }
+
+    fn end_decoration(&mut self) {
+        self.close_uncut_part_when_passed();
+        end_decoration_in(&mut self.stack.items);
     }
 
     fn has_to_clear(&self, clear: Clear, space_above: Pixels) -> bool {

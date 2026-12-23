@@ -1,5 +1,3 @@
-use content::Pixels;
-
 use crate::reference_picture::assert_matches_reference;
 use crate::test_window::TestWindow;
 
@@ -45,24 +43,11 @@ fn half_picture_file_is_drawn_grey_where_unread_as_its_reference_picture() {
 }
 
 const PAGES_WITH_PICTURES_CODE_AND_TABLE: usize = 4;
-const PICTURE_PIXELS_PER_WINDOW_PIXEL: usize = 2;
-
 #[test]
-fn every_horizontal_rule_is_drawn_as_thin_grey_line_across_its_block() {
+fn horizontal_rules_are_drawn_as_their_reference_picture() {
     let mut window = TestWindow::open("horizontal-rules");
-    let page = window.page_lines();
-    let widths = window.horizontal_rule_widths();
-    assert_eq!(widths.len(), HORIZONTAL_RULES_IN_BOOK);
-    assert!(widths.iter().all(|width| *width > Pixels::ZERO));
-    let width_sum: usize = widths.iter().map(|width| width.0.round() as usize).sum();
-    assert_eq!(
-        window.grey_text_pixel_count(),
-        width_sum * PICTURE_PIXELS_PER_WINDOW_PIXEL.pow(2)
-    );
-    insta::assert_snapshot!(page);
+    assert_matches_reference("horizontal-rules", &window.picture());
 }
-
-const HORIZONTAL_RULES_IN_BOOK: usize = 4;
 
 #[test]
 fn sign_in_line_is_drawn_as_its_reference_picture() {

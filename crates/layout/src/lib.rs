@@ -3,6 +3,8 @@ use std::ops::Range;
 mod cell_areas;
 mod character_widths;
 mod content_width;
+mod decorated_runs;
+mod decoration;
 mod embedding_levels;
 mod fixed_width_measurer;
 #[cfg(test)]

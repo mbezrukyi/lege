@@ -1,10 +1,10 @@
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, Break,
-    CellVerticalAlign, Chapter, CharacterCount, Clear, ColumnGroup, ColumnSpan, Decoration,
-    Description, DirectedRun, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex,
-    LinkTarget, ListItem, Marker, Picture, PictureDisplay, PictureFile, PictureStyle, Pixels,
-    RowGroup, RowSpan, Sides, Size, Span, Table, TableCell, TableRow, TextDirection,
-    TextDirectionSource, TextSide, TextSizes, VerticalAlign, WhiteSpace,
+    CellVerticalAlign, Chapter, CharacterCount, Clear, ColumnGroup, ColumnSpan, DecoratedRun,
+    DecoratedRunIndex, Decoration, Description, DirectedRun, Inline, Inside, LanguageTag, Length,
+    LineHeight, LinkIndex, LinkTarget, ListItem, Marker, Picture, PictureDisplay, PictureFile,
+    PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size, Span, Table, TableCell, TableRow,
+    TextDirection, TextDirectionSource, TextSide, TextSizes, VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -129,6 +129,7 @@ struct OpenBlock {
     drops_first_line_break: bool,
     starts_after_space: bool,
     inline_block_width: Length,
+    decorated_run: Option<DecoratedRunIndex>,
 }
 
 struct ContentBuilder<'a> {
@@ -142,6 +143,7 @@ struct ContentBuilder<'a> {
     list_numberings: HashMap<NodeId, ListNumbering>,
     open_link: Option<LinkIndex>,
     links: Vec<LinkTarget>,
+    decorated_runs: Vec<DecoratedRun>,
     characters: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
@@ -169,6 +171,7 @@ pub(crate) fn read_chapter(
         list_numberings: HashMap::new(),
         open_link: None,
         links: Vec::new(),
+        decorated_runs: Vec::new(),
         characters: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
@@ -184,6 +187,7 @@ pub(crate) fn read_chapter(
         blocks: chapter_block.into_blocks(),
         anchors: builder.anchors,
         links: builder.links,
+        decorated_runs: builder.decorated_runs,
     }
 }
 
@@ -295,6 +299,7 @@ impl OpenBlock {
             drops_first_line_break: false,
             starts_after_space: true,
             inline_block_width: Length::Auto,
+            decorated_run: None,
         }
     }
 
@@ -541,7 +546,44 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_in_runs(&mut self, style: &Style, visit: impl FnOnce(&mut Self)) {
-        self.visit_in(inline_runs(style, style.direction), visit);
+        self.visit_in(inline_runs(style, style.direction), |builder| {
+            builder.visit_in_decorated_run(style, visit);
+        });
+    }
+
+    fn visit_in_decorated_run(&mut self, style: &Style, visit: impl FnOnce(&mut Self)) {
+        let outer = self.open_block().decorated_run;
+        let Some(run) = decorated_run_of(style, outer) else {
+            return visit(self);
+        };
+        self.open_decorated_run(run);
+        visit(self);
+        self.open_block().decorated_run = self.innermost_decorated_run().and_then(|run| run.outer);
+    }
+
+    fn open_decorated_run(&mut self, run: DecoratedRun) {
+        let index = DecoratedRunIndex(self.decorated_runs.len());
+        self.decorated_runs.push(run);
+        self.open_block().decorated_run = Some(index);
+    }
+
+    fn innermost_decorated_run(&mut self) -> Option<DecoratedRun> {
+        let DecoratedRunIndex(index) = self.open_block().decorated_run?;
+        self.decorated_runs.get(index).copied()
+    }
+
+    fn go_on_after_block(&mut self, cut_run: Option<DecoratedRunIndex>) {
+        let Some(DecoratedRunIndex(index)) = cut_run else {
+            return;
+        };
+        let whole = self.decorated_runs[index];
+        self.decorated_runs[index] = whole.without_end();
+        self.go_on_after_block(whole.outer);
+        let outer = self.open_block().decorated_run;
+        self.open_decorated_run(DecoratedRun {
+            outer,
+            ..whole.without_start()
+        });
     }
 
     fn visit_in(&mut self, runs: Vec<DirectedRun>, visit: impl FnOnce(&mut Self)) {
@@ -767,12 +809,16 @@ impl ContentBuilder<'_> {
     }
 
     fn new_block(&mut self, style: &Style, name: &str) -> OpenBlock {
+        let block_style = block_style_of(style, name, self.open_block().inline_block_width);
+        let is_narrowed_frame = block_style.decoration.is_visible()
+            && (block_style.width != Length::Auto || block_style.max_width.is_some());
+        let block_style = match is_narrowed_frame {
+            true => self.style_beside_free_room(style, name),
+            false => block_style,
+        };
         OpenBlock {
             open_runs: block_line_runs(style),
-            ..OpenBlock::with(
-                block_style_of(style, name, self.open_block().inline_block_width),
-                lines_style_of(style),
-            )
+            ..OpenBlock::with(block_style, lines_style_of(style))
         }
     }
 
@@ -803,6 +849,8 @@ impl ContentBuilder<'_> {
             style: open.lines_style,
             inside: Inside::Lines(inlines),
         });
+        let cut_run = open.decorated_run.take();
+        self.go_on_after_block(cut_run);
     }
 
     fn trimmed_open_inlines(&mut self) -> Vec<Inline> {
@@ -844,7 +892,7 @@ impl ContentBuilder<'_> {
     fn visit_block(&mut self, id: NodeId, style: &Style, name: &str) {
         let visited = self.visited_block(id, style, name);
         let is_only_column = ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&name)
-            && visited.style.decoration.border_widths() == Sides::all(Size::ZERO)
+            && !visited.style.decoration.is_visible()
             && visited.style.height == Length::Auto;
         if is_only_column {
             for block in visited.into_blocks() {
@@ -1234,6 +1282,7 @@ impl ContentBuilder<'_> {
                 ..picture_style_of(style, self.open_block().inline_block_width)
             },
             link: self.open_link,
+            decorated_run: self.open_block().decorated_run,
         };
         let is_block = picture.style.display == PictureDisplay::Block;
         if is_block {
@@ -1259,7 +1308,9 @@ impl ContentBuilder<'_> {
                 _ => Vec::new(),
             };
             self.visit_in(runs, |builder| {
-                builder.open_block().push(Inline::Picture(picture))
+                builder
+                    .open_block()
+                    .push(Inline::Picture(Box::new(picture)))
             });
         }
     }
@@ -1335,19 +1386,33 @@ impl ContentBuilder<'_> {
         link: Option<LinkIndex>,
         inline_with: fn(Span) -> Inline,
     ) {
+        let push_in = |builder: &mut Self, style: &Style, text: &str| {
+            let decorated_run = builder.open_block().decorated_run;
+            let span = Span {
+                decorated_run,
+                ..span_in(style, text.to_string(), link)
+            };
+            builder.open_block().push(inline_with(span));
+        };
         let push_plain = |builder: &mut Self, text: &str| {
             if !text.is_empty() {
-                let span = span_in(style, text.to_string(), link);
-                builder.open_block().push(inline_with(span));
+                push_in(builder, style, text);
             }
         };
         let Some((letter, letter_styles)) = self.take_first_letter(text, style) else {
             return push_plain(self, text);
         };
         push_plain(self, &text[..letter.start]);
+        let letter_text = &text[letter.clone()];
         let letter_style = letter_styles.last().unwrap_or(style);
-        let span = span_in(letter_style, text[letter.clone()].to_string(), link);
-        self.push_first_letter(inline_with(span), &letter_styles);
+        if letter_styles.iter().any(|style| style.float != Float::None) {
+            let span = span_in(letter_style, letter_text.to_string(), link);
+            self.push_first_letter(inline_with(span), &letter_styles);
+        } else {
+            self.visit_in_decorated_run(letter_style, |builder| {
+                push_in(builder, letter_style, letter_text);
+            });
+        }
         push_plain(self, &text[letter.end..]);
     }
 
@@ -1399,6 +1464,7 @@ fn looks_same(span: &Span, other: &Span) -> bool {
         && span.is_monospace == other.is_monospace
         && span.size == other.size
         && span.link == other.link
+        && span.decorated_run == other.decorated_run
 }
 
 fn does_end_with_text(block: &Block) -> bool {
@@ -1501,7 +1567,30 @@ fn span_in(style: &Style, text: String, link: Option<LinkIndex>) -> Span {
         is_monospace: style.is_monospace,
         size: size_from(style.font_size),
         link,
+        decorated_run: None,
     }
+}
+
+fn decorated_run_of(style: &Style, outer: Option<DecoratedRunIndex>) -> Option<DecoratedRun> {
+    let run = DecoratedRun {
+        decoration: decoration_of(style),
+        margin: lengths_from(style.margin),
+        padding: lengths_from(style.padding),
+        text_direction: text_direction_from(style.direction),
+        is_italic: style.is_italic,
+        is_bold: style.is_bold(),
+        is_monospace: style.is_monospace,
+        size: size_from(style.font_size),
+        outer,
+    };
+    let sides = [
+        run.margin.left,
+        run.margin.right,
+        run.padding.left,
+        run.padding.right,
+    ];
+    let takes_room = |side: &Length| !matches!(side, Length::Auto) && *side != Length::ZERO;
+    (run.decoration.is_visible() || sides.iter().any(takes_room)).then_some(run)
 }
 
 fn representation_in(
@@ -1522,17 +1611,18 @@ fn block_style_of(style: &Style, element_name: &str, inline_block_width: Length)
     let column_takes_space = ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&element_name);
     let lengths = |sides: cascade::Sides<cascade::Length>| match column_takes_space {
         true => Sides::all(Length::ZERO),
-        false => Sides {
-            top: length_from(sides.top),
-            right: length_from(sides.right),
-            bottom: length_from(sides.bottom),
-            left: length_from(sides.left),
-        },
+        false => lengths_from(sides),
     };
     BlockStyle {
         margin: lengths(style.margin),
         padding: lengths(style.padding),
-        decoration: decoration_of(style),
+        decoration: match column_takes_space {
+            true => Decoration {
+                has_ground: false,
+                ..decoration_of(style)
+            },
+            false => decoration_of(style),
+        },
         width: match column_takes_space {
             true => Length::Auto,
             false => block_width_from(style.width, inline_block_width),
@@ -1604,6 +1694,23 @@ fn lines_style_of(style: &Style) -> BlockStyle {
 }
 
 fn picture_style_of(style: &Style, inline_block_width: Length) -> PictureStyle {
+    let display = match style.display {
+        Display::Block
+        | Display::ListItem
+        | Display::TableHeaderGroup
+        | Display::TableFooterGroup => PictureDisplay::Block,
+        Display::InlineBlock => PictureDisplay::InlineBlock,
+        Display::Inline | Display::Contents => PictureDisplay::Inline,
+    };
+    let in_line = match display {
+        PictureDisplay::Block => PictureStyle::default(),
+        PictureDisplay::Inline | PictureDisplay::InlineBlock => PictureStyle {
+            margin: lengths_from(style.margin),
+            padding: lengths_from(style.padding),
+            decoration: decoration_of(style),
+            ..PictureStyle::default()
+        },
+    };
     PictureStyle {
         width: width_from(style.width, inline_block_width),
         height: height_from(style.height, Length::Auto),
@@ -1629,15 +1736,8 @@ fn picture_style_of(style: &Style, inline_block_width: Length) -> PictureStyle {
         },
         font_size: size_from(style.font_size),
         line_height: line_height_from(style.line_height),
-        display: match style.display {
-            Display::Block
-            | Display::ListItem
-            | Display::TableHeaderGroup
-            | Display::TableFooterGroup => PictureDisplay::Block,
-            Display::InlineBlock => PictureDisplay::InlineBlock,
-            Display::Inline | Display::Contents => PictureDisplay::Inline,
-        },
-        ..PictureStyle::default()
+        display,
+        ..in_line
     }
 }
 
@@ -1710,6 +1810,15 @@ fn size_from(size: cascade::Size) -> Size {
     match size {
         cascade::Size::Pixels(pixels) => Size::Pixels(Pixels(pixels)),
         cascade::Size::TextSizes(text_sizes) => Size::TextSizes(TextSizes(text_sizes)),
+    }
+}
+
+fn lengths_from(sides: cascade::Sides<cascade::Length>) -> Sides<Length> {
+    Sides {
+        top: length_from(sides.top),
+        right: length_from(sides.right),
+        bottom: length_from(sides.bottom),
+        left: length_from(sides.left),
     }
 }
 

@@ -7,6 +7,7 @@ use content::{
 
 use super::{LineBreaker, LineWidths, PictureRoom, Segment, segments_of};
 use crate::content_width::ContentWidth;
+use crate::decorated_runs::RunsAround;
 use crate::hyphenation::Hyphenator;
 use crate::line_box::Strut;
 use crate::{FixedWidthMeasurer, Pixels, TextStyle};
@@ -39,6 +40,7 @@ fn span(text: &str, is_italic: bool) -> Inline {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link: None,
+        decorated_run: None,
     })
 }
 
@@ -51,7 +53,7 @@ fn italic(text: &str) -> Inline {
 }
 
 fn sign(width: u32, height: u32) -> Inline {
-    Inline::Picture(Picture {
+    Inline::Picture(Box::new(Picture {
         file: Some(PictureFile {
             href: PictureHref(format!("{width}x{height}.png")),
             size: PictureSize { width, height },
@@ -59,7 +61,8 @@ fn sign(width: u32, height: u32) -> Inline {
         description: Description::Absent,
         style: PictureStyle::default(),
         link: None,
-    })
+        decorated_run: None,
+    }))
 }
 
 fn english() -> Hyphenator {
@@ -76,6 +79,17 @@ fn line_breaker(hyphenator: Hyphenator) -> LineBreaker<'static> {
         hyphenator,
         text_size: SIZE,
         line_spacing: LINE_SPACING,
+        decorated_runs: &[],
+    }
+}
+
+fn segment_of(inlines: &[Inline], text_direction: TextDirection) -> Segment {
+    Segment {
+        inlines: inlines.to_vec(),
+        start: CharacterCount(0),
+        ends_in_line_break: false,
+        text_direction,
+        runs_around: RunsAround::default(),
     }
 }
 
@@ -106,10 +120,10 @@ fn lines_with_white_space(
     white_space: WhiteSpace,
 ) -> Vec<String> {
     let line_breaker = line_breaker(hyphenator);
+    let segment = segment_of(inlines, TextDirection::LeftToRight);
     let words = line_breaker.words_of(
-        inlines,
+        &segment,
         TextStyle::reading(SIZE),
-        CharacterCount(0),
         picture_room,
         white_space,
     );

@@ -34,6 +34,7 @@ fn text(text: &str) -> Inline {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link: None,
+        decorated_run: None,
     })
 }
 
@@ -48,6 +49,7 @@ fn chapter_with_nothing_to_read_has_no_length() {
                     description: Description::Empty,
                     style: PictureStyle::default(),
                     link: None,
+                    decorated_run: None,
                 }),
             },
             lines(vec![Inline::LineBreak]),
@@ -82,6 +84,7 @@ fn picture(description: Description) -> Picture {
         description,
         style: PictureStyle::default(),
         link: None,
+        decorated_run: None,
     }
 }
 
@@ -95,6 +98,7 @@ fn missing_picture(description: Description, style: PictureStyle) -> Picture {
         description,
         style,
         link: None,
+        decorated_run: None,
     }
 }
 
@@ -112,7 +116,7 @@ fn picture_is_one_character_that_search_holds_as_object_replacement_character() 
     let chapter = Chapter {
         blocks: vec![lines(vec![
             text("a"),
-            Inline::Picture(picture(Description::Empty)),
+            Inline::Picture(Box::new(picture(Description::Empty))),
             text("b"),
         ])],
         ..Chapter::default()
@@ -132,7 +136,7 @@ fn copy_holds_nothing_for_picture_with_no_description() {
         let chapter = Chapter {
             blocks: vec![lines(vec![
                 text("a"),
-                Inline::Picture(picture(description)),
+                Inline::Picture(Box::new(picture(description))),
                 text("b"),
             ])],
             ..Chapter::default()
@@ -146,7 +150,7 @@ fn copy_holds_picture_description_where_picture_stands() {
     let chapter = Chapter {
         blocks: vec![lines(vec![
             text("maintained through "),
-            Inline::Picture(picture(words("terra over terror"))),
+            Inline::Picture(Box::new(picture(words("terra over terror")))),
             text(", a reality"),
         ])],
         ..Chapter::default()
@@ -162,7 +166,7 @@ fn copy_holds_picture_only_when_its_character_is_copied() {
     let chapter = Chapter {
         blocks: vec![lines(vec![
             text("ab"),
-            Inline::Picture(picture(words("or"))),
+            Inline::Picture(Box::new(picture(words("or")))),
             text("cd"),
         ])],
         ..Chapter::default()
@@ -251,7 +255,10 @@ fn missing_picture_description_is_ordinary_text_for_search_and_copy() {
     let chapter = Chapter {
         blocks: vec![lines(vec![
             text("a"),
-            Inline::Picture(missing_picture(words("xor"), PictureStyle::default())),
+            Inline::Picture(Box::new(missing_picture(
+                words("xor"),
+                PictureStyle::default(),
+            ))),
             text("b"),
         ])],
         ..Chapter::default()
@@ -300,7 +307,7 @@ fn frame_and_rectangle_are_one_character_and_empty_space_is_none() {
         let chapter = Chapter {
             blocks: vec![lines(vec![
                 text("a"),
-                Inline::Picture(missing.clone()),
+                Inline::Picture(Box::new(missing.clone())),
                 text("b"),
             ])],
             ..Chapter::default()
@@ -318,6 +325,7 @@ fn added(text: &str) -> Inline {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link: None,
+        decorated_run: None,
     })
 }
 
@@ -359,7 +367,7 @@ fn drawn_letter() -> Picture {
 fn picture_floated_in_paragraph_is_one_character_in_its_text() {
     for letter in [
         Inside::Picture(drawn_letter()),
-        Inside::Lines(vec![Inline::Picture(drawn_letter())]),
+        Inside::Lines(vec![Inline::Picture(Box::new(drawn_letter()))]),
     ] {
         let chapter = Chapter {
             blocks: vec![lines(vec![floated(letter), text("hen I showed up")])],

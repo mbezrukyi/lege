@@ -1,0 +1,15 @@
+p { margin: 0 0 0.6em }
+.notice { border: 1px solid #a00; padding: 0.4em 0.8em; margin: 0 0 0.6em }
+.watch { border-top: 3px solid black; padding-top: 0.3em }
+.letter { border-bottom: 2px dashed blue; padding-bottom: 0.3em; color: #060 }
+.plate { border: 6px groove gold; padding: 0.4em; margin: 0 auto 0.6em; width: 60% }
+.button { border: 6px outset silver; padding: 0.4em; margin: 0 0 0.6em }
+.tide { background-color: #ffc; padding: 0.4em 0.8em; margin: 0 0 0.6em }
+.tide .notice { margin: 0 }
+hr.short { width: 30%; margin: 0.6em auto; border-top: 2px solid black; border-width: 2px 0 0 }
+a.term { border-bottom: 1px dashed green; text-decoration: none }
+.key { border: 1px solid gray; padding: 0 0.3em; margin: 0 0.1em }
+.marked { background-color: yellow }
+img.framed { border: 3px double black; padding: 4px; background-color: #eee }
+.log { background-color: #ddd; border: 2px solid black; padding: 0.4em 0.8em }
+.log p { margin: 0 }

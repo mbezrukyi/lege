@@ -50,6 +50,8 @@ impl TestLine<'_> {
                         level,
                         characters_in_chapter: None,
                         picture: None,
+                        decorated_run: None,
+                        run_edge: None,
                     }
                 })
                 .collect();

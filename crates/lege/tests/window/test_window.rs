@@ -563,14 +563,6 @@ impl TestWindow {
                         words.join(" ")
                     ));
                 }
-                for horizontal_rule in &page.horizontal_rules {
-                    text.push_str(&format!(
-                        "centre {:>4} from {:>4} to {:>4}  horizontal rule\n",
-                        horizontal_rule.vertical_centre.0.round(),
-                        horizontal_rule.left.0.round(),
-                        (horizontal_rule.left + horizontal_rule.width).0.round()
-                    ));
-                }
                 for picture in page.pictures() {
                     text.push_str(&format!(
                         "top {:>4} from {:>4} to {:>4}  picture {} high, {}\n",
@@ -582,18 +574,6 @@ impl TestWindow {
                     ));
                 }
                 text
-            })
-            .unwrap()
-    }
-
-    pub fn horizontal_rule_widths(&mut self) -> Vec<content::Pixels> {
-        self.cx
-            .read_window(&self.handle, |this, cx| {
-                let page = this.read(cx).view().page.unwrap();
-                page.horizontal_rules
-                    .iter()
-                    .map(|horizontal_rule| horizontal_rule.width)
-                    .collect()
             })
             .unwrap()
     }

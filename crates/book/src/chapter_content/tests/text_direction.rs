@@ -8,7 +8,7 @@ fn first_picture_in(blocks: &[Block]) -> Option<(&Block, &Picture)> {
     blocks.iter().find_map(|block| match &block.inside {
         Inside::Picture(picture) => Some((block, picture)),
         Inside::Lines(inlines) => inlines.iter().find_map(|inline| match inline {
-            Inline::Picture(picture) => Some((block, picture)),
+            Inline::Picture(picture) => Some((block, picture.as_ref())),
             _ => None,
         }),
         Inside::Blocks(blocks) => first_picture_in(blocks),

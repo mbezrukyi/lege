@@ -1,5 +1,9 @@
+use std::sync::Arc;
+
 use unicode_bidi::Level;
 
+use crate::decorated_runs::{MeasuredRun, OpenPart, RunEdge, RunPart, RunsOnLine, common_run};
+use crate::decoration::Surround;
 use crate::embedding_levels::{level_of, order_from_left};
 use crate::line_box::{PlacedPicture, Strut, VerticalPlace};
 use crate::line_breaking::{BrokenLine, MeasuredPiece, UnbrokenWord};
@@ -26,11 +30,15 @@ pub(crate) struct LineFrame {
 pub(crate) struct PositionedLine {
     pub(crate) words: Vec<Word>,
     pub(crate) pictures: Vec<LinePicture>,
+    pub(crate) run_parts: Vec<RunPart>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LinePicture {
     pub(crate) picture: Option<Picture>,
+    pub(crate) surround: Surround,
+    pub(crate) left: Pixels,
+    pub(crate) width: Pixels,
     pub(crate) height: Pixels,
     pub(crate) place: VerticalPlace,
     pub(crate) description: Option<PositionedDescription>,
@@ -43,8 +51,16 @@ pub(crate) struct PositionedDescription {
 }
 
 enum LinePart {
-    Gap(Level),
+    Gap {
+        level: Level,
+        decorated_run: Option<Arc<MeasuredRun>>,
+    },
     Piece(MeasuredPiece),
+}
+
+struct LineParts {
+    parts: Vec<LinePart>,
+    run_edges: Vec<(Arc<MeasuredRun>, RunEdge)>,
 }
 
 pub(crate) fn position_words(
@@ -58,10 +74,10 @@ pub(crate) fn position_words(
         .words
         .iter()
         .fold(Pixels::ZERO, |width, word| width + word.width());
-    let parts = parts_of(line.words);
+    let LineParts { parts, run_edges } = LineParts::of(line.words);
     let gap_count = parts
         .iter()
-        .filter(|part| matches!(part, LinePart::Gap(_)))
+        .filter(|part| matches!(part, LinePart::Gap { .. }))
         .count();
     let spare_width = frame.width - words_width - space_width * gap_count as f32;
     let has_room = spare_width >= Pixels::ZERO;
@@ -89,21 +105,35 @@ pub(crate) fn position_words(
     };
     let mut pen = frame.left + space_at_left;
     let order = order_from_left(&levels_on_line(&parts, text_direction));
+    let line_end = parts.len();
+    let runs_by_place = order.iter().map(|index| parts[*index].decorated_run());
+    let runs_on_line = RunsOnLine::of(runs_by_place, &run_edges);
+    let mut open_parts: Vec<OpenPart> = Vec::new();
     let mut parts: Vec<Option<LinePart>> = parts.into_iter().map(Some).collect();
     let mut positioned = PositionedLine::default();
-    for index in order {
-        let piece = match parts[index].take() {
-            Some(LinePart::Piece(piece)) => piece,
-            Some(LinePart::Gap(_)) => {
+    for (place, index) in order.into_iter().enumerate() {
+        let Some(part) = parts[index].take() else {
+            continue;
+        };
+        if !runs_on_line.is_empty() {
+            let run = part.decorated_run();
+            let closed_parts = runs_on_line.go_to(place, run, &mut open_parts, &mut pen);
+            positioned.run_parts.extend(closed_parts);
+        }
+        let piece = match part {
+            LinePart::Piece(piece) => piece,
+            LinePart::Gap { .. } => {
                 pen += gap_width;
                 continue;
             }
-            None => continue,
         };
-        match piece.picture {
+        match piece.picture.map(|picture| *picture) {
             Some(picture) => positioned.pictures.push(LinePicture {
+                surround: picture.surround,
+                left: pen,
+                width: piece.width,
                 picture: picture.drawn.map(|drawn| Picture {
-                    left: pen,
+                    left: pen + picture.surround.insets().left,
                     top: Pixels::ZERO,
                     width: drawn.width,
                     height: drawn.height,
@@ -113,9 +143,10 @@ pub(crate) fn position_words(
                 height: picture.height,
                 place: picture.place,
                 description: picture.description.map(|description| {
+                    let insets = picture.surround.insets();
                     let frame = LineFrame {
-                        left: pen,
-                        width: piece.width,
+                        left: pen + insets.left,
+                        width: piece.width - insets.left - insets.right,
                     };
                     PositionedDescription {
                         rows: description
@@ -146,23 +177,57 @@ pub(crate) fn position_words(
         }
         pen += piece.width;
     }
+    let closed_parts = runs_on_line.go_to(line_end, None, &mut open_parts, &mut pen);
+    positioned.run_parts.extend(closed_parts);
     positioned
 }
 
-fn parts_of(words: Vec<UnbrokenWord>) -> Vec<LinePart> {
-    let mut parts = Vec::new();
-    for (index, word) in words.into_iter().enumerate() {
-        if index > 0 {
-            parts.extend(word.space_before.map(LinePart::Gap));
+impl LineParts {
+    fn of(words: Vec<UnbrokenWord>) -> LineParts {
+        let piece_count: usize = words.iter().map(|word| word.pieces.len()).sum();
+        let mut line = LineParts {
+            parts: Vec::with_capacity(words.len() + piece_count),
+            run_edges: Vec::new(),
+        };
+        for (index, word) in words.into_iter().enumerate() {
+            let mut gap = word.space_before.filter(|_| index > 0);
+            for piece in word.pieces {
+                match (piece.run_edge, &piece.decorated_run) {
+                    (Some(edge), Some(run)) => line.run_edges.push((run.clone(), edge)),
+                    _ => {
+                        if let Some(level) = gap.take() {
+                            line.add_gap(level, piece.decorated_run.as_ref());
+                        }
+                        line.parts.push(LinePart::Piece(piece));
+                    }
+                }
+            }
         }
-        parts.extend(word.pieces.into_iter().map(LinePart::Piece));
+        line
     }
-    parts
+
+    fn add_gap(&mut self, level: Level, next_run: Option<&Arc<MeasuredRun>>) {
+        let last_run = self.parts.last().and_then(LinePart::decorated_run);
+        let decorated_run = common_run(last_run, next_run);
+        self.parts.push(LinePart::Gap {
+            level,
+            decorated_run,
+        });
+    }
+}
+
+impl LinePart {
+    fn decorated_run(&self) -> Option<&Arc<MeasuredRun>> {
+        match self {
+            LinePart::Gap { decorated_run, .. } => decorated_run.as_ref(),
+            LinePart::Piece(piece) => piece.decorated_run.as_ref(),
+        }
+    }
 }
 
 fn levels_on_line(parts: &[LinePart], text_direction: TextDirection) -> Vec<Level> {
     let holds_letters = |part: &LinePart| match part {
-        LinePart::Gap(_) => false,
+        LinePart::Gap { .. } => false,
         LinePart::Piece(piece) => !piece.holds_spaces_alone(),
     };
     let last_letters = parts.iter().rposition(holds_letters);
@@ -171,7 +236,7 @@ fn levels_on_line(parts: &[LinePart], text_direction: TextDirection) -> Vec<Leve
         .enumerate()
         .map(|(index, part)| match part {
             _ if last_letters.is_none_or(|last| index > last) => level_of(text_direction),
-            LinePart::Gap(level) => *level,
+            LinePart::Gap { level, .. } => *level,
             LinePart::Piece(piece) => piece.level,
         })
         .collect()

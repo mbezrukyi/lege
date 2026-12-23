@@ -43,6 +43,7 @@ fn span(text: &str, link: Option<LinkIndex>) -> Span {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link,
+        decorated_run: None,
     }
 }
 
@@ -59,6 +60,7 @@ fn pages_of(blocks: Vec<Block>) -> Vec<Page> {
         blocks,
         anchors: Vec::new(),
         links: LINK_TARGETS.to_vec(),
+        decorated_runs: Vec::new(),
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer)
 }
@@ -438,7 +440,7 @@ fn sign_as_high_as_letters(link: Option<LinkIndex>) -> Inline {
 }
 
 fn sign_with_height(height: u32, link: Option<LinkIndex>) -> Inline {
-    Inline::Picture(picture_with_height(height, link))
+    Inline::Picture(Box::new(picture_with_height(height, link)))
 }
 
 fn picture_with_height(height: u32, link: Option<LinkIndex>) -> Picture {
@@ -453,6 +455,7 @@ fn picture_with_height(height: u32, link: Option<LinkIndex>) -> Picture {
         description: Description::Words("sign".to_string()),
         style: PictureStyle::default(),
         link,
+        decorated_run: None,
     }
 }
 
@@ -655,12 +658,13 @@ fn block_picture_in_link_puts_link_on_page_that_shows_only_it() {
 
 #[test]
 fn description_that_replaces_picture_is_underlined_and_ends_link() {
-    let lost_chart = Inline::Picture(Picture {
+    let lost_chart = Inline::Picture(Box::new(Picture {
         file: None,
         description: Description::Words("the lost chart".to_string()),
         style: PictureStyle::default(),
         link: Some(COAST_LINK),
-    });
+        decorated_run: None,
+    }));
     let pages = pages_of(vec![lines(vec![text("See ", None), lost_chart])]);
     let page = &pages[0];
     assert_eq!(links_of(page), [(4, 18, &TO_COAST)]);

@@ -128,6 +128,7 @@ expression: code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE))
                             ),
                         ),
                         link: None,
+                        decorated_run: None,
                     },
                 ),
             ],

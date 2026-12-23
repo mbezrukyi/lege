@@ -34,7 +34,6 @@ struct PageLengths {
     grounds: usize,
     borders: usize,
     lines: usize,
-    horizontal_rules: usize,
 }
 
 impl TableInWork {
@@ -77,7 +76,6 @@ impl DrawnRepeat {
         page.grounds.extend(self.page.grounds);
         page.borders.extend(self.page.borders);
         page.repeated_lines.extend(self.page.lines);
-        page.horizontal_rules.extend(self.page.horizontal_rules);
     }
 }
 
@@ -87,7 +85,6 @@ impl PageLengths {
             grounds: page.grounds.len(),
             borders: page.borders.len(),
             lines: page.lines.len(),
-            horizontal_rules: page.horizontal_rules.len(),
         }
     }
 }
@@ -197,6 +194,7 @@ impl PagesInWork<'_> {
             row.space_above + row.room_needed_at_start(whole_row.as_ref(), index, kept_below_rows)
         });
         start.keep_space_that_fits_above(room_above_row + room_for_row, self.room);
+        self.settle_waiting_blocks(&mut start);
         let top = start.next_top() + space_above;
         self.put_repeated_rows(rows, head, start.page, top, table);
         start.under_head(top + head.height + head.space_below)
@@ -341,6 +339,7 @@ impl PagesInWork<'_> {
             .filter(|_| !does_cell_above_go_on);
         let needed = row.room_needed_at_start(whole_row.as_ref(), index, &table.kept_below_rows);
         start.keep_space_that_fits_above(space_above + needed, self.room);
+        self.settle_waiting_blocks(&mut start);
         let top = start.after_space(space_above);
         let mut end = top;
         if let Some(whole_row) = &whole_row {
@@ -513,11 +512,6 @@ impl PagesInWork<'_> {
         }
     }
 
-    fn edges_of(&self, room: Room) -> Range<Pixels> {
-        let first_row_top = self.geometry.first_row_top;
-        first_row_top + room.top..first_row_top + room.bottom
-    }
-
     fn slices_between(
         &self,
         row: usize,
@@ -525,30 +519,17 @@ impl PagesInWork<'_> {
         end_page: usize,
         bottom: Pixels,
     ) -> impl Iterator<Item = RowSlice> + use<> {
-        let top = top.point();
-        let first_row_top = self.geometry.first_row_top;
-        let edges = self.edges_of(self.room);
-        (top.page..=end_page).map(move |page| {
-            let is_cut_above = page > top.page;
-            let is_cut_below = page < end_page;
-            RowSlice {
+        let bottom = PagePoint {
+            page: end_page,
+            top: bottom,
+        };
+        self.page_slices(top.point(), bottom)
+            .map(move |(page, slice)| RowSlice {
                 row,
                 page,
-                slice: Slice {
-                    top: match is_cut_above {
-                        true => edges.start,
-                        false => first_row_top + top.top,
-                    },
-                    bottom: match is_cut_below {
-                        true => edges.end,
-                        false => first_row_top + bottom,
-                    },
-                    is_cut_above,
-                    is_cut_below,
-                },
+                slice,
                 is_repeat: false,
-            }
-        })
+            })
     }
 
     fn lengths_of(&self, page: usize) -> PageLengths {
@@ -572,9 +553,5 @@ fn move_down(page: &mut Page, part: &Range<PageLengths>, distance: Pixels) {
     }
     for line in &mut page.lines[start.lines..end.lines] {
         line.move_down(distance);
-    }
-    for horizontal_rule in &mut page.horizontal_rules[start.horizontal_rules..end.horizontal_rules]
-    {
-        horizontal_rule.vertical_centre += distance;
     }
 }

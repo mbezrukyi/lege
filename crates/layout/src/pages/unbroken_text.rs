@@ -5,7 +5,7 @@ use content::{CharacterCount, LineHeight, WhiteSpace};
 use super::filling::fits;
 use super::floated_blocks::{FloatedAreas, FloatedBlock, RoomBeside, Spot};
 use super::{Frame, Lane, Line, LineKind, Picture, Word, lines_of};
-use crate::justification::{LineAlignment, LineFrame, PositionedLine, position_words};
+use crate::justification::{LineAlignment, LineFrame, LinePicture, PositionedLine, position_words};
 use crate::line_box::{LineBox, PlacedPicture, Strut};
 use crate::line_breaking::{LineBreaker, LineEnd, PointAmongWords, UnbrokenWord};
 use crate::{Pixels, TextDirection, TextStyle, Tone, wide_tables};
@@ -18,6 +18,7 @@ pub(super) struct UnbrokenText {
     pub(super) containing: Frame,
     pub(super) lane: Lane,
     pub(super) wide_table_cell: Option<wide_tables::Cell>,
+    pub(super) kept_below_last_line: Option<Pixels>,
 }
 
 pub(super) struct FloatedInText {
@@ -77,6 +78,13 @@ impl UnbrokenText {
         for piece in self.words.iter_mut().flat_map(|word| &mut word.pieces) {
             piece.characters_in_chapter = None;
             piece.style.tone = Tone::Grey;
+        }
+    }
+
+    pub(super) fn kept_below(&self, line: &PlannedLine) -> Pixels {
+        match line.end.is_after_all(&self.words) {
+            true => self.kept_below_last_line.unwrap_or(Pixels::ZERO),
+            false => Pixels::ZERO,
         }
     }
 
@@ -252,7 +260,10 @@ impl UnbrokenText {
         let mut line_box = LineBox::of(self.look.strut);
         let mut pictures = Vec::new();
         let mut style_measured: Option<TextStyle> = None;
-        for piece in words.flat_map(|word| &word.pieces) {
+        let pieces = words
+            .flat_map(|word| &word.pieces)
+            .filter(|piece| piece.run_edge.is_none());
+        for piece in pieces {
             if let Some(picture) = &piece.picture {
                 pictures.push(PlacedPicture {
                     height: picture.height,
@@ -329,8 +340,32 @@ impl UnbrokenText {
         let lane = room.lane_in(self.lane);
         let mut pictures = Vec::new();
         let mut description_lines = Vec::new();
+        let (mut grounds, mut borders) = (Vec::new(), Vec::new());
+        let baseline = line_box.above_baseline;
+        for part in positioned.run_parts {
+            let heights = part.heights_from_baseline;
+            let heights = baseline + heights.start..baseline + heights.end;
+            part.look
+                .draw(&part.sides, &heights, None, &mut grounds, &mut borders);
+        }
         for line_picture in positioned.pictures {
-            let top = line_box.top_of(line_picture.placed());
+            let LinePicture {
+                surround,
+                left,
+                width,
+                height,
+                ..
+            } = line_picture;
+            let margin_top = line_box.top_of(line_picture.placed());
+            let margin = surround.margin;
+            surround.look.draw(
+                &(left + margin.left..left + width - margin.right),
+                &(margin_top + margin.top..margin_top + height - margin.bottom),
+                None,
+                &mut grounds,
+                &mut borders,
+            );
+            let top = margin_top + surround.insets().top;
             if let Some(description) = line_picture.description {
                 let cell = self.wide_table_cell.as_ref();
                 description_lines.extend(lines_of(description, top, lane, cell));
@@ -341,7 +376,6 @@ impl UnbrokenText {
                     .map(|picture| Picture { top, ..picture }),
             );
         }
-        let baseline = line_box.above_baseline;
         let line = Line {
             top: Pixels::ZERO,
             height: line_box.height(),
@@ -353,6 +387,8 @@ impl UnbrokenText {
             lane,
             words: positioned.words,
             pictures,
+            grounds,
+            borders,
             wide_table_cell: self.wide_table_cell.clone(),
         };
         (line, description_lines)

@@ -60,6 +60,7 @@ fn span(text: &str) -> Span {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link: None,
+        decorated_run: None,
     }
 }
 
@@ -297,6 +298,7 @@ fn picture_of(width: u32, height: u32) -> Picture {
         description: Description::Words("A lighthouse".to_string()),
         style: PictureStyle::default(),
         link: None,
+        decorated_run: None,
     }
 }
 
@@ -329,15 +331,16 @@ fn missing_picture(description: Description) -> Block {
             description,
             style: PictureStyle::default(),
             link: None,
+            decorated_run: None,
         }),
     }
 }
 
 fn sign(width: u32, height: u32) -> Inline {
-    Inline::Picture(Picture {
+    Inline::Picture(Box::new(Picture {
         description: Description::Absent,
         ..picture_of(width, height)
-    })
+    }))
 }
 
 fn english(blocks: Vec<Block>) -> Chapter {
@@ -346,6 +349,7 @@ fn english(blocks: Vec<Block>) -> Chapter {
         language: Some(LanguageTag("en".to_string())),
         blocks,
         links: Vec::new(),
+        decorated_runs: Vec::new(),
     }
 }
 
@@ -378,12 +382,15 @@ fn drawn(pages: &[Page]) -> String {
                 words.join(" ")
             ));
         }
-        for horizontal_rule in &page.horizontal_rules {
+        for (border, _) in page.drawn_borders() {
             text.push_str(&format!(
-                "  centre {:>5} from {:>5} to {:>5}  horizontal rule\n",
-                horizontal_rule.vertical_centre.0,
-                horizontal_rule.left.0,
-                (horizontal_rule.left + horizontal_rule.width).0
+                "  top {:>5} from {:>5} to {:>5}  {:?} border at {:?}, {} high\n",
+                border.top.0,
+                border.left.0,
+                (border.left + border.width).0,
+                border.style,
+                border.side,
+                border.height.0
             ));
         }
         for picture in page.pictures() {
@@ -492,6 +499,7 @@ fn chapter_with_no_language_is_justified_without_hyphens() {
         language: None,
         blocks: vec![justified(SENTENCE_WITH_LONG_WORDS)],
         links: Vec::new(),
+        decorated_runs: Vec::new(),
     };
     insta::assert_snapshot!(drawn(&lay_out(
         &chapter,
@@ -1091,7 +1099,7 @@ fn margin_at_page_top_is_dropped_when_text_filled_page_before() {
 }
 
 #[test]
-fn horizontal_rule_is_one_pixel_line_across_its_block() {
+fn horizontal_rule_is_drawn_by_its_borders_across_its_block() {
     insta::assert_snapshot!(drawn_in_tall_window(vec![
         paragraph("The first scene ends."),
         horizontal_rule(),
@@ -1163,7 +1171,7 @@ fn chapter_length_is_count_that_pages_are_laid_out_by() {
         paragraph(SENTENCE),
     ]);
     let geometry = Geometry::new(COLUMN, &DIMENSIONS);
-    let mut flow = Flow::new(&DIMENSIONS, &geometry, &FixedWidthMeasurer, None, &[]);
+    let mut flow = Flow::new(&DIMENSIONS, &geometry, &FixedWidthMeasurer, None, &[], &[]);
     for block in &chapter.blocks {
         flow.add_block(block, geometry.column());
     }
@@ -1232,6 +1240,8 @@ fn page_with_two_lines() -> Page {
                 words: vec![word(100.0, "The", 0), word(120.0, "gulls", 4)],
                 pictures: Vec::new(),
                 wide_table_cell: None,
+                borders: Vec::new(),
+                grounds: Vec::new(),
             },
             Line {
                 top: Pixels(40.0),
@@ -1245,6 +1255,8 @@ fn page_with_two_lines() -> Page {
                 words: vec![word(100.0, "walked", 10)],
                 pictures: Vec::new(),
                 wide_table_cell: None,
+                borders: Vec::new(),
+                grounds: Vec::new(),
             },
         ],
         ..Page::default()
@@ -1356,6 +1368,8 @@ fn line_with_picture_taller_than_text_grows_to_hold_it_on_baseline() {
     assert_eq!(pages[0].lines[1].top, line.top + line.height);
 }
 
+mod decorated_blocks;
+mod decorated_runs;
 mod floated_pictures;
 mod floated_text;
 mod table_cells;

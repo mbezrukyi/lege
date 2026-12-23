@@ -3,7 +3,8 @@ use content::{
 };
 
 use super::{
-    LineWidths, SIZE, SPACE_WIDTH, WIDE_ROOM, english, every_line, line_breaker, no_language, sign,
+    LineWidths, SIZE, SPACE_WIDTH, WIDE_ROOM, english, every_line, line_breaker, no_language,
+    segment_of, sign,
 };
 use crate::TextStyle;
 use crate::hebrew_letters::{from_capitals, to_capitals};
@@ -37,8 +38,8 @@ fn lines_with_levels(
         text_direction,
         ..TextStyle::reading(SIZE)
     };
-    let start = CharacterCount(0);
-    let words = line_breaker.words_of(inlines, style, start, WIDE_ROOM, white_space);
+    let segment = segment_of(inlines, text_direction);
+    let words = line_breaker.words_of(&segment, style, WIDE_ROOM, white_space);
     line_breaker
         .break_into_lines(words.words, widths, SPACE_WIDTH, white_space)
         .into_iter()

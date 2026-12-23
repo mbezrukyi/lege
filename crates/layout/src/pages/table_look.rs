@@ -2,8 +2,9 @@ use std::ops::Range;
 
 use content::Sides;
 
-use super::table_grid::{Borders, Cell, CollapsedBorders, Edge, TableGrid};
-use super::{Border, Corners, Ground, Page, Side};
+use super::table_grid::{Borders, Cell, CollapsedBorders, TableGrid};
+use super::{Corners, Ground, Page, Side};
+use crate::decoration::{Edge, border_in, borders_around, ground_in};
 use crate::{Pixels, wide_tables};
 
 #[derive(Clone)]
@@ -128,6 +129,24 @@ impl Slice {
             bottom: top + height,
             is_cut_above: false,
             is_cut_below: false,
+        }
+    }
+
+    pub(super) fn heights(&self) -> Range<Pixels> {
+        self.top..self.bottom
+    }
+
+    pub(super) fn open_at_cuts(&self, edges: Sides<Edge>) -> Sides<Edge> {
+        Sides {
+            top: match self.is_cut_above {
+                true => Edge::NONE,
+                false => edges.top,
+            },
+            bottom: match self.is_cut_below {
+                true => Edge::NONE,
+                false => edges.bottom,
+            },
+            ..edges
         }
     }
 }
@@ -292,13 +311,7 @@ impl TableLook {
     }
 
     fn ground(&self, sides: &Range<Pixels>, slice: Slice) -> Ground {
-        Ground {
-            left: sides.start,
-            top: slice.top,
-            width: sides.end - sides.start,
-            height: slice.bottom - slice.top,
-            wide_table_part: self.wide_table_part.clone(),
-        }
+        ground_in(sides, &slice.heights(), self.wide_table_part.as_ref())
     }
 
     fn add_borders_around(
@@ -308,44 +321,12 @@ impl TableLook {
         slice: Slice,
         edges: &Sides<Edge>,
     ) {
-        let edges = Sides {
-            top: match slice.is_cut_above {
-                true => Edge::NONE,
-                false => edges.top,
-            },
-            bottom: match slice.is_cut_below {
-                true => Edge::NONE,
-                false => edges.bottom,
-            },
-            ..*edges
-        };
-        let Slice { top, bottom, .. } = slice;
-        let left_and_right = Corners {
-            start: edges.left.width,
-            end: edges.right.width,
-        };
-        let mut add_horizontal = |side, edge, heights| {
-            self.add_border(page, side, edge, left_and_right, sides.clone(), heights);
-        };
-        add_horizontal(Side::Top, edges.top, top..top + edges.top.width);
-        add_horizontal(
-            Side::Bottom,
-            edges.bottom,
-            bottom - edges.bottom.width..bottom,
-        );
-        let top_and_bottom = Corners {
-            start: edges.top.width,
-            end: edges.bottom.width,
-        };
-        let mut add_vertical = |side, edge, sides| {
-            self.add_border(page, side, edge, top_and_bottom, sides, top..bottom);
-        };
-        let Range {
-            start: left,
-            end: right,
-        } = *sides;
-        add_vertical(Side::Left, edges.left, left..left + edges.left.width);
-        add_vertical(Side::Right, edges.right, right - edges.right.width..right);
+        page.borders.extend(borders_around(
+            &slice.open_at_cuts(*edges),
+            sides,
+            &slice.heights(),
+            self.wide_table_part.as_ref(),
+        ));
     }
 
     fn add_borders_between_rows(
@@ -435,18 +416,14 @@ impl TableLook {
         sides: Range<Pixels>,
         heights: Range<Pixels>,
     ) {
-        if edge.is_drawn() {
-            page.borders.push(Border {
-                left: sides.start,
-                top: heights.start,
-                width: sides.end - sides.start,
-                height: heights.end - heights.start,
-                side,
-                style: edge.style,
-                corners,
-                wide_table_part: self.wide_table_part.clone(),
-            });
-        }
+        page.borders.extend(border_in(
+            side,
+            edge,
+            corners,
+            sides,
+            heights,
+            self.wide_table_part.as_ref(),
+        ));
     }
 }
 

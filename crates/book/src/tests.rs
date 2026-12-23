@@ -71,7 +71,7 @@ fn pictures_in(blocks: Vec<Block>) -> Vec<Picture> {
             Inside::Lines(inlines) => inlines
                 .into_iter()
                 .filter_map(|inline| match inline {
-                    Inline::Picture(picture) => Some(picture),
+                    Inline::Picture(picture) => Some(*picture),
                     _ => None,
                 })
                 .collect(),

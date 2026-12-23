@@ -14,7 +14,7 @@ use super::{
     picture_page_and_top, silent_cell,
 };
 use crate::cell_areas::{CellArea, CellAreas};
-use crate::pages::{Dimensions, Drawing, Page, lay_out};
+use crate::pages::{Dimensions, Drawing, Page, Side, lay_out};
 use crate::{FixedWidthMeasurer, Pixels};
 
 fn group(rows: Vec<Vec<TableCell>>) -> RowGroup {
@@ -239,11 +239,13 @@ fn everything_in_cell_moves_down_with_it() {
     let cell_top = FIRST_LINE_TOP + Pixels((120.0 - 34.0) / 2.0);
     let frame_top = cell_top + Pixels(12.0);
     let page = &pages[0];
-    assert_eq!(
-        page.horizontal_rules[0].vertical_centre,
-        cell_top + Pixels(6.0)
-    );
-    assert_eq!(page.borders[0].top, frame_top);
+    let top_borders: Vec<Pixels> = page
+        .borders
+        .iter()
+        .filter(|border| border.side == Side::Top)
+        .map(|border| border.top)
+        .collect();
+    assert_eq!(top_borders, [cell_top + Pixels(5.0), frame_top]);
     assert_eq!(page.grounds[0].top, frame_top);
     assert_eq!(line_of(&pages, "Sail").1.top, frame_top + Pixels(1.0));
 }

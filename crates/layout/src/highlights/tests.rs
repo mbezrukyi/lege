@@ -35,9 +35,11 @@ fn page_of(text: &str) -> Page {
                 is_monospace: false,
                 size: Size::TEXT_SIZE,
                 link: None,
+                decorated_run: None,
             })]),
             ..Block::default()
         }],
+        decorated_runs: Vec::new(),
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
 }
@@ -130,6 +132,7 @@ fn span(text: &str, is_italic: bool) -> Inline {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link: None,
+        decorated_run: None,
     })
 }
 
@@ -150,6 +153,7 @@ fn block_text_starts_where_layout_counts_it() {
             lines(vec![span("three", false)]),
         ],
         links: Vec::new(),
+        decorated_runs: Vec::new(),
     };
     let texts: Vec<(usize, String)> = chapter
         .block_texts()
@@ -166,7 +170,7 @@ fn block_text_starts_where_layout_counts_it() {
 }
 
 fn page_with_title_and_sign() -> Page {
-    let sign = Inline::Picture(Picture {
+    let sign = Inline::Picture(Box::new(Picture {
         file: Some(PictureFile {
             href: PictureHref("gull.png".to_string()),
             size: PictureSize {
@@ -177,7 +181,8 @@ fn page_with_title_and_sign() -> Page {
         description: Description::Absent,
         style: PictureStyle::default(),
         link: None,
-    });
+        decorated_run: None,
+    }));
     let chapter = Chapter {
         anchors: Vec::new(),
         links: Vec::new(),
@@ -192,6 +197,7 @@ fn page_with_title_and_sign() -> Page {
             },
             lines(vec![sign, span(" walked", false)]),
         ],
+        decorated_runs: Vec::new(),
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
 }

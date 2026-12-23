@@ -128,6 +128,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                             ),
                         ),
                         link: None,
+                        decorated_run: None,
                     },
                 ),
                 Text(
@@ -142,6 +143,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                             ),
                         ),
                         link: None,
+                        decorated_run: None,
                     },
                 ),
                 Text(
@@ -156,6 +158,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                             ),
                         ),
                         link: None,
+                        decorated_run: None,
                     },
                 ),
                 Text(
@@ -170,6 +173,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                             ),
                         ),
                         link: None,
+                        decorated_run: None,
                     },
                 ),
                 Text(
@@ -184,6 +188,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                             ),
                         ),
                         link: None,
+                        decorated_run: None,
                     },
                 ),
                 Text(
@@ -198,6 +203,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                             ),
                         ),
                         link: None,
+                        decorated_run: None,
                     },
                 ),
                 Text(
@@ -212,6 +218,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                             ),
                         ),
                         link: None,
+                        decorated_run: None,
                     },
                 ),
             ],

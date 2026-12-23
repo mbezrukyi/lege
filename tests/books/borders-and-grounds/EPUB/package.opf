@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:aa89e30b-7a69-40ac-8906-519e7d0cff8b</dc:identifier>
+    <dc:title>Borders and Grounds</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-23T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="blocks" href="text/blocks.xhtml" media-type="application/xhtml+xml"/>
+    <item id="lines" href="text/lines.xhtml" media-type="application/xhtml+xml"/>
+    <item id="page-end" href="text/page-end.xhtml" media-type="application/xhtml+xml"/>
+    <item id="style" href="css/borders-and-grounds.css" media-type="text/css"/>
+    <item id="buoy" href="pictures/buoy.png" media-type="image/png"/>
+  </manifest>
+  <spine>
+    <itemref idref="blocks"/>
+    <itemref idref="lines"/>
+    <itemref idref="page-end"/>
+  </spine>
+</package>

@@ -4,13 +4,8 @@ use content::{BlockStyle, BorderModel, BorderStyle, Decoration, RowGroup, Sides,
 
 use super::{Geometry, Insets};
 use crate::cell_areas::{CellArea, CellAreas};
+use crate::decoration::Edge;
 use crate::{Pixels, TextDirection};
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Edge {
-    pub(super) width: Pixels,
-    pub(super) style: BorderStyle,
-}
 
 #[derive(Clone)]
 pub(super) enum Borders {
@@ -69,22 +64,6 @@ struct Layer {
 }
 
 impl Edge {
-    pub(super) const NONE: Edge = Edge {
-        width: Pixels::ZERO,
-        style: BorderStyle::None,
-    };
-
-    pub(super) fn of(border: content::Border, geometry: &Geometry) -> Edge {
-        Edge {
-            width: geometry.border_width(border.width),
-            style: border.style,
-        }
-    }
-
-    pub(super) fn is_drawn(self) -> bool {
-        self.width > Pixels::ZERO
-    }
-
     pub(super) fn contend(&mut self, other: Edge) {
         let is_hidden = |edge: Edge| edge.style == BorderStyle::Hidden;
         let order = is_hidden(other)
@@ -143,7 +122,7 @@ impl CollapsedBorders {
                     let edges = layer
                         .decoration
                         .border
-                        .map(|border| Edge::of(border, geometry));
+                        .map(|border| Edge::of(border, geometry.text_size));
                     if layer.reaches.top && row == area.rows.start {
                         between_rows[row][column].contend(edges.top);
                     }
@@ -232,8 +211,11 @@ impl TableGrid {
             .map(|cell| cell.decoration)
             .zip(areas)
             .collect();
-        let edges_of =
-            |decoration: Decoration| decoration.border.map(|border| Edge::of(border, geometry));
+        let edges_of = |decoration: Decoration| {
+            decoration
+                .border
+                .map(|border| Edge::of(border, geometry.text_size))
+        };
         let (borders, gap_between_columns, gap_between_rows) = match table.border_model {
             BorderModel::Separated {
                 space_between_columns,

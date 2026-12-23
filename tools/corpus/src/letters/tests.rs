@@ -26,6 +26,7 @@ fn plain(text: &str) -> Inline {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link: None,
+        decorated_run: None,
     })
 }
 
@@ -46,6 +47,7 @@ fn picture_without_file(description: &str) -> Picture {
         description: Description::Words(description.to_string()),
         style: PictureStyle::default(),
         link: None,
+        decorated_run: None,
     }
 }
 
@@ -67,6 +69,7 @@ fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
                             is_monospace: false,
                             size: Size::TEXT_SIZE,
                             link: None,
+                            decorated_run: None,
                         })),
                         blocks: vec![paragraph("The first of 2 tides.")],
                     }),
@@ -80,12 +83,13 @@ fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
             },
             lines(vec![
                 plain("The keeper drew "),
-                Inline::Picture(picture_without_file("a gull")),
+                Inline::Picture(Box::new(picture_without_file("a gull"))),
                 plain(" on the wall."),
             ]),
         ],
         anchors: Vec::new(),
         links: Vec::new(),
+        decorated_runs: Vec::new(),
     }
 }
 

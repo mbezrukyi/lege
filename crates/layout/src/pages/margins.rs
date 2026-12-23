@@ -35,6 +35,10 @@ impl Margins {
         self.margin.sum() - self.settled
     }
 
+    pub(super) fn settled_space(&self) -> Pixels {
+        self.settled
+    }
+
     pub(super) fn use_up(&mut self) {
         self.settled = self.margin.sum();
     }

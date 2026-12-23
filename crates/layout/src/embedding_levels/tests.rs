@@ -21,11 +21,12 @@ fn text(text: &str) -> Inline {
         is_monospace: false,
         size: Size::TEXT_SIZE,
         link: None,
+        decorated_run: None,
     })
 }
 
 fn missing_picture(description: &str, display: PictureDisplay) -> Inline {
-    Inline::Picture(Picture {
+    Inline::Picture(Box::new(Picture {
         file: None,
         description: Description::Words(from_capitals(description)),
         style: PictureStyle {
@@ -33,7 +34,8 @@ fn missing_picture(description: &str, display: PictureDisplay) -> Inline {
             ..PictureStyle::default()
         },
         link: None,
-    })
+        decorated_run: None,
+    }))
 }
 
 fn in_run(run: DirectedRun, words: &str) -> Vec<Inline> {

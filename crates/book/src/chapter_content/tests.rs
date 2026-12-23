@@ -13,6 +13,7 @@ use css::cascade::DefaultStyle;
 use super::{BookFiles, read_chapter};
 use crate::tree::Tree;
 
+mod decorated_runs;
 mod floated_pictures;
 mod floated_text;
 mod text_direction;

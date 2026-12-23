@@ -5,6 +5,7 @@ use content::Clear;
 use super::{PagesInWork, Position, fits};
 use crate::Pixels;
 use crate::line_breaking::LineBreaker;
+use crate::pages::decorated_block::DecoratedBlock;
 use crate::pages::floated_blocks::{FloatedAreas, FloatedBlock, RoomBeside, Spot};
 use crate::pages::flow_items::{FlowItem, Piece};
 use crate::pages::placing::{Placer, TopMargin, place_all};
@@ -62,7 +63,10 @@ impl FlowOnPages<'_> {
 
     fn place_or_wait(&mut self, block: FloatedBlock, spot: Option<Spot>) {
         match spot {
-            Some(spot) => self.put_floated(block, spot, self.position.page),
+            Some(spot) => {
+                self.pages.settle_waiting_blocks(&mut self.position);
+                self.put_floated(block, spot, self.position.page);
+            }
             None => self.waiting.push_back(WaitingBlock {
                 block,
                 page_after: self.position.page,
@@ -137,7 +141,7 @@ impl FlowOnPages<'_> {
     }
 
     fn piece_room(&self, piece: &Piece) -> Option<(Pixels, RoomBeside)> {
-        let height = piece.item.height();
+        let height = piece.item.height() + piece.kept_below.unwrap_or(Pixels::ZERO);
         let (top, room) =
             self.areas
                 .beside(self.position.next_top(), height, piece.containing, |room| {
@@ -189,7 +193,8 @@ impl Placer for FlowOnPages<'_> {
                 self.break_page();
                 continue;
             }
-            let (line_top, height) = (plan.line.top, plan.line.height());
+            let line_top = plan.line.top;
+            let height = plan.line.height() + text.kept_below(&plan.line);
             if fits(height, self.room_below(line_top)) {
                 return self.put_next_line(text, plan);
             }
@@ -222,9 +227,9 @@ impl Placer for FlowOnPages<'_> {
             };
             self.lower_to(top);
             self.height_so_far += piece.item.height();
-            self.position = self
-                .pages
-                .place(vec![piece.item_in(&room)], self.position, None);
+            let kept_below = piece.kept_below;
+            let items = vec![piece.item_in(&room)];
+            self.position = self.pages.place(items, self.position, kept_below);
             self.areas.turn_to(self.position.page);
             return;
         }
@@ -234,6 +239,15 @@ impl Placer for FlowOnPages<'_> {
         self.keep_space_that_fits_above(block.least_height_on_page());
         let spot = self.areas.place(&block, self.position.next_top());
         self.place_or_wait(block, spot);
+    }
+
+    fn start_decoration(&mut self, block: DecoratedBlock) {
+        self.pages.start_block(block, &mut self.position);
+    }
+
+    fn end_decoration(&mut self) {
+        self.pages.end_block(None, &mut self.position);
+        self.areas.turn_to(self.position.page);
     }
 
     fn has_to_clear(&self, clear: Clear, space_above: Pixels) -> bool {

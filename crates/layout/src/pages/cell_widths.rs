@@ -77,10 +77,15 @@ impl Flow<'_> {
         let style = &block.style;
         let insets = self.insets_of(style, Pixels::ZERO);
         let insets_outside = insets.outside(&block.inside);
-        let frame = self.frame_inside(style, &insets_outside, containing);
-        let widths_inside = match style.floated_at {
-            Some(_) => self.floated_widths_inside(block, &insets, frame, containing),
-            None => self.widths_inside(block, &insets, frame, containing),
+        let frame = match style.floated_at {
+            Some(_) => self.frame_inside(style, &insets_outside, containing),
+            None => self.frame_in_flow(block, &insets_outside, containing),
+        };
+        let keeps_its_width = style.floated_at.is_some()
+            || self.look_of(style).is_visible() && !matches!(block.inside, Inside::Table(_));
+        let widths_inside = match keeps_its_width {
+            true => self.given_widths_inside(block, &insets, frame, containing),
+            false => self.widths_inside(block, &insets, frame, containing),
         };
         widths_inside.wider_by(insets_outside.left() + insets_outside.right())
     }
@@ -95,11 +100,11 @@ impl Flow<'_> {
             percent_base: None,
             ..self.frame_inside(&block.style, &insets.outside(&block.inside), containing)
         };
-        self.floated_widths_inside(block, insets, frame, containing)
+        self.given_widths_inside(block, insets, frame, containing)
             .within(frame.width)
     }
 
-    fn floated_widths_inside(
+    fn given_widths_inside(
         &self,
         block: &Block,
         insets: &Insets,
@@ -138,14 +143,15 @@ impl Flow<'_> {
             Inside::ListItem(item) => self.widest_of(&item.blocks, frame),
             Inside::Table(table) => self.table_widths(table, style, insets, frame),
             Inside::Picture(picture) => {
-                let percent_base = containing.percent_base;
+                let around = insets.inside_margin();
                 let frame = Frame {
-                    percent_base,
-                    ..frame
+                    percent_base: containing.percent_base,
+                    ..frame.inside_picture_surround(around)
                 };
                 both_widths(|content_width| {
                     self.block_picture_width(picture, style, frame, content_width)
                 })
+                .wider_by(around.left + around.right)
             }
         }
     }
@@ -195,9 +201,8 @@ impl Flow<'_> {
                     ..lines_style.text_style
                 };
                 let Words { words, floated } = self.line_breaker.words_of(
-                    &segment.inlines,
+                    &segment,
                     text_style,
-                    segment.start,
                     picture_room,
                     lines_style.white_space,
                 );

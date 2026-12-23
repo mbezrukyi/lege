@@ -276,10 +276,12 @@ impl Book {
                             ..PictureStyle::default()
                         },
                         link: None,
+                        decorated_run: None,
                     }),
                 }],
                 anchors: Vec::new(),
                 links: Vec::new(),
+                decorated_runs: Vec::new(),
             },
             ChapterSource::Markup {
                 tree,

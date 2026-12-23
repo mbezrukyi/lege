@@ -23,7 +23,6 @@ use crate::window::Look;
 
 const FIRST_FRAME: usize = 0;
 const HIGHLIGHT_OVER_PICTURE_OPACITY: f32 = 0.5;
-const HORIZONTAL_RULE_THICKNESS: gpui::Pixels = px(1.0);
 const UNDERLINE_DEPTH: TextSizes = TextSizes(0.14);
 const UNDERLINE_THICKNESS: TextSizes = TextSizes(0.055);
 const LEAST_UNDERLINE_THICKNESS: f32 = 1.0;
@@ -149,17 +148,6 @@ pub(crate) fn paint(
             });
         }
     }
-    for horizontal_rule in &page.horizontal_rules {
-        let top = horizontal_rule.vertical_centre.0.floor();
-        let bounds = Bounds::new(
-            point(px(horizontal_rule.left.0.round()), px(top)),
-            size(
-                px(horizontal_rule.width.0.round()),
-                HORIZONTAL_RULE_THICKNESS,
-            ),
-        );
-        window.paint_quad(fill(bounds, colours.grey_text));
-    }
     for (line, picture) in pictures_on(page) {
         let ground = ground_behind(page, picture, colours);
         let bounds = paint_picture(line, picture, ground, pictures, colours, window);
@@ -197,17 +185,17 @@ fn ground_at(page: &Page, left: Pixels, top: Pixels, colours: &Colours) -> Hsla 
 }
 
 fn paint_grounds_and_borders(page: &Page, colours: &Colours, window: &mut gpui::Window) {
-    for ground in &page.grounds {
+    for (ground, cut) in page.drawn_grounds() {
         let bounds = Bounds::new(
             point(px(ground.left.0), px(ground.top.0)),
             size(px(ground.width.0), px(ground.height.0)),
         );
-        window.with_content_mask(Some(mask_of(ground.cut(), window)), |window| {
+        window.with_content_mask(Some(mask_of(cut, window)), |window| {
             window.paint_quad(fill(bounds, colours.grey_ground));
         });
     }
-    for border in &page.borders {
-        window.with_content_mask(Some(mask_of(border.cut(), window)), |window| {
+    for (border, cut) in page.drawn_borders() {
+        window.with_content_mask(Some(mask_of(cut, window)), |window| {
             borders::paint(border, colours, window);
         });
     }

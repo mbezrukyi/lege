@@ -134,6 +134,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                 ],
@@ -264,6 +265,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                     Text(
@@ -278,6 +280,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                     Text(
@@ -292,6 +295,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                     Text(
@@ -306,6 +310,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                     Text(
@@ -320,6 +325,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                     Text(
@@ -334,6 +340,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                     Text(
@@ -348,6 +355,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                 ],
@@ -478,6 +486,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                 ],
@@ -608,6 +617,7 @@ Chapter {
                                 ),
                             ),
                             link: None,
+                            decorated_run: None,
                         },
                     ),
                 ],
@@ -616,4 +626,5 @@ Chapter {
     ],
     anchors: [],
     links: [],
+    decorated_runs: [],
 }

@@ -246,8 +246,8 @@ fn everything_in_cell_moves_down_with_it() {
         ]
     );
     assert_eq!(
-        pages[0].horizontal_rules[0].vertical_centre,
-        FIRST_LINE_TOP + Pixels(cell_top + 26.0)
+        pages[0].borders[0].top,
+        FIRST_LINE_TOP + Pixels(cell_top + 25.0)
     );
 }
 
