@@ -28,24 +28,24 @@ expression: code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE))
                 ),
             },
             padding: Sides {
-                top: Pixels(
-                    Pixels(
-                        0.0,
+                top: TextSizes(
+                    TextSizes(
+                        0.6,
                     ),
                 ),
-                right: Pixels(
-                    Pixels(
-                        0.0,
+                right: TextSizes(
+                    TextSizes(
+                        0.8,
                     ),
                 ),
-                bottom: Pixels(
-                    Pixels(
-                        0.0,
+                bottom: TextSizes(
+                    TextSizes(
+                        0.6,
                     ),
                 ),
-                left: Pixels(
-                    Pixels(
-                        0.0,
+                left: TextSizes(
+                    TextSizes(
+                        0.8,
                     ),
                 ),
             },
@@ -84,7 +84,7 @@ expression: code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE))
                         style: None,
                     },
                 },
-                has_ground: false,
+                has_ground: true,
                 painted_pictures: None,
             },
             text_direction: LeftToRight,

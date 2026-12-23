@@ -780,8 +780,8 @@ impl ContentBuilder<'_> {
             return *typeface;
         }
         let last = match families.generic {
-            GenericFamily::Proportional => FontSetting::Reading,
-            GenericFamily::Monospace => FontSetting::Code,
+            None | Some(GenericFamily::Proportional) => FontSetting::Reading,
+            Some(GenericFamily::Monospace) => FontSetting::Code,
         };
         let typeface = match families.names.is_empty() {
             true => Typeface::FromSettings(last),

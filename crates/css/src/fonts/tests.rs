@@ -5,7 +5,7 @@ use crate::stylesheet::NoImports;
 
 const STYLESHEET_HREF: &str = "css/main.css";
 
-fn families(written: &str) -> Option<(Vec<String>, GenericFamily)> {
+fn families(written: &str) -> Option<(Vec<String>, Option<GenericFamily>)> {
     FontFamilies::read(written).map(|families| (families.names.to_vec(), families.generic))
 }
 
@@ -35,11 +35,21 @@ fn url(href: &str) -> Url {
 fn names_keep_their_letters_and_stop_at_generic_name() {
     assert_eq!(
         families("\"Minion Pro\",  Sea   Gull , Monospace, Late"),
-        Some((names(&["Minion Pro", "Sea Gull"]), GenericFamily::Monospace))
+        Some((
+            names(&["Minion Pro", "Sea Gull"]),
+            Some(GenericFamily::Monospace)
+        ))
     );
     assert_eq!(
         families("Georgia, 'serif', sans-serif"),
-        Some((names(&["Georgia", "serif"]), GenericFamily::Proportional))
+        Some((
+            names(&["Georgia", "serif"]),
+            Some(GenericFamily::Proportional)
+        ))
+    );
+    assert_eq!(
+        families("Courier New, Courier"),
+        Some((names(&["Courier New", "Courier"]), None))
     );
 }
 

@@ -3,9 +3,9 @@ source: crates/book/src/chapter_content/tests.rs
 expression: "outline_of(\"<p>Before.</p><pre>\\n<code>fn main() {\\n\\t<b>run</b>();<br/>}\\n</code></pre><p>After.</p><pre>  \\n </pre>\")"
 ---
 lines (margin 1em 0 1em 0): Before.
-lines (margin 1em 0 1em 0, white space Kept): ‹fn main() {
+lines (margin 1em 0 1em 0, padding 0.6em 0.8em 0.6em 0.8em, ground, white space Kept): ‹fn main() {
     ›‹run›‹();›⏎‹}
 ›
 lines (margin 1em 0 1em 0): After.
-lines (margin 1em 0 1em 0, white space Kept): ‹  
+lines (margin 1em 0 1em 0, padding 0.6em 0.8em 0.6em 0.8em, ground, white space Kept): ‹  
  ›

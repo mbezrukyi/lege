@@ -14,4 +14,4 @@ table
   row
     cell
       lines: Gull
-lines (margin 1em 0 1em 0, white space Kept): ‹shown›
+lines (margin 1em 0 1em 0, padding 0.6em 0.8em 0.6em 0.8em, ground, white space Kept): ‹shown›

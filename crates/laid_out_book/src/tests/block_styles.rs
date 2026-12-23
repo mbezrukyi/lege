@@ -26,6 +26,7 @@ const TITLE_SIZES: [f32; 6] = [2.0, 1.5, 1.17, 1.0, 0.83, 0.67];
 const TITLE_MARGINS: [f32; 6] = [0.67, 0.83, 1.0, 1.33, 1.67, 2.33];
 const HORIZONTAL_RULE_MARGIN: f32 = 0.5;
 const HORIZONTAL_RULE_BORDER: Pixels = Pixels(1.0);
+const SPACE_BESIDE_CODE_BLOCK: f32 = 0.8;
 
 fn pages_of(chapter: ChapterIndex) -> Arc<[Page]> {
     let book = BookOnOneThread::laid_out_whole(BOOK_WITH_BLOCK_STYLES);
@@ -211,7 +212,10 @@ fn pre_keeps_its_spaces_and_line_breaks_in_code_font() {
     let word = &pages[0].lines[0].words[0];
     assert_eq!(word.style.typeface, Typeface::CODE);
     assert_eq!(word.style.size, TEXT_SIZE);
-    assert_eq!(word.left, column_left());
+    assert_near(
+        word.left,
+        column_left() + TEXT_SIZE * SPACE_BESIDE_CODE_BLOCK,
+    );
 }
 
 #[test]

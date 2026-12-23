@@ -1,3 +1,5 @@
+mod code;
+
 use std::ops::Mul;
 use std::sync::{Arc, LazyLock};
 
@@ -12,6 +14,7 @@ use crate::properties::{
 use crate::selector::{Selector, Specificity};
 use crate::stylesheet::{Imports, NoImports, Rule, Stylesheet, read_stylesheet};
 use crate::{Element, table_attributes};
+use code::Code;
 
 const HTML_DEFAULT_STYLES: &str = "
     html, body, address, blockquote, dialog, div, figure, figcaption, footer, form, header, hr,
@@ -404,6 +407,7 @@ pub struct Style {
     pub counter_increment: Vec<CounterChange>,
     backgrounds: Backgrounds,
     quotes: Option<Arc<[QuotePair]>>,
+    code_around: Option<Code>,
     pub weight: u16,
     root_font_size: Size,
 }
@@ -477,6 +481,15 @@ impl From<Size> for Length {
 
 impl Length {
     pub const ZERO: Length = Length::Pixels(0.0);
+
+    fn is_zero(self) -> bool {
+        match self {
+            Length::Pixels(amount) | Length::TextSizes(amount) | Length::Percent(amount) => {
+                amount == 0.0
+            }
+            Length::Auto => false,
+        }
+    }
 }
 
 impl Size {
@@ -604,6 +617,7 @@ impl Default for Style {
             counter_increment: Vec::new(),
             backgrounds: Backgrounds::default(),
             quotes: None,
+            code_around: None,
             weight: NORMAL_WEIGHT,
             root_font_size: ROOT_FONT_SIZE,
         }
@@ -942,6 +956,7 @@ impl Styles {
     pub fn style_of<E: Element>(&self, element: &E, parent: &Style) -> Style {
         let winners = self.winners_on(element);
         computed_style(&winners, parent, element.parent().is_none())
+            .with_code_ground(element.name())
     }
 
     pub fn pseudo_element_style_of<E: Element>(
@@ -1230,6 +1245,7 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
             Some(Specified::Initial) => None,
             _ => parent.quotes.clone(),
         },
+        code_around: parent.code_around,
         root_font_size,
     }
 }

@@ -161,7 +161,8 @@ fn block_override_holds_for_its_own_lines_alone() {
 fn code_under_auto_takes_direction_line_by_line() {
     assert_eq!(
         outline_of("<pre dir=\"auto\" style=\"margin: 0\">Rope</pre>"),
-        "lines (direction by first letter, white space Kept): ‹Rope›\n"
+        "lines (padding 0.6em 0.8em 0.6em 0.8em, ground, direction by first letter, \
+         white space Kept): ‹Rope›\n"
     );
 }
 
