@@ -102,7 +102,7 @@ The book the user read most recently. The application opens it when it starts wi
 _Avoid_: Current book, previous book
 
 **Saved state**:
-What the application writes to disk to remember between runs: for each book its place and marks, and for all books the text size and the theme.
+What the application writes to disk to remember about each book between runs, such as its place and marks. The settings are not part of it.
 
 _Avoid_: State, session data, history
 
@@ -297,7 +297,7 @@ _Avoid_: Help, cheat sheet
 ### Settings
 
 **Config file**:
-The file that the user writes by hand to change settings. The application reads it and never writes it.
+The file that holds the settings and the colours of the themes. The application saves each changed setting in it, and the user can edit it by hand.
 
 _Avoid_: Configuration, rc file, preferences
 
