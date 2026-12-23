@@ -153,6 +153,11 @@ The unit in which a book is read: one screen of text, laid out for the window an
 
 _Avoid_: Screen, sheet, slide
 
+**Page end**:
+A place in a chapter where one page stops and the next one goes on. The application chooses it, except where the book has a page break.
+
+_Avoid_: Page bottom, page boundary
+
 **Laid-out book**:
 A book broken into pages for the window, the text size and the settings of the moment.
 
