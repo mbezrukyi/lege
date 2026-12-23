@@ -284,6 +284,11 @@ The box in which the user sees the settings and changes them.
 
 _Avoid_: Preferences, options, settings screen
 
+**Specimen**:
+The piece of the open book inside the settings box, which shows each change of a setting at once.
+
+_Avoid_: Sample, preview
+
 **Keys box**:
 The box that lists the keys of the current mode and what each one does.
 
