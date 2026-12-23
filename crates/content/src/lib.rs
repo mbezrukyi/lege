@@ -1,4 +1,5 @@
 mod name;
+mod painted_pictures;
 mod pixels;
 mod text_sizes;
 
@@ -10,6 +11,10 @@ use std::slice;
 use unicode_bidi::{Direction, get_base_direction};
 
 pub use name::Name;
+pub use painted_pictures::{
+    BoxArea, Offset, PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize, Repeat,
+    Repeats,
+};
 pub use pixels::Pixels;
 pub use text_sizes::TextSizes;
 
@@ -23,6 +28,7 @@ pub struct Chapter {
     pub anchors: Vec<Anchor>,
     pub links: Vec<LinkTarget>,
     pub decorated_runs: Vec<DecoratedRun>,
+    pub painted_pictures: Vec<Vec<PaintedPicture>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +68,7 @@ pub enum LinkTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkIndex(pub usize);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DecoratedRunIndex(pub usize);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -156,6 +162,7 @@ pub enum TextDirectionSource {
 pub struct Decoration {
     pub border: Sides<Border>,
     pub has_ground: bool,
+    pub painted_pictures: Option<PaintedPicturesIndex>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -228,6 +235,7 @@ pub enum Break {
 pub enum Inline {
     Text(Span),
     Picture(Box<Picture>),
+    EmptyBlock(Box<EmptyBlock>),
     Floated(Box<Block>),
     LineBreak,
     Marker(Marker),
@@ -326,6 +334,13 @@ pub struct Picture {
     pub description: Description,
     pub style: PictureStyle,
     pub link: Option<LinkIndex>,
+    pub decorated_run: Option<DecoratedRunIndex>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmptyBlock {
+    pub style: PictureStyle,
+    pub spaces: Option<Span>,
     pub decorated_run: Option<DecoratedRunIndex>,
 }
 
@@ -469,7 +484,9 @@ impl Decoration {
     }
 
     pub fn is_visible(&self) -> bool {
-        self.has_ground || self.border_widths() != Sides::all(Size::ZERO)
+        self.has_ground
+            || self.painted_pictures.is_some()
+            || self.border_widths() != Sides::all(Size::ZERO)
     }
 }
 
@@ -692,11 +709,18 @@ impl Span {
     }
 }
 
+impl EmptyBlock {
+    pub fn length(&self) -> CharacterCount {
+        self.spaces.as_ref().map_or(CharacterCount(0), Span::length)
+    }
+}
+
 impl Inline {
     pub fn length(&self) -> CharacterCount {
         match self {
             Inline::Text(span) => span.length(),
             Inline::Picture(picture) => picture.length(),
+            Inline::EmptyBlock(block) => block.length(),
             Inline::Floated(block) => block.length(),
             Inline::LineBreak
             | Inline::Marker(_)
@@ -905,6 +929,11 @@ fn add_inlines_text(
         match inline {
             Inline::Text(span) => text.add_letters(&span.text),
             Inline::Picture(picture) => text.add_picture(picture),
+            Inline::EmptyBlock(block) => {
+                if let Some(spaces) = &block.spaces {
+                    text.add_letters(&spaces.text);
+                }
+            }
             Inline::Floated(block) => {
                 add_floated_text(block, characters, text, texts);
                 continue;

@@ -90,6 +90,7 @@ fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
         anchors: Vec::new(),
         links: Vec::new(),
         decorated_runs: Vec::new(),
+        painted_pictures: Vec::new(),
     }
 }
 

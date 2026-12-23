@@ -59,6 +59,14 @@ pub(crate) fn extent_of(own_size: PictureSize, style: &PictureStyle, lengths: Le
     }
 }
 
+pub(crate) fn empty_extent(style: &PictureStyle, own: Extent, lengths: Lengths) -> Extent {
+    let limits = Limits::of(style, lengths);
+    Extent {
+        width: limits.width(lengths.width(style.width).unwrap_or(own.width)),
+        height: limits.height(lengths.height(style.height).unwrap_or(own.height)),
+    }
+}
+
 pub(crate) fn given_sides(style: &PictureStyle, lengths: Lengths) -> GivenSides {
     let limits = Limits::of(style, lengths);
     GivenSides {

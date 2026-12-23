@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::backgrounds::{self, BoxArea, PaintedPosition, PaintedSize, Repeats};
 use crate::cascade::{
     BorderStyle, Clear, ContentItem, CounterChange, Direction, Display, Float, ListStylePosition,
     QuotePair, Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
@@ -33,7 +34,7 @@ const FAMILY_SEPARATOR: char = ',';
 const URL_START: &str = "url(";
 const URL_END: char = ')';
 const QUOTES: [char; 2] = ['"', '\''];
-const NONE: &str = "none";
+pub(crate) const NONE: &str = "none";
 const NORMAL: &str = "normal";
 const CSS_WIDE_KEYWORDS: [&str; 5] = ["inherit", "initial", "unset", "revert", "default"];
 const FUNCTION_END: char = ')';
@@ -77,6 +78,12 @@ pub(crate) enum Property {
     BorderSpacing,
     BorderCollapse,
     BackgroundColour,
+    BackgroundImage,
+    BackgroundPosition,
+    BackgroundSize,
+    BackgroundRepeat,
+    BackgroundOrigin,
+    BackgroundClip,
     Width,
     MinWidth,
     MaxWidth,
@@ -104,7 +111,7 @@ pub(crate) enum Property {
     Clear,
 }
 
-const PROPERTIES_ALL_SETS: [Property; 47] = [
+const PROPERTIES_ALL_SETS: [Property; 53] = [
     Property::FontStyle,
     Property::FontWeight,
     Property::TextAlign,
@@ -137,6 +144,12 @@ const PROPERTIES_ALL_SETS: [Property; 47] = [
     Property::BorderSpacing,
     Property::BorderCollapse,
     Property::BackgroundColour,
+    Property::BackgroundImage,
+    Property::BackgroundPosition,
+    Property::BackgroundSize,
+    Property::BackgroundRepeat,
+    Property::BackgroundOrigin,
+    Property::BackgroundClip,
     Property::Width,
     Property::MinWidth,
     Property::MaxWidth,
@@ -154,7 +167,7 @@ const PROPERTIES_ALL_SETS: [Property; 47] = [
     Property::Clear,
 ];
 
-pub(crate) const FIRST_LETTER_PROPERTIES: [Property; 32] = [
+pub(crate) const FIRST_LETTER_PROPERTIES: [Property; 38] = [
     Property::FontStyle,
     Property::FontWeight,
     Property::FontSize,
@@ -163,6 +176,12 @@ pub(crate) const FIRST_LETTER_PROPERTIES: [Property; 32] = [
     Property::VerticalAlign,
     Property::Float,
     Property::BackgroundColour,
+    Property::BackgroundImage,
+    Property::BackgroundPosition,
+    Property::BackgroundSize,
+    Property::BackgroundRepeat,
+    Property::BackgroundOrigin,
+    Property::BackgroundClip,
     Property::MarginTop,
     Property::MarginRight,
     Property::MarginBottom,
@@ -222,7 +241,17 @@ pub(crate) const BORDER_STYLES: Sides = Sides {
     inline_end: Property::BorderInlineEndStyle,
 };
 
-const NAMES_ON_SHORT_LIST: [&str; 88] = [
+const SET_BY_BACKGROUND: [Property; 7] = [
+    Property::BackgroundColour,
+    Property::BackgroundImage,
+    Property::BackgroundPosition,
+    Property::BackgroundSize,
+    Property::BackgroundRepeat,
+    Property::BackgroundOrigin,
+    Property::BackgroundClip,
+];
+
+const NAMES_ON_SHORT_LIST: [&str; 94] = [
     "font-style",
     "font-weight",
     "font-size",
@@ -302,6 +331,12 @@ const NAMES_ON_SHORT_LIST: [&str; 88] = [
     "border-collapse",
     "background",
     "background-color",
+    "background-image",
+    "background-position",
+    "background-size",
+    "background-repeat",
+    "background-origin",
+    "background-clip",
     "list-style",
     "list-style-type",
     "list-style-position",
@@ -373,6 +408,11 @@ pub(crate) enum Specified {
     },
     BordersCollapse(bool),
     BackgroundColour(Colour),
+    BackgroundImages(Vec<Option<Url>>),
+    BackgroundPositions(Vec<PaintedPosition<Dimension>>),
+    BackgroundSizes(Vec<PaintedSize<Dimension>>),
+    BackgroundRepeats(Vec<Repeats>),
+    BoxAreas(Vec<BoxArea>),
     NoLimit,
     VerticalAlign(VerticalAlign),
     ListStyleType(Option<CounterStyle>),
@@ -401,13 +441,13 @@ pub(crate) struct Sides {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Signs {
+pub(crate) enum Signs {
     Any,
     NotNegative,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum AutoValue {
+pub(crate) enum AutoValue {
     Allowed,
     Refused,
 }
@@ -482,44 +522,6 @@ const BORDER_WIDTH_KEYWORDS: [(&str, f32); 3] = [
     ("medium", MEDIUM_BORDER),
     ("thick", THICK_BORDER),
 ];
-const IMAGE_FUNCTIONS: [&str; 10] = [
-    "url",
-    "image",
-    "image-set",
-    "cross-fade",
-    "linear-gradient",
-    "radial-gradient",
-    "conic-gradient",
-    "repeating-linear-gradient",
-    "repeating-radial-gradient",
-    "repeating-conic-gradient",
-];
-const BACKGROUND_KEYWORDS: [&str; 22] = [
-    NONE,
-    "repeat",
-    "repeat-x",
-    "repeat-y",
-    "no-repeat",
-    "space",
-    "round",
-    "scroll",
-    "fixed",
-    "local",
-    "left",
-    "center",
-    "right",
-    "top",
-    "bottom",
-    "auto",
-    "cover",
-    "contain",
-    "border-box",
-    "padding-box",
-    "content-box",
-    "text",
-];
-const BACKGROUND_SIZE_SIGN: char = '/';
-
 impl Property {
     pub(crate) fn index(self) -> usize {
         self as usize
@@ -620,10 +622,10 @@ fn without_comments(value: &str) -> String {
     text
 }
 
-struct Value<'a> {
-    lowercase: &'a str,
-    written: &'a str,
-    referrer: &'a Referrer,
+pub(crate) struct Value<'a> {
+    pub(crate) lowercase: &'a str,
+    pub(crate) written: &'a str,
+    pub(crate) referrer: &'a Referrer,
 }
 
 fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)> {
@@ -726,7 +728,18 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         "border-spacing" => one(Property::BorderSpacing, border_spacing),
         "border-collapse" => one(Property::BorderCollapse, border_collapse),
         "background-color" => one(Property::BackgroundColour, background_colour),
-        "background" => one_as_written(Property::BackgroundColour, background),
+        "background-image" => one_as_written(Property::BackgroundImage, backgrounds::images),
+        "background-position" => {
+            one_as_written(Property::BackgroundPosition, backgrounds::positions)
+        }
+        "background-size" => one_as_written(Property::BackgroundSize, backgrounds::sizes),
+        "background-repeat" => {
+            one_as_written(Property::BackgroundRepeat, backgrounds::repeats_by_layer)
+        }
+        "background-origin" => one_as_written(Property::BackgroundOrigin, backgrounds::box_areas),
+        "background-clip" => one_as_written(Property::BackgroundClip, backgrounds::box_areas),
+        "background" => every_side_takes_keyword(&SET_BY_BACKGROUND, value)
+            .unwrap_or_else(|| backgrounds::shorthand(written_value)),
         "all" => PROPERTIES_ALL_SETS
             .into_iter()
             .filter_map(|property| {
@@ -963,49 +976,12 @@ fn background_colour(value: &str) -> Option<Specified> {
     Colour::written_as(value).map(Specified::BackgroundColour)
 }
 
-fn background(value: &Value) -> Option<Specified> {
-    let mut colour = None;
-    for layer in arguments_of(value.lowercase) {
-        if colour.is_some() || layer.is_empty() {
-            return None;
-        }
-        for word in words_of(&Value {
-            lowercase: layer,
-            written: layer,
-            referrer: value.referrer,
-        }) {
-            match Colour::written_as(word.lowercase) {
-                Some(_) if colour.is_some() => return None,
-                Some(read) => colour = Some(read),
-                None if is_background_word(word.lowercase) => {}
-                None => return None,
-            }
-        }
-    }
-    Some(Specified::BackgroundColour(
-        colour.unwrap_or(Colour::Transparent),
-    ))
-}
-
-fn is_background_word(word: &str) -> bool {
-    let is_image = word.ends_with(FUNCTION_END)
-        && word
-            .split_once('(')
-            .is_some_and(|(function, _)| IMAGE_FUNCTIONS.contains(&function));
-    is_image
-        || word.split(BACKGROUND_SIZE_SIGN).all(|part| {
-            part.is_empty()
-                || BACKGROUND_KEYWORDS.contains(&part)
-                || dimension(part, Signs::Any, AutoValue::Refused).is_some()
-        })
-}
-
 fn length(value: &str) -> Option<Dimension> {
     dimension(value, Signs::NotNegative, AutoValue::Refused)
         .filter(|length| !matches!(length, Dimension::Percent(_)))
 }
 
-fn dimension(value: &str, signs: Signs, auto: AutoValue) -> Option<Dimension> {
+pub(crate) fn dimension(value: &str, signs: Signs, auto: AutoValue) -> Option<Dimension> {
     if value == "auto" {
         return (auto == AutoValue::Allowed).then_some(Dimension::Auto);
     }
@@ -1345,7 +1321,7 @@ fn quote_item(name: &str) -> Option<ContentItem> {
     }
 }
 
-fn arguments_of(text: &str) -> Vec<&str> {
+pub(crate) fn arguments_of(text: &str) -> Vec<&str> {
     let mut scanner = Scanner::new(text);
     let mut arguments = Vec::new();
     loop {
@@ -1441,17 +1417,17 @@ fn quotes(value: &Value) -> Option<Specified> {
     Some(Specified::Quotes(pairs))
 }
 
-fn words_of<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
+pub(crate) fn words_of<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
     let mut words = Vec::new();
     let mut start = None;
-    let mut is_in_parentheses = false;
+    let mut depth = 0_usize;
     for (index, character) in value.written.char_indices() {
         match character {
-            '(' => is_in_parentheses = true,
-            URL_END => is_in_parentheses = false,
+            '(' => depth += 1,
+            URL_END => depth = depth.saturating_sub(1),
             _ => {}
         }
-        let is_space = character.is_ascii_whitespace() && !is_in_parentheses;
+        let is_space = character.is_ascii_whitespace() && depth == 0;
         match (start, is_space) {
             (None, false) => start = Some(index),
             (Some(word_start), true) => {
@@ -1474,7 +1450,7 @@ fn words_of<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
         .collect()
 }
 
-fn url_of(value: &Value) -> Option<Url> {
+pub(crate) fn url_of(value: &Value) -> Option<Url> {
     if !value.lowercase.starts_with(URL_START) || !value.lowercase.ends_with(URL_END) {
         return None;
     }

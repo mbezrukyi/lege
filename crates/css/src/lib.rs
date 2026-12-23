@@ -1,3 +1,4 @@
+mod backgrounds;
 pub mod cascade;
 mod colour;
 mod conditions;
@@ -11,6 +12,9 @@ mod table_attributes;
 #[cfg(test)]
 mod test_tree;
 
+pub use backgrounds::{
+    BoxArea, Offset, PaintedPicture, PaintedPosition, PaintedSize, Repeat, Repeats,
+};
 pub use stylesheet::Stylesheet;
 
 pub enum Child<'a, E> {

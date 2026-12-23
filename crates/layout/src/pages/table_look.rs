@@ -2,9 +2,10 @@ use std::ops::Range;
 
 use content::Sides;
 
-use super::table_grid::{Borders, Cell, CollapsedBorders, TableGrid};
-use super::{Corners, Ground, Page, Side};
+use super::table_grid::{Borders, Cell, CellGround, CollapsedBorders, LayerKind, TableGrid};
+use super::{Corners, Fill, Ground, Page, Side};
 use crate::decoration::{Edge, border_in, borders_around, ground_in};
+use crate::painting::{Area, Painting, PartsKey, Whole};
 use crate::{Pixels, wide_tables};
 
 #[derive(Clone)]
@@ -29,6 +30,18 @@ pub(super) struct RowSlice {
     pub(super) page: usize,
     pub(super) slice: Slice,
     pub(super) is_repeat: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TableDrawing {
+    pub(super) drawing: usize,
+    pub(super) grounds_below: usize,
+}
+
+struct RowsInOrder<'a> {
+    rows: &'a [RowSlice],
+    between_repeats: Slice,
+    table: Slice,
 }
 
 struct RowBoundary {
@@ -166,7 +179,13 @@ impl TableLook {
         self.table_columns[columns.start].start..self.table_columns[columns.end - 1].end
     }
 
-    pub(super) fn draw_on(&self, page: &mut Page, rows: &[RowSlice], page_edges: &Range<Pixels>) {
+    pub(super) fn draw_on(
+        &self,
+        page: &mut Page,
+        rows: &[RowSlice],
+        page_edges: &Range<Pixels>,
+        table_drawing: TableDrawing,
+    ) {
         let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
             return;
         };
@@ -178,28 +197,55 @@ impl TableLook {
             },
             false => table,
         };
-        if self.grid.has_ground {
-            page.grounds.push(self.ground(&self.edges, ground_slice));
-        }
-        let cells: Vec<(&Cell, Range<Pixels>, Slice)> = rows
+        let TableDrawing {
+            drawing,
+            grounds_below,
+        } = table_drawing;
+        let mut grounds = Vec::new();
+        let chunks: Vec<RowsInOrder> = rows
             .chunk_by(|above, below| {
                 above.is_repeat == below.is_repeat && above.row + 1 == below.row
             })
-            .flat_map(|rows_in_order| {
-                let first_row = rows_in_order[0].row;
-                let between_repeats =
-                    self.slice_between_repeats(page, rows_in_order, rows, ground_slice);
-                self.grid
-                    .cells_in(first_row..first_row + rows_in_order.len())
-                    .map(move |cell| {
-                        let slice = slice_over(&cell.area.rows, rows_in_order, &between_repeats);
-                        (cell, self.sides_of(&cell.area.columns), slice)
-                    })
+            .map(|rows_in_order| RowsInOrder {
+                rows: rows_in_order,
+                between_repeats: self.slice_between_repeats(
+                    page,
+                    rows_in_order,
+                    rows,
+                    ground_slice,
+                ),
+                table: ground_slice,
             })
             .collect();
-        for (_, sides, slice) in cells.iter().filter(|(cell, ..)| cell.has_ground) {
-            page.grounds.push(self.ground(sides, *slice));
+        if let Some(chunk) = chunks.first() {
+            let table_area = Area {
+                sides: self.edges.clone(),
+                heights: ground_slice.heights(),
+            };
+            let table_grounds = self.grid.grounds.iter();
+            grounds.extend(
+                table_grounds
+                    .filter_map(|ground| self.ground(*ground, &table_area, chunk, drawing)),
+            );
         }
+        let mut cells: Vec<(&Cell, Range<Pixels>, Slice)> = Vec::new();
+        for chunk in &chunks {
+            let first_row = chunk.rows[0].row;
+            for cell in self.grid.cells_in(first_row..first_row + chunk.rows.len()) {
+                let slice = slice_over(&cell.area.rows, chunk.rows, &chunk.between_repeats);
+                let area = Area {
+                    sides: self.sides_of(&cell.area.columns),
+                    heights: slice.heights(),
+                };
+                grounds.extend(
+                    cell.grounds
+                        .iter()
+                        .filter_map(|ground| self.ground(*ground, &area, chunk, drawing)),
+                );
+                cells.push((cell, area.sides, slice));
+            }
+        }
+        page.grounds.splice(grounds_below..grounds_below, grounds);
         match &self.grid.borders {
             Borders::Separated { around_table } => {
                 self.add_borders_around(page, &self.edges, table, around_table);
@@ -310,8 +356,60 @@ impl TableLook {
             .collect()
     }
 
-    fn ground(&self, sides: &Range<Pixels>, slice: Slice) -> Ground {
-        ground_in(sides, &slice.heights(), self.wide_table_part.as_ref())
+    fn ground(
+        &self,
+        ground: CellGround,
+        area: &Area,
+        chunk: &RowsInOrder,
+        drawing: usize,
+    ) -> Option<Ground> {
+        let fill = match ground {
+            CellGround::Grey => Fill::Grey,
+            CellGround::Pictures { layer } => {
+                Fill::Pictures(self.painting(layer, area, chunk, drawing)?)
+            }
+        };
+        Some(ground_in(area, fill, self.wide_table_part.as_ref()))
+    }
+
+    fn painting(
+        &self,
+        layer: usize,
+        area: &Area,
+        chunk: &RowsInOrder,
+        drawing: usize,
+    ) -> Option<Painting> {
+        let painted_layer = &self.grid.painted_layers[layer];
+        let is_table = painted_layer.kind == LayerKind::Table;
+        let rows = &painted_layer.area.rows;
+        let first_row = chunk.rows[0].row;
+        let is_on_page =
+            is_table || rows.start < first_row + chunk.rows.len() && first_row < rows.end;
+        if !is_on_page {
+            return None;
+        }
+        let layer_area = match is_table {
+            true => Area {
+                sides: self.edges.clone(),
+                heights: chunk.table.heights(),
+            },
+            false => Area {
+                sides: self.sides_of(&painted_layer.area.columns),
+                heights: slice_over(rows, chunk.rows, &chunk.between_repeats).heights(),
+            },
+        };
+        let is_repeat = !is_table && chunk.rows[0].is_repeat;
+        Some(Painting {
+            pictures: painted_layer.pictures,
+            borders: painted_layer.borders,
+            padding: painted_layer.padding,
+            part: layer_area.moved_by(-area.sides.start, -area.heights.start),
+            whole: match is_repeat {
+                true => Whole::ThisPart,
+                false => Whole::PartsOnPages(PartsKey { drawing, layer }),
+            },
+            copies: Vec::new(),
+        })
     }
 
     fn add_borders_around(

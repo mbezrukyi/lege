@@ -78,7 +78,7 @@ fn ordered_text_of(inline: &Inline) -> &str {
             &span.text
         }
         Inline::Picture(picture) => picture.words_in_line().unwrap_or(PICTURE),
-        Inline::Marker(Marker::Picture(_)) => PICTURE,
+        Inline::Marker(Marker::Picture(_)) | Inline::EmptyBlock(_) => PICTURE,
         Inline::Floated(_) | Inline::LineBreak => "",
         Inline::RunStart(run) => match run {
             DirectedRun::Embedded(TextDirection::LeftToRight) => LEFT_TO_RIGHT_EMBEDDING,

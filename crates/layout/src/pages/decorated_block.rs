@@ -1,15 +1,19 @@
 use std::ops::Range;
 
+use content::Sides;
+
 use super::table_look::Slice;
 use super::{Frame, Item, Page};
 use crate::Pixels;
-use crate::decoration::Look;
+use crate::decoration::{DecoratedPart, Look};
+use crate::painting::{Area, Whole};
 use crate::wide_tables::Part;
 
 #[derive(Clone)]
 pub(super) struct DecoratedBlock {
     pub(super) sides: Range<Pixels>,
     pub(super) look: Look,
+    pub(super) padding: Sides<Pixels>,
     pub(super) wide_table_part: Option<Part>,
 }
 
@@ -26,21 +30,43 @@ impl DecoratedBlock {
         self.sides = left..self.sides.end.min(frame.right()).max(left);
     }
 
-    pub(super) fn draw_on(&self, page: &mut Page, slice: &Slice) {
+    pub(super) fn draw_whole(&self, page: &mut Page, top: Pixels, height: Pixels) {
+        let ground_count = page.grounds.len();
+        self.draw_on(
+            page,
+            &Slice::whole(top, height),
+            Whole::ThisPart,
+            ground_count,
+        );
+    }
+
+    pub(super) fn draw_on(
+        &self,
+        page: &mut Page,
+        slice: &Slice,
+        whole: Whole,
+        grounds_below: usize,
+    ) {
         if slice.bottom <= slice.top {
             return;
         }
-        let look = Look {
-            edges: slice.open_at_cuts(self.look.edges),
-            ..self.look
+        let area = Area {
+            sides: self.sides.clone(),
+            heights: slice.heights(),
         };
-        look.draw(
-            &self.sides,
-            &slice.heights(),
-            self.wide_table_part.as_ref(),
-            &mut page.grounds,
-            &mut page.borders,
-        );
+        let part = DecoratedPart {
+            cut_sides: Sides {
+                top: slice.is_cut_above,
+                bottom: slice.is_cut_below,
+                ..Sides::all(false)
+            },
+            whole,
+            wide_table_part: self.wide_table_part.as_ref(),
+            ..DecoratedPart::whole(area, self.padding)
+        };
+        page.borders.extend(self.look.borders_of(&part));
+        page.grounds
+            .splice(grounds_below..grounds_below, self.look.grounds_of(part));
     }
 }
 

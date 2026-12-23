@@ -1,14 +1,15 @@
 use std::ops::Range;
 
-use content::{BorderStyle, Decoration, Length, Sides};
+use content::{BorderStyle, Decoration, Length, PaintedPicturesIndex, Sides};
 
 use crate::Pixels;
-use crate::pages::{Border, Corners, Ground, Side};
+use crate::pages::{Border, Corners, Fill, Ground, Side};
+use crate::painting::{Area, Painting, Whole};
 use crate::picture_size::Lengths;
 use crate::wide_tables::Part;
 
 const THINNEST_BORDER: Pixels = Pixels(1.0);
-const NO_SIDES: Sides<Pixels> = Sides {
+pub(crate) const NO_SIDES: Sides<Pixels> = Sides {
     top: Pixels::ZERO,
     right: Pixels::ZERO,
     bottom: Pixels::ZERO,
@@ -25,6 +26,15 @@ pub(crate) struct Edge {
 pub(crate) struct Look {
     pub(crate) edges: Sides<Edge>,
     pub(crate) has_ground: bool,
+    pub(crate) painted_pictures: Option<PaintedPicturesIndex>,
+}
+
+pub(crate) struct DecoratedPart<'a> {
+    pub(crate) area: Area,
+    pub(crate) cut_sides: Sides<bool>,
+    pub(crate) padding: Sides<Pixels>,
+    pub(crate) whole: Whole,
+    pub(crate) wide_table_part: Option<&'a Part>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -64,6 +74,7 @@ impl Look {
         Look {
             edges: decoration.border.map(|border| Edge::of(border, text_size)),
             has_ground: decoration.has_ground,
+            painted_pictures: decoration.painted_pictures,
         }
     }
 
@@ -74,25 +85,66 @@ impl Look {
             bottom,
             left,
         } = self.edges;
-        self.has_ground || [top, right, bottom, left].into_iter().any(Edge::is_drawn)
+        self.has_ground
+            || self.painted_pictures.is_some()
+            || [top, right, bottom, left].into_iter().any(Edge::is_drawn)
     }
 
     pub(crate) fn border_widths(&self) -> Sides<Pixels> {
         self.edges.map(|edge| edge.width)
     }
 
-    pub(crate) fn draw(
-        &self,
-        sides: &Range<Pixels>,
-        heights: &Range<Pixels>,
-        wide_table_part: Option<&Part>,
-        grounds: &mut Vec<Ground>,
-        borders: &mut Vec<Border>,
-    ) {
-        if self.has_ground {
-            grounds.push(ground_in(sides, heights, wide_table_part));
+    pub(crate) fn grounds_of(&self, part: DecoratedPart) -> impl Iterator<Item = Ground> + use<> {
+        let DecoratedPart {
+            area,
+            padding,
+            whole,
+            wide_table_part,
+            ..
+        } = part;
+        let grey = self
+            .has_ground
+            .then(|| ground_in(&area, Fill::Grey, wide_table_part));
+        let pictures = self.painted_pictures.map(|pictures| {
+            let painting = Painting {
+                pictures,
+                borders: self.border_widths(),
+                padding,
+                part: area.at_own_corner(),
+                whole,
+                copies: Vec::new(),
+            };
+            ground_in(&area, Fill::Pictures(painting), wide_table_part)
+        });
+        grey.into_iter().chain(pictures)
+    }
+
+    pub(crate) fn borders_of(&self, part: &DecoratedPart) -> impl Iterator<Item = Border> + use<> {
+        let edge = |edge: Edge, is_cut: bool| match is_cut {
+            true => Edge::NONE,
+            false => edge,
+        };
+        let cut = &part.cut_sides;
+        let edges = Sides {
+            top: edge(self.edges.top, cut.top),
+            right: edge(self.edges.right, cut.right),
+            bottom: edge(self.edges.bottom, cut.bottom),
+            left: edge(self.edges.left, cut.left),
+        };
+        let Area { sides, heights } = &part.area;
+        borders_around(&edges, sides, heights, part.wide_table_part)
+    }
+}
+
+impl<'a> DecoratedPart<'a> {
+    pub(crate) fn whole(area: Area, padding: Sides<Pixels>) -> DecoratedPart<'a> {
+        DecoratedPart {
+            area,
+            cut_sides: Sides::all(false),
+            padding,
+            whole: Whole::ThisPart,
+            wide_table_part: None,
         }
-        borders.extend(borders_around(&self.edges, sides, heights, wide_table_part));
     }
 }
 
@@ -108,6 +160,7 @@ impl Surround {
                 left: Edge::NONE,
             },
             has_ground: false,
+            painted_pictures: None,
         },
     };
 
@@ -143,16 +196,13 @@ pub(crate) fn sum_of(one: Sides<Pixels>, other: Sides<Pixels>) -> Sides<Pixels> 
     }
 }
 
-pub(crate) fn ground_in(
-    sides: &Range<Pixels>,
-    heights: &Range<Pixels>,
-    wide_table_part: Option<&Part>,
-) -> Ground {
+pub(crate) fn ground_in(area: &Area, fill: Fill, wide_table_part: Option<&Part>) -> Ground {
     Ground {
-        left: sides.start,
-        top: heights.start,
-        width: sides.end - sides.start,
-        height: heights.end - heights.start,
+        left: area.sides.start,
+        top: area.heights.start,
+        width: area.width(),
+        height: area.height(),
+        fill,
         wide_table_part: wide_table_part.cloned(),
     }
 }

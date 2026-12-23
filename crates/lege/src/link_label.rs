@@ -56,6 +56,7 @@ pub(crate) fn paint_with_links(
     });
     for (line, picture) in link_pictures {
         let ground = page::ground_behind(page, picture, colours).blend(colours.page_dimming());
+        page::hide_picture(line, picture, ground, window);
         page::paint_picture(line, picture, ground, pictures, colours, window);
     }
     for link_label in link_labels {

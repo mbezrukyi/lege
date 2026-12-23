@@ -350,6 +350,7 @@ fn english(blocks: Vec<Block>) -> Chapter {
         blocks,
         links: Vec::new(),
         decorated_runs: Vec::new(),
+        painted_pictures: Vec::new(),
     }
 }
 
@@ -500,6 +501,7 @@ fn chapter_with_no_language_is_justified_without_hyphens() {
         blocks: vec![justified(SENTENCE_WITH_LONG_WORDS)],
         links: Vec::new(),
         decorated_runs: Vec::new(),
+        painted_pictures: Vec::new(),
     };
     insta::assert_snapshot!(drawn(&lay_out(
         &chapter,
@@ -1372,6 +1374,7 @@ mod decorated_blocks;
 mod decorated_runs;
 mod floated_pictures;
 mod floated_text;
+mod painted_pictures;
 mod table_cells;
 mod table_look;
 mod table_repeats;

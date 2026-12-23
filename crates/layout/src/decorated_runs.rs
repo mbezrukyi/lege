@@ -1,10 +1,11 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use content::{DecoratedRun, DecoratedRunIndex, Inline};
+use content::{DecoratedRun, DecoratedRunIndex, Inline, Sides};
 
-use crate::decoration::{Edge, Look, Surround};
+use crate::decoration::{DecoratedPart, Look, Surround};
 use crate::line_breaking::LineBreaker;
+use crate::painting::{Area, Whole};
 use crate::picture_size::Lengths;
 use crate::{Pixels, TextDirection, TextStyle, Typeface};
 
@@ -32,9 +33,11 @@ pub(crate) struct RunsAround {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RunPart {
-    pub(crate) look: Look,
     pub(crate) sides: Range<Pixels>,
-    pub(crate) heights_from_baseline: Range<Pixels>,
+    pub(crate) runs_around: usize,
+    run: Arc<MeasuredRun>,
+    is_open_at_left: bool,
+    is_open_at_right: bool,
 }
 
 pub(crate) struct RunsOnLine {
@@ -190,8 +193,9 @@ impl RunsOnLine {
             .count();
         let closed = open
             .drain(kept..)
+            .enumerate()
             .rev()
-            .map(|part| self.closed(part, place, pen))
+            .map(|(index, part)| self.closed(part, kept + index, place, pen))
             .collect();
         for run in &chain[kept..] {
             let known = self.runs.iter().position(|known| known.run.is_same(run));
@@ -222,7 +226,13 @@ impl RunsOnLine {
         }
     }
 
-    fn closed(&self, part: OpenPart, place: usize, pen: &mut Pixels) -> RunPart {
+    fn closed(
+        &self,
+        part: OpenPart,
+        runs_around: usize,
+        place: usize,
+        pen: &mut Pixels,
+    ) -> RunPart {
         let RunOnLine {
             run,
             places,
@@ -237,17 +247,38 @@ impl RunsOnLine {
         if !is_open_at_right {
             *pen += run.surround.margin.right;
         }
-        let mut look = run.surround.look;
-        if part.is_open_at_left {
-            look.edges.left = Edge::NONE;
-        }
-        if is_open_at_right {
-            look.edges.right = Edge::NONE;
-        }
         RunPart {
-            look,
             sides,
-            heights_from_baseline: run.heights_from_baseline(),
+            runs_around,
+            run: run.clone(),
+            is_open_at_left: part.is_open_at_left,
+            is_open_at_right,
+        }
+    }
+}
+
+impl RunPart {
+    pub(crate) fn look(&self) -> &Look {
+        &self.run.surround.look
+    }
+
+    pub(crate) fn part_at(&self, baseline: Pixels) -> DecoratedPart<'static> {
+        let heights = self.run.heights_from_baseline();
+        let area = Area {
+            sides: self.sides.clone(),
+            heights: baseline + heights.start..baseline + heights.end,
+        };
+        DecoratedPart {
+            cut_sides: Sides {
+                right: self.is_open_at_right,
+                left: self.is_open_at_left,
+                ..Sides::all(false)
+            },
+            whole: Whole::PartsOnLines {
+                run: self.run.index,
+                text_direction: self.run.text_direction,
+            },
+            ..DecoratedPart::whole(area, self.run.surround.padding)
         }
     }
 }
@@ -271,6 +302,7 @@ pub(crate) fn run_holding(inline: &Inline) -> Option<Option<DecoratedRunIndex>> 
     match inline {
         Inline::Text(span) | Inline::AddedText(span) => Some(span.decorated_run),
         Inline::Picture(picture) => Some(picture.decorated_run),
+        Inline::EmptyBlock(block) => Some(block.decorated_run),
         Inline::Marker(_)
         | Inline::Floated(_)
         | Inline::LineBreak

@@ -216,6 +216,7 @@ impl<'a> ChapterLinks<'a> {
             let link = match inline {
                 Inline::Text(span) => span.link,
                 Inline::Picture(picture) => picture.link,
+                Inline::EmptyBlock(block) => block.spaces.as_ref().and_then(|spaces| spaces.link),
                 Inline::Floated(_)
                 | Inline::LineBreak
                 | Inline::Marker(_)

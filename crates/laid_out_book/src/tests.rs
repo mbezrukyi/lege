@@ -8,6 +8,7 @@ mod floated_pictures;
 mod floated_text;
 mod inline_pictures;
 mod list_markers;
+mod painted_pictures;
 mod picture_sizes;
 mod pictures_that_cannot_be_shown;
 mod repeated_heads;

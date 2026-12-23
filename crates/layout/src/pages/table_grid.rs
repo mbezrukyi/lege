@@ -1,10 +1,12 @@
 use std::ops::Range;
 
-use content::{BlockStyle, BorderModel, BorderStyle, Decoration, RowGroup, Sides, Table};
+use content::{
+    BlockStyle, BorderModel, BorderStyle, Decoration, PaintedPicturesIndex, RowGroup, Sides, Table,
+};
 
 use super::{Geometry, Insets};
 use crate::cell_areas::{CellArea, CellAreas};
-use crate::decoration::Edge;
+use crate::decoration::{Edge, NO_SIDES};
 use crate::{Pixels, TextDirection};
 
 #[derive(Clone)]
@@ -24,7 +26,32 @@ pub(super) struct Cell {
     pub(super) area: CellArea,
     pub(super) insets: Sides<Pixels>,
     pub(super) edges: Sides<Edge>,
-    pub(super) has_ground: bool,
+    pub(super) grounds: Vec<CellGround>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CellGround {
+    Grey,
+    Pictures { layer: usize },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LayerKind {
+    Table,
+    TableColumnGroup,
+    TableColumn,
+    RowGroup,
+    Row,
+    Cell,
+}
+
+#[derive(Clone)]
+pub(super) struct PaintedLayer {
+    pub(super) kind: LayerKind,
+    pub(super) area: CellArea,
+    pub(super) pictures: PaintedPicturesIndex,
+    pub(super) borders: Sides<Pixels>,
+    pub(super) padding: Sides<Pixels>,
 }
 
 #[derive(Clone)]
@@ -36,7 +63,8 @@ pub(super) struct TableGrid {
     pub(super) gap_between_rows: Pixels,
     pub(super) space_around_cells: Sides<Pixels>,
     pub(super) borders: Borders,
-    pub(super) has_ground: bool,
+    pub(super) grounds: Vec<CellGround>,
+    pub(super) painted_layers: Vec<PaintedLayer>,
     pub(super) cells: Vec<Cell>,
     pub(super) is_visible: bool,
     longest_row_span: usize,
@@ -59,6 +87,7 @@ struct GroupedColumn {
 }
 
 struct Layer {
+    kind: LayerKind,
     decoration: Decoration,
     reaches: Sides<bool>,
 }
@@ -83,6 +112,45 @@ impl Edge {
                 style => style,
             },
             ..self
+        }
+    }
+}
+
+impl LayerKind {
+    fn area_at(
+        self,
+        row: usize,
+        column: usize,
+        rows: &[GroupedRow],
+        columns: &[GroupedColumn],
+    ) -> CellArea {
+        let group_start = || rows[..=row].iter().rposition(|row| row.starts_group);
+        let group_end = || rows[row..].iter().position(|row| row.ends_group);
+        let is_leftmost = |column: &GroupedColumn| column.is_leftmost_in_group;
+        let is_rightmost = |column: &GroupedColumn| column.is_rightmost_in_group;
+        CellArea {
+            rows: match self {
+                LayerKind::Row => row..row + 1,
+                LayerKind::RowGroup => {
+                    group_start().unwrap_or(0)
+                        ..group_end().map_or(rows.len(), |distance| row + distance + 1)
+                }
+                _ => 0..rows.len(),
+            },
+            columns: match self {
+                LayerKind::TableColumn => column..column + 1,
+                LayerKind::TableColumnGroup => {
+                    columns[..=column]
+                        .iter()
+                        .rposition(is_leftmost)
+                        .unwrap_or(0)
+                        ..columns[column..]
+                            .iter()
+                            .position(is_rightmost)
+                            .map_or(columns.len(), |distance| column + distance + 1)
+                }
+                _ => 0..columns.len(),
+            },
         }
     }
 }
@@ -261,6 +329,21 @@ impl TableGrid {
                 filled.end = area.columns.end.max(filled.end);
             }
         }
+        let mut painted_layers = Vec::new();
+        let grounds = grounds_of(
+            PaintedLayer {
+                kind: LayerKind::Table,
+                area: CellArea {
+                    rows: 0..rows.len(),
+                    columns: 0..column_count,
+                },
+                pictures: PaintedPicturesIndex(0),
+                borders: insets.border,
+                padding: insets.padding,
+            },
+            decoration,
+            &mut painted_layers,
+        );
         let cells: Vec<Cell> = table
             .cells()
             .zip(cells)
@@ -277,6 +360,26 @@ impl TableGrid {
                 let padding = cell.padding.map(|side| geometry.resolved(side, room));
                 let Range { start: row, .. } = area.rows;
                 let Range { start: column, .. } = area.columns;
+                let mut grounds: Vec<CellGround> =
+                    layers_at(decoration, &rows, &columns, row, column)
+                        .into_iter()
+                        .rev()
+                        .flat_map(|layer| {
+                            let is_cell = layer.kind == LayerKind::Cell;
+                            let painted_layer = PaintedLayer {
+                                kind: layer.kind,
+                                area: match is_cell {
+                                    true => area.clone(),
+                                    false => layer.kind.area_at(row, column, &rows, &columns),
+                                },
+                                pictures: PaintedPicturesIndex(0),
+                                borders: if is_cell { border } else { NO_SIDES },
+                                padding: if is_cell { padding } else { NO_SIDES },
+                            };
+                            grounds_of(painted_layer, layer.decoration, &mut painted_layers)
+                        })
+                        .collect();
+                grounds.dedup();
                 Cell {
                     insets: Sides {
                         top: border.top + padding.top,
@@ -285,9 +388,7 @@ impl TableGrid {
                         left: border.left + padding.left,
                     },
                     edges,
-                    has_ground: layers_at(decoration, &rows, &columns, row, column)
-                        .iter()
-                        .any(|layer| layer.decoration.has_ground),
+                    grounds,
                     area,
                 }
             })
@@ -311,10 +412,11 @@ impl TableGrid {
             gap_between_rows,
             space_around_cells,
             borders,
-            has_ground: decoration.has_ground,
             is_visible: has_borders
-                || decoration.has_ground
-                || cells.iter().any(|cell| cell.has_ground),
+                || !grounds.is_empty()
+                || cells.iter().any(|cell| !cell.grounds.is_empty()),
+            grounds,
+            painted_layers,
             longest_row_span: cells
                 .iter()
                 .map(|cell| cell.area.rows.len())
@@ -407,6 +509,29 @@ impl TableGrid {
     }
 }
 
+fn grounds_of(
+    layer: PaintedLayer,
+    decoration: Decoration,
+    painted_layers: &mut Vec<PaintedLayer>,
+) -> Vec<CellGround> {
+    let mut grounds = Vec::new();
+    if decoration.has_ground {
+        grounds.push(CellGround::Grey);
+    }
+    if let Some(pictures) = decoration.painted_pictures {
+        let known = painted_layers
+            .iter()
+            .position(|known| known.kind == layer.kind && known.area == layer.area);
+        grounds.push(CellGround::Pictures {
+            layer: known.unwrap_or(painted_layers.len()),
+        });
+        if known.is_none() {
+            painted_layers.push(PaintedLayer { pictures, ..layer });
+        }
+    }
+    grounds
+}
+
 fn strength_of(style: BorderStyle) -> u8 {
     match style {
         BorderStyle::None | BorderStyle::Hidden => 0,
@@ -493,10 +618,12 @@ fn layers_at(
     let is_last_column = column + 1 == columns.len();
     [
         Layer {
+            kind: LayerKind::Cell,
             decoration: cell,
             reaches: Sides::all(true),
         },
         Layer {
+            kind: LayerKind::Row,
             decoration: grouped_row.row,
             reaches: Sides {
                 top: true,
@@ -506,6 +633,7 @@ fn layers_at(
             },
         },
         Layer {
+            kind: LayerKind::RowGroup,
             decoration: grouped_row.group,
             reaches: Sides {
                 top: grouped_row.starts_group,
@@ -515,6 +643,7 @@ fn layers_at(
             },
         },
         Layer {
+            kind: LayerKind::TableColumn,
             decoration: grouped_column.column,
             reaches: Sides {
                 top: is_first_row,
@@ -524,6 +653,7 @@ fn layers_at(
             },
         },
         Layer {
+            kind: LayerKind::TableColumnGroup,
             decoration: grouped_column.group,
             reaches: Sides {
                 top: is_first_row,

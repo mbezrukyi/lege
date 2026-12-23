@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use content::{
-    Block, CharacterCount, DecoratedRun, DecoratedRunIndex, DirectedRun, Inline, Length,
-    LineHeight, Marker, OBJECT_REPLACEMENT_CHARACTER, PICTURE_LENGTH, Picture, PictureFile,
+    Block, CharacterCount, DecoratedRun, DecoratedRunIndex, DirectedRun, EmptyBlock, Inline,
+    Length, LineHeight, Marker, OBJECT_REPLACEMENT_CHARACTER, PICTURE_LENGTH, Picture, PictureFile,
     PictureStyle, Shown, Size, Span, TextDirection, TextDirectionSource, VerticalAlign, WhiteSpace,
 };
 use unicode_bidi::Level;
@@ -404,6 +404,16 @@ impl LineBreaker<'_> {
                     let counting = Counting::Uncounted;
                     self.add_text(&mut words, &span.text, levels, style, white_space, counting);
                 }
+                Inline::EmptyBlock(block) => {
+                    let level = words.level_in(levels);
+                    words.add_picture(self.empty_block_piece(
+                        block,
+                        block_style,
+                        level,
+                        picture_room,
+                    ));
+                    words.characters += block.length();
+                }
                 Inline::Picture(picture) => match picture.words_in_line() {
                     Some(description) => {
                         let style = self.description_style(picture, block_style);
@@ -720,13 +730,74 @@ impl LineBreaker<'_> {
             picture: Some(Box::new(InlinePicture {
                 height,
                 surround,
-                place: self.placed(picture, height, block_style).place,
+                place: self.placed(&picture.style, height, block_style).place,
                 drawn: None,
                 description: Some(described.lines),
             })),
             decorated_run: None,
             run_edge: None,
         })
+    }
+
+    fn empty_block_piece(
+        &self,
+        block: &EmptyBlock,
+        block_style: TextStyle,
+        level: Level,
+        room: PictureRoom,
+    ) -> MeasuredPiece {
+        let style = &block.style;
+        let lengths = Lengths {
+            text_size: self.text_size,
+            percent_base: room
+                .content_width
+                .percent_base_for_picture(room.percent_base),
+        };
+        let surround = Surround::of(style.margin, style.padding, style.decoration, lengths);
+        let insets = surround.insets();
+        let spaces = block.spaces.as_ref().map(|spaces| {
+            let text_style = self.style_of(spaces, block_style);
+            let width = self.measurer.width_of(&spaces.text, text_style);
+            (width, self.strut_of(text_style, style.line_height))
+        });
+        let own = spaces.map_or(Extent::EMPTY, |(width, strut)| Extent {
+            width,
+            height: strut.line_height(),
+        });
+        let extent = picture_size::empty_extent(style, own, lengths);
+        let height = insets.top + extent.height.min(room.height) + insets.bottom;
+        let below_baseline = spaces.map_or(Pixels::ZERO, |(_, strut)| {
+            height - insets.top - strut.above_baseline
+        });
+        let is_raised_from_baseline = matches!(
+            style.vertical_align,
+            VerticalAlign::Baseline
+                | VerticalAlign::Sub
+                | VerticalAlign::Super
+                | VerticalAlign::Raised(_)
+        );
+        let place = match self.placed(style, height, block_style).place {
+            VerticalPlace::Raised(rise) if is_raised_from_baseline => {
+                VerticalPlace::Raised(rise - below_baseline)
+            }
+            place => place,
+        };
+        MeasuredPiece {
+            text: String::new(),
+            style: block_style,
+            level,
+            width: insets.left + extent.width + insets.right,
+            characters_in_chapter: None,
+            picture: Some(Box::new(InlinePicture {
+                height,
+                surround,
+                place,
+                drawn: None,
+                description: None,
+            })),
+            decorated_run: None,
+            run_edge: None,
+        }
     }
 
     fn fitted(
@@ -744,7 +815,7 @@ impl LineBreaker<'_> {
         let room_height = room_for_picture(
             room.height,
             room.strut,
-            self.placed(picture, narrowed.height + height_around, block_style),
+            self.placed(&picture.style, narrowed.height + height_around, block_style),
         );
         narrowed.shrunk_to(room_width, room_height - height_around)
     }
@@ -777,7 +848,7 @@ impl LineBreaker<'_> {
             picture: Some(Box::new(InlinePicture {
                 height,
                 surround,
-                place: self.placed(picture, height, block_style).place,
+                place: self.placed(&picture.style, height, block_style).place,
                 drawn,
                 description: None,
             })),
@@ -786,13 +857,18 @@ impl LineBreaker<'_> {
         }
     }
 
-    fn placed(&self, picture: &Picture, height: Pixels, block_style: TextStyle) -> PlacedPicture {
-        let size = self.pixels_of(picture.style.font_size);
+    fn placed(
+        &self,
+        picture_style: &PictureStyle,
+        height: Pixels,
+        block_style: TextStyle,
+    ) -> PlacedPicture {
+        let size = self.pixels_of(picture_style.font_size);
         let metrics = self.measurer.font_metrics(TextStyle {
             size,
             ..block_style
         });
-        let place = match picture.style.vertical_align {
+        let place = match picture_style.vertical_align {
             VerticalAlign::Baseline => VerticalPlace::Raised(Pixels::ZERO),
             VerticalAlign::Sub => VerticalPlace::Raised(-(size * SUBSCRIPT_DROP)),
             VerticalAlign::Super => VerticalPlace::Raised(size * SUPERSCRIPT_RISE),
@@ -805,7 +881,7 @@ impl LineBreaker<'_> {
                 Length::Pixels(pixels) => pixels,
                 Length::TextSizes(text_sizes) => self.text_size * text_sizes,
                 Length::Percent(share) => {
-                    self.line_height_of(size, picture.style.line_height) * share
+                    self.line_height_of(size, picture_style.line_height) * share
                 }
                 Length::Auto => Pixels::ZERO,
             }),

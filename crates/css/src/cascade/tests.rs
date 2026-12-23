@@ -10,6 +10,7 @@ use crate::test_tree::{TestElement, TestTree};
 use crate::{Element, Stylesheet};
 
 mod direction;
+mod painted_pictures;
 
 struct OneImport;
 

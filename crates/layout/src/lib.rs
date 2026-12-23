@@ -17,6 +17,7 @@ mod line_breaking;
 mod line_heights;
 pub mod links;
 pub mod pages;
+pub mod painting;
 mod picture_size;
 mod table;
 pub mod wide_tables;

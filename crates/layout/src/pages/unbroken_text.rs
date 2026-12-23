@@ -5,9 +5,11 @@ use content::{CharacterCount, LineHeight, WhiteSpace};
 use super::filling::fits;
 use super::floated_blocks::{FloatedAreas, FloatedBlock, RoomBeside, Spot};
 use super::{Frame, Lane, Line, LineKind, Picture, Word, lines_of};
+use crate::decoration::DecoratedPart;
 use crate::justification::{LineAlignment, LineFrame, LinePicture, PositionedLine, position_words};
 use crate::line_box::{LineBox, PlacedPicture, Strut};
 use crate::line_breaking::{LineBreaker, LineEnd, PointAmongWords, UnbrokenWord};
+use crate::painting::Area;
 use crate::{Pixels, TextDirection, TextStyle, Tone, wide_tables};
 
 pub(super) struct UnbrokenText {
@@ -342,11 +344,13 @@ impl UnbrokenText {
         let mut description_lines = Vec::new();
         let (mut grounds, mut borders) = (Vec::new(), Vec::new());
         let baseline = line_box.above_baseline;
-        for part in positioned.run_parts {
-            let heights = part.heights_from_baseline;
-            let heights = baseline + heights.start..baseline + heights.end;
-            part.look
-                .draw(&part.sides, &heights, None, &mut grounds, &mut borders);
+        for run_part in &positioned.run_parts {
+            borders.extend(run_part.look().borders_of(&run_part.part_at(baseline)));
+        }
+        let mut run_parts = positioned.run_parts;
+        run_parts.sort_by_key(|run_part| run_part.runs_around);
+        for run_part in run_parts {
+            grounds.extend(run_part.look().grounds_of(run_part.part_at(baseline)));
         }
         for line_picture in positioned.pictures {
             let LinePicture {
@@ -358,13 +362,13 @@ impl UnbrokenText {
             } = line_picture;
             let margin_top = line_box.top_of(line_picture.placed());
             let margin = surround.margin;
-            surround.look.draw(
-                &(left + margin.left..left + width - margin.right),
-                &(margin_top + margin.top..margin_top + height - margin.bottom),
-                None,
-                &mut grounds,
-                &mut borders,
-            );
+            let area = Area {
+                sides: left + margin.left..left + width - margin.right,
+                heights: margin_top + margin.top..margin_top + height - margin.bottom,
+            };
+            let part = DecoratedPart::whole(area, surround.padding);
+            borders.extend(surround.look.borders_of(&part));
+            grounds.extend(surround.look.grounds_of(part));
             let top = margin_top + surround.insets().top;
             if let Some(description) = line_picture.description {
                 let cell = self.wide_table_cell.as_ref();

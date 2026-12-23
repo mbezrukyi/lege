@@ -116,6 +116,7 @@ fn solid(width: f32) -> Decoration {
             style: BorderStyle::Solid,
         }),
         has_ground: false,
+        painted_pictures: None,
     }
 }
 
@@ -448,6 +449,7 @@ fn repeated_head_keeps_its_borders_space_and_ground() {
     };
     let borders_and_ground = Decoration {
         has_ground: true,
+        painted_pictures: None,
         ..solid(1.0)
     };
     let table = Table {

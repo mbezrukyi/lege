@@ -16,6 +16,7 @@ use crate::tree::Tree;
 mod decorated_runs;
 mod floated_pictures;
 mod floated_text;
+mod painted_pictures;
 mod text_direction;
 
 struct TestFiles;
@@ -160,6 +161,10 @@ fn line_of(inlines: &[Inline]) -> String {
                 Some(file) => format!("[picture {:?}]", Some(file.href.0.as_str())),
                 None => format!("[picture {:?}]", picture.description),
             },
+            Inline::EmptyBlock(block) => format!(
+                "[empty {:?}]",
+                block.spaces.as_ref().map(|spaces| spaces.text.as_str())
+            ),
             Inline::Floated(block) => {
                 let mut outline = String::new();
                 write_outline(std::slice::from_ref(block), 0, &mut outline);

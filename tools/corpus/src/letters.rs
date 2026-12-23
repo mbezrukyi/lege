@@ -61,7 +61,10 @@ impl Letters {
                 Inline::Picture(picture) => self.add_shown_description(picture),
                 Inline::Floated(block) => self.add_blocks(slice::from_ref(block)),
                 Inline::Marker(marker) => self.add_marker(marker),
-                Inline::LineBreak | Inline::RunStart(_) | Inline::RunEnd(_) => {}
+                Inline::EmptyBlock(_)
+                | Inline::LineBreak
+                | Inline::RunStart(_)
+                | Inline::RunEnd(_) => {}
             }
         }
     }

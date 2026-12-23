@@ -282,6 +282,7 @@ impl Book {
                 anchors: Vec::new(),
                 links: Vec::new(),
                 decorated_runs: Vec::new(),
+                painted_pictures: Vec::new(),
             },
             ChapterSource::Markup {
                 tree,

@@ -13,6 +13,7 @@ use super::table_look::Slice;
 use super::table_rows::kept_below_each_of;
 use super::{Geometry, Item, Line, Page, Word};
 use crate::Pixels;
+use crate::painting::{PartsKey, Whole};
 
 const ROUNDING_ERROR: Pixels = Pixels(0.01);
 
@@ -41,7 +42,13 @@ struct OpenBlock {
 #[derive(Clone, Copy)]
 enum BlockTop {
     Waiting { distance_from_first: Pixels },
-    OnPage(PagePoint),
+    OnPage(BlockStart),
+}
+
+#[derive(Clone, Copy)]
+struct BlockStart {
+    point: PagePoint,
+    grounds_below: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -63,6 +70,16 @@ struct PagesInWork<'a> {
     runs: Vec<CharacterRun>,
     points_left_by_pictures: Vec<PagePoint>,
     open_blocks: Vec<OpenBlock>,
+    drawing_count: usize,
+}
+
+impl BlockStart {
+    fn grounds_below_on(&self, page: usize) -> usize {
+        match page == self.point.page {
+            true => self.grounds_below,
+            false => 0,
+        }
+    }
 }
 
 impl Position {
@@ -202,6 +219,7 @@ impl PagesInWork<'_> {
             runs: Vec::new(),
             points_left_by_pictures: Vec::new(),
             open_blocks: Vec::new(),
+            drawing_count: 0,
         }
     }
 
@@ -298,14 +316,18 @@ impl PagesInWork<'_> {
         let Some(WaitingBlocks { top, count }) = position.waiting_blocks.take() else {
             return;
         };
+        let grounds_below = self.lengths_of(position.page).grounds;
         for open in self.open_blocks.iter_mut().rev().take(count) {
             if let BlockTop::Waiting {
                 distance_from_first,
             } = open.top
             {
-                open.top = BlockTop::OnPage(PagePoint {
-                    page: position.page,
-                    top: top + distance_from_first,
+                open.top = BlockTop::OnPage(BlockStart {
+                    point: PagePoint {
+                        page: position.page,
+                        top: top + distance_from_first,
+                    },
+                    grounds_below,
                 });
             }
         }
@@ -348,13 +370,37 @@ impl PagesInWork<'_> {
         position: &mut Position,
     ) {
         let top = self.take_room(height, kept_below, position);
-        block.draw_on(&mut self.pages[position.page], &Slice::whole(top, height));
+        block.draw_whole(&mut self.pages[position.page], top, height);
     }
 
-    fn draw_block(&mut self, block: &DecoratedBlock, top: PagePoint, bottom: PagePoint) {
+    fn draw_block(&mut self, block: &DecoratedBlock, start: BlockStart, bottom: PagePoint) {
         self.add_pages_up_to(bottom.page);
-        for (page, slice) in self.page_slices(top, bottom) {
-            block.draw_on(&mut self.pages[page], &slice);
+        let whole = match start.point.page == bottom.page {
+            true => Whole::ThisPart,
+            false => Whole::PartsOnPages(PartsKey {
+                drawing: self.next_drawing(),
+                layer: 0,
+            }),
+        };
+        for (page, slice) in self.page_slices(start.point, bottom) {
+            block.draw_on(
+                &mut self.pages[page],
+                &slice,
+                whole.clone(),
+                start.grounds_below_on(page),
+            );
+        }
+    }
+
+    fn next_drawing(&mut self) -> usize {
+        self.drawing_count += 1;
+        self.drawing_count
+    }
+
+    fn start_at(&self, point: PagePoint) -> BlockStart {
+        BlockStart {
+            point,
+            grounds_below: self.lengths_of(point.page).grounds,
         }
     }
 
@@ -403,7 +449,7 @@ impl PagesInWork<'_> {
                 Item::Space(_) | Item::PageBreak => {}
                 Item::DecorationStart(block) => self.open_blocks.push(OpenBlock {
                     block,
-                    top: BlockTop::OnPage(self.point_at(page, top)),
+                    top: BlockTop::OnPage(self.start_at(self.point_at(page, top))),
                 }),
                 Item::DecorationEnd => {
                     if let Some(OpenBlock {
@@ -415,7 +461,7 @@ impl PagesInWork<'_> {
                     }
                 }
                 Item::EmptyBlock { block, height } => {
-                    block.draw_on(&mut self.pages[page], &Slice::whole(top, height));
+                    block.draw_whole(&mut self.pages[page], top, height);
                 }
                 Item::Line(line) | Item::BlockPicture(line) => {
                     last_line_top = top;
@@ -459,6 +505,11 @@ impl PagesInWork<'_> {
     fn with_characters(mut self) -> Vec<Page> {
         self.runs
             .retain(|run| shows_something(&self.pages[run.page]));
+        if self.runs.is_empty()
+            && let Some(page) = self.pages.iter().position(Page::has_painted_picture)
+        {
+            self.start_run(CharacterCount(0), page);
+        }
         self.runs.sort_by_key(|run| run.start);
         self.runs.dedup_by(|next, kept| {
             let starts_at_same_character = next.start == kept.start;
@@ -502,8 +553,9 @@ fn add_run(characters: &mut Vec<Range<CharacterCount>>, run: Range<CharacterCoun
 }
 
 fn shows_something(page: &Page) -> bool {
-    page.lines.iter().any(|line| {
-        let shows_word = |word: &Word| !word.text.chars().all(char::is_whitespace);
-        !line.pictures.is_empty() || line.words.iter().any(shows_word)
-    })
+    page.has_painted_picture()
+        || page.lines.iter().any(|line| {
+            let shows_word = |word: &Word| !word.text.chars().all(char::is_whitespace);
+            !line.pictures.is_empty() || line.words.iter().any(shows_word)
+        })
 }

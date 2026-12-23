@@ -21,6 +21,7 @@ pub(super) const FRAME: Decoration = Decoration {
         left: SOLID,
     },
     has_ground: false,
+    painted_pictures: None,
 };
 pub(super) const GROUND: Decoration = Decoration {
     border: Sides {
@@ -30,6 +31,7 @@ pub(super) const GROUND: Decoration = Decoration {
         left: Border::NONE,
     },
     has_ground: true,
+    painted_pictures: None,
 };
 
 pub(super) fn drawn_on(page: &Page) -> Vec<String> {

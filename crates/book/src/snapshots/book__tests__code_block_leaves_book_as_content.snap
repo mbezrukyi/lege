@@ -85,6 +85,7 @@ expression: code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE))
                     },
                 },
                 has_ground: false,
+                painted_pictures: None,
             },
             text_direction: LeftToRight,
             text_direction_source: Block,

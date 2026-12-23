@@ -1,9 +1,9 @@
 use std::ops::Range;
 
-use super::{PagePoint, PagesInWork, Position, ROUNDING_ERROR, Room, fits};
+use super::{BlockStart, PagePoint, PagesInWork, Position, ROUNDING_ERROR, Room, fits};
 use crate::Pixels;
 use crate::pages::Page;
-use crate::pages::table_look::{RowSlice, Slice, TableLook};
+use crate::pages::table_look::{RowSlice, Slice, TableDrawing, TableLook};
 use crate::pages::table_repeats::{RepeatedRows, Repeats};
 use crate::pages::table_rows::{Cell, Row, Rows};
 
@@ -30,8 +30,8 @@ struct SpanningCell {
 }
 
 #[derive(Clone, Copy, Default)]
-struct PageLengths {
-    grounds: usize,
+pub(super) struct PageLengths {
+    pub(super) grounds: usize,
     borders: usize,
     lines: usize,
 }
@@ -118,6 +118,7 @@ impl PagesInWork<'_> {
             top: room_around.top + repeats.room_above_rows(),
             bottom: room_around.bottom - repeats.room_below_rows(),
         };
+        let table_start = self.start_at(start.point());
         let mut position = start;
         if let Some(head) = &repeats.head {
             position = self.place_head(head_rows, head, &rows, position, room_around, &mut table);
@@ -141,7 +142,13 @@ impl PagesInWork<'_> {
             position.leave_room_above(repeats.room_above_rows());
         }
         let end_page = position.page + usize::from(position.is_on_page);
-        self.draw_table(&table, &repeats, first_page..end_page, rows_room);
+        self.draw_table(
+            &table,
+            &repeats,
+            table_start,
+            first_page..end_page,
+            rows_room,
+        );
         position.space_before += space_below_table;
         if table.look.grid.is_visible {
             position.use_space_before(self.room);
@@ -424,7 +431,12 @@ impl PagesInWork<'_> {
             .collect();
         if rows.look.grid.is_visible {
             let edges = self.edges_of(self.room);
-            rows.look.draw_on(&mut self.pages[page], &slices, &edges);
+            let table_drawing = TableDrawing {
+                drawing: self.next_drawing(),
+                grounds_below: self.pages[page].grounds.len(),
+            };
+            rows.look
+                .draw_on(&mut self.pages[page], &slices, &edges, table_drawing);
         }
         self.put_cells(rows.rows, &slices);
     }
@@ -449,9 +461,11 @@ impl PagesInWork<'_> {
         &mut self,
         table: &TableInWork,
         repeats: &Repeats,
+        start: BlockStart,
         pages: Range<usize>,
         rows_room: Room,
     ) {
+        let drawing = self.next_drawing();
         let look = &table.look;
         let edges = self.edges_of(self.room);
         let rows_bottom = self.edges_of(rows_room).end;
@@ -486,7 +500,11 @@ impl PagesInWork<'_> {
                 let head_slices = slices_of(head_on_page.as_ref());
                 let foot_slices = slices_of(foot_on_page.as_ref());
                 let slices = [head_slices, rows_on_page, foot_slices].concat();
-                look.draw_on(page, &slices, &edges);
+                let table_drawing = TableDrawing {
+                    drawing,
+                    grounds_below: start.grounds_below_on(last.page),
+                };
+                look.draw_on(page, &slices, &edges, table_drawing);
             }
             for repeat in head_on_page.into_iter().chain(foot_on_page) {
                 repeat.add_to(page);
@@ -532,7 +550,7 @@ impl PagesInWork<'_> {
             })
     }
 
-    fn lengths_of(&self, page: usize) -> PageLengths {
+    pub(super) fn lengths_of(&self, page: usize) -> PageLengths {
         self.pages
             .get(page)
             .map_or(PageLengths::default(), PageLengths::of)

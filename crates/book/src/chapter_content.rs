@@ -1,10 +1,12 @@
 use content::{
-    Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, Break,
-    CellVerticalAlign, Chapter, CharacterCount, Clear, ColumnGroup, ColumnSpan, DecoratedRun,
-    DecoratedRunIndex, Decoration, Description, DirectedRun, Inline, Inside, LanguageTag, Length,
-    LineHeight, LinkIndex, LinkTarget, ListItem, Marker, Picture, PictureDisplay, PictureFile,
-    PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size, Span, Table, TableCell, TableRow,
-    TextDirection, TextDirectionSource, TextSide, TextSizes, VerticalAlign, WhiteSpace,
+    Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, BoxArea,
+    Break, CellVerticalAlign, Chapter, CharacterCount, Clear, ColumnGroup, ColumnSpan,
+    DecoratedRun, DecoratedRunIndex, Decoration, Description, DirectedRun, EmptyBlock, Inline,
+    Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker, Offset,
+    PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize, Picture, PictureDisplay,
+    PictureFile, PictureStyle, Pixels, Repeat, Repeats, RowGroup, RowSpan, Sides, Size, Span,
+    Table, TableCell, TableRow, TextDirection, TextDirectionSource, TextSide, TextSizes,
+    VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -13,7 +15,7 @@ use std::rc::Rc;
 
 use css::cascade::{
     self, ContentItem, DefaultStyle, Direction, Display, Float, ListStylePosition, PseudoElement,
-    QuotePair, Referrer, Style, Styles, TextAlign, UnicodeBidi,
+    QuotePair, Referrer, Style, Styles, TextAlign, UnicodeBidi, Url,
 };
 use css::counter_style::CounterStyle;
 use css::directionality::attribute_text_direction;
@@ -39,6 +41,7 @@ const LINE_BREAK: char = '\n';
 const CARRIAGE_RETURN: char = '\r';
 const TAB: char = '\t';
 const SPACE: char = ' ';
+const NON_BREAKING_SPACE: char = '\u{a0}';
 const LINK_ELEMENT: &str = "a";
 const LINK_TARGET_ATTRIBUTE: &str = "href";
 const ANCHOR_NAME_ATTRIBUTE: &str = "id";
@@ -132,6 +135,11 @@ struct OpenBlock {
     decorated_run: Option<DecoratedRunIndex>,
 }
 
+struct AskedPaintedPictures {
+    asked: Vec<css::PaintedPicture>,
+    index: Option<PaintedPicturesIndex>,
+}
+
 struct ContentBuilder<'a> {
     tree: &'a Tree,
     language: Option<LanguageTag>,
@@ -144,6 +152,8 @@ struct ContentBuilder<'a> {
     open_link: Option<LinkIndex>,
     links: Vec<LinkTarget>,
     decorated_runs: Vec<DecoratedRun>,
+    painted_pictures: Vec<Vec<PaintedPicture>>,
+    asked_painted_pictures: Vec<AskedPaintedPictures>,
     characters: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
@@ -172,6 +182,8 @@ pub(crate) fn read_chapter(
         open_link: None,
         links: Vec::new(),
         decorated_runs: Vec::new(),
+        painted_pictures: Vec::new(),
+        asked_painted_pictures: Vec::new(),
         characters: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
@@ -188,6 +200,7 @@ pub(crate) fn read_chapter(
         anchors: builder.anchors,
         links: builder.links,
         decorated_runs: builder.decorated_runs,
+        painted_pictures: builder.painted_pictures,
     }
 }
 
@@ -329,7 +342,7 @@ impl OpenBlock {
             Inline::Text(span) | Inline::AddedText(span) => {
                 Some(span.text.ends_with([SPACE, LINE_BREAK]))
             }
-            Inline::Picture(_) => Some(false),
+            Inline::Picture(_) | Inline::EmptyBlock(_) => Some(false),
             Inline::Marker(_) | Inline::LineBreak => Some(true),
             Inline::Floated(block) => does_end_with_text(block).then_some(false),
             Inline::RunStart(_) | Inline::RunEnd(_) => None,
@@ -553,7 +566,8 @@ impl ContentBuilder<'_> {
 
     fn visit_in_decorated_run(&mut self, style: &Style, visit: impl FnOnce(&mut Self)) {
         let outer = self.open_block().decorated_run;
-        let Some(run) = decorated_run_of(style, outer) else {
+        let decoration = self.decoration_of(style);
+        let Some(run) = decorated_run_of(style, decoration, outer) else {
             return visit(self);
         };
         self.open_decorated_run(run);
@@ -598,11 +612,145 @@ impl ContentBuilder<'_> {
 
     fn visit_inline_block(&mut self, id: NodeId, style: &Style) {
         self.elements_waiting_for_first_letter.clear();
+        let decoration = self.decoration_of(style);
+        if decoration.is_visible() && self.holds_only_spaces(id, style) {
+            return self.visit_empty_block(id, style, decoration);
+        }
         let open = self.open_block();
         let width_outside = open.inline_block_width;
         open.inline_block_width = block_width_from(style.width, width_outside);
         self.visit_in_runs(style, |builder| builder.visit_in_box(id, style));
         self.open_block().inline_block_width = width_outside;
+    }
+
+    fn visit_empty_block(&mut self, id: NodeId, style: &Style, decoration: Decoration) {
+        self.open_blocks.push(OpenBlock::with(
+            BlockStyle::default(),
+            lines_style_of(style),
+        ));
+        self.visit_apart(|builder| builder.visit_inside(id, style));
+        let spaces = self
+            .closed_open_block()
+            .into_blocks()
+            .iter()
+            .flat_map(spans_in)
+            .cloned()
+            .reduce(|mut spaces, span| {
+                spaces.text.push_str(&span.text);
+                spaces
+            });
+        self.push_empty_block(style, decoration, spaces);
+    }
+
+    fn push_empty_block(&mut self, style: &Style, decoration: Decoration, spaces: Option<Span>) {
+        let open = self.open_block();
+        let block = EmptyBlock {
+            style: PictureStyle {
+                text_direction: text_direction_from(style.direction),
+                ..picture_style_of(style, decoration, open.inline_block_width)
+            },
+            spaces,
+            decorated_run: open.decorated_run,
+        };
+        self.visit_in(inline_runs(style, style.direction), |builder| {
+            builder
+                .open_block()
+                .push(Inline::EmptyBlock(Box::new(block)));
+        });
+    }
+
+    fn holds_only_spaces(&mut self, id: NodeId, style: &Style) -> bool {
+        let tree = self.tree;
+        let element = TreeElement { tree, id };
+        let adds_text = [PseudoElement::Before, PseudoElement::After]
+            .into_iter()
+            .filter_map(|pseudo_element| {
+                self.styles
+                    .pseudo_element_style_of(&element, pseudo_element, style)
+            })
+            .any(|added| !adds_nothing(&added));
+        if adds_text {
+            return false;
+        }
+        for child in &tree.node(id).children {
+            match &tree.node(*child).kind {
+                NodeKind::Text(text) => {
+                    let is_space = |character: char| {
+                        character.is_ascii_whitespace() || character == NON_BREAKING_SPACE
+                    };
+                    if !text.chars().all(is_space) {
+                        return false;
+                    }
+                }
+                NodeKind::Element { name, .. } => {
+                    let name = name.as_str();
+                    if ELEMENTS_WITH_NO_CONTENT.contains(&name) {
+                        continue;
+                    }
+                    let style = self.style_of(*child);
+                    if !style.is_displayed {
+                        continue;
+                    }
+                    let shows_something = PICTURE_ELEMENTS.contains(&name)
+                        || name == LINE_BREAK_ELEMENT
+                        || name == LINK_ELEMENT
+                        || style.display == Display::ListItem
+                        || is_decorated(&style);
+                    if shows_something || !self.holds_only_spaces(*child, &style) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn decoration_of(&mut self, style: &Style) -> Decoration {
+        if !style.is_visible {
+            return Decoration::default();
+        }
+        Decoration {
+            border: border_of(style),
+            has_ground: style.has_background_colour,
+            painted_pictures: self.painted_pictures_of(style),
+        }
+    }
+
+    fn painted_pictures_of(&mut self, style: &Style) -> Option<PaintedPicturesIndex> {
+        let asked = style.painted_pictures();
+        if asked.is_empty() {
+            return None;
+        }
+        let known = self
+            .asked_painted_pictures
+            .iter()
+            .find(|known| known.asked == asked);
+        if let Some(known) = known {
+            return known.index;
+        }
+        let pictures: Vec<PaintedPicture> = asked
+            .iter()
+            .filter_map(|picture| {
+                let file = self.picture_at(&picture.url)?;
+                Some(painted_picture_from(picture, file))
+            })
+            .collect();
+        let index =
+            (!pictures.is_empty()).then_some(PaintedPicturesIndex(self.painted_pictures.len()));
+        if index.is_some() {
+            self.painted_pictures.push(pictures);
+        }
+        self.asked_painted_pictures
+            .push(AskedPaintedPictures { asked, index });
+        index
+    }
+
+    fn picture_at(&self, url: &Url) -> Option<PictureFile> {
+        let referrer_href = match &url.referrer {
+            Referrer::Document => self.files.chapter_href(),
+            Referrer::Stylesheet(href) => href,
+        };
+        self.files.picture(referrer_href, &url.href)
     }
 
     fn add_pseudo_element(&mut self, id: NodeId, style: &Style, pseudo_element: PseudoElement) {
@@ -633,6 +781,12 @@ impl ContentBuilder<'_> {
                 self.close_lines();
                 let block = self.added_block(&text, &added_style);
                 self.add_block(block);
+            }
+            Display::InlineBlock if text.is_empty() => {
+                let decoration = self.decoration_of(&added_style);
+                if decoration.is_visible() {
+                    self.push_empty_block(&added_style, decoration, None);
+                }
             }
             Display::Inline | Display::InlineBlock => {
                 self.visit_in_runs(&added_style, |builder| {
@@ -809,7 +963,13 @@ impl ContentBuilder<'_> {
     }
 
     fn new_block(&mut self, style: &Style, name: &str) -> OpenBlock {
-        let block_style = block_style_of(style, name, self.open_block().inline_block_width);
+        let decoration = self.decoration_of(style);
+        let block_style = block_style_of(
+            style,
+            decoration,
+            name,
+            self.open_block().inline_block_width,
+        );
         let is_narrowed_frame = block_style.decoration.is_visible()
             && (block_style.width != Length::Auto || block_style.max_width.is_some());
         let block_style = match is_narrowed_frame {
@@ -823,9 +983,10 @@ impl ContentBuilder<'_> {
     }
 
     fn style_beside_free_room(&mut self, style: &Style, name: &str) -> BlockStyle {
+        let decoration = self.decoration_of(style);
         let open = self.open_block();
         let containing_direction = open.style.text_direction;
-        let mut block_style = block_style_of(style, name, open.inline_block_width);
+        let mut block_style = block_style_of(style, decoration, name, open.inline_block_width);
         let margin = &mut block_style.margin;
         let has_auto_side = margin.left == Length::Auto || margin.right == Length::Auto;
         if containing_direction == TextDirection::RightToLeft && !has_auto_side {
@@ -1032,13 +1193,10 @@ impl ContentBuilder<'_> {
         if !style.is_visible {
             return None;
         }
-        let picture = style.list_style_image.as_ref().and_then(|url| {
-            let referrer_href = match &url.referrer {
-                Referrer::Document => self.files.chapter_href(),
-                Referrer::Stylesheet(href) => href,
-            };
-            self.files.picture(referrer_href, &url.href)
-        });
+        let picture = style
+            .list_style_image
+            .as_ref()
+            .and_then(|url| self.picture_at(url));
         if let Some(file) = picture {
             return Some(Marker::Picture(file));
         }
@@ -1135,7 +1293,7 @@ impl ContentBuilder<'_> {
                 continue;
             }
             let counters_outside = self.enter_counter_scope(*child, &style);
-            let decoration = decoration_of(&style);
+            let decoration = self.decoration_of(&style);
             let kind = parts.kind_of(*child);
             let is_row_group = ROW_GROUP_ELEMENTS.contains(&name) || kind != RowGroupKind::Body;
             if is_row_group {
@@ -1274,12 +1432,13 @@ impl ContentBuilder<'_> {
             description.words().unwrap_or_default(),
             style.direction,
         );
+        let decoration = self.decoration_of(style);
         let picture = Picture {
             file,
             description,
             style: PictureStyle {
                 text_direction: text_direction_from(direction),
-                ..picture_style_of(style, self.open_block().inline_block_width)
+                ..picture_style_of(style, decoration, self.open_block().inline_block_width)
             },
             link: self.open_link,
             decorated_run: self.open_block().decorated_run,
@@ -1448,8 +1607,9 @@ impl ContentBuilder<'_> {
             .rev()
             .filter_map(|style| Some((style, text_side_from(style.float)?)));
         let letter = floated_sides.fold(letter, |letter, (style, side)| {
+            let decoration = self.decoration_of(style);
             let block = Block {
-                style: block_style_of(style, PSEUDO_ELEMENT_NAME, width_around),
+                style: block_style_of(style, decoration, PSEUDO_ELEMENT_NAME, width_around),
                 inside: Inside::Lines(vec![letter]),
             };
             floated(block, style, side, width_around)
@@ -1571,9 +1731,13 @@ fn span_in(style: &Style, text: String, link: Option<LinkIndex>) -> Span {
     }
 }
 
-fn decorated_run_of(style: &Style, outer: Option<DecoratedRunIndex>) -> Option<DecoratedRun> {
+fn decorated_run_of(
+    style: &Style,
+    decoration: Decoration,
+    outer: Option<DecoratedRunIndex>,
+) -> Option<DecoratedRun> {
     let run = DecoratedRun {
-        decoration: decoration_of(style),
+        decoration,
         margin: lengths_from(style.margin),
         padding: lengths_from(style.padding),
         text_direction: text_direction_from(style.direction),
@@ -1607,7 +1771,12 @@ fn quote_pair_at(quotes: &[QuotePair], depth: usize) -> Option<&QuotePair> {
     quotes.get(depth).or_else(|| quotes.last())
 }
 
-fn block_style_of(style: &Style, element_name: &str, inline_block_width: Length) -> BlockStyle {
+fn block_style_of(
+    style: &Style,
+    decoration: Decoration,
+    element_name: &str,
+    inline_block_width: Length,
+) -> BlockStyle {
     let column_takes_space = ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&element_name);
     let lengths = |sides: cascade::Sides<cascade::Length>| match column_takes_space {
         true => Sides::all(Length::ZERO),
@@ -1619,9 +1788,9 @@ fn block_style_of(style: &Style, element_name: &str, inline_block_width: Length)
         decoration: match column_takes_space {
             true => Decoration {
                 has_ground: false,
-                ..decoration_of(style)
+                ..decoration
             },
-            false => decoration_of(style),
+            false => decoration,
         },
         width: match column_takes_space {
             true => Length::Auto,
@@ -1647,18 +1816,88 @@ fn block_style_of(style: &Style, element_name: &str, inline_block_width: Length)
     }
 }
 
-fn decoration_of(style: &Style) -> Decoration {
-    if !style.is_visible {
-        return Decoration::default();
+fn border_of(style: &Style) -> Sides<Border> {
+    Sides {
+        top: border_from(style.border.top),
+        right: border_from(style.border.right),
+        bottom: border_from(style.border.bottom),
+        left: border_from(style.border.left),
     }
-    Decoration {
-        border: Sides {
-            top: border_from(style.border.top),
-            right: border_from(style.border.right),
-            bottom: border_from(style.border.bottom),
-            left: border_from(style.border.left),
-        },
+}
+
+fn is_decorated(style: &Style) -> bool {
+    let borders_and_ground = Decoration {
+        border: border_of(style),
         has_ground: style.has_background_colour,
+        painted_pictures: None,
+    };
+    style.is_visible && (borders_and_ground.is_visible() || !style.painted_pictures().is_empty())
+}
+
+fn adds_nothing(style: &Style) -> bool {
+    let is_text_empty = style.content.iter().flatten().all(|item| match item {
+        ContentItem::Text(text) => text.is_empty(),
+        _ => false,
+    });
+    is_text_empty && !is_decorated(style)
+}
+
+fn spans_in(block: &Block) -> Vec<&Span> {
+    match &block.inside {
+        Inside::Lines(inlines) => inlines
+            .iter()
+            .filter_map(|inline| match inline {
+                Inline::Text(span) => Some(span),
+                _ => None,
+            })
+            .collect(),
+        Inside::Blocks(blocks) => blocks.iter().flat_map(spans_in).collect(),
+        Inside::ListItem(_) | Inside::Table(_) | Inside::Picture(_) => Vec::new(),
+    }
+}
+
+fn painted_picture_from(picture: &css::PaintedPicture, file: PictureFile) -> PaintedPicture {
+    let offset_from = |offset: css::Offset<cascade::Length>| Offset {
+        share_of_free_room: offset.percent / PERCENT,
+        distance: length_from(offset.distance),
+    };
+    PaintedPicture {
+        file,
+        size: match picture.size {
+            css::PaintedSize::Contain => PaintedSize::Contain,
+            css::PaintedSize::Cover => PaintedSize::Cover,
+            css::PaintedSize::Given { width, height } => PaintedSize::Given {
+                width: length_from(width),
+                height: length_from(height),
+            },
+        },
+        position: PaintedPosition {
+            horizontal: offset_from(picture.position.horizontal),
+            vertical: offset_from(picture.position.vertical),
+        },
+        repeat: Repeats {
+            horizontal: repeat_from(picture.repeat.horizontal),
+            vertical: repeat_from(picture.repeat.vertical),
+        },
+        origin: box_area_from(picture.origin),
+        clip: box_area_from(picture.clip),
+    }
+}
+
+fn repeat_from(repeat: css::Repeat) -> Repeat {
+    match repeat {
+        css::Repeat::Repeat => Repeat::Repeat,
+        css::Repeat::Space => Repeat::Space,
+        css::Repeat::Round => Repeat::Round,
+        css::Repeat::Once => Repeat::Once,
+    }
+}
+
+fn box_area_from(area: css::BoxArea) -> BoxArea {
+    match area {
+        css::BoxArea::Border => BoxArea::Border,
+        css::BoxArea::Padding => BoxArea::Padding,
+        css::BoxArea::Content => BoxArea::Content,
     }
 }
 
@@ -1693,7 +1932,11 @@ fn lines_style_of(style: &Style) -> BlockStyle {
     }
 }
 
-fn picture_style_of(style: &Style, inline_block_width: Length) -> PictureStyle {
+fn picture_style_of(
+    style: &Style,
+    decoration: Decoration,
+    inline_block_width: Length,
+) -> PictureStyle {
     let display = match style.display {
         Display::Block
         | Display::ListItem
@@ -1707,7 +1950,7 @@ fn picture_style_of(style: &Style, inline_block_width: Length) -> PictureStyle {
         PictureDisplay::Inline | PictureDisplay::InlineBlock => PictureStyle {
             margin: lengths_from(style.margin),
             padding: lengths_from(style.padding),
-            decoration: decoration_of(style),
+            decoration,
             ..PictureStyle::default()
         },
     };

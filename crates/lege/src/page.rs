@@ -9,14 +9,15 @@ use gpui::{
 use laid_out_book::search::Match;
 use layout::highlights::{self, Height, Highlight};
 use layout::links;
-use layout::pages::{Drawing, Line, Page, Picture, Word};
+use layout::pages::{Drawing, Fill, Ground, Line, Page, Picture, Word};
+use layout::painting::{Area, PictureCopies};
 use layout::wide_tables::Cut;
 use layout::{Pixels, TextSizes, Tone};
 
 use crate::borders;
 use crate::fonts::Fonts;
 use crate::gpui_measurer::{GpuiMeasurer, shaped_in};
-use crate::pictures::{LoadedPicture, PagePictures, unread_grey};
+use crate::pictures::{LoadedPicture, PagePictures, Sheet, unread_grey};
 use crate::shaped_words::ShapedWords;
 use crate::theme::Colours;
 use crate::window::Look;
@@ -119,7 +120,7 @@ pub(crate) fn paint(
     let Look { colours, fonts } = look;
     let tone_colour = |tone: Tone| colours.colour_of(tone);
     let ground_colour = |_: Tone| Hsla::from(colours.ground);
-    paint_grounds_and_borders(page, colours, window);
+    paint_grounds_and_borders(page, pictures, colours, window);
     for highlight in &highlights.other_matches {
         window.paint_quad(fill(bounds_of(highlight), colours.other_matches));
     }
@@ -178,27 +179,134 @@ pub(crate) fn ground_behind(page: &Page, picture: &Picture, colours: &Colours) -
 }
 
 fn ground_at(page: &Page, left: Pixels, top: Pixels, colours: &Colours) -> Hsla {
-    Hsla::from(match page.has_ground_at(left, top) {
+    ground_colour(page.has_ground_at(left, top), colours)
+}
+
+fn ground_colour(is_grey: bool, colours: &Colours) -> Hsla {
+    Hsla::from(match is_grey {
         true => colours.grey_ground,
         false => colours.ground,
     })
 }
 
-fn paint_grounds_and_borders(page: &Page, colours: &Colours, window: &mut gpui::Window) {
+fn paint_grounds_and_borders(
+    page: &Page,
+    pictures: &PagePictures,
+    colours: &Colours,
+    window: &mut gpui::Window,
+) {
+    let mut grounds_below: Vec<&Ground> = Vec::new();
     for (ground, cut) in page.drawn_grounds() {
-        let bounds = Bounds::new(
-            point(px(ground.left.0), px(ground.top.0)),
-            size(px(ground.width.0), px(ground.height.0)),
-        );
-        window.with_content_mask(Some(mask_of(cut, window)), |window| {
-            window.paint_quad(fill(bounds, colours.grey_ground));
+        window.with_content_mask(Some(mask_of(cut, window)), |window| match &ground.fill {
+            Fill::Grey => {
+                let bounds = Bounds::new(
+                    point(px(ground.left.0), px(ground.top.0)),
+                    size(px(ground.width.0), px(ground.height.0)),
+                );
+                window.paint_quad(fill(bounds, colours.grey_ground));
+            }
+            Fill::Pictures(_) => {
+                for copies in ground.picture_copies() {
+                    paint_copies(&copies, &grounds_below, pictures, colours, window);
+                }
+            }
         });
+        grounds_below.push(ground);
     }
     for (border, cut) in page.drawn_borders() {
         window.with_content_mask(Some(mask_of(cut, window)), |window| {
             borders::paint(border, colours, window);
         });
     }
+}
+
+fn paint_copies(
+    copies: &PictureCopies,
+    grounds_below: &[&Ground],
+    pictures: &PagePictures,
+    colours: &Colours,
+    window: &mut gpui::Window,
+) {
+    let Some(sheet) = pictures.sheet_of(copies) else {
+        return;
+    };
+    let across = copies.across.joined_by(sheet.across.copies);
+    let down = copies.down.joined_by(sheet.down.copies);
+    let Area { sides, heights } = &copies.shown;
+    let mask = ContentMask {
+        bounds: snapped_bounds(sides, heights, window),
+    };
+    window.with_content_mask(Some(mask), |window| {
+        for top in down.starts_within(heights) {
+            for left in across.starts_within(sides) {
+                let middle_left = middle_of(left, left + across.length, sides);
+                let middle_top = middle_of(top, top + down.length, heights);
+                let is_on_grey = grounds_below
+                    .iter()
+                    .any(|ground| ground.is_grey_at(middle_left, middle_top));
+                let bounds = snapped_bounds(
+                    &(left..left + across.length),
+                    &(top..top + down.length),
+                    window,
+                );
+                paint_dimmed(
+                    sheet,
+                    bounds,
+                    colours.picture_dimming(ground_colour(is_on_grey, colours)),
+                    window,
+                );
+            }
+        }
+    });
+}
+
+fn snapped_bounds(
+    sides: &Range<Pixels>,
+    heights: &Range<Pixels>,
+    window: &gpui::Window,
+) -> Bounds<gpui::Pixels> {
+    let corner = |left: Pixels, top: Pixels| {
+        point(window.pixel_snap(px(left.0)), window.pixel_snap(px(top.0)))
+    };
+    Bounds::from_corners(
+        corner(sides.start, heights.start),
+        corner(sides.end, heights.end),
+    )
+}
+
+fn middle_of(start: Pixels, end: Pixels, shown: &Range<Pixels>) -> Pixels {
+    (start.max(shown.start) + end.min(shown.end)) / 2.0
+}
+
+fn paint_dimmed(
+    sheet: &Sheet,
+    bounds: Bounds<gpui::Pixels>,
+    dimming: Hsla,
+    window: &mut gpui::Window,
+) {
+    let edge = size(
+        bounds.size.width * sheet.across.edge_share(),
+        bounds.size.height * sheet.down.edge_share(),
+    );
+    let bounds_with_edges = Bounds::new(
+        point(bounds.origin.x - edge.width, bounds.origin.y - edge.height),
+        size(
+            bounds.size.width + edge.width * 2.0,
+            bounds.size.height + edge.height * 2.0,
+        ),
+    );
+    let painted = window.paint_image(
+        bounds,
+        bounds_with_edges,
+        Corners::default(),
+        sheet.image.clone(),
+        FIRST_FRAME,
+        false,
+    );
+    if let Err(error) = painted {
+        eprintln!("lege: a picture was not painted: {error}");
+    }
+    window.paint_quad(fill(bounds, dimming));
 }
 
 fn mask_of(cut: Cut, window: &gpui::Window) -> ContentMask<gpui::Pixels> {
@@ -213,6 +321,19 @@ fn mask_of(cut: Cut, window: &gpui::Window) -> ContentMask<gpui::Pixels> {
     }
 }
 
+pub(crate) fn hide_picture(
+    line: &Line,
+    picture: &Picture,
+    ground: Hsla,
+    window: &mut gpui::Window,
+) {
+    if picture.href().is_some() {
+        window.with_content_mask(Some(mask_of(line.cut(), window)), |window| {
+            window.paint_quad(fill(picture_bounds_of(picture), ground));
+        });
+    }
+}
+
 pub(crate) fn paint_picture(
     line: &Line,
     picture: &Picture,
@@ -221,10 +342,7 @@ pub(crate) fn paint_picture(
     colours: &Colours,
     window: &mut gpui::Window,
 ) -> Bounds<gpui::Pixels> {
-    let bounds = Bounds::new(
-        point(px(picture.left.0), px(picture.top.0)),
-        size(px(picture.width.0), px(picture.height.0)),
-    );
+    let bounds = picture_bounds_of(picture);
     window.with_content_mask(Some(mask_of(line.cut(), window)), |window| {
         paint_drawing(picture, bounds, ground, pictures, colours, window);
     });
@@ -242,21 +360,9 @@ fn paint_drawing(
     match &picture.drawing {
         Drawing::File(href) => {
             let dimming = colours.picture_dimming(ground);
-            window.paint_quad(fill(bounds, ground));
             match pictures.get(href) {
-                Some(LoadedPicture::Ready(decoded)) => {
-                    let painted = window.paint_image(
-                        bounds,
-                        bounds,
-                        Corners::default(),
-                        decoded.clone(),
-                        FIRST_FRAME,
-                        false,
-                    );
-                    if let Err(error) = painted {
-                        eprintln!("lege: a picture was not painted: {error}");
-                    }
-                    window.paint_quad(fill(bounds, dimming));
+                Some(LoadedPicture::Ready(sheet)) => {
+                    paint_dimmed(sheet, bounds, dimming, window);
                 }
                 Some(LoadedPicture::Failed) => {
                     window.paint_quad(fill(bounds, unread_grey()));
@@ -271,6 +377,13 @@ fn paint_drawing(
             BorderStyle::Solid,
         )),
     }
+}
+
+fn picture_bounds_of(picture: &Picture) -> Bounds<gpui::Pixels> {
+    Bounds::new(
+        point(px(picture.left.0), px(picture.top.0)),
+        size(px(picture.width.0), px(picture.height.0)),
+    )
 }
 
 fn frame_bounds_of(picture: &Picture) -> Bounds<gpui::Pixels> {

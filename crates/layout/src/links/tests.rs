@@ -61,6 +61,7 @@ fn pages_of(blocks: Vec<Block>) -> Vec<Page> {
         anchors: Vec::new(),
         links: LINK_TARGETS.to_vec(),
         decorated_runs: Vec::new(),
+        painted_pictures: Vec::new(),
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer)
 }

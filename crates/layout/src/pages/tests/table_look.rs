@@ -19,9 +19,11 @@ const NO_LINES: Decoration = Decoration {
         left: Border::NONE,
     },
     has_ground: false,
+    painted_pictures: None,
 };
 const GROUND: Decoration = Decoration {
     has_ground: true,
+    painted_pictures: None,
     ..NO_LINES
 };
 
@@ -36,6 +38,7 @@ fn lines(width: f32, style: BorderStyle) -> Decoration {
     Decoration {
         border: Sides::all(border(width, style)),
         has_ground: false,
+        painted_pictures: None,
     }
 }
 
@@ -48,6 +51,7 @@ fn above_and_below(width: f32) -> Decoration {
             ..NO_LINES.border
         },
         has_ground: false,
+        painted_pictures: None,
     }
 }
 
@@ -300,6 +304,7 @@ fn lines_around_cell_share_its_corners() {
             left: border(3.0, BorderStyle::Inset),
         },
         has_ground: false,
+        painted_pictures: None,
     };
     let table = table_of(
         separated_by(2.0),
@@ -508,6 +513,7 @@ fn table_columns_from_right_to_left_take_their_borders_and_grounds_with_them() {
             ..NO_LINES.border
         },
         has_ground: false,
+        painted_pictures: None,
     };
     let cells = vec![
         cell(line_at_left, "Rope"),
@@ -576,6 +582,7 @@ fn line_is_whole_pixels_wide_and_at_least_one() {
                 style: BorderStyle::Solid,
             }),
             has_ground: false,
+            painted_pictures: None,
         };
         let table = table_of(
             separated_by(0.0),
@@ -657,6 +664,7 @@ fn table_ground_fills_it_whole_and_group_or_table_column_ground_fills_its_cells(
 fn row_with_fewer_cells_leaves_its_last_places_with_no_line_and_no_ground() {
     let solid = Decoration {
         has_ground: true,
+        painted_pictures: None,
         ..lines(2.0, BorderStyle::Solid)
     };
     let rows = || {
@@ -783,6 +791,7 @@ fn page_that_ends_between_rows_leaves_frame_open_and_rows_whole() {
     let solid = lines(1.0, BorderStyle::Solid);
     let framed = Decoration {
         has_ground: true,
+        painted_pictures: None,
         ..solid
     };
     let table = table_of(separated_by(2.0), numbered_cells(solid, 8));
@@ -851,6 +860,7 @@ fn side_line_that_no_line_crosses_reaches_table_edge_only_where_page_cuts_table(
             ..NO_LINES.border
         },
         has_ground: false,
+        painted_pictures: None,
     };
     let rows = [true, false, true, true, true, true, false, false, true].map(|has_line| {
         let decoration = match has_line {
@@ -888,6 +898,7 @@ fn side_line_turns_corner_where_page_cuts_table_and_other_cells_have_wider_lines
 fn cut_cells_are_open_at_page_end_and_shorter_one_goes_on_empty() {
     let solid = Decoration {
         has_ground: true,
+        painted_pictures: None,
         ..lines(1.0, BorderStyle::Solid)
     };
     let table = table_of(
@@ -1256,6 +1267,7 @@ fn short_row_has_no_line_and_no_ground_where_no_cell_stands() {
     let short = |border_model: BorderModel| {
         let decoration = Decoration {
             has_ground: true,
+            painted_pictures: None,
             ..lines(2.0, BorderStyle::Solid)
         };
         let rows = vec![
@@ -1311,6 +1323,7 @@ fn table_cut_inside_spanning_cell(border_model: BorderModel, decoration: Decorat
 fn spanning_cell_that_stands_apart_stays_open_where_page_cuts_it() {
     let decoration = Decoration {
         has_ground: true,
+        painted_pictures: None,
         ..lines(1.0, BorderStyle::Solid)
     };
     let pages = table_cut_inside_spanning_cell(separated_by(2.0), decoration);
@@ -1354,6 +1367,7 @@ fn spanning_cell_that_stands_apart_stays_open_where_page_cuts_it() {
 fn collapsed_lines_and_grounds_beside_cut_spanning_cell_end_with_last_whole_row() {
     let decoration = Decoration {
         has_ground: true,
+        painted_pictures: None,
         ..lines(2.0, BorderStyle::Solid)
     };
     let pages = table_cut_inside_spanning_cell(BorderModel::Collapsing, decoration);
@@ -1401,6 +1415,7 @@ fn collapsed_lines_and_grounds_beside_cut_spanning_cell_end_with_last_whole_row(
 fn grounds_cover_words_that_cut_spanning_cell_has_below_last_whole_row() {
     let decoration = Decoration {
         has_ground: true,
+        painted_pictures: None,
         ..lines(2.0, BorderStyle::Solid)
     };
     let table = table_of(

@@ -26,7 +26,7 @@ use content::{
 
 use crate::content_width::ContentWidth;
 use crate::decorated_runs::RunsAround;
-use crate::decoration::{Look, sum_of};
+use crate::decoration::{DecoratedPart, Look, sum_of};
 use crate::hyphenation::Hyphenator;
 use crate::justification::{LineAlignment, LineFrame, PositionedDescription, position_words};
 use crate::line_box::Strut;
@@ -35,6 +35,7 @@ use crate::line_breaking::{
     Segment, Words, segments_of,
 };
 use crate::links::{ChapterLinks, Link};
+use crate::painting::{Area, Painting, PictureCopies, lay_out_painted_pictures};
 use crate::picture_size::{self, Extent, Lengths};
 use crate::wide_tables::{self, Cut, WideTable};
 use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextDirection, TextStyle, Tone};
@@ -135,7 +136,14 @@ pub struct Ground {
     pub top: Pixels,
     pub width: Pixels,
     pub height: Pixels,
+    pub fill: Fill,
     pub(crate) wide_table_part: Option<wide_tables::Part>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fill {
+    Grey,
+    Pictures(Painting),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -277,6 +285,7 @@ pub fn lay_out(
         flow.add_block(block, geometry.column());
     }
     let mut pages = pages_of(flow.items, &geometry, flow.line_breaker);
+    lay_out_painted_pictures(&mut pages, &chapter.painted_pictures, geometry.text_size);
     flow.links.put_on_their_pages(&mut pages);
     pages
 }
@@ -343,6 +352,20 @@ impl Ground {
         cut_of(self.wide_table_part.as_ref())
     }
 
+    pub fn picture_copies(&self) -> impl Iterator<Item = PictureCopies> {
+        let copies = match &self.fill {
+            Fill::Grey => &[][..],
+            Fill::Pictures(painting) => &painting.copies,
+        };
+        copies
+            .iter()
+            .map(|copies| copies.moved_by(self.left, self.top))
+    }
+
+    pub fn is_grey_at(&self, left: Pixels, top: Pixels) -> bool {
+        self.fill == Fill::Grey && self.holds(left, top)
+    }
+
     fn holds(&self, left: Pixels, top: Pixels) -> bool {
         self.left <= left
             && left < self.left + self.width
@@ -380,6 +403,11 @@ impl Page {
         self.drawn_lines().flat_map(|line| &line.pictures)
     }
 
+    pub(crate) fn has_painted_picture(&self) -> bool {
+        self.drawn_grounds()
+            .any(|(ground, _)| ground.fill != Fill::Grey)
+    }
+
     pub fn drawn_grounds(&self) -> impl Iterator<Item = (&Ground, Cut)> {
         let block_grounds = self.grounds.iter().map(|ground| (ground, ground.cut()));
         let line_grounds = self
@@ -398,7 +426,7 @@ impl Page {
 
     pub fn has_ground_at(&self, left: Pixels, top: Pixels) -> bool {
         self.drawn_grounds()
-            .any(|(ground, _)| ground.holds(left, top))
+            .any(|(ground, _)| ground.is_grey_at(left, top))
     }
 
     pub fn word_at(&self, left: Pixels, top: Pixels) -> Option<&Word> {
@@ -478,18 +506,19 @@ impl Line {
         }
     }
 
-    fn surround_with(&mut self, look: Look, around: Sides<Pixels>, sides: &Range<Pixels>) {
+    fn surround_with(&mut self, look: Look, insets: &Insets, sides: &Range<Pixels>) {
+        let around = insets.inside_margin();
         self.move_down(around.top);
         self.top = Pixels::ZERO;
         self.height += around.top + around.bottom;
         self.baseline = self.height;
-        look.draw(
-            sides,
-            &(Pixels::ZERO..self.height),
-            None,
-            &mut self.grounds,
-            &mut self.borders,
-        );
+        let area = Area {
+            sides: sides.clone(),
+            heights: Pixels::ZERO..self.height,
+        };
+        let part = DecoratedPart::whole(area, insets.padding);
+        self.borders.extend(look.borders_of(&part));
+        self.grounds.extend(look.grounds_of(part));
     }
 
     pub fn cut(&self) -> Cut {
@@ -822,7 +851,7 @@ fn is_missing_picture_alone(inlines: &[Inline]) -> bool {
             .text
             .chars()
             .all(|character| character == SPACE || character == NON_BREAKING_SPACE),
-        Inline::Picture(_) | Inline::LineBreak | Inline::Marker(_) => true,
+        Inline::Picture(_) | Inline::EmptyBlock(_) | Inline::LineBreak | Inline::Marker(_) => true,
         Inline::Floated(_) | Inline::RunStart(_) | Inline::RunEnd(_) => false,
     });
     match (shown.next(), shown.next()) {
@@ -1015,10 +1044,17 @@ impl<'a> Flow<'a> {
         }
     }
 
-    fn decorated_block(&self, look: Look, sides: Range<Pixels>) -> Option<DecoratedBlock> {
+    fn decorated_block(
+        &self,
+        style: &BlockStyle,
+        insets: &Insets,
+        sides: Range<Pixels>,
+    ) -> Option<DecoratedBlock> {
+        let look = self.look_of(style);
         look.is_visible().then(|| DecoratedBlock {
             sides,
             look,
+            padding: insets.padding,
             wide_table_part: self.wide_table_cell.as_ref().map(|cell| cell.part.clone()),
         })
     }
@@ -1079,7 +1115,7 @@ impl<'a> Flow<'a> {
         let sides = frame.left - space_at_left..frame.right() + space_at_right;
         let decorated = match &block.inside {
             Inside::Table(_) | Inside::Picture(_) => None,
-            _ => self.decorated_block(self.look_of(style), sides.clone()),
+            _ => self.decorated_block(style, &insets, sides.clone()),
         };
         let around = DecoratedInside {
             block: decorated,
@@ -1243,7 +1279,7 @@ impl<'a> Flow<'a> {
         let sides = left + margin.left..left + width - margin.right;
         let decorated = match &block.inside {
             Inside::Table(_) | Inside::Picture(_) => None,
-            _ => self.decorated_block(self.look_of(style), sides),
+            _ => self.decorated_block(style, &insets, sides),
         };
         let is_decorated = decorated.is_some();
         stack.add_space_above(around.top);
@@ -1803,7 +1839,7 @@ impl<'a> Flow<'a> {
                 let sides = sides_around(described.width);
                 let left = sides.start + around.left;
                 let decorated = DecoratedInside {
-                    block: self.decorated_block(look, sides),
+                    block: self.decorated_block(style, insets, sides),
                     space_above: around.top,
                     space_below: around.bottom,
                 };
@@ -1818,8 +1854,11 @@ impl<'a> Flow<'a> {
                 };
                 let given = picture_size::given_sides(&picture.style, lengths);
                 let decorated = DecoratedInside {
-                    block: self
-                        .decorated_block(look, sides_around(given.width.unwrap_or(Pixels::ZERO))),
+                    block: self.decorated_block(
+                        style,
+                        insets,
+                        sides_around(given.width.unwrap_or(Pixels::ZERO)),
+                    ),
                     space_above: around.top,
                     space_below: around.bottom,
                 };
@@ -1846,7 +1885,7 @@ impl<'a> Flow<'a> {
                         sides.start + around.left,
                         start,
                     );
-                    line.surround_with(look, around, &sides);
+                    line.surround_with(look, insets, &sides);
                     self.push_piece(Item::BlockPicture(line), sides, style, insets, frame);
                 }
             }

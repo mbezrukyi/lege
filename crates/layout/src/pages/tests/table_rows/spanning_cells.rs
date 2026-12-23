@@ -224,6 +224,7 @@ fn everything_in_cell_moves_down_with_it() {
             decoration: Decoration {
                 border: Sides::all(solid),
                 has_ground: true,
+                painted_pictures: None,
             },
             ..BlockStyle::default()
         },
@@ -818,6 +819,7 @@ impl Choices {
                     style: BorderStyle::Solid,
                 }),
                 has_ground: self.is_one_in(3),
+                painted_pictures: None,
             },
             padding: Sides::all(px(self.below(3) as f32 * 4.0)),
         }

@@ -143,6 +143,7 @@ fn chapter_of(language: Option<&str>, blocks: Vec<Block>) -> Chapter {
         anchors: Vec::new(),
         links: vec![LINK_TARGET],
         decorated_runs: Vec::new(),
+        painted_pictures: Vec::new(),
     }
 }
 
@@ -852,6 +853,7 @@ fn with_lines_and_grounds(
             ..SOLID_BORDER
         }),
         has_ground: true,
+        painted_pictures: None,
     };
     if let Inside::Table(table) = &mut table_block.inside {
         table.border_model = border_model;

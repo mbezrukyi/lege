@@ -18,6 +18,7 @@ mod moving;
 mod opening_boxes;
 mod page;
 mod page_turns;
+mod painted_pictures;
 mod recent_books;
 mod reference_picture;
 mod repeated_heads;

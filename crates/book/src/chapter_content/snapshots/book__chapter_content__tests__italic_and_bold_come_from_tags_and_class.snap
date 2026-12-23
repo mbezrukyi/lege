@@ -85,6 +85,7 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                     },
                 },
                 has_ground: false,
+                painted_pictures: None,
             },
             text_direction: LeftToRight,
             text_direction_source: Block,

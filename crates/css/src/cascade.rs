@@ -1,6 +1,7 @@
 use std::ops::Mul;
 use std::sync::{Arc, LazyLock};
 
+use crate::backgrounds::{Backgrounds, BoxArea, PaintedPicture};
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
 use crate::properties::{
@@ -389,6 +390,7 @@ pub struct Style {
     pub content: Option<Vec<ContentItem>>,
     pub counter_reset: Vec<CounterChange>,
     pub counter_increment: Vec<CounterChange>,
+    backgrounds: Backgrounds,
     quotes: Option<Arc<[QuotePair]>>,
     weight: u16,
     root_font_size: Size,
@@ -584,6 +586,7 @@ impl Default for Style {
             content: None,
             counter_reset: Vec::new(),
             counter_increment: Vec::new(),
+            backgrounds: Backgrounds::default(),
             quotes: None,
             weight: NORMAL_WEIGHT,
             root_font_size: ROOT_FONT_SIZE,
@@ -594,6 +597,10 @@ impl Default for Style {
 impl Style {
     pub fn is_bold(&self) -> bool {
         self.weight >= LEAST_BOLD_WEIGHT
+    }
+
+    pub fn painted_pictures(&self) -> Vec<PaintedPicture> {
+        self.backgrounds.painted_pictures()
     }
 
     pub fn quote_pairs(&self) -> &[QuotePair] {
@@ -809,6 +816,68 @@ impl Computing<'_> {
             self.sides(&properties::BORDER_WIDTHS, inherited_widths, width_of),
             self.sides(&properties::BORDER_STYLES, inherited_styles, style_of),
         )
+    }
+
+    fn backgrounds(&self, inherited: &Backgrounds) -> Backgrounds {
+        let area_lists = |property: Property, inherited: &[BoxArea]| {
+            self.by_layer(property, inherited, |specified| match specified {
+                Specified::BoxAreas(areas) => Some(areas),
+                _ => None,
+            })
+        };
+        let length = |dimension: Dimension| self.length(dimension);
+        Backgrounds {
+            images: self.by_layer(Property::BackgroundImage, &inherited.images, |specified| {
+                match specified {
+                    Specified::BackgroundImages(images) => Some(images),
+                    _ => None,
+                }
+            }),
+            positions: self.by_layer(
+                Property::BackgroundPosition,
+                &inherited.positions,
+                |specified| match specified {
+                    Specified::BackgroundPositions(positions) => Some(
+                        positions
+                            .into_iter()
+                            .map(|position| position.map(length))
+                            .collect(),
+                    ),
+                    _ => None,
+                },
+            ),
+            sizes: self.by_layer(Property::BackgroundSize, &inherited.sizes, |specified| {
+                match specified {
+                    Specified::BackgroundSizes(sizes) => {
+                        Some(sizes.into_iter().map(|size| size.map(length)).collect())
+                    }
+                    _ => None,
+                }
+            }),
+            repeats: self.by_layer(
+                Property::BackgroundRepeat,
+                &inherited.repeats,
+                |specified| match specified {
+                    Specified::BackgroundRepeats(repeats) => Some(repeats),
+                    _ => None,
+                },
+            ),
+            origins: area_lists(Property::BackgroundOrigin, &inherited.origins),
+            clips: area_lists(Property::BackgroundClip, &inherited.clips),
+        }
+    }
+
+    fn by_layer<T: Clone>(
+        &self,
+        property: Property,
+        inherited: &[T],
+        read: impl Fn(Specified) -> Option<Vec<T>>,
+    ) -> Vec<T> {
+        match self.winners.of(property) {
+            Some(Specified::Inherit) => inherited.to_vec(),
+            Some(specified) => read(specified).unwrap_or_default(),
+            None => Vec::new(),
+        }
     }
 
     fn border_spacing(&self, inherited: BorderSpacing) -> BorderSpacing {
@@ -1098,6 +1167,7 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
             Some(Specified::Inherit) => parent.has_background_colour,
             _ => false,
         },
+        backgrounds: computing.backgrounds(&parent.backgrounds),
         list_style_type: match winners.of(Property::ListStyleType) {
             Some(Specified::ListStyleType(counter_style)) => counter_style,
             Some(Specified::Initial) => Some(CounterStyle::Disc),
