@@ -75,6 +75,26 @@ fn specimen_is_empty_after_mistake_in_measurer_and_comes_back() {
     });
     let setup = setup_with(TEXT_SIZE);
     assert!(specimen.laid_out_for(&setup, WIDEST).lines.is_empty());
+    assert_eq!(specimen.text_area_for(&setup), None);
     is_broken.store(false, Ordering::Relaxed);
     assert!(!specimen.laid_out_for(&setup, WIDEST).lines.is_empty());
+}
+
+#[test]
+fn window_page_fills_text_area_of_window() {
+    let specimen = Specimen::built_in(&resources_with(FixedWidthMeasurer, NO_WORKER));
+    let setup = setup_with(TEXT_SIZE);
+    let page = specimen.window_page_for(&setup);
+    let text_area = specimen.text_area_for(&setup).unwrap();
+    let last_line = page.lines.last().unwrap();
+    assert_eq!(page.lines[0].top, text_area.heights.start);
+    assert_eq!(page.lines[0].words[0].left, text_area.sides.start);
+    assert!(last_line.top + last_line.height <= text_area.heights.end);
+    assert!(
+        page.lines
+            .iter()
+            .all(|line| text_right(line) <= text_area.sides.end)
+    );
+    let window_width = setup.dimensions.window_width;
+    assert_eq!(text_area.sides.start, window_width - text_area.sides.end);
 }

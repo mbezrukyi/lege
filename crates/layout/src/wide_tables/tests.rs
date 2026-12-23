@@ -974,3 +974,19 @@ fn table_beside_one_that_scrolls_keeps_its_borders_and_grounds_in_place() {
     assert_eq!(scrolled.borders, page.borders);
     assert_eq!(scrolled.grounds, page.grounds);
 }
+
+#[test]
+fn cut_of_table_moves_with_page_and_shrinks_in_small_drawing() {
+    let page = scrolled_by(&page_of(vec![table_with_long_words(&[FOUR_WORDS])]), &[]);
+    let (line, _) = line_and_word(&page, "a");
+    assert_ne!(line.cut(), Cut::NOWHERE);
+    let small = page.small_drawing(0.5).moved_by(Pixels(30.0), Pixels(8.0));
+    assert_eq!(
+        line_and_word(&small, "a").0.cut(),
+        Cut {
+            left: line.cut().left * 0.5 + Pixels(30.0),
+            right: line.cut().right * 0.5 + Pixels(30.0),
+        }
+    );
+    assert_eq!(shown_words(&small).len(), shown_words(&page).len());
+}

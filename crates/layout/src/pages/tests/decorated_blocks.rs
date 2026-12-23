@@ -511,3 +511,47 @@ fn moved_page_moves_its_words_pictures_grounds_and_borders_together() {
     assert_eq!(expected.len(), 4 + 1 + 1 + 4);
     assert_eq!(places_on(&moved), expected);
 }
+
+#[test]
+fn small_drawing_shrinks_lengths_and_places_of_everything_drawn() {
+    let style = BlockStyle {
+        decoration: Decoration {
+            has_ground: true,
+            ..FRAME
+        },
+        ..BlockStyle::default()
+    };
+    let chapter = english(vec![
+        lines_with(style, vec![text("The gulls walked along.")]),
+        centred_picture(40, 30),
+    ]);
+    let page = lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0);
+    let lengths_on = |page: &Page| -> Vec<Pixels> {
+        let lines = page.lines.iter().flat_map(|line| {
+            let words = line
+                .words
+                .iter()
+                .flat_map(|word| [word.left, word.width, word.style.size]);
+            let pictures = line
+                .pictures
+                .iter()
+                .flat_map(|picture| [picture.left, picture.top, picture.width, picture.height]);
+            [line.top, line.height, line.baseline]
+                .into_iter()
+                .chain(words)
+                .chain(pictures)
+        });
+        let grounds = page
+            .drawn_grounds()
+            .flat_map(|(ground, _)| [ground.left, ground.top, ground.width, ground.height]);
+        let borders = page
+            .drawn_borders()
+            .flat_map(|(border, _)| [border.left, border.top, border.width, border.height]);
+        lines.chain(grounds).chain(borders).collect()
+    };
+    let halves: Vec<Pixels> = lengths_on(&page)
+        .into_iter()
+        .map(|length| length * 0.5)
+        .collect();
+    assert_eq!(lengths_on(&page.small_drawing(0.5)), halves);
+}

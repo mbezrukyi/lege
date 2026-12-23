@@ -6,6 +6,7 @@ mod flow_items;
 mod margins;
 mod page_ends;
 mod placing;
+mod small_drawing;
 mod strip;
 mod table_grid;
 mod table_look;
@@ -314,6 +315,16 @@ pub fn window_column(
     }
 }
 
+pub fn text_area(column: Column, dimensions: &Dimensions) -> Area {
+    let geometry = Geometry::new(column, dimensions);
+    let Lane { left, right } = geometry.column_lane();
+    let top = geometry.first_row_top;
+    Area {
+        sides: left..right,
+        heights: top..top + geometry.page_height(),
+    }
+}
+
 pub fn lay_out_notice(
     notice: &str,
     column: Column,
@@ -420,12 +431,16 @@ impl Page {
         for line in page.drawn_lines_mut() {
             line.move_down(down);
             line.move_right(right, Lane::EVERYWHERE);
+            if let Some(cell) = &mut line.wide_table_cell {
+                cell.part.move_cut_right(right);
+            }
         }
         for ground in &mut page.grounds {
             ground.left += right;
             ground.top += down;
             if let Some(part) = &mut ground.wide_table_part {
                 part.move_right(right);
+                part.move_cut_right(right);
             }
         }
         for border in &mut page.borders {
@@ -433,6 +448,7 @@ impl Page {
             border.top += down;
             if let Some(part) = &mut border.wide_table_part {
                 part.move_right(right);
+                part.move_cut_right(right);
             }
         }
         page

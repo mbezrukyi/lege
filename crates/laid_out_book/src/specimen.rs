@@ -6,6 +6,7 @@ use content::{
     TextSizes,
 };
 use layout::pages::{self, Column, Page};
+use layout::painting::Area;
 use layout::{LineHeights, Measurer, Pixels};
 
 use crate::thread_measurer::{MeasurerSource, ThreadMeasurer};
@@ -59,22 +60,73 @@ impl Specimen {
     }
 
     pub fn laid_out_for(&self, setup: &PageSetup, widest: Pixels) -> SharedPage {
+        self.page_from(setup, |measurer| {
+            lay_out_from_top(&self.content, setup, widest, measurer)
+        })
+    }
+
+    pub fn window_page_for(&self, setup: &PageSetup) -> SharedPage {
+        self.page_from(setup, |measurer| {
+            let column = window_column(setup, measurer);
+            first_page(&self.content, column, &setup.dimensions, measurer)
+        })
+    }
+
+    pub fn text_area_for(&self, setup: &PageSetup) -> Option<Area> {
+        self.measured(setup, |measurer| {
+            pages::text_area(window_column(setup, measurer), &setup.dimensions)
+        })
+    }
+
+    fn page_from(
+        &self,
+        setup: &PageSetup,
+        lay_out: impl FnOnce(&dyn Measurer) -> Page,
+    ) -> SharedPage {
+        SharedPage::from(self.measured(setup, lay_out).unwrap_or_default())
+    }
+
+    fn measured<Measured>(
+        &self,
+        setup: &PageSetup,
+        measure: impl FnOnce(&dyn Measurer) -> Measured,
+    ) -> Option<Measured> {
         let mut thread_measurer = self
             .calling_thread_measurer
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let laid_out = catch_unwind(AssertUnwindSafe(|| {
+        let measured = catch_unwind(AssertUnwindSafe(|| {
             let measurer = self
                 .measurer_source
                 .measurer_for(&setup.font_families, &mut thread_measurer);
-            lay_out_from_top(&self.content, setup, widest, measurer)
+            measure(measurer)
         }));
-        let page = laid_out.unwrap_or_else(|_| {
+        if measured.is_err() {
             *thread_measurer = None;
-            Page::default()
-        });
-        SharedPage::from(page)
+        }
+        measured.ok()
     }
+}
+
+fn window_column(setup: &PageSetup, measurer: &dyn Measurer) -> Column {
+    pages::window_column(
+        setup.dimensions.window_width,
+        setup.text_size,
+        setup.column_width,
+        measurer,
+    )
+}
+
+fn first_page(
+    content: &Chapter,
+    column: Column,
+    dimensions: &pages::Dimensions,
+    measurer: &dyn Measurer,
+) -> Page {
+    pages::lay_out(content, column, dimensions, measurer)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
 }
 
 fn lay_out_from_top(
@@ -83,12 +135,7 @@ fn lay_out_from_top(
     widest: Pixels,
     measurer: &dyn Measurer,
 ) -> Page {
-    let page_column = pages::window_column(
-        setup.dimensions.window_width,
-        setup.text_size,
-        setup.column_width,
-        measurer,
-    );
+    let page_column = window_column(setup, measurer);
     let column = Column {
         width: page_column.width.min(widest),
         ..page_column
@@ -98,17 +145,14 @@ fn lay_out_from_top(
         vertical_margin: NO_VERTICAL_MARGIN,
         ..setup.dimensions
     };
-    let first_page = pages::lay_out(content, column, &dimensions, measurer)
-        .into_iter()
-        .next()
-        .unwrap_or_default();
-    let text_top = first_page
+    let page = first_page(content, column, &dimensions, measurer);
+    let text_top = page
         .lines
         .iter()
         .map(|line| line.top)
         .reduce(Pixels::min)
         .unwrap_or(Pixels::ZERO);
-    first_page.moved_by(Pixels::ZERO, -text_top)
+    page.moved_by(Pixels::ZERO, -text_top)
 }
 
 fn built_in_content() -> Chapter {
