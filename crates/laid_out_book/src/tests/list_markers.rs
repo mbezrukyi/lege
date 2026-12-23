@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use content::ChapterIndex;
+use content::{ChapterIndex, FontWeight};
 use layout::pages::{Line, Page, Word};
 use layout::{FixedWidthMeasurer, Measurer, Pixels, TextStyle};
 
@@ -141,8 +141,8 @@ fn marker_and_its_space_end_where_item_box_starts_in_item_style() {
             "{first_word}"
         );
     }
-    assert!(marker_before(&pages, "Heavy").unwrap().style.is_bold);
-    assert!(!marker_before(&pages, "Plain").unwrap().style.is_bold);
+    assert!(marker_before(&pages, "Heavy").unwrap().style.weight == FontWeight::BOLD);
+    assert!(marker_before(&pages, "Plain").unwrap().style.weight == FontWeight::NORMAL);
     assert_eq!(word(&pages, "Plain").left, item_left);
     assert_eq!(word(&pages, "Indented").left, item_left + TEXT_SIZE * 2.0);
 }

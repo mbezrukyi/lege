@@ -1,6 +1,6 @@
 use content::{
-    Block, BlockStyle, CellVerticalAlign, CharacterCount, Inline, Inside, RowGroup, Size, Span,
-    Table, TableCell, TableRow,
+    Block, BlockStyle, CellVerticalAlign, CharacterCount, Font, Inline, Inside, RowGroup, Size,
+    Span, Table, TableCell, TableRow,
 };
 
 use super::{
@@ -55,7 +55,10 @@ fn large(text: &str) -> Block {
     lines_with(
         BlockStyle::default(),
         vec![Inline::Text(Span {
-            size: Size::TextSizes(TextSizes(2.0)),
+            font: Font {
+                size: Size::TextSizes(TextSizes(2.0)),
+                ..Font::default()
+            },
             ..span(text)
         })],
     )

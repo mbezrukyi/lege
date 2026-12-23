@@ -4,12 +4,14 @@ mod bytes;
 mod command_box;
 pub mod command_line;
 mod empty_window;
+mod font_file;
 pub mod fonts;
 mod gpui_measurer;
 mod icons;
 mod keys;
 mod link_label;
 mod page;
+mod page_fonts;
 mod pending_key;
 mod pictures;
 mod shadow;
@@ -21,12 +23,14 @@ mod window;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
+use book::Book;
 use gpui::{App, AppContext, WindowOptions};
 use laid_out_book::ThreadCount;
 use session::{Folders, Session, Start, Time};
 
-use fonts::{FontFamilies, Fonts};
+use fonts::FontFamilies;
 use gpui_measurer::{GpuiMeasurer, WordWidths};
+use page_fonts::PageFonts;
 
 pub use window::Window;
 
@@ -38,13 +42,16 @@ pub fn laid_out_book_resources(threads: ThreadCount) -> laid_out_book::Resources
 
 fn resources_sharing(widths: Arc<WordWidths>, threads: ThreadCount) -> laid_out_book::Resources {
     laid_out_book::Resources {
-        measurer_maker: Arc::new(move |font_families: &laid_out_book::FontFamilies| {
-            Box::new(GpuiMeasurer::new(
-                gpui_measurer::worker_text_system(),
-                FontFamilies::of(font_families),
-                widths.clone(),
-            ))
-        }),
+        measurer_maker: Arc::new(
+            move |book: &Arc<Book>, font_families: &laid_out_book::FontFamilies| {
+                let page_fonts = PageFonts::new(
+                    gpui_measurer::worker_text_system(),
+                    FontFamilies::of(font_families),
+                    Some(book.clone()),
+                );
+                Box::new(GpuiMeasurer::new(Arc::new(page_fonts), widths.clone()))
+            },
+        ),
         threads,
     }
 }
@@ -65,7 +72,7 @@ pub fn run(start: Start, folders: Folders) {
             now,
         );
         let text_system = cx.text_system().clone();
-        let font_families = Fonts::of(&session.view().settings).page;
+        let font_families = FontFamilies::in_settings(&session.view().settings);
         cx.background_spawn(async move { gpui_measurer::warm(text_system, font_families) })
             .detach();
         cx.on_window_closed(|cx, _| {

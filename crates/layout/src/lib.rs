@@ -23,7 +23,7 @@ mod table;
 pub mod wide_tables;
 
 pub use character_widths::CharacterWidths;
-pub use content::{Pixels, TextDirection, TextSizes};
+pub use content::{FontWeight, Pixels, TextDirection, TextSizes, Typeface};
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use line_heights::LineHeights;
 
@@ -31,17 +31,10 @@ pub use line_heights::LineHeights;
 pub struct TextStyle {
     pub size: Pixels,
     pub is_italic: bool,
-    pub is_bold: bool,
+    pub weight: FontWeight,
     pub typeface: Typeface,
     pub tone: Tone,
     pub text_direction: TextDirection,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Typeface {
-    #[default]
-    Reading,
-    Code,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -56,8 +49,8 @@ impl TextStyle {
         TextStyle {
             size,
             is_italic: false,
-            is_bold: false,
-            typeface: Typeface::Reading,
+            weight: FontWeight::NORMAL,
+            typeface: Typeface::READING,
             tone: Tone::Text,
             text_direction: TextDirection::LeftToRight,
         }

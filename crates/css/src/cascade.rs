@@ -4,6 +4,7 @@ use std::sync::{Arc, LazyLock};
 use crate::backgrounds::{Backgrounds, BoxArea, PaintedPicture};
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
+use crate::fonts::{FontFace, FontFamilies};
 use crate::properties::{
     self, BOLD_WEIGHT, Declaration, Dimension, FontSizeValue, LineHeightValue, NORMAL_WEIGHT,
     PROPERTY_COUNT, Property, SideValue, Specified, attribute_dimension, declarations_of,
@@ -97,7 +98,6 @@ const ELEMENTS_WITH_ALIGN_AND_VALIGN_ATTRIBUTES: [&str; 6] =
 const ELEMENTS_WITH_SIZE_ATTRIBUTES: [&str; 1] = ["img"];
 const SIZE_ATTRIBUTES: [(&str, Property); 2] =
     [("width", Property::Width), ("height", Property::Height)];
-const LEAST_BOLD_WEIGHT: u16 = 600;
 const LIGHTEST_NAMED_WEIGHT: u16 = 100;
 const HEAVIEST_NAMED_WEIGHT: u16 = 900;
 const RELATIVE_FONT_SIZE_STEP: f32 = 1.2;
@@ -375,7 +375,7 @@ pub struct Style {
     pub vertical_align: VerticalAlign,
     pub font_size: Size,
     pub line_height: LineHeight,
-    pub is_monospace: bool,
+    pub font_families: FontFamilies,
     pub white_space: WhiteSpace,
     pub text_indent: Length,
     pub margin: Sides<Length>,
@@ -392,7 +392,7 @@ pub struct Style {
     pub counter_increment: Vec<CounterChange>,
     backgrounds: Backgrounds,
     quotes: Option<Arc<[QuotePair]>>,
-    weight: u16,
+    pub weight: u16,
     root_font_size: Size,
 }
 
@@ -405,6 +405,7 @@ pub struct Styles {
 #[derive(Debug, Clone, Default)]
 struct RuleList {
     rules: Vec<Rule>,
+    font_faces: Vec<FontFace>,
     with_pseudo_elements: Vec<usize>,
 }
 
@@ -571,7 +572,7 @@ impl Default for Style {
             vertical_align: VerticalAlign::Baseline,
             font_size: ROOT_FONT_SIZE,
             line_height: LineHeight::Normal,
-            is_monospace: false,
+            font_families: FontFamilies::default(),
             white_space: WhiteSpace::Collapsed,
             text_indent: Length::ZERO,
             margin: Sides::all(Length::ZERO),
@@ -595,10 +596,6 @@ impl Default for Style {
 }
 
 impl Style {
-    pub fn is_bold(&self) -> bool {
-        self.weight >= LEAST_BOLD_WEIGHT
-    }
-
     pub fn painted_pictures(&self) -> Vec<PaintedPicture> {
         self.backgrounds.painted_pictures()
     }
@@ -623,7 +620,7 @@ impl RuleList {
 
     fn add(&mut self, stylesheet: &Stylesheet, imports: &dyn Imports) {
         let first_new = self.rules.len();
-        read_stylesheet(stylesheet, imports, &mut self.rules);
+        read_stylesheet(stylesheet, imports, &mut self.rules, &mut self.font_faces);
         let with_pseudo_elements: Vec<usize> = self
             .rules
             .iter()
@@ -907,6 +904,10 @@ impl Styles {
         self.book_rules.add(stylesheet, imports);
     }
 
+    pub fn font_faces(&self) -> &[FontFace] {
+        &self.book_rules.font_faces
+    }
+
     pub fn style_of<E: Element>(&self, element: &E, parent: &Style) -> Style {
         let winners = self.winners_on(element);
         computed_style(&winners, parent, element.parent().is_none())
@@ -1138,10 +1139,10 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
             Some(Specified::Initial) => LineHeight::Normal,
             _ => parent.line_height,
         },
-        is_monospace: match winners.of(Property::FontFamily) {
-            Some(Specified::Monospace(is_monospace)) => is_monospace,
-            Some(Specified::Initial) => false,
-            _ => parent.is_monospace,
+        font_families: match winners.of(Property::FontFamily) {
+            Some(Specified::FontFamilies(font_families)) => font_families,
+            Some(Specified::Initial) => FontFamilies::default(),
+            _ => parent.font_families.clone(),
         },
         white_space: match winners.of(Property::WhiteSpace) {
             Some(Specified::WhiteSpace(white_space)) => white_space,

@@ -1,8 +1,8 @@
 mod text_direction;
 
 use content::{
-    CharacterCount, Description, Inline, LanguageTag, Picture, PictureFile, PictureHref,
-    PictureSize, PictureStyle, Size, Span, TextDirection, TextDirectionSource, WhiteSpace,
+    CharacterCount, Description, Font, Inline, LanguageTag, Picture, PictureFile, PictureHref,
+    PictureSize, PictureStyle, Span, TextDirection, TextDirectionSource, WhiteSpace,
 };
 
 use super::{LineBreaker, LineWidths, PictureRoom, Segment, segments_of};
@@ -35,10 +35,10 @@ const NON_BREAKING_SPACE: char = '\u{a0}';
 fn span(text: &str, is_italic: bool) -> Inline {
     Inline::Text(Span {
         text: text.to_string(),
-        is_italic,
-        is_bold: false,
-        is_monospace: false,
-        size: Size::TEXT_SIZE,
+        font: Font {
+            is_italic,
+            ..Font::default()
+        },
         link: None,
         decorated_run: None,
     })

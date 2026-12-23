@@ -6,6 +6,7 @@ use layout::{Measurer, Pixels, TextDirection, TextStyle};
 use super::directed_text::DirectedText;
 use super::{GpuiMeasurer, page_styles, worker_text_system};
 use crate::fonts::{FontFamilies, add_shipped_fonts};
+use crate::page_fonts::PageFonts;
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const MISSING_FONT_FAMILY: &str = "No Such Font Family";
@@ -31,7 +32,12 @@ fn shipped_font_measurer() -> GpuiMeasurer {
         reading: SharedString::new("Literata"),
         code: SharedString::new("JetBrains Mono"),
     };
-    GpuiMeasurer::new(window_text_system(), font_families, Arc::default())
+    measurer_with(window_text_system(), font_families)
+}
+
+fn measurer_with(text_system: Arc<TextSystem>, font_families: FontFamilies) -> GpuiMeasurer {
+    let page_fonts = PageFonts::new(text_system, font_families, None);
+    GpuiMeasurer::new(Arc::new(page_fonts), Arc::default())
 }
 
 fn style_running(text_direction: TextDirection) -> TextStyle {
@@ -61,9 +67,8 @@ fn assert_text_systems_give_same_widths(reading: &'static str, code: &'static st
         reading: SharedString::new(reading),
         code: SharedString::new(code),
     };
-    let window_measurer =
-        GpuiMeasurer::new(window_text_system(), font_families.clone(), Arc::default());
-    let worker_measurer = GpuiMeasurer::new(worker_text_system(), font_families, Arc::default());
+    let window_measurer = measurer_with(window_text_system(), font_families.clone());
+    let worker_measurer = measurer_with(worker_text_system(), font_families);
     for style in page_styles(TEXT_SIZE) {
         for word in WORDS_IN_MANY_SCRIPTS {
             let width = window_measurer.width_of(word, style);

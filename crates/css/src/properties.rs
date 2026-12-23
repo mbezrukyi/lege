@@ -7,6 +7,7 @@ use crate::cascade::{
 };
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
+use crate::fonts::FontFamilies;
 use crate::scanner::{COMMENT_END, COMMENT_START, Scanner};
 
 pub(crate) const NORMAL_WEIGHT: u16 = 400;
@@ -28,9 +29,7 @@ const EMS_PER_LETTER: f32 = 0.5;
 const THIN_BORDER: f32 = 1.0;
 const MEDIUM_BORDER: f32 = 3.0;
 const THICK_BORDER: f32 = 5.0;
-const MONOSPACE_FAMILY: &str = "monospace";
 const LINE_HEIGHT_SIGN: char = '/';
-const FAMILY_SEPARATOR: char = ',';
 const URL_START: &str = "url(";
 const URL_END: char = ')';
 const QUOTES: [char; 2] = ['"', '\''];
@@ -399,7 +398,7 @@ pub(crate) enum Specified {
     Dimension(Dimension),
     FontSize(FontSizeValue),
     LineHeight(LineHeightValue),
-    Monospace(bool),
+    FontFamilies(FontFamilies),
     WhiteSpace(WhiteSpace),
     BorderStyle(BorderStyle),
     BorderSpacing {
@@ -568,13 +567,19 @@ pub(crate) fn is_on_short_list(property_name: &str) -> bool {
     NAMES_ON_SHORT_LIST.contains(&property_name.trim().to_ascii_lowercase().as_str())
 }
 
-pub(crate) fn declarations_of(block: &str, referrer: &Referrer) -> Vec<Declaration> {
+pub(crate) struct WrittenValue {
+    pub(crate) name: String,
+    pub(crate) value: String,
+    pub(crate) is_important: bool,
+}
+
+pub(crate) fn values_in(block: &str) -> Vec<WrittenValue> {
     let mut scanner = Scanner::new(block);
-    let mut declarations = Vec::new();
+    let mut values = Vec::new();
     loop {
         scanner.skip_space();
         if scanner.is_at_end() {
-            return declarations;
+            return values;
         }
         let name = scanner.name();
         scanner.skip_space();
@@ -585,27 +590,39 @@ pub(crate) fn declarations_of(block: &str, referrer: &Referrer) -> Vec<Declarati
             continue;
         };
         let written = without_comments(value);
-        let (written, is_important) = match written.trim().rsplit_once(IMPORTANT_SIGN) {
+        let (value, is_important) = match written.trim().rsplit_once(IMPORTANT_SIGN) {
             Some((before, after)) if after.trim().eq_ignore_ascii_case(IMPORTANT_WORD) => {
                 (before.trim(), true)
             }
             _ => (written.trim(), false),
         };
-        let lowercase = written.to_ascii_lowercase();
-        let value = Value {
-            lowercase: &lowercase,
-            written,
-            referrer,
-        };
-        let name = name.to_ascii_lowercase();
-        declarations.extend(specified_by(&name, &value).into_iter().map(
-            |(property, specified)| Declaration {
-                property,
-                specified,
-                is_important,
-            },
-        ));
+        values.push(WrittenValue {
+            name: name.to_ascii_lowercase(),
+            value: value.to_string(),
+            is_important,
+        });
     }
+}
+
+pub(crate) fn declarations_of(block: &str, referrer: &Referrer) -> Vec<Declaration> {
+    values_in(block)
+        .iter()
+        .flat_map(|written| {
+            let lowercase = written.value.to_ascii_lowercase();
+            let value = Value {
+                lowercase: &lowercase,
+                written: &written.value,
+                referrer,
+            };
+            specified_by(&written.name, &value)
+                .into_iter()
+                .map(|(property, specified)| Declaration {
+                    property,
+                    specified,
+                    is_important: written.is_important,
+                })
+        })
+        .collect()
 }
 
 fn without_comments(value: &str) -> String {
@@ -648,7 +665,7 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         "font-style" => one(Property::FontStyle, font_style),
         "font-weight" => one(Property::FontWeight, font_weight),
         "font-size" => one(Property::FontSize, font_size),
-        "font-family" => one(Property::FontFamily, font_family),
+        "font-family" => one_as_written(Property::FontFamily, |value| font_family(value.written)),
         "line-height" => one(Property::LineHeight, line_height),
         "direction" => one(Property::Direction, direction),
         "unicode-bidi" => one(Property::UnicodeBidi, unicode_bidi),
@@ -746,7 +763,7 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
                 global_keyword(property, value).map(|specified| (property, specified))
             })
             .collect(),
-        "font" => font_shorthand(value),
+        "font" => font_shorthand(written_value),
         "list-style-type" => one(Property::ListStyleType, list_style_type),
         "list-style-position" => one(Property::ListStylePosition, list_style_position),
         "list-style-image" => one_as_written(Property::ListStyleImage, list_style_image),
@@ -1016,7 +1033,7 @@ pub(crate) fn dimension(value: &str, signs: Signs, auto: AutoValue) -> Option<Di
     }
 }
 
-fn font_style(value: &str) -> Option<Specified> {
+pub(crate) fn font_style(value: &str) -> Option<Specified> {
     match value.split_whitespace().next()? {
         "normal" if value == "normal" => Some(Specified::Italic(false)),
         "italic" if value == "italic" => Some(Specified::Italic(true)),
@@ -1025,7 +1042,7 @@ fn font_style(value: &str) -> Option<Specified> {
     }
 }
 
-fn font_weight(value: &str) -> Option<Specified> {
+pub(crate) fn font_weight(value: &str) -> Option<Specified> {
     match value {
         "normal" => Some(Specified::Weight(NORMAL_WEIGHT)),
         "bold" => Some(Specified::Weight(BOLD_WEIGHT)),
@@ -1056,15 +1073,8 @@ fn font_size(value: &str) -> Option<Specified> {
         .map(|size| Specified::FontSize(FontSizeValue::Dimension(size)))
 }
 
-fn font_family(value: &str) -> Option<Specified> {
-    let families: Vec<&str> = value
-        .split(FAMILY_SEPARATOR)
-        .map(|family| family.trim().trim_matches(['"', '\'']).trim())
-        .collect();
-    if families.iter().any(|family| family.is_empty()) {
-        return None;
-    }
-    Some(Specified::Monospace(families.contains(&MONOSPACE_FAMILY)))
+fn font_family(written: &str) -> Option<Specified> {
+    FontFamilies::read(written).map(Specified::FontFamilies)
 }
 
 fn line_height(value: &str) -> Option<Specified> {
@@ -1332,7 +1342,7 @@ pub(crate) fn arguments_of(text: &str) -> Vec<&str> {
     }
 }
 
-fn string_in(text: &str) -> Option<String> {
+pub(crate) fn string_in(text: &str) -> Option<String> {
     let mut scanner = Scanner::new(text);
     let quote = scanner.advance().filter(|first| QUOTES.contains(first))?;
     let string = scanner.string(quote).ok()?;
@@ -1421,12 +1431,19 @@ pub(crate) fn words_of<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
     let mut words = Vec::new();
     let mut start = None;
     let mut depth = 0_usize;
+    let mut is_after_function = false;
     for (index, character) in value.written.char_indices() {
+        let is_next_word = is_after_function && (character.is_alphanumeric() || character == '#');
+        if let (Some(word_start), true) = (start, is_next_word) {
+            words.push(word_start..index);
+            start = Some(index);
+        }
         match character {
             '(' => depth += 1,
             URL_END => depth = depth.saturating_sub(1),
             _ => {}
         }
+        is_after_function = character == URL_END && depth == 0;
         let is_space = character.is_ascii_whitespace() && depth == 0;
         match (start, is_space) {
             (None, false) => start = Some(index),
@@ -1504,7 +1521,8 @@ fn fragment_break(value: &str) -> Option<Specified> {
     }
 }
 
-fn font_shorthand(value: &str) -> Vec<(Property, Specified)> {
+fn font_shorthand(written_value: &Value) -> Vec<(Property, Specified)> {
+    let value = written_value.lowercase;
     const SET_BY_FONT: [Property; 5] = [
         Property::FontStyle,
         Property::FontWeight,
@@ -1555,6 +1573,7 @@ fn font_shorthand(value: &str) -> Vec<(Property, Specified)> {
                 (Some(height), _) => (height, after_word),
                 (None, None) => ("normal", after_word),
             };
+            let family = &written_value.written[value.len() - family.len()..];
             let (Some(height), Some(family)) = (line_height(height), font_family(family)) else {
                 return Vec::new();
             };

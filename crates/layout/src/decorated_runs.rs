@@ -7,7 +7,7 @@ use crate::decoration::{DecoratedPart, Look, Surround};
 use crate::line_breaking::LineBreaker;
 use crate::painting::{Area, Whole};
 use crate::picture_size::Lengths;
-use crate::{Pixels, TextDirection, TextStyle, Typeface};
+use crate::{Pixels, TextDirection, TextStyle};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MeasuredRun {
@@ -124,14 +124,8 @@ impl LineBreaker<'_> {
 
     fn style_of_run(&self, run: &DecoratedRun) -> TextStyle {
         TextStyle {
-            is_italic: run.is_italic,
-            is_bold: run.is_bold,
             text_direction: run.text_direction,
-            typeface: match run.is_monospace {
-                true => Typeface::Code,
-                false => Typeface::Reading,
-            },
-            ..TextStyle::reading(self.pixels_of(run.size))
+            ..self.text_style_of(run.font)
         }
     }
 }

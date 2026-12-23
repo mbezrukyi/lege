@@ -1,6 +1,6 @@
 use content::{
-    Block, BlockStyle, Border, BorderModel, BorderStyle, CellVerticalAlign, Decoration, Inline,
-    Inside, Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow, TextSizes,
+    Block, BlockStyle, Border, BorderModel, BorderStyle, CellVerticalAlign, Decoration, Font,
+    Inline, Inside, Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow, TextSizes,
 };
 
 use super::{
@@ -325,10 +325,19 @@ fn two_row_head_stays_whole_and_ignores_page_break_inside_it() {
     let half_as_high = |name: &str| {
         let size = Size::TextSizes(TextSizes(0.5));
         let style = BlockStyle {
-            font_size: size,
+            font: Font {
+                size,
+                ..Font::default()
+            },
             ..BlockStyle::default()
         };
-        lines_with(style, vec![Inline::Text(Span { size, ..span(name) })])
+        lines_with(
+            style,
+            vec![Inline::Text(Span {
+                font: style.font,
+                ..span(name)
+            })],
+        )
     };
     let head = vec![
         row(vec![cell(vec![half_as_high("h1"), page_break()])]),

@@ -1,11 +1,12 @@
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, BoxArea,
-    Break, CellVerticalAlign, Chapter, CharacterCount, Clear, ColumnGroup, ColumnSpan,
-    DecoratedRun, DecoratedRunIndex, Decoration, Description, DirectedRun, EmptyBlock, Inline,
+    Break, CellVerticalAlign, Chapter, CharacterCount, CharacterRanges, Clear, ColumnGroup,
+    ColumnSpan, DecoratedRun, DecoratedRunIndex, Decoration, Description, DirectedRun, EmptyBlock,
+    Font, FontFace, FontFamily, FontHref, FontList, FontListIndex, FontSetting, FontWeight, Inline,
     Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker, Offset,
     PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize, Picture, PictureDisplay,
     PictureFile, PictureStyle, Pixels, Repeat, Repeats, RowGroup, RowSpan, Sides, Size, Span,
-    Table, TableCell, TableRow, TextDirection, TextDirectionSource, TextSide, TextSizes,
+    Table, TableCell, TableRow, TextDirection, TextDirectionSource, TextSide, TextSizes, Typeface,
     VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
@@ -19,6 +20,7 @@ use css::cascade::{
 };
 use css::counter_style::CounterStyle;
 use css::directionality::attribute_text_direction;
+use css::fonts::{FontFamilies, GenericFamily};
 use css::{Element, Stylesheet, stylesheet};
 
 use crate::first_letter::first_letter_in;
@@ -70,6 +72,8 @@ pub(crate) trait BookFiles {
     fn chapter_href(&self) -> &str;
     fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet>;
     fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile>;
+    fn font(&self, referrer_href: &str, href: &str) -> Option<FontHref>;
+    fn index_of_font_list(&self, font_list: FontList) -> FontListIndex;
     fn link_target(&self, href: &str) -> LinkTarget;
 }
 
@@ -154,6 +158,7 @@ struct ContentBuilder<'a> {
     decorated_runs: Vec<DecoratedRun>,
     painted_pictures: Vec<Vec<PaintedPicture>>,
     asked_painted_pictures: Vec<AskedPaintedPictures>,
+    typefaces: Vec<(FontFamilies, Typeface)>,
     characters: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
@@ -184,6 +189,7 @@ pub(crate) fn read_chapter(
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
         asked_painted_pictures: Vec::new(),
+        typefaces: Vec::new(),
         characters: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
@@ -450,10 +456,11 @@ impl ContentBuilder<'_> {
             ..OpenBlock::with(BlockStyle::default(), BlockStyle::default())
         });
         self.visit_in_flow(id, &block_level, name);
+        let font = self.font_of(style);
         for mut block in self.closed_open_block().into_blocks() {
             if matches!(block.inside, Inside::Lines(_)) {
                 block.inside = Inside::Blocks(vec![Block {
-                    style: lines_style_of(style),
+                    style: lines_style_of(style, font),
                     inside: block.inside,
                 }]);
             }
@@ -567,7 +574,8 @@ impl ContentBuilder<'_> {
     fn visit_in_decorated_run(&mut self, style: &Style, visit: impl FnOnce(&mut Self)) {
         let outer = self.open_block().decorated_run;
         let decoration = self.decoration_of(style);
-        let Some(run) = decorated_run_of(style, decoration, outer) else {
+        let font = self.font_of(style);
+        let Some(run) = decorated_run_of(style, font, decoration, outer) else {
             return visit(self);
         };
         self.open_decorated_run(run);
@@ -624,10 +632,9 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_empty_block(&mut self, id: NodeId, style: &Style, decoration: Decoration) {
-        self.open_blocks.push(OpenBlock::with(
-            BlockStyle::default(),
-            lines_style_of(style),
-        ));
+        let lines_style = lines_style_of(style, self.font_of(style));
+        self.open_blocks
+            .push(OpenBlock::with(BlockStyle::default(), lines_style));
         self.visit_apart(|builder| builder.visit_inside(id, style));
         let spaces = self
             .closed_open_block()
@@ -643,11 +650,12 @@ impl ContentBuilder<'_> {
     }
 
     fn push_empty_block(&mut self, style: &Style, decoration: Decoration, spaces: Option<Span>) {
+        let font = self.font_of(style);
         let open = self.open_block();
         let block = EmptyBlock {
             style: PictureStyle {
                 text_direction: text_direction_from(style.direction),
-                ..picture_style_of(style, decoration, open.inline_block_width)
+                ..picture_style_of(style, font, decoration, open.inline_block_width)
             },
             spaces,
             decorated_run: open.decorated_run,
@@ -746,11 +754,76 @@ impl ContentBuilder<'_> {
     }
 
     fn picture_at(&self, url: &Url) -> Option<PictureFile> {
-        let referrer_href = match &url.referrer {
+        self.files.picture(self.referrer_href(url), &url.href)
+    }
+
+    fn referrer_href<'a>(&'a self, url: &'a Url) -> &'a str {
+        match &url.referrer {
             Referrer::Document => self.files.chapter_href(),
             Referrer::Stylesheet(href) => href,
+        }
+    }
+
+    fn font_of(&mut self, style: &Style) -> Font {
+        Font {
+            size: size_from(style.font_size),
+            weight: FontWeight(style.weight),
+            is_italic: style.is_italic,
+            typeface: self.typeface_of(&style.font_families),
+        }
+    }
+
+    fn typeface_of(&mut self, families: &FontFamilies) -> Typeface {
+        let known = self.typefaces.iter().find(|(known, _)| known == families);
+        if let Some((_, typeface)) = known {
+            return *typeface;
+        }
+        let last = match families.generic {
+            GenericFamily::Proportional => FontSetting::Reading,
+            GenericFamily::Monospace => FontSetting::Code,
         };
-        self.files.picture(referrer_href, &url.href)
+        let typeface = match families.names.is_empty() {
+            true => Typeface::FromSettings(last),
+            false => Typeface::Listed(
+                self.files.index_of_font_list(FontList {
+                    families: families
+                        .names
+                        .iter()
+                        .map(|name| self.font_family_named(name))
+                        .collect(),
+                    last,
+                }),
+            ),
+        };
+        self.typefaces.push((families.clone(), typeface));
+        typeface
+    }
+
+    fn font_family_named(&self, name: &str) -> FontFamily {
+        let lowercase = name.to_lowercase();
+        let mut faces: Vec<FontFace> = Vec::new();
+        for face in self.styles.font_faces() {
+            if face.family.to_lowercase() != lowercase {
+                continue;
+            }
+            let face = FontFace {
+                files: face
+                    .files
+                    .iter()
+                    .filter_map(|url| self.files.font(self.referrer_href(url), &url.href))
+                    .collect(),
+                weight: FontWeight(face.weight),
+                is_italic: face.is_italic,
+                characters: face.characters.clone().map(CharacterRanges),
+            };
+            if !face.files.is_empty() && !faces.contains(&face) {
+                faces.push(face);
+            }
+        }
+        match faces.is_empty() {
+            true => FontFamily::Named(name.to_string()),
+            false => FontFamily::Brought(faces),
+        }
     }
 
     fn add_pseudo_element(&mut self, id: NodeId, style: &Style, pseudo_element: PseudoElement) {
@@ -964,8 +1037,10 @@ impl ContentBuilder<'_> {
 
     fn new_block(&mut self, style: &Style, name: &str) -> OpenBlock {
         let decoration = self.decoration_of(style);
+        let font = self.font_of(style);
         let block_style = block_style_of(
             style,
+            font,
             decoration,
             name,
             self.open_block().inline_block_width,
@@ -978,15 +1053,17 @@ impl ContentBuilder<'_> {
         };
         OpenBlock {
             open_runs: block_line_runs(style),
-            ..OpenBlock::with(block_style, lines_style_of(style))
+            ..OpenBlock::with(block_style, lines_style_of(style, font))
         }
     }
 
     fn style_beside_free_room(&mut self, style: &Style, name: &str) -> BlockStyle {
         let decoration = self.decoration_of(style);
+        let font = self.font_of(style);
         let open = self.open_block();
         let containing_direction = open.style.text_direction;
-        let mut block_style = block_style_of(style, decoration, name, open.inline_block_width);
+        let mut block_style =
+            block_style_of(style, font, decoration, name, open.inline_block_width);
         let margin = &mut block_style.margin;
         let has_auto_side = margin.left == Length::Auto || margin.right == Length::Auto;
         if containing_direction == TextDirection::RightToLeft && !has_auto_side {
@@ -1189,7 +1266,7 @@ impl ContentBuilder<'_> {
         count
     }
 
-    fn marker_of(&self, style: &Style, number: i64) -> Option<Marker> {
+    fn marker_of(&mut self, style: &Style, number: i64) -> Option<Marker> {
         if !style.is_visible {
             return None;
         }
@@ -1202,7 +1279,7 @@ impl ContentBuilder<'_> {
         }
         let counter_style = style.list_style_type?;
         Some(Marker::Text(span_in(
-            style,
+            self.font_of(style),
             counter_style.marker_text(number, style.direction),
             None,
         )))
@@ -1433,12 +1510,18 @@ impl ContentBuilder<'_> {
             style.direction,
         );
         let decoration = self.decoration_of(style);
+        let font = self.font_of(style);
         let picture = Picture {
             file,
             description,
             style: PictureStyle {
                 text_direction: text_direction_from(direction),
-                ..picture_style_of(style, decoration, self.open_block().inline_block_width)
+                ..picture_style_of(
+                    style,
+                    font,
+                    decoration,
+                    self.open_block().inline_block_width,
+                )
             },
             link: self.open_link,
             decorated_run: self.open_block().decorated_run,
@@ -1546,10 +1629,11 @@ impl ContentBuilder<'_> {
         inline_with: fn(Span) -> Inline,
     ) {
         let push_in = |builder: &mut Self, style: &Style, text: &str| {
+            let font = builder.font_of(style);
             let decorated_run = builder.open_block().decorated_run;
             let span = Span {
                 decorated_run,
-                ..span_in(style, text.to_string(), link)
+                ..span_in(font, text.to_string(), link)
             };
             builder.open_block().push(inline_with(span));
         };
@@ -1565,7 +1649,8 @@ impl ContentBuilder<'_> {
         let letter_text = &text[letter.clone()];
         let letter_style = letter_styles.last().unwrap_or(style);
         if letter_styles.iter().any(|style| style.float != Float::None) {
-            let span = span_in(letter_style, letter_text.to_string(), link);
+            let font = self.font_of(letter_style);
+            let span = span_in(font, letter_text.to_string(), link);
             self.push_first_letter(inline_with(span), &letter_styles);
         } else {
             self.visit_in_decorated_run(letter_style, |builder| {
@@ -1608,8 +1693,9 @@ impl ContentBuilder<'_> {
             .filter_map(|style| Some((style, text_side_from(style.float)?)));
         let letter = floated_sides.fold(letter, |letter, (style, side)| {
             let decoration = self.decoration_of(style);
+            let font = self.font_of(style);
             let block = Block {
-                style: block_style_of(style, decoration, PSEUDO_ELEMENT_NAME, width_around),
+                style: block_style_of(style, font, decoration, PSEUDO_ELEMENT_NAME, width_around),
                 inside: Inside::Lines(vec![letter]),
             };
             floated(block, style, side, width_around)
@@ -1619,12 +1705,7 @@ impl ContentBuilder<'_> {
 }
 
 fn looks_same(span: &Span, other: &Span) -> bool {
-    span.is_italic == other.is_italic
-        && span.is_bold == other.is_bold
-        && span.is_monospace == other.is_monospace
-        && span.size == other.size
-        && span.link == other.link
-        && span.decorated_run == other.decorated_run
+    span.font == other.font && span.link == other.link && span.decorated_run == other.decorated_run
 }
 
 fn does_end_with_text(block: &Block) -> bool {
@@ -1719,13 +1800,10 @@ fn block_line_runs(style: &Style) -> Vec<DirectedRun> {
     }
 }
 
-fn span_in(style: &Style, text: String, link: Option<LinkIndex>) -> Span {
+fn span_in(font: Font, text: String, link: Option<LinkIndex>) -> Span {
     Span {
         text,
-        is_italic: style.is_italic,
-        is_bold: style.is_bold(),
-        is_monospace: style.is_monospace,
-        size: size_from(style.font_size),
+        font,
         link,
         decorated_run: None,
     }
@@ -1733,6 +1811,7 @@ fn span_in(style: &Style, text: String, link: Option<LinkIndex>) -> Span {
 
 fn decorated_run_of(
     style: &Style,
+    font: Font,
     decoration: Decoration,
     outer: Option<DecoratedRunIndex>,
 ) -> Option<DecoratedRun> {
@@ -1741,10 +1820,7 @@ fn decorated_run_of(
         margin: lengths_from(style.margin),
         padding: lengths_from(style.padding),
         text_direction: text_direction_from(style.direction),
-        is_italic: style.is_italic,
-        is_bold: style.is_bold(),
-        is_monospace: style.is_monospace,
-        size: size_from(style.font_size),
+        font,
         outer,
     };
     let sides = [
@@ -1773,6 +1849,7 @@ fn quote_pair_at(quotes: &[QuotePair], depth: usize) -> Option<&QuotePair> {
 
 fn block_style_of(
     style: &Style,
+    font: Font,
     decoration: Decoration,
     element_name: &str,
     inline_block_width: Length,
@@ -1812,7 +1889,7 @@ fn block_style_of(
         } else {
             Break::Auto
         },
-        ..lines_style_of(style)
+        ..lines_style_of(style, font)
     }
 }
 
@@ -1911,7 +1988,7 @@ fn border_model_of(table_style: &Style) -> BorderModel {
     }
 }
 
-fn lines_style_of(style: &Style) -> BlockStyle {
+fn lines_style_of(style: &Style, font: Font) -> BlockStyle {
     BlockStyle {
         text_direction: text_direction_from(style.direction),
         text_direction_source: match style.unicode_bidi {
@@ -1920,7 +1997,7 @@ fn lines_style_of(style: &Style) -> BlockStyle {
         },
         text_indent: length_from(style.text_indent),
         alignment: alignment_from(style.text_align),
-        font_size: size_from(style.font_size),
+        font,
         line_height: line_height_from(style.line_height),
         white_space: match style.white_space {
             cascade::WhiteSpace::Kept => WhiteSpace::Kept,
@@ -1934,6 +2011,7 @@ fn lines_style_of(style: &Style) -> BlockStyle {
 
 fn picture_style_of(
     style: &Style,
+    font: Font,
     decoration: Decoration,
     inline_block_width: Length,
 ) -> PictureStyle {
@@ -1977,7 +2055,7 @@ fn picture_style_of(
             cascade::VerticalAlign::Bottom => VerticalAlign::Bottom,
             cascade::VerticalAlign::Raised(length) => VerticalAlign::Raised(length_from(length)),
         },
-        font_size: size_from(style.font_size),
+        font,
         line_height: line_height_from(style.line_height),
         display,
         ..in_line

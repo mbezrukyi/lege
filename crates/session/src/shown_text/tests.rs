@@ -1,5 +1,5 @@
 use content::{
-    Block, BlockStyle, Chapter, CharacterCount, Inline, Inside, RowGroup, Size, Span, Table,
+    Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, RowGroup, Span, Table,
     TableCell, TableRow, TextDirection, WhiteSpace,
 };
 use layout::pages::{Column, Dimensions, Lane, Line, LineKind, Page, Word, lay_out};
@@ -339,10 +339,7 @@ const LETTERS_ON_LINE: usize = 2;
 fn lines_of(text: String) -> Inside {
     Inside::Lines(vec![Inline::Text(Span {
         text,
-        is_italic: false,
-        is_bold: false,
-        is_monospace: false,
-        size: Size::TEXT_SIZE,
+        font: Font::default(),
         link: None,
         decorated_run: None,
     })])

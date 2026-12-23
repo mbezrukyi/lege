@@ -28,7 +28,7 @@ fn spans_of(blocks: &[Block]) -> Vec<&Span> {
 }
 
 fn text_and_size(span: &Span) -> (&str, f32) {
-    match span.size {
+    match span.font.size {
         Size::TextSizes(TextSizes(size)) => (&span.text, size),
         Size::Pixels(pixels) => (&span.text, pixels.0),
     }

@@ -4,6 +4,7 @@ use super::{
     Style, Styles, TextAlign, Url, VerticalAlign, WhiteSpace,
 };
 use crate::counter_style::CounterStyle;
+use crate::fonts::GenericFamily;
 use crate::properties::{Dimension, attribute_dimension};
 use crate::stylesheet::{Imports, NoImports};
 use crate::test_tree::{TestElement, TestTree};
@@ -48,6 +49,21 @@ fn style_of(css_text: &str, markup: &str) -> Style {
 
 fn is_italic(css_text: &str, markup: &str) -> bool {
     style_of(css_text, markup).is_italic
+}
+
+trait Letters {
+    fn is_bold(&self) -> bool;
+    fn is_monospace(&self) -> bool;
+}
+
+impl Letters for Style {
+    fn is_bold(&self) -> bool {
+        self.weight >= 600
+    }
+
+    fn is_monospace(&self) -> bool {
+        self.font_families.generic == GenericFamily::Monospace
+    }
 }
 
 fn is_bold(css_text: &str, markup: &str) -> bool {
@@ -961,17 +977,17 @@ fn line_height_keeps_factor_and_turns_length_into_size() {
 #[test]
 fn code_is_monospace_and_keeps_its_white_space() {
     let pre = style_of("", "<pre ask></pre>");
-    assert!(pre.is_monospace);
+    assert!(pre.is_monospace());
     assert_eq!(pre.white_space, WhiteSpace::Kept);
-    assert!(style_of("", "<p><code ask></code></p>").is_monospace);
+    assert!(style_of("", "<p><code ask></code></p>").is_monospace());
     assert!(
         style_of(
             "p { font-family: Consolas, \"Courier New\", monospace }",
             "<p ask></p>"
         )
-        .is_monospace
+        .is_monospace()
     );
-    assert!(!style_of("pre { font-family: Georgia, serif }", "<pre ask></pre>").is_monospace);
+    assert!(!style_of("pre { font-family: Georgia, serif }", "<pre ask></pre>").is_monospace());
     assert_eq!(
         style_of("p { white-space: pre-line }", "<p ask></p>").white_space,
         WhiteSpace::LineBreaksKept
@@ -1422,10 +1438,10 @@ fn quote_never_closed_ends_with_its_line_and_loses_its_declaration() {
     assert!(in_declaration.is_italic);
     let before_next_declaration =
         style("pre{font-family:monospace} p{font-family:\"Times\n; font-weight:bold}");
-    assert!(!before_next_declaration.is_monospace);
+    assert!(!before_next_declaration.is_monospace());
     assert!(before_next_declaration.is_bold());
     assert!(
-        style("p{font-family:monospace; font-family:\"Times\r\n; font-weight:bold}").is_monospace
+        style("p{font-family:monospace; font-family:\"Times\r\n; font-weight:bold}").is_monospace()
     );
     let in_selector = style("[title=\"x\n]{font-weight:bold} p{font-style:italic}");
     assert!(!in_selector.is_bold());

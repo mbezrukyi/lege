@@ -57,13 +57,12 @@ impl Highlights {
         selection: Option<&Range<CharacterCount>>,
         cursor: Option<&Range<CharacterCount>>,
         fonts: &Fonts,
-        cx: &gpui::App,
     ) -> Highlights {
         let mut highlights = Highlights::default();
         if matches_on_page.is_empty() && selection.is_none() && cursor.is_none() {
             return highlights;
         }
-        let measurer = measurer_with(fonts, cx);
+        let measurer = measurer_with(fonts);
         if let Some(selection) = selection {
             highlights.selection =
                 highlights::highlights_of(page, selection, Height::Line, &measurer);
@@ -84,8 +83,8 @@ impl Highlights {
     }
 }
 
-pub(crate) fn measurer_with(fonts: &Fonts, cx: &gpui::App) -> GpuiMeasurer {
-    GpuiMeasurer::new(cx.text_system().clone(), fonts.page.clone(), Arc::default())
+pub(crate) fn measurer_with(fonts: &Fonts) -> GpuiMeasurer {
+    GpuiMeasurer::new(fonts.page.clone(), Arc::default())
 }
 
 fn holds(line: &Line, highlight: &Highlight) -> bool {
@@ -424,7 +423,7 @@ fn paint_link_underlines(
         return;
     }
     let Look { colours, fonts } = look;
-    let measurer = measurer_with(fonts, cx);
+    let measurer = measurer_with(fonts);
     for link in &page.links {
         for underline in links::underlines_of(page, link, &measurer) {
             let Some(baseline) = text_baseline(page, &underline, &link.characters) else {

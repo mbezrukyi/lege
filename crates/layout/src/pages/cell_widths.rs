@@ -238,7 +238,7 @@ impl Flow<'_> {
                 .description_box_of(picture, description, style, frame, start, content_width)
                 .width;
         }
-        let block_style = TextStyle::reading(self.geometry.pixels_of(style.font_size));
+        let block_style = self.line_breaker.text_style_of(style.font);
         self.block_picture_space(picture, block_style, frame, content_width)
             .map_or(Pixels::ZERO, |space| space.width)
     }

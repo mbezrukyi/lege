@@ -1,6 +1,6 @@
 use content::{
-    Block, Border, BorderStyle, Chapter, DecoratedRun, DecoratedRunIndex, Inline, Inside, Length,
-    Picture, Pixels, Size, Span,
+    Block, Border, BorderStyle, Chapter, DecoratedRun, DecoratedRunIndex, FontWeight, Inline,
+    Inside, Length, Picture, Pixels, Size, Span,
 };
 
 use super::chapter_of;
@@ -58,9 +58,9 @@ fn words_name_run_that_shows_border_or_ground_around_them() {
         panic!("the chapter has no two decorated runs");
     };
     assert_eq!(borders_at_left_and_right(bell), (THIN_SOLID, THIN_SOLID));
-    assert_eq!((bell.outer, bell.is_bold), (None, true));
+    assert_eq!((bell.outer, bell.font.weight), (None, FontWeight::BOLD));
     assert_eq!(twice.outer, Some(DecoratedRunIndex(0)));
-    assert!(twice.decoration.has_ground && twice.is_italic);
+    assert!(twice.decoration.has_ground && twice.font.is_italic);
 }
 
 #[test]

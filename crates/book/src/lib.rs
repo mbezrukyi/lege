@@ -4,6 +4,7 @@ mod encryption;
 mod file_lookup;
 mod fingerprint;
 mod first_letter;
+mod font_obfuscation;
 pub mod open_error;
 mod package_file;
 mod svg_size;
@@ -13,11 +14,12 @@ mod tree_element;
 use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use content::{
-    AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Description, Inside, LanguageTag, Length,
-    LinkTarget, Name, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle,
-    Sides, TextDirection, WebAddress,
+    AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Description, FontHref, FontList,
+    FontListIndex, Inside, LanguageTag, Length, LinkTarget, Name, Picture, PictureDisplay,
+    PictureFile, PictureHref, PictureSize, PictureStyle, Sides, TextDirection, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
@@ -27,6 +29,7 @@ use rbook::Epub;
 use rbook::epub::manifest::EpubManifestEntry;
 
 use chapter_content::BookFiles;
+use encryption::{EncryptedFile, Method};
 pub use fingerprint::Fingerprint;
 pub use open_error::OpenError;
 use tree::Tree;
@@ -65,11 +68,14 @@ struct Chapters<'a> {
 struct FilesBesideChapter<'a> {
     chapters: Chapters<'a>,
     chapter_href: String,
+    font_lists: &'a Mutex<Vec<Arc<FontList>>>,
 }
 
 pub struct Book {
     epub: Epub,
     fingerprint: Fingerprint,
+    obfuscated_fonts: Vec<FontHref>,
+    font_lists: Mutex<Vec<Arc<FontList>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,8 +119,17 @@ impl Book {
             .map_err(|error| OpenError::for_refused_file(path, error.to_string()))?;
         let fingerprint = Fingerprint::of(path)
             .map_err(|error| OpenError::new(open_error::Failure::FileCannotBeRead, error))?;
-        let book = Book { epub, fingerprint };
-        if let Some(href) = book.chapter_locked_by_drm() {
+        let encrypted_files = encrypted_files_in(&epub);
+        let obfuscated_fonts = hrefs_encrypted_by(Method::FontObfuscation, &encrypted_files)
+            .map(|href| FontHref(href.to_string()))
+            .collect();
+        let book = Book {
+            epub,
+            fingerprint,
+            obfuscated_fonts,
+            font_lists: Mutex::default(),
+        };
+        if let Some(href) = book.chapter_locked_by_drm(&encrypted_files) {
             return Err(OpenError::new(
                 open_error::Failure::LockedByDrm,
                 format!("the chapter {href} is locked by DRM"),
@@ -131,20 +146,13 @@ impl Book {
         Ok(book)
     }
 
-    fn chapter_locked_by_drm(&self) -> Option<String> {
-        let encryption_xml = self.epub.read_resource_str(ENCRYPTION_FILE).ok()?;
-        let locked_files: Vec<EpubManifestEntry<'_>> =
-            encryption::hrefs_locked_by_drm(&encryption_xml)
-                .iter()
-                .filter_map(|href| file_lookup::find(&self.epub, ARCHIVE_ROOT, href))
-                .collect();
+    fn chapter_locked_by_drm(&self, encrypted_files: &[EncryptedFile]) -> Option<String> {
         self.chapters()
             .files()
             .map(|(_, file)| file)
             .find(|file| {
-                locked_files
-                    .iter()
-                    .any(|locked| locked.href() == file.href())
+                hrefs_encrypted_by(Method::Drm, encrypted_files)
+                    .any(|href| href == file.href().as_str())
             })
             .map(|file| file.href().decode().into_owned())
     }
@@ -309,6 +317,7 @@ impl Book {
         let files = FilesBesideChapter {
             chapters: self.chapters(),
             chapter_href: entry.href().as_str().to_string(),
+            font_lists: &self.font_lists,
         };
         let is_picture = entry.media_type().starts_with(PICTURE_MEDIA_TYPE_START);
         if is_picture && let Some(file) = files.picture(&files.chapter_href, &files.chapter_href) {
@@ -333,6 +342,23 @@ impl Book {
 
     pub fn picture(&self, href: &PictureHref) -> Option<Vec<u8>> {
         self.epub.manifest().by_href(&href.0)?.read_bytes().ok()
+    }
+
+    pub fn font(&self, href: &FontHref) -> Option<Vec<u8>> {
+        let mut bytes = self.epub.manifest().by_href(&href.0)?.read_bytes().ok()?;
+        if self.obfuscated_fonts.contains(href) {
+            let unique_identifier = self.epub.metadata().identifier()?;
+            font_obfuscation::read_back(&mut bytes, unique_identifier.value());
+        }
+        Some(bytes)
+    }
+
+    pub fn font_list(&self, FontListIndex(index): FontListIndex) -> Option<Arc<FontList>> {
+        let font_lists = self
+            .font_lists
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        font_lists.get(index).cloned()
     }
 }
 
@@ -370,6 +396,23 @@ impl BookFiles for FilesBesideChapter<'_> {
             href: PictureHref(file.href().as_str().to_string()),
             size,
         })
+    }
+
+    fn font(&self, referrer_href: &str, href: &str) -> Option<FontHref> {
+        let file = file_lookup::find(self.epub(), referrer_href, href)?;
+        Some(FontHref(file.href().as_str().to_string()))
+    }
+
+    fn index_of_font_list(&self, font_list: FontList) -> FontListIndex {
+        let mut font_lists = self
+            .font_lists
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let known = font_lists.iter().position(|known| **known == font_list);
+        FontListIndex(known.unwrap_or_else(|| {
+            font_lists.push(Arc::new(font_list));
+            font_lists.len() - 1
+        }))
     }
 
     fn link_target(&self, href: &str) -> LinkTarget {
@@ -416,6 +459,31 @@ impl<'a> Chapters<'a> {
             .find(|(_, file)| file.href().as_str() == href)
             .map(|(chapter, _)| chapter)
     }
+}
+
+fn encrypted_files_in(epub: &Epub) -> Vec<EncryptedFile> {
+    let Ok(encryption_xml) = epub.read_resource_str(ENCRYPTION_FILE) else {
+        return Vec::new();
+    };
+    encryption::encrypted_files(&encryption_xml)
+        .into_iter()
+        .filter_map(|file| {
+            Some(EncryptedFile {
+                href: file_lookup::find(epub, ARCHIVE_ROOT, &file.href)?
+                    .href()
+                    .as_str()
+                    .to_string(),
+                ..file
+            })
+        })
+        .collect()
+}
+
+fn hrefs_encrypted_by(method: Method, files: &[EncryptedFile]) -> impl Iterator<Item = &str> {
+    files
+        .iter()
+        .filter(move |file| file.method == method)
+        .map(|file| file.href.as_str())
 }
 
 fn pixel_picture_size(picture_type: ImageType, bytes: &[u8]) -> Option<PictureSize> {

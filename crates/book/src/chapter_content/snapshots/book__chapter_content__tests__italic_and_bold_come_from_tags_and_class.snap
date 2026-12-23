@@ -95,11 +95,20 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 ),
             ),
             alignment: Start,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             width: Auto,
             min_width: Pixels(
@@ -120,14 +129,20 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 Text(
                     Span {
                         text: "The ",
-                        is_italic: false,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -135,14 +150,20 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 Text(
                     Span {
                         text: "Arrow",
-                        is_italic: true,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: true,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -150,14 +171,20 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 Text(
                     Span {
                         text: " was ",
-                        is_italic: false,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -165,14 +192,20 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 Text(
                     Span {
                         text: "very",
-                        is_italic: true,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: true,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -180,14 +213,20 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 Text(
                     Span {
                         text: " ",
-                        is_italic: false,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -195,14 +234,20 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 Text(
                     Span {
                         text: "fast",
-                        is_italic: false,
-                        is_bold: true,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                700,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -210,14 +255,20 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
                 Text(
                     Span {
                         text: ".",
-                        is_italic: false,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },

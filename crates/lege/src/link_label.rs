@@ -36,7 +36,7 @@ pub(crate) fn paint_with_links(
     cx: &mut gpui::App,
 ) {
     let Look { colours, fonts } = look;
-    let measurer = page::measurer_with(fonts, cx);
+    let measurer = page::measurer_with(fonts);
     let tone_colour = |tone: Tone| colours.colour_of(tone);
     for line in page.drawn_lines() {
         let link_highlights = link_labels.iter().flat_map(|link_label| {

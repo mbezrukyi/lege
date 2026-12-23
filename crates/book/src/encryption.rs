@@ -1,40 +1,52 @@
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-const FONT_OBFUSCATION_METHODS: [&str; 2] = [
-    "http://www.idpf.org/2008/embedding",
-    "http://ns.adobe.com/pdf/enc#RC",
-];
+const FONT_OBFUSCATION_ALGORITHM: &str = "http://www.idpf.org/2008/embedding";
+const ADOBE_FONT_OBFUSCATION_ALGORITHM: &str = "http://ns.adobe.com/pdf/enc#RC";
 const ENCRYPTED_FILE_ELEMENT: &str = "EncryptedData";
 const METHOD_ELEMENT: &str = "EncryptionMethod";
 const METHOD_ATTRIBUTE: &str = "Algorithm";
 const FILE_ELEMENT: &str = "CipherReference";
 const FILE_ATTRIBUTE: &str = "URI";
 
-pub(crate) fn hrefs_locked_by_drm(encryption_xml: &str) -> Vec<String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Method {
+    FontObfuscation,
+    AdobeFontObfuscation,
+    Drm,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct EncryptedFile {
+    pub(crate) href: String,
+    pub(crate) method: Method,
+}
+
+pub(crate) fn encrypted_files(encryption_xml: &str) -> Vec<EncryptedFile> {
     let mut reader = Reader::from_str(encryption_xml);
-    let mut locked_hrefs = Vec::new();
-    let mut is_method_font_obfuscation = false;
+    let mut files = Vec::new();
+    let mut method = Method::Drm;
     loop {
         match reader.read_event() {
             Ok(Event::Start(element) | Event::Empty(element)) => {
                 match element.local_name().as_ref() {
-                    ENCRYPTED_FILE_ELEMENT => is_method_font_obfuscation = false,
+                    ENCRYPTED_FILE_ELEMENT => method = Method::Drm,
                     METHOD_ELEMENT => {
-                        is_method_font_obfuscation = attribute(&element, METHOD_ATTRIBUTE)
-                            .is_some_and(|method| {
-                                FONT_OBFUSCATION_METHODS.contains(&method.as_str())
-                            });
+                        method = match attribute(&element, METHOD_ATTRIBUTE).as_deref() {
+                            Some(FONT_OBFUSCATION_ALGORITHM) => Method::FontObfuscation,
+                            Some(ADOBE_FONT_OBFUSCATION_ALGORITHM) => Method::AdobeFontObfuscation,
+                            _ => Method::Drm,
+                        };
                     }
-                    FILE_ELEMENT if !is_method_font_obfuscation => {
-                        if let Some(uri) = attribute(&element, FILE_ATTRIBUTE) {
-                            locked_hrefs.push(uri);
+                    FILE_ELEMENT => {
+                        if let Some(href) = attribute(&element, FILE_ATTRIBUTE) {
+                            files.push(EncryptedFile { href, method });
                         }
                     }
                     _ => {}
                 }
             }
-            Ok(Event::Eof) | Err(_) => return locked_hrefs,
+            Ok(Event::Eof) | Err(_) => return files,
             Ok(_) => {}
         }
     }

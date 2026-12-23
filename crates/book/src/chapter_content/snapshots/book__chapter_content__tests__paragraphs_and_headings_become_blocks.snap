@@ -95,11 +95,20 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 ),
             ),
             alignment: Start,
-            font_size: TextSizes(
-                TextSizes(
-                    2.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        2.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    700,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             width: Auto,
             min_width: Pixels(
@@ -120,14 +129,20 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 Text(
                     Span {
                         text: "The Storm",
-                        is_italic: false,
-                        is_bold: true,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                2.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    2.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                700,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -227,11 +242,20 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 ),
             ),
             alignment: Start,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             width: Auto,
             min_width: Pixels(
@@ -252,14 +276,20 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 Text(
                     Span {
                         text: "It began at dawn.",
-                        is_italic: false,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -359,11 +389,20 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                 ),
             ),
             alignment: Start,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             width: Auto,
             min_width: Pixels(
@@ -473,11 +512,20 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                             ),
                         ),
                         alignment: Start,
-                        font_size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         line_height: Normal,
                         width: Auto,
                         min_width: Pixels(
@@ -498,14 +546,20 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                             Text(
                                 Span {
                                     text: "Nobody slept.",
-                                    is_italic: false,
-                                    is_bold: false,
-                                    is_monospace: false,
-                                    size: TextSizes(
-                                        TextSizes(
-                                            1.0,
+                                    font: Font {
+                                        size: TextSizes(
+                                            TextSizes(
+                                                1.0,
+                                            ),
                                         ),
-                                    ),
+                                        weight: FontWeight(
+                                            400,
+                                        ),
+                                        is_italic: false,
+                                        typeface: FromSettings(
+                                            Reading,
+                                        ),
+                                    },
                                     link: None,
                                     decorated_run: None,
                                 },

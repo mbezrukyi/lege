@@ -1,7 +1,7 @@
 use content::{
-    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside,
+    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Font, Inline, Inside,
     LinkIndex, LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize,
-    PictureStyle, RowGroup, Size, Span, Table, TableCell, TableRow, TextSide,
+    PictureStyle, RowGroup, Span, Table, TableCell, TableRow, TextSide,
 };
 
 use super::{LabelSide, LastPart, LinkEnd, end_of, link_at, underlines_of};
@@ -38,10 +38,7 @@ const SIGN_HEIGHT: u32 = 30;
 fn span(text: &str, link: Option<LinkIndex>) -> Span {
     Span {
         text: text.to_string(),
-        is_italic: false,
-        is_bold: false,
-        is_monospace: false,
-        size: Size::TEXT_SIZE,
+        font: Font::default(),
         link,
         decorated_run: None,
     }
@@ -119,7 +116,10 @@ fn page_holds_links_with_their_characters() {
         span("See ", None),
         span("the ", Some(COAST_LINK)),
         Span {
-            is_italic: true,
+            font: Font {
+                is_italic: true,
+                ..Font::default()
+            },
             ..span("coast", Some(COAST_LINK))
         },
         span(" and ", None),

@@ -95,11 +95,20 @@ expression: code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE))
                 ),
             ),
             alignment: Start,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Code,
+                ),
+            },
             line_height: Normal,
             width: Auto,
             min_width: Pixels(
@@ -120,14 +129,20 @@ expression: code_in(chapter_blocks(CHAPTER_WITH_CODE_AND_TABLE))
                 Text(
                     Span {
                         text: "fn evening(lamp: &mut Lamp) {\n    lamp.trim_the_wick();\n    if lamp.is_lit() && lamp.flame().has_steadied() { lamp.close_the_lantern_door(); }\n}",
-                        is_italic: false,
-                        is_bold: false,
-                        is_monospace: true,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Code,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },

@@ -60,7 +60,7 @@ pub(crate) fn test_time() -> Time {
 
 pub(crate) fn one_thread_resources() -> laid_out_book::Resources {
     laid_out_book::Resources {
-        measurer_maker: Arc::new(|_| Box::new(FixedWidthMeasurer)),
+        measurer_maker: Arc::new(|_, _| Box::new(FixedWidthMeasurer)),
         threads: NO_WORKER,
     }
 }

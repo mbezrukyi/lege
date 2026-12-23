@@ -23,19 +23,19 @@ top   63 from  123 to  441  After that page the album was empty.
 top   87 from  123 to  265  The Log
 top  163 from  123 to  723  The keeper wrote his log as a program, since nobody else would read it.
 top  207 from  123 to  437  fn  evening(lamp:  &mut  Lamp)  {
-top  235 from  123 to  393      lamp.trim_the_wick();
-top  262 from  123 to  707      if  lamp.is_lit()  &&  lamp.flame().has_steadied()  { 
-top  290 from  123 to  469  lamp.close_the_lantern_door();  }
-top  317 from  123 to  134  }
-top  363 from  123 to  454  The ships that passed went into a table.
-top  410 from  133 to  175  Ship
-top  410 from  209 to  243  Day
-top  410 from  380 to  663  What the keeper wrote about it
-top  453 from  126 to  182  Arrow
-top  453 from  186 to  266  Thursday
-top  440 from  270 to  731  Its captain always signalled the same three words, and
-top  466 from  270 to  506  never waited for an answer.
-top  496 from  126 to  163  Gull
-top  496 from  186 to  256  Monday
-top  496 from  270 to  313  Late.
-top  543 from  123 to  381  Nothing else was worth a line.
+top  234 from  123 to  393      lamp.trim_the_wick();
+top  260 from  123 to  707      if  lamp.is_lit()  &&  lamp.flame().has_steadied()  { 
+top  286 from  123 to  469  lamp.close_the_lantern_door();  }
+top  312 from  123 to  134  }
+top  356 from  123 to  454  The ships that passed went into a table.
+top  403 from  133 to  175  Ship
+top  403 from  209 to  243  Day
+top  403 from  380 to  663  What the keeper wrote about it
+top  446 from  126 to  182  Arrow
+top  446 from  186 to  266  Thursday
+top  433 from  270 to  731  Its captain always signalled the same three words, and
+top  459 from  270 to  506  never waited for an answer.
+top  489 from  126 to  163  Gull
+top  489 from  186 to  256  Monday
+top  489 from  270 to  313  Late.
+top  536 from  123 to  381  Nothing else was worth a line.

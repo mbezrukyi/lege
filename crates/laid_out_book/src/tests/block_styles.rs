@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use content::{BorderStyle, ChapterIndex};
+use content::{BorderStyle, ChapterIndex, FontWeight};
 use layout::pages::{Line, Page, Side, rows_on_page};
 use layout::{Pixels, Typeface};
 
@@ -166,7 +166,7 @@ fn titles_with_no_style_take_html_sizes_and_margins() {
         let line = line_starting(&pages, title);
         assert_near(line.words[0].style.size, TEXT_SIZE * share);
         assert_near(line.height, TEXT_SIZE * share * 1.5);
-        assert!(line.words[0].style.is_bold);
+        assert!(line.words[0].style.weight == FontWeight::BOLD);
     }
     let one = line_starting(&pages, "One");
     let two = line_starting(&pages, "Two");
@@ -209,7 +209,7 @@ fn pre_keeps_its_spaces_and_line_breaks_in_code_font() {
         .collect();
     assert_eq!(lines, ["  let tide = high;", "  let boats = 3;"]);
     let word = &pages[0].lines[0].words[0];
-    assert_eq!(word.style.typeface, Typeface::Code);
+    assert_eq!(word.style.typeface, Typeface::CODE);
     assert_eq!(word.style.size, TEXT_SIZE);
     assert_eq!(word.left, column_left());
 }

@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use book::Book;
-use content::{CharacterCount, PictureHref};
+use content::CharacterCount;
 use laid_out_book::SharedPage;
 use laid_out_book::search::Match;
 
@@ -36,7 +36,7 @@ const EMPTY_WINDOW_HINTS: [KeyHint; 4] = [
 pub struct View {
     pub title: String,
     pub page: Option<SharedPage>,
-    pub pictures: Option<Pictures>,
+    pub book: Option<ShownBook>,
     pub matches_on_page: Vec<Match>,
     pub current_match: Option<Match>,
     pub link_labels: Option<Vec<LinkLabel>>,
@@ -51,9 +51,7 @@ pub struct View {
 }
 
 #[derive(Clone)]
-pub struct Pictures {
-    book: Arc<Book>,
-}
+pub struct ShownBook(pub Arc<Book>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -61,15 +59,9 @@ pub enum Change {
     Unchanged,
 }
 
-impl Pictures {
-    pub fn bytes_of(&self, href: &PictureHref) -> Option<Vec<u8>> {
-        self.book.picture(href)
-    }
-}
-
-impl PartialEq for Pictures {
-    fn eq(&self, other: &Pictures) -> bool {
-        Arc::ptr_eq(&self.book, &other.book)
+impl PartialEq for ShownBook {
+    fn eq(&self, other: &ShownBook) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -91,13 +83,11 @@ impl Session {
                 .map_or(EMPTY_WINDOW_TITLE, |open_book| &open_book.title.text)
                 .to_string(),
             page: shown.map(|shown| shown.page.clone()),
-            pictures: self
+            book: self
                 .open_book
                 .as_ref()
                 .filter(|open_book| open_book.shown.is_some())
-                .map(|open_book| Pictures {
-                    book: open_book.book.clone(),
-                }),
+                .map(|open_book| ShownBook(open_book.book.clone())),
             matches_on_page: highlighted_matches.on_page.into_iter().cloned().collect(),
             current_match: highlighted_matches.current.cloned(),
             link_labels: self

@@ -1,4 +1,4 @@
-use super::hrefs_locked_by_drm;
+use super::{EncryptedFile, Method, encrypted_files};
 
 fn encryption_xml(method: &str, uri: &str) -> String {
     format!(
@@ -13,21 +13,26 @@ fn encryption_xml(method: &str, uri: &str) -> String {
 }
 
 #[test]
-fn file_with_font_obfuscation_method_is_not_locked() {
-    for method in [
-        "http://www.idpf.org/2008/embedding",
-        "http://ns.adobe.com/pdf/enc#RC",
+fn encrypted_file_has_method_that_its_element_names() {
+    for (algorithm, method) in [
+        (
+            "http://www.idpf.org/2008/embedding",
+            Method::FontObfuscation,
+        ),
+        (
+            "http://ns.adobe.com/pdf/enc#RC",
+            Method::AdobeFontObfuscation,
+        ),
+        ("http://www.w3.org/2001/04/xmlenc#aes128-cbc", Method::Drm),
     ] {
-        let locked = hrefs_locked_by_drm(&encryption_xml(method, "EPUB/fonts/serif.otf"));
-        assert!(locked.is_empty(), "{method} locked {locked:?}");
+        let href = "EPUB/fonts/serif.otf";
+        let expected = EncryptedFile {
+            href: href.to_string(),
+            method,
+        };
+        assert_eq!(
+            encrypted_files(&encryption_xml(algorithm, href)),
+            [expected]
+        );
     }
-}
-
-#[test]
-fn file_with_any_other_method_is_locked() {
-    let locked = hrefs_locked_by_drm(&encryption_xml(
-        "http://www.w3.org/2001/04/xmlenc#aes128-cbc",
-        "EPUB/text/chapter-1.xhtml",
-    ));
-    assert_eq!(locked, ["EPUB/text/chapter-1.xhtml"]);
 }

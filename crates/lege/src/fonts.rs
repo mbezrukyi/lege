@@ -1,7 +1,10 @@
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use gpui::{App, SharedString, TextSystem};
 use session::config::{Settings, SystemFontFamilies};
+
+use crate::page_fonts::PageFonts;
 
 const FONT_FILES: [&[u8]; 6] = [
     include_bytes!("../fonts/Literata-Regular.ttf"),
@@ -12,7 +15,7 @@ const FONT_FILES: [&[u8]; 6] = [
     include_bytes!("../fonts/Inter-Regular.ttf"),
 ];
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct FontFamilies {
     pub(crate) reading: SharedString,
     pub(crate) code: SharedString,
@@ -20,7 +23,7 @@ pub(crate) struct FontFamilies {
 
 #[derive(Clone)]
 pub(crate) struct Fonts {
-    pub(crate) page: FontFamilies,
+    pub(crate) page: Arc<PageFonts>,
     pub(crate) interface: SharedString,
 }
 
@@ -31,16 +34,11 @@ impl FontFamilies {
             code: SharedString::new(font_families.code.as_str()),
         }
     }
-}
 
-impl Fonts {
-    pub(crate) fn of(settings: &Settings) -> Fonts {
-        Fonts {
-            page: FontFamilies {
-                reading: SharedString::new(settings.reading_font.0.as_str()),
-                code: SharedString::new(settings.code_font.0.as_str()),
-            },
-            interface: SharedString::new(settings.interface_font.0.as_str()),
+    pub(crate) fn in_settings(settings: &Settings) -> FontFamilies {
+        FontFamilies {
+            reading: SharedString::new(settings.reading_font.0.as_str()),
+            code: SharedString::new(settings.code_font.0.as_str()),
         }
     }
 }

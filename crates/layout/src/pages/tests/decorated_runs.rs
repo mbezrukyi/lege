@@ -1,6 +1,6 @@
 use content::{
-    Block, BlockStyle, Chapter, DecoratedRun, DecoratedRunIndex, Decoration, Inline, Length,
-    Picture, PictureStyle, Sides, Size, Span, TextDirection,
+    Block, BlockStyle, Chapter, DecoratedRun, DecoratedRunIndex, Decoration, Font, Inline, Length,
+    Picture, PictureStyle, Sides, Span, TextDirection,
 };
 
 use super::decorated_blocks::{FRAME, GROUND, drawn_on};
@@ -22,10 +22,7 @@ fn run(decoration: Decoration, padding: f32, margin: f32) -> DecoratedRun {
         margin: at_left_and_right(margin),
         padding: at_left_and_right(padding),
         text_direction: TextDirection::LeftToRight,
-        is_italic: false,
-        is_bold: false,
-        is_monospace: false,
-        size: Size::TEXT_SIZE,
+        font: Font::default(),
         outer: None,
     }
 }

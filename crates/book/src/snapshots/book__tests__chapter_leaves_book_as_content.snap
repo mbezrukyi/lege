@@ -101,11 +101,20 @@ Chapter {
                     ),
                 ),
                 alignment: Start,
-                font_size: TextSizes(
-                    TextSizes(
-                        2.0,
+                font: Font {
+                    size: TextSizes(
+                        TextSizes(
+                            2.0,
+                        ),
                     ),
-                ),
+                    weight: FontWeight(
+                        700,
+                    ),
+                    is_italic: false,
+                    typeface: FromSettings(
+                        Reading,
+                    ),
+                },
                 line_height: Normal,
                 width: Auto,
                 min_width: Pixels(
@@ -126,14 +135,20 @@ Chapter {
                     Text(
                         Span {
                             text: "The Island",
-                            is_italic: false,
-                            is_bold: true,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    2.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        2.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    700,
+                                ),
+                                is_italic: false,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },
@@ -233,11 +248,20 @@ Chapter {
                     ),
                 ),
                 alignment: Start,
-                font_size: TextSizes(
-                    TextSizes(
-                        1.0,
+                font: Font {
+                    size: TextSizes(
+                        TextSizes(
+                            1.0,
+                        ),
                     ),
-                ),
+                    weight: FontWeight(
+                        400,
+                    ),
+                    is_italic: false,
+                    typeface: FromSettings(
+                        Reading,
+                    ),
+                },
                 line_height: Normal,
                 width: Auto,
                 min_width: Pixels(
@@ -258,14 +282,20 @@ Chapter {
                     Text(
                         Span {
                             text: "The ",
-                            is_italic: false,
-                            is_bold: false,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    1.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        1.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    400,
+                                ),
+                                is_italic: false,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },
@@ -273,14 +303,20 @@ Chapter {
                     Text(
                         Span {
                             text: "Arrow",
-                            is_italic: true,
-                            is_bold: false,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    1.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        1.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    400,
+                                ),
+                                is_italic: true,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },
@@ -288,14 +324,20 @@ Chapter {
                     Text(
                         Span {
                             text: " reached the island at ",
-                            is_italic: false,
-                            is_bold: false,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    1.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        1.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    400,
+                                ),
+                                is_italic: false,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },
@@ -303,14 +345,20 @@ Chapter {
                     Text(
                         Span {
                             text: "dawn",
-                            is_italic: true,
-                            is_bold: false,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    1.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        1.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    400,
+                                ),
+                                is_italic: true,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },
@@ -318,14 +366,20 @@ Chapter {
                     Text(
                         Span {
                             text: ", and the crew was ",
-                            is_italic: false,
-                            is_bold: false,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    1.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        1.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    400,
+                                ),
+                                is_italic: false,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },
@@ -333,14 +387,20 @@ Chapter {
                     Text(
                         Span {
                             text: "very",
-                            is_italic: false,
-                            is_bold: true,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    1.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        1.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    700,
+                                ),
+                                is_italic: false,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },
@@ -348,14 +408,20 @@ Chapter {
                     Text(
                         Span {
                             text: " glad of it.",
-                            is_italic: false,
-                            is_bold: false,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    1.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        1.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    400,
+                                ),
+                                is_italic: false,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },
@@ -455,11 +521,20 @@ Chapter {
                     ),
                 ),
                 alignment: Start,
-                font_size: TextSizes(
-                    TextSizes(
-                        1.0,
+                font: Font {
+                    size: TextSizes(
+                        TextSizes(
+                            1.0,
+                        ),
                     ),
-                ),
+                    weight: FontWeight(
+                        700,
+                    ),
+                    is_italic: false,
+                    typeface: FromSettings(
+                        Reading,
+                    ),
+                },
                 line_height: Normal,
                 width: Auto,
                 min_width: Pixels(
@@ -480,14 +555,20 @@ Chapter {
                     Text(
                         Span {
                             text: "Nobody was to go ashore alone.",
-                            is_italic: false,
-                            is_bold: true,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    1.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        1.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    700,
+                                ),
+                                is_italic: false,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },
@@ -587,11 +668,20 @@ Chapter {
                     ),
                 ),
                 alignment: Start,
-                font_size: TextSizes(
-                    TextSizes(
-                        1.0,
+                font: Font {
+                    size: TextSizes(
+                        TextSizes(
+                            1.0,
+                        ),
                     ),
-                ),
+                    weight: FontWeight(
+                        400,
+                    ),
+                    is_italic: false,
+                    typeface: FromSettings(
+                        Reading,
+                    ),
+                },
                 line_height: Normal,
                 width: Auto,
                 min_width: Pixels(
@@ -612,14 +702,20 @@ Chapter {
                     Text(
                         Span {
                             text: "They found cafés where they had expected only sand.",
-                            is_italic: false,
-                            is_bold: false,
-                            is_monospace: false,
-                            size: TextSizes(
-                                TextSizes(
-                                    1.0,
+                            font: Font {
+                                size: TextSizes(
+                                    TextSizes(
+                                        1.0,
+                                    ),
                                 ),
-                            ),
+                                weight: FontWeight(
+                                    400,
+                                ),
+                                is_italic: false,
+                                typeface: FromSettings(
+                                    Reading,
+                                ),
+                            },
                             link: None,
                             decorated_run: None,
                         },

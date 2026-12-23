@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+book.workspace = true
 content.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
@@ -15,9 +16,11 @@ laid_out_book.workspace = true
 layout.workspace = true
 session.workspace = true
 unicode-bidi.workspace = true
+unicode-normalization.workspace = true
+unicode-properties.workspace = true
+wuff.workspace = true
 
 [dev-dependencies]
-book.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_wgpu = { workspace = true, features = ["test-support"] }

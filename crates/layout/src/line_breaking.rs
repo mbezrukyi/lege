@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use content::{
-    Block, CharacterCount, DecoratedRun, DecoratedRunIndex, DirectedRun, EmptyBlock, Inline,
+    Block, CharacterCount, DecoratedRun, DecoratedRunIndex, DirectedRun, EmptyBlock, Font, Inline,
     Length, LineHeight, Marker, OBJECT_REPLACEMENT_CHARACTER, PICTURE_LENGTH, Picture, PictureFile,
     PictureStyle, Shown, Size, Span, TextDirection, TextDirectionSource, VerticalAlign, WhiteSpace,
 };
@@ -21,7 +21,7 @@ use crate::hyphenation::{BreakOpportunity, HyphenAtBreak, Hyphenator, first_comp
 use crate::line_box::{PlacedPicture, Strut, VerticalPlace, room_for_picture};
 use crate::pages::{Drawing, marker_extent};
 use crate::picture_size::{self, Extent, Lengths};
-use crate::{Measurer, Pixels, TextSizes, TextStyle, Tone, Typeface};
+use crate::{Measurer, Pixels, TextSizes, TextStyle, Tone};
 
 const HYPHEN: char = '-';
 const NON_BREAKING_SPACE: char = '\u{a0}';
@@ -520,16 +520,21 @@ impl LineBreaker<'_> {
     }
 
     pub(crate) fn style_of(&self, span: &Span, block_style: TextStyle) -> TextStyle {
+        self.with_font(span.font, block_style)
+    }
+
+    pub(crate) fn with_font(&self, font: Font, style: TextStyle) -> TextStyle {
         TextStyle {
-            is_italic: span.is_italic,
-            is_bold: span.is_bold,
-            size: self.pixels_of(span.size),
-            typeface: match span.is_monospace {
-                true => Typeface::Code,
-                false => Typeface::Reading,
-            },
-            ..block_style
+            size: self.pixels_of(font.size),
+            weight: font.weight,
+            is_italic: font.is_italic,
+            typeface: font.typeface,
+            ..style
         }
+    }
+
+    pub(crate) fn text_style_of(&self, font: Font) -> TextStyle {
+        self.with_font(font, TextStyle::reading(self.text_size))
     }
 
     pub(crate) fn pixels_of(&self, size: Size) -> Pixels {
@@ -605,13 +610,10 @@ impl LineBreaker<'_> {
     }
 
     fn rectangle_of(&self, picture: &Picture, block_style: TextStyle) -> Extent {
-        let size = self.pixels_of(picture.style.font_size);
-        let metrics = self.measurer.font_metrics(TextStyle {
-            size,
-            ..block_style
-        });
+        let style = self.with_font(picture.style.font, block_style);
+        let metrics = self.measurer.font_metrics(style);
         Extent {
-            width: size * RECTANGLE_WIDTH,
+            width: style.size * RECTANGLE_WIDTH,
             height: metrics.cap_height,
         }
     }
@@ -674,9 +676,8 @@ impl LineBreaker<'_> {
 
     fn description_style(&self, picture: &Picture, block_style: TextStyle) -> TextStyle {
         TextStyle {
-            size: self.pixels_of(picture.style.font_size),
             tone: Tone::Grey,
-            ..block_style
+            ..self.with_font(picture.style.font, block_style)
         }
     }
 
@@ -863,11 +864,9 @@ impl LineBreaker<'_> {
         height: Pixels,
         block_style: TextStyle,
     ) -> PlacedPicture {
-        let size = self.pixels_of(picture_style.font_size);
-        let metrics = self.measurer.font_metrics(TextStyle {
-            size,
-            ..block_style
-        });
+        let style = self.with_font(picture_style.font, block_style);
+        let size = style.size;
+        let metrics = self.measurer.font_metrics(style);
         let place = match picture_style.vertical_align {
             VerticalAlign::Baseline => VerticalPlace::Raised(Pixels::ZERO),
             VerticalAlign::Sub => VerticalPlace::Raised(-(size * SUBSCRIPT_DROP)),

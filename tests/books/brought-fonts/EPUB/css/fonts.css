@@ -1,0 +1,12 @@
+@font-face { font-family: "Harbour Sans"; src: url(../fonts/harbour-sans.ttf) }
+@font-face { font-family: "Harbour Mono"; src: url(../fonts/harbour-mono-obfuscated.ttf) }
+@font-face { font-family: "Harbour Capitals"; src: url(../fonts/harbour-capitals.ttf) }
+@font-face { font-family: "Harbour Digits"; src: url(../fonts/harbour-mono.ttf); unicode-range: U+30-39 }
+@font-face { font-family: "Damaged"; src: url(../fonts/damaged.ttf) }
+.sans { font-family: "Harbour Sans", serif }
+.mono { font-family: "Harbour Mono", serif }
+.capitals { font-family: "Harbour Capitals", "Harbour Sans", serif }
+.digits { font-family: "Harbour Digits", serif }
+.damaged { font-family: "Damaged", serif }
+.missing { font-family: "Font That No System Has", serif }
+.code { font-family: "Font That No System Has", monospace }

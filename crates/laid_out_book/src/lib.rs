@@ -34,7 +34,8 @@ pub struct PageSetup {
     pub font_families: FontFamilies,
 }
 
-pub type MeasurerMaker = Arc<dyn Fn(&FontFamilies) -> Box<dyn Measurer + Send> + Send + Sync>;
+pub type MeasurerMaker =
+    Arc<dyn Fn(&Arc<Book>, &FontFamilies) -> Box<dyn Measurer + Send> + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThreadCount(pub usize);
@@ -120,7 +121,7 @@ pub(crate) struct ThreadMeasurer {
 fn measurer_of<'a>(
     font_families: &FontFamilies,
     thread_measurer: &'a mut Option<ThreadMeasurer>,
-    measurer_maker: &MeasurerMaker,
+    shared: &Shared,
 ) -> &'a (dyn Measurer + Send) {
     let has_same_font_families = thread_measurer
         .as_ref()
@@ -131,7 +132,7 @@ fn measurer_of<'a>(
     &*thread_measurer
         .get_or_insert_with(|| ThreadMeasurer {
             font_families: font_families.clone(),
-            measurer: measurer_maker(font_families),
+            measurer: (shared.measurer_maker)(&shared.book, font_families),
         })
         .measurer
 }
@@ -222,7 +223,7 @@ impl Shared {
         thread_measurer: &mut Option<ThreadMeasurer>,
     ) -> Vec<Page> {
         let setup = &to_lay_out.setup;
-        let measurer = measurer_of(&setup.font_families, thread_measurer, &self.measurer_maker);
+        let measurer = measurer_of(&setup.font_families, thread_measurer, self);
         let column = pages::window_column(
             setup.dimensions.window_width,
             setup.text_size,
@@ -425,11 +426,7 @@ impl LaidOutBook {
             .calling_thread_measurer
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let measurer = measurer_of(
-            &font_families,
-            &mut thread_measurer,
-            &self.shared.measurer_maker,
-        );
+        let measurer = measurer_of(&font_families, &mut thread_measurer, &self.shared);
         point.word.character_at(point.left, measurer)
     }
 }

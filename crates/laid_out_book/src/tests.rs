@@ -143,7 +143,7 @@ fn resources_with(
     threads: ThreadCount,
 ) -> Resources {
     Resources {
-        measurer_maker: Arc::new(move |_| Box::new(measurer.clone())),
+        measurer_maker: Arc::new(move |_, _| Box::new(measurer.clone())),
         threads,
     }
 }
@@ -572,7 +572,7 @@ fn chapter_whose_layout_panics_shows_unreadable_chapter_notice_and_work_goes_on(
     let chapter_count = book.chapter_count();
     let widths_asked = Arc::new(AtomicUsize::new(0));
     let resources = Resources {
-        measurer_maker: Arc::new(move |_| {
+        measurer_maker: Arc::new(move |_, _| {
             Box::new(MeasurerThatPanicsOnce {
                 widths_asked: widths_asked.clone(),
             })

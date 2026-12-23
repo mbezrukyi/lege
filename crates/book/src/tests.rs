@@ -4,8 +4,9 @@ mod test_book;
 mod test_folder;
 
 use content::{
-    Alignment, AnchorName, Block, BlockStyle, Chapter, ChapterIndex, Inline, Inside, LinkTarget,
-    Name, Picture, PictureHref, Span, TableCell, TextDirection, WebAddress, WhiteSpace,
+    Alignment, AnchorName, Block, BlockStyle, Chapter, ChapterIndex, FontHref, Inline, Inside,
+    LinkTarget, Name, Picture, PictureHref, Span, TableCell, TextDirection, Typeface, WebAddress,
+    WhiteSpace,
 };
 
 use crate::{Book, ContentsTarget, TableOfContents, open_error, scheme_of};
@@ -804,7 +805,7 @@ fn stylesheet_and_its_import_are_found_by_raw_or_encoded_name() {
     let [_, ship, verse, ..] = paragraphs.as_slice() else {
         panic!("the harbour chapter holds fewer than three paragraphs");
     };
-    assert!(matches!(&ship.inlines[0], Inline::Text(span) if span.is_italic));
+    assert!(matches!(&ship.inlines[0], Inline::Text(span) if span.font.is_italic));
     assert_eq!(verse.style.alignment, Alignment::Centred);
 }
 
@@ -825,4 +826,33 @@ fn table_of_contents_finds_chapter_by_raw_or_encoded_name() {
             Some(GULL_ROCK_CHAPTER)
         ]
     );
+}
+
+fn brought_font(name: &str) -> Option<Vec<u8>> {
+    let book = Book::open(&test_book::zipped("brought-fonts")).unwrap();
+    book.font(&FontHref(format!("/EPUB/fonts/{name}")))
+}
+
+#[test]
+fn obfuscated_font_is_read_back_to_its_original_bytes() {
+    let original = brought_font("harbour-mono.ttf");
+    assert!(original.is_some());
+    assert_eq!(brought_font("harbour-mono-obfuscated.ttf"), original);
+}
+
+#[test]
+fn chapters_with_same_font_list_share_its_index() {
+    let book = Book::open(&test_book::zipped("brought-fonts")).unwrap();
+    let typefaces = || -> Vec<Typeface> {
+        paragraphs_in(book.chapter(ChapterIndex(0)).unwrap().blocks)
+            .iter()
+            .filter_map(|paragraph| match &paragraph.inlines[0] {
+                Inline::Text(span) => Some(span.font.typeface),
+                _ => None,
+            })
+            .collect()
+    };
+    let first = typefaces();
+    assert_eq!(first[0], Typeface::READING);
+    assert_eq!(typefaces(), first);
 }

@@ -1,5 +1,5 @@
 use content::{
-    Description, DirectedRun, Inline, Picture, PictureDisplay, PictureStyle, Size, Span,
+    Description, DirectedRun, Font, Inline, Picture, PictureDisplay, PictureStyle, Span,
     TextDirection,
 };
 use unicode_bidi::{BidiInfo, Level};
@@ -16,10 +16,7 @@ const PICTURE_SIGN: &str = "#";
 fn text(text: &str) -> Inline {
     Inline::Text(Span {
         text: from_capitals(text),
-        is_italic: false,
-        is_bold: false,
-        is_monospace: false,
-        size: Size::TEXT_SIZE,
+        font: Font::default(),
         link: None,
         decorated_run: None,
     })

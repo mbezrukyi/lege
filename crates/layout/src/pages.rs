@@ -18,7 +18,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use content::{
-    Alignment, Block, BlockStyle, BorderStyle, Break, Chapter, CharacterCount, DecoratedRun,
+    Alignment, Block, BlockStyle, BorderStyle, Break, Chapter, CharacterCount, DecoratedRun, Font,
     Inline, Inside, LanguageTag, Length, LineHeight, LinkTarget, ListItem, Marker, PictureFile,
     PictureHref, RowGroup, Shown, Sides, Size, Span, Table, TableCell, TextDirectionSource,
     TextSide, WhiteSpace, length_of,
@@ -1308,7 +1308,7 @@ impl<'a> Flow<'a> {
         LinesStyle {
             text_style: TextStyle {
                 text_direction: style.text_direction,
-                ..TextStyle::reading(self.geometry.pixels_of(style.font_size))
+                ..self.line_breaker.text_style_of(style.font)
             },
             line_height: style.line_height,
             alignment: line_alignment(style.alignment),
@@ -1817,7 +1817,7 @@ impl<'a> Flow<'a> {
         frame: Frame,
     ) {
         let start = self.characters;
-        let block_style = TextStyle::reading(self.geometry.pixels_of(style.font_size));
+        let block_style = self.line_breaker.text_style_of(style.font);
         let around = insets.inside_margin();
         let look = self.look_of(style);
         let frame_inside = frame.inside_picture_surround(around);
@@ -1916,7 +1916,7 @@ impl<'a> Flow<'a> {
         left: Pixels,
         start: CharacterCount,
     ) -> Line {
-        let text_style = TextStyle::reading(self.geometry.pixels_of(style.font_size));
+        let text_style = self.line_breaker.text_style_of(style.font);
         let strut = self.strut_of(text_style, style.line_height);
         Line {
             top: Pixels::ZERO,
@@ -1951,7 +1951,7 @@ impl<'a> Flow<'a> {
         start: CharacterCount,
         content_width: ContentWidth,
     ) -> DescriptionBox {
-        let block_style = TextStyle::reading(self.geometry.pixels_of(style.font_size));
+        let block_style = self.line_breaker.text_style_of(style.font);
         let room = self.picture_room(
             LineWidths::all(frame.width),
             self.strut_of(block_style, style.line_height),
@@ -2036,10 +2036,12 @@ impl<'a> Flow<'a> {
 fn grey_text(text: &str, style: TextStyle) -> Inline {
     Inline::Text(Span {
         text: text.to_string(),
-        is_italic: style.is_italic,
-        is_bold: style.is_bold,
-        is_monospace: false,
-        size: Size::Pixels(style.size),
+        font: Font {
+            size: Size::Pixels(style.size),
+            weight: style.weight,
+            is_italic: style.is_italic,
+            typeface: style.typeface,
+        },
         link: None,
         decorated_run: None,
     })

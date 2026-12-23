@@ -1,3 +1,4 @@
+mod fonts;
 mod name;
 mod painted_pictures;
 mod pixels;
@@ -10,6 +11,10 @@ use std::slice;
 
 use unicode_bidi::{Direction, get_base_direction};
 
+pub use fonts::{
+    CharacterRanges, Font, FontFace, FontFamily, FontHref, FontList, FontListIndex, FontSetting,
+    FontWeight, Typeface,
+};
 pub use name::Name;
 pub use painted_pictures::{
     BoxArea, Offset, PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize, Repeat,
@@ -77,10 +82,7 @@ pub struct DecoratedRun {
     pub margin: Sides<Length>,
     pub padding: Sides<Length>,
     pub text_direction: TextDirection,
-    pub is_italic: bool,
-    pub is_bold: bool,
-    pub is_monospace: bool,
-    pub size: Size,
+    pub font: Font,
     pub outer: Option<DecoratedRunIndex>,
 }
 
@@ -111,7 +113,7 @@ pub struct BlockStyle {
     pub text_direction_source: TextDirectionSource,
     pub text_indent: Length,
     pub alignment: Alignment,
-    pub font_size: Size,
+    pub font: Font,
     pub line_height: LineHeight,
     pub width: Length,
     pub min_width: Length,
@@ -374,7 +376,7 @@ pub struct PictureStyle {
     pub max_height: Option<Length>,
     pub vertical_align: VerticalAlign,
     pub text_direction: TextDirection,
-    pub font_size: Size,
+    pub font: Font,
     pub line_height: LineHeight,
     pub display: PictureDisplay,
 }
@@ -430,10 +432,7 @@ pub enum Alignment {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Span {
     pub text: String,
-    pub is_italic: bool,
-    pub is_bold: bool,
-    pub is_monospace: bool,
-    pub size: Size,
+    pub font: Font,
     pub link: Option<LinkIndex>,
     pub decorated_run: Option<DecoratedRunIndex>,
 }
@@ -577,7 +576,7 @@ impl Default for BlockStyle {
             text_direction_source: TextDirectionSource::Block,
             text_indent: Length::ZERO,
             alignment: Alignment::Start,
-            font_size: Size::TEXT_SIZE,
+            font: Font::default(),
             line_height: LineHeight::Normal,
             width: Length::Auto,
             min_width: Length::ZERO,
@@ -631,7 +630,7 @@ impl Default for PictureStyle {
             max_height: None,
             vertical_align: VerticalAlign::Baseline,
             text_direction: TextDirection::LeftToRight,
-            font_size: Size::TEXT_SIZE,
+            font: Font::default(),
             line_height: LineHeight::Normal,
             display: PictureDisplay::Inline,
         }

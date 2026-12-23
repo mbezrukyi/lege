@@ -95,11 +95,20 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 ),
             ),
             alignment: Start,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             width: Auto,
             min_width: Pixels(
@@ -120,14 +129,20 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 Text(
                     Span {
                         text: "loose text",
-                        is_italic: false,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -227,11 +242,20 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 ),
             ),
             alignment: Start,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             width: Auto,
             min_width: Pixels(
@@ -252,14 +276,20 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 Text(
                     Span {
                         text: "a paragraph",
-                        is_italic: false,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },
@@ -359,11 +389,20 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 ),
             ),
             alignment: Start,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             width: Auto,
             min_width: Pixels(
@@ -384,14 +423,20 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 Text(
                     Span {
                         text: "more loose text",
-                        is_italic: false,
-                        is_bold: false,
-                        is_monospace: false,
-                        size: TextSizes(
-                            TextSizes(
-                                1.0,
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
                             ),
-                        ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
                         link: None,
                         decorated_run: None,
                     },

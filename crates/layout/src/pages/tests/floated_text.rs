@@ -1,5 +1,7 @@
 use content::TextSide::{self, Left, Right};
-use content::{Block, BlockStyle, Clear, Inline, Inside, Length, LineHeight, Sides, Size, Span};
+use content::{
+    Block, BlockStyle, Clear, Font, Inline, Inside, Length, LineHeight, Sides, Size, Span,
+};
 
 use super::floated_pictures::{
     clearing, floating, lines, paragraphs_above, shown, shown_on, shown_on_pages,
@@ -12,7 +14,7 @@ use crate::{FixedWidthMeasurer, TextSizes};
 
 fn floated_words(style: BlockStyle, words: &str) -> Inline {
     let words = Inline::Text(Span {
-        size: style.font_size,
+        font: style.font,
         ..span(words)
     });
     Inline::Floated(Box::new(lines_with(style, vec![words])))
@@ -20,7 +22,10 @@ fn floated_words(style: BlockStyle, words: &str) -> Inline {
 
 fn letter(size: f32, line_height: f32) -> Inline {
     let style = BlockStyle {
-        font_size: Size::TextSizes(TextSizes(size)),
+        font: Font {
+            size: Size::TextSizes(TextSizes(size)),
+            ..Font::default()
+        },
         line_height: LineHeight::Factor(line_height),
         ..floating(Left)
     };
@@ -49,7 +54,10 @@ fn empty_box(width: Length, height: Length) -> Inline {
 #[test]
 fn large_first_letter_keeps_size_line_height_and_margin_that_book_gives() {
     let style = BlockStyle {
-        font_size: Size::TextSizes(TextSizes(3.0)),
+        font: Font {
+            size: Size::TextSizes(TextSizes(3.0)),
+            ..Font::default()
+        },
         line_height: LineHeight::Factor(1.0),
         margin: Sides {
             top: px(-4.0),
@@ -349,7 +357,10 @@ fn side_note_is_cut_between_two_lines_at_page_end() {
 fn side_note_with_no_room_for_its_first_line_starts_next_page() {
     let mut blocks = paragraphs_above(7);
     let large = BlockStyle {
-        font_size: Size::TextSizes(TextSizes(2.0)),
+        font: Font {
+            size: Size::TextSizes(TextSizes(2.0)),
+            ..Font::default()
+        },
         ..floating(Right)
     };
     let note = floated_words(large, "Fog");
@@ -380,7 +391,10 @@ fn floated_text_that_runs_over_its_height_is_cut_at_page_end() {
 #[test]
 fn line_inside_text_stays_at_page_end_without_floated_word_that_does_not_fit() {
     let large = BlockStyle {
-        font_size: Size::TextSizes(TextSizes(2.0)),
+        font: Font {
+            size: Size::TextSizes(TextSizes(2.0)),
+            ..Font::default()
+        },
         ..floating(Right)
     };
     let mut blocks = paragraphs_above(6);
@@ -401,7 +415,10 @@ fn line_inside_text_stays_at_page_end_without_floated_word_that_does_not_fit() {
 fn text_goes_on_without_note_at_its_start_that_does_not_fit() {
     let large = BlockStyle {
         width: px(60.0),
-        font_size: Size::TextSizes(TextSizes(2.0)),
+        font: Font {
+            size: Size::TextSizes(TextSizes(2.0)),
+            ..Font::default()
+        },
         ..floating(Right)
     };
     let mut blocks = paragraphs_above(7);

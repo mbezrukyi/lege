@@ -2,9 +2,9 @@ use std::num::NonZeroUsize;
 
 use content::{
     Alignment, Block, BlockStyle, Border, BorderModel, BorderStyle, Break, Chapter, CharacterCount,
-    ColumnSpan, Decoration, Description, Inline, Inside, LanguageTag, Length, LineHeight, ListItem,
-    Marker, Picture, PictureFile, PictureHref, PictureSize, PictureStyle, RowGroup, RowSpan, Sides,
-    Size, Span, Table, TableCell, TableRow, WhiteSpace,
+    ColumnSpan, Decoration, Description, Font, FontWeight, Inline, Inside, LanguageTag, Length,
+    LineHeight, ListItem, Marker, Picture, PictureFile, PictureHref, PictureSize, PictureStyle,
+    RowGroup, RowSpan, Sides, Size, Span, Table, TableCell, TableRow, WhiteSpace,
 };
 
 use super::{
@@ -55,10 +55,7 @@ fn above_and_below(length: Length) -> Sides<Length> {
 fn span(text: &str) -> Span {
     Span {
         text: text.to_string(),
-        is_italic: false,
-        is_bold: false,
-        is_monospace: false,
-        size: Size::TEXT_SIZE,
+        font: Font::default(),
         link: None,
         decorated_run: None,
     }
@@ -108,12 +105,18 @@ fn title(text_in_block: &str) -> Block {
     lines_with(
         BlockStyle {
             margin: above_and_below(em(1.34)),
-            font_size: size,
+            font: Font {
+                size,
+                ..Font::default()
+            },
             ..BlockStyle::default()
         },
         vec![Inline::Text(Span {
-            size,
-            is_bold: true,
+            font: Font {
+                size,
+                weight: FontWeight::BOLD,
+                ..Font::default()
+            },
             ..span(text_in_block)
         })],
     )
@@ -222,7 +225,10 @@ fn code(text_in_block: &str) -> Block {
             ..BlockStyle::default()
         },
         vec![Inline::Text(Span {
-            is_monospace: true,
+            font: Font {
+                typeface: Typeface::CODE,
+                ..Font::default()
+            },
             ..span(text_in_block)
         })],
     )
@@ -659,7 +665,7 @@ fn title_takes_its_size_and_margins() {
         ]
     );
     assert_eq!(pages[0].lines[1].words[0].style.size, Pixels(20.0));
-    assert!(pages[0].lines[1].words[0].style.is_bold);
+    assert!(pages[0].lines[1].words[0].style.weight == FontWeight::BOLD);
 }
 
 #[test]
@@ -667,12 +673,18 @@ fn line_height_comes_from_block_or_from_line_spacing_when_normal() {
     let with_line_height = |line_height: LineHeight| {
         let pages = pages_in_tall_window(vec![lines_with(
             BlockStyle {
-                font_size: Size::Pixels(Pixels(12.0)),
+                font: Font {
+                    size: Size::Pixels(Pixels(12.0)),
+                    ..Font::default()
+                },
                 line_height,
                 ..BlockStyle::default()
             },
             vec![Inline::Text(Span {
-                size: Size::Pixels(Pixels(12.0)),
+                font: Font {
+                    size: Size::Pixels(Pixels(12.0)),
+                    ..Font::default()
+                },
                 ..span("ab")
             })],
         )]);
@@ -699,7 +711,10 @@ fn larger_text_in_line_makes_line_taller() {
         vec![
             text("small "),
             Inline::Text(Span {
-                size: Size::TextSizes(TextSizes(2.0)),
+                font: Font {
+                    size: Size::TextSizes(TextSizes(2.0)),
+                    ..Font::default()
+                },
                 ..span("large")
             }),
         ],
@@ -857,7 +872,7 @@ fn monospace_text_takes_code_font_at_its_own_size() {
         .collect();
     assert_eq!(words, ["let ", "lamp ", "= ", "1;"]);
     let word = &pages[0].lines[0].words[0];
-    assert_eq!(word.style.typeface, Typeface::Code);
+    assert_eq!(word.style.typeface, Typeface::CODE);
     assert_eq!(word.style.size, COLUMN.text_size);
 }
 

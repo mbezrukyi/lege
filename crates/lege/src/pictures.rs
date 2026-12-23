@@ -7,13 +7,14 @@ use gpui::{AppContext, Context, Image, ImageFormat, RenderImage, Rgba, SvgRender
 use image::{ColorType, DynamicImage, Frame, ImageDecoder, ImageReader, ImageResult, RgbaImage};
 use layout::pages::Page;
 use layout::painting::PictureCopies;
-use session::{View, view};
+use session::View;
+use session::view::ShownBook;
 
 use crate::window::Window;
 
 #[derive(Clone, Default)]
 pub(crate) struct PagePictures {
-    book_pictures: Option<view::Pictures>,
+    book: Option<ShownBook>,
     loaded: HashMap<PictureInUse, LoadedPicture>,
 }
 
@@ -73,8 +74,8 @@ impl PagePictures {
         window: &mut gpui::Window,
         cx: &mut Context<Window>,
     ) {
-        let is_same_book = self.book_pictures == view.pictures;
-        self.book_pictures = view.pictures.clone();
+        let is_same_book = self.book == view.book;
+        self.book = view.book.clone();
         let on_page: Vec<PictureInUse> = view
             .page
             .iter()
@@ -97,15 +98,14 @@ impl PagePictures {
             if self.loaded.contains_key(&picture) {
                 continue;
             }
-            let Some(book_pictures) = view.pictures.clone() else {
+            let Some(ShownBook(book)) = view.book.clone() else {
                 continue;
             };
             self.loaded.insert(picture.clone(), LoadedPicture::Loading);
             let svg_renderer = cx.svg_renderer();
             let to_load = picture.clone();
             let decoding = cx.background_spawn(async move {
-                book_pictures
-                    .bytes_of(&to_load.href)
+                book.picture(&to_load.href)
                     .and_then(|bytes| decode(bytes, svg_renderer))
                     .and_then(|image| to_load.sheet_with(image))
             });

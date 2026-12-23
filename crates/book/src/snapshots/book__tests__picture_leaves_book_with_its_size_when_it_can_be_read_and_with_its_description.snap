@@ -117,11 +117,20 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_height: None,
             vertical_align: Baseline,
             text_direction: LeftToRight,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             display: Inline,
         },
@@ -232,11 +241,20 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_height: None,
             vertical_align: Baseline,
             text_direction: LeftToRight,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             display: Inline,
         },
@@ -347,11 +365,20 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_height: None,
             vertical_align: Baseline,
             text_direction: LeftToRight,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             display: Inline,
         },
@@ -460,11 +487,20 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_height: None,
             vertical_align: Baseline,
             text_direction: LeftToRight,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             display: Inline,
         },
@@ -585,11 +621,20 @@ expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
             max_height: None,
             vertical_align: Baseline,
             text_direction: LeftToRight,
-            font_size: TextSizes(
-                TextSizes(
-                    1.0,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
                 ),
-            ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
             line_height: Normal,
             display: Inline,
         },

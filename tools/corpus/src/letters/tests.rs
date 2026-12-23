@@ -1,6 +1,6 @@
 use content::{
-    Block, Chapter, Description, Inline, Inside, LanguageTag, ListItem, Marker, Picture,
-    PictureStyle, Size, Span,
+    Block, Chapter, Description, Font, Inline, Inside, LanguageTag, ListItem, Marker, Picture,
+    PictureStyle, Span,
 };
 use layout::pages::{self, Column, Page};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels};
@@ -21,10 +21,7 @@ const DIMENSIONS: pages::Dimensions = pages::Dimensions {
 fn plain(text: &str) -> Inline {
     Inline::Text(Span {
         text: text.to_string(),
-        is_italic: false,
-        is_bold: false,
-        is_monospace: false,
-        size: Size::TEXT_SIZE,
+        font: Font::default(),
         link: None,
         decorated_run: None,
     })
@@ -64,10 +61,7 @@ fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
                     inside: Inside::ListItem(ListItem {
                         outside_marker: Some(Marker::Text(Span {
                             text: "1. ".to_string(),
-                            is_italic: false,
-                            is_bold: false,
-                            is_monospace: false,
-                            size: Size::TEXT_SIZE,
+                            font: Font::default(),
                             link: None,
                             decorated_run: None,
                         })),

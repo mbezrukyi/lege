@@ -4,6 +4,7 @@ mod colour;
 mod conditions;
 pub mod counter_style;
 pub mod directionality;
+pub mod fonts;
 mod properties;
 mod scanner;
 mod selector;

@@ -1,5 +1,5 @@
 use content::{
-    Block, BlockStyle, BorderModel, Chapter, CharacterCount, Description, Inline, Inside,
+    Block, BlockStyle, BorderModel, Chapter, CharacterCount, Description, Font, Inline, Inside,
     LanguageTag, Picture, PictureFile, PictureHref, PictureSize, PictureStyle, RowGroup, Size,
     Span, Table, TableCell, TableRow,
 };
@@ -30,10 +30,7 @@ fn page_of(text: &str) -> Page {
         blocks: vec![Block {
             inside: Inside::Lines(vec![Inline::Text(Span {
                 text: text.to_string(),
-                is_italic: false,
-                is_bold: false,
-                is_monospace: false,
-                size: Size::TEXT_SIZE,
+                font: Font::default(),
                 link: None,
                 decorated_run: None,
             })]),
@@ -128,10 +125,10 @@ fn words_across_line_break_are_highlighted_with_gap_between_them() {
 fn span(text: &str, is_italic: bool) -> Inline {
     Inline::Text(Span {
         text: text.to_string(),
-        is_italic,
-        is_bold: false,
-        is_monospace: false,
-        size: Size::TEXT_SIZE,
+        font: Font {
+            is_italic,
+            ..Font::default()
+        },
         link: None,
         decorated_run: None,
     })
@@ -192,7 +189,10 @@ fn page_with_title_and_sign() -> Page {
         blocks: vec![
             Block {
                 style: BlockStyle {
-                    font_size: Size::TextSizes(TextSizes(2.0)),
+                    font: Font {
+                        size: Size::TextSizes(TextSizes(2.0)),
+                        ..Font::default()
+                    },
                     ..BlockStyle::default()
                 },
                 inside: Inside::Lines(vec![span("Gulls", false)]),

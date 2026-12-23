@@ -1,5 +1,5 @@
 #[path = "../../../tests/test_book.rs"]
-mod test_book;
+pub(crate) mod test_book;
 
 use std::sync::Arc;
 

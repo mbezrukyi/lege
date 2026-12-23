@@ -1,11 +1,13 @@
+use std::cell::RefCell;
 use std::num::NonZeroUsize;
 
 use content::{
     AnchorName, Block, BlockStyle, Border, BorderModel, Break, CellVerticalAlign, Chapter,
-    ChapterIndex, CharacterCount, Clear, Decoration, DirectedRun, Inline, Inside, LanguageTag,
-    Length, LineHeight, LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref,
-    PictureSize, PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size, Table, TableCell,
-    TextDirection, TextSide, TextSizes, VerticalAlign, WebAddress,
+    ChapterIndex, CharacterCount, Clear, Decoration, DirectedRun, Font, FontHref, FontList,
+    FontListIndex, FontWeight, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex,
+    LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle,
+    Pixels, RowGroup, RowSpan, Sides, Size, Table, TableCell, TextDirection, TextSide, TextSizes,
+    Typeface, VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
@@ -16,10 +18,14 @@ use crate::tree::Tree;
 mod decorated_runs;
 mod floated_pictures;
 mod floated_text;
+mod fonts;
 mod painted_pictures;
 mod text_direction;
 
-struct TestFiles;
+#[derive(Default)]
+struct TestFiles {
+    font_lists: RefCell<Vec<FontList>>,
+}
 
 impl BookFiles for TestFiles {
     fn chapter_href(&self) -> &str {
@@ -56,6 +62,16 @@ impl BookFiles for TestFiles {
         }
     }
 
+    fn font(&self, referrer_href: &str, href: &str) -> Option<FontHref> {
+        (referrer_href == CHAPTER_HREF && href == "gull.otf").then(|| FontHref(href.to_string()))
+    }
+
+    fn index_of_font_list(&self, font_list: FontList) -> FontListIndex {
+        let mut font_lists = self.font_lists.borrow_mut();
+        font_lists.push(font_list);
+        FontListIndex(font_lists.len() - 1)
+    }
+
     fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile> {
         let is_known = matches!(
             (referrer_href, href),
@@ -82,6 +98,10 @@ const IMPORTED_STYLESHEET: &str = ".verse { text-align: center }";
 const STYLESHEET_WITH_LIST_PICTURE: &str = ".beacon { list-style-image: url(lighthouse.png) }";
 const STYLESHEET_FOR_PRINT: &str = "p { font-weight: bold }";
 fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
+    chapter_with_files(&TestFiles::default(), html_attributes, body)
+}
+
+fn chapter_with_files(files: &TestFiles, html_attributes: &str, body: &str) -> Chapter {
     let markup = format!(
         "<html xmlns=\"http://www.w3.org/1999/xhtml\"{html_attributes}><head><title>Hidden</title>\
          <link rel=\"stylesheet\" href=\"style.css\"/>\
@@ -93,7 +113,7 @@ fn chapter_of(html_attributes: &str, body: &str) -> Chapter {
     read_chapter(
         &Tree::parse(&markup).unwrap(),
         Some(LanguageTag("en".to_string())),
-        &TestFiles,
+        files,
         DefaultStyle::Html,
     )
 }
@@ -155,7 +175,9 @@ fn line_of(inlines: &[Inline]) -> String {
     inlines
         .iter()
         .map(|inline| match inline {
-            Inline::Text(span) if span.is_monospace => format!("‹{}›", span.text),
+            Inline::Text(span) if span.font.typeface == Typeface::CODE => {
+                format!("‹{}›", span.text)
+            }
             Inline::Text(span) => span.text.clone(),
             Inline::Picture(picture) => match &picture.file {
                 Some(file) => format!("[picture {:?}]", Some(file.href.0.as_str())),
@@ -200,7 +222,11 @@ fn arrow_of(text_direction: TextDirection) -> &'static str {
 fn marker_of(marker: &Marker) -> String {
     match marker {
         Marker::Text(span) => {
-            let bold = if span.is_bold { ", bold" } else { "" };
+            let bold = if span.font.weight == FontWeight::BOLD {
+                ", bold"
+            } else {
+                ""
+            };
             format!("{}{bold}", span.text)
         }
         Marker::Picture(file) => format!("picture {}", file.href.0),
@@ -229,8 +255,8 @@ fn described(style: &BlockStyle) -> String {
     if style.alignment != default.alignment {
         parts.push(format!("{:?}", style.alignment));
     }
-    if style.font_size != default.font_size {
-        parts.push(format!("size {}", size_of(style.font_size)));
+    if style.font.size != default.font.size {
+        parts.push(format!("size {}", size_of(style.font.size)));
     }
     match style.line_height {
         LineHeight::Normal => {}
@@ -404,7 +430,7 @@ fn navigation_document_items_have_no_marker_unless_book_gives_one() {
     let chapter = read_chapter(
         &Tree::parse(markup).unwrap(),
         None,
-        &TestFiles,
+        &TestFiles::default(),
         DefaultStyle::NavigationDocument,
     );
     let mut outline = String::new();
@@ -460,7 +486,7 @@ fn html_and_body_space_does_not_count_but_their_indent_does() {
     let chapter = read_chapter(
         &Tree::parse(markup).unwrap(),
         None,
-        &TestFiles,
+        &TestFiles::default(),
         DefaultStyle::Html,
     );
     let mut outline = String::new();
@@ -1316,7 +1342,11 @@ fn picture_takes_its_size_limits_and_place_in_line_from_its_book() {
         width: Length::TextSizes(TextSizes(4.0)),
         max_width: Some(Length::Percent(0.5)),
         vertical_align: VerticalAlign::Raised(Length::TextSizes(TextSizes(-0.5))),
-        font_size: Size::TextSizes(TextSizes(2.0)),
+        font: Font {
+            size: Size::TextSizes(TextSizes(2.0)),
+            weight: FontWeight::BOLD,
+            ..Font::default()
+        },
         ..PictureStyle::default()
     };
     let with_html_size = PictureStyle {

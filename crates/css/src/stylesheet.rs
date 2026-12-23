@@ -1,5 +1,6 @@
 use crate::cascade::Referrer;
 use crate::conditions::{media_hold, supports_holds};
+use crate::fonts::FontFace;
 use crate::properties::{Declaration, declarations_of};
 use crate::scanner::Scanner;
 use crate::selector::Selector;
@@ -60,14 +61,16 @@ struct Reader<'a> {
     import_depth: usize,
     holds: bool,
     rules: &'a mut Vec<Rule>,
+    font_faces: &'a mut Vec<FontFace>,
 }
 
 pub(crate) fn read_stylesheet(
     stylesheet: &Stylesheet,
     imports: &dyn Imports,
     rules: &mut Vec<Rule>,
+    font_faces: &mut Vec<FontFace>,
 ) {
-    read_at_depth(stylesheet, imports, 0, rules);
+    read_at_depth(stylesheet, imports, 0, rules, font_faces);
 }
 
 fn read_at_depth(
@@ -75,6 +78,7 @@ fn read_at_depth(
     imports: &dyn Imports,
     import_depth: usize,
     rules: &mut Vec<Rule>,
+    font_faces: &mut Vec<FontFace>,
 ) {
     let mut reader = Reader {
         href: &stylesheet.href,
@@ -82,6 +86,7 @@ fn read_at_depth(
         import_depth,
         holds: media_hold(&stylesheet.media),
         rules,
+        font_faces,
     };
     reader.read_rules(&mut Scanner::new(&stylesheet.css_text), Nesting::TopLevel);
 }
@@ -132,12 +137,22 @@ impl Reader<'_> {
                 self.holds &= supports_holds(prelude);
                 self.read_rules(scanner, Nesting::InBlock);
             }
+            "font-face" => {
+                let face = FontFace::read(scanner.until(&['}']), &self.referrer());
+                if self.holds {
+                    self.font_faces.extend(face);
+                }
+            }
             _ => {
                 scanner.until(&['}']);
             }
         }
         scanner.eat("}");
         self.holds = held_outside;
+    }
+
+    fn referrer(&self) -> Referrer {
+        Referrer::Stylesheet(self.href.to_string())
     }
 
     fn import(&mut self, prelude: &str) {
@@ -153,6 +168,7 @@ impl Reader<'_> {
                 self.imports,
                 self.import_depth + 1,
                 self.rules,
+                self.font_faces,
             );
         }
     }
@@ -168,7 +184,7 @@ impl Reader<'_> {
                 None => return,
             }
         }
-        let declarations = declarations_of(block, &Referrer::Stylesheet(self.href.to_string()));
+        let declarations = declarations_of(block, &self.referrer());
         if !selectors.is_empty() && !declarations.is_empty() {
             self.rules.push(Rule {
                 selectors,

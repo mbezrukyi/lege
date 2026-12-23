@@ -1,6 +1,6 @@
 use content::{
     Block, BlockStyle, BorderModel, BoxArea, ColumnGroup, DecoratedRun, DecoratedRunIndex,
-    Decoration, EmptyBlock, Inline, Inside, Length, LineHeight, Offset, PaintedPicture,
+    Decoration, EmptyBlock, Font, Inline, Inside, Length, LineHeight, Offset, PaintedPicture,
     PaintedPicturesIndex, PaintedPosition, PaintedSize, PictureFile, PictureHref, PictureSize,
     PictureStyle, Pixels, Repeat, Repeats, RowGroup, Sides, Size, Span, Table, TableCell, TableRow,
     TextDirection, VerticalAlign,
@@ -137,10 +137,7 @@ fn run(outer: Option<DecoratedRunIndex>, decoration: Decoration) -> DecoratedRun
         margin: Sides::all(Length::ZERO),
         padding: Sides::all(Length::ZERO),
         text_direction: TextDirection::LeftToRight,
-        size: Size::TEXT_SIZE,
-        is_italic: false,
-        is_bold: false,
-        is_monospace: false,
+        font: Font::default(),
         outer,
     }
 }

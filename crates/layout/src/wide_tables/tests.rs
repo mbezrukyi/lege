@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use content::{
     Block, BlockStyle, Border, BorderModel, BorderStyle, Chapter, ChapterIndex, CharacterCount,
-    ColumnSpan, Decoration, Inline, Inside, LanguageTag, Length, LinkIndex, LinkTarget, ListItem,
-    Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow, TextSide,
+    ColumnSpan, Decoration, Font, Inline, Inside, LanguageTag, Length, LinkIndex, LinkTarget,
+    ListItem, Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow, TextSide,
 };
 
 use super::{Cut, Positions, Scroll};
@@ -45,10 +45,7 @@ const LINK_TARGET: LinkTarget = LinkTarget::InBook {
 fn span(text: &str, link: Option<LinkIndex>) -> Span {
     Span {
         text: text.to_string(),
-        is_italic: false,
-        is_bold: false,
-        is_monospace: false,
-        size: Size::TEXT_SIZE,
+        font: Font::default(),
         link,
         decorated_run: None,
     }
