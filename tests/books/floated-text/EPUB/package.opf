@@ -16,6 +16,7 @@
     <item id="empty-box" href="text/empty-box.xhtml" media-type="application/xhtml+xml"/>
     <item id="first-letter-at-page-end" href="text/first-letter-at-page-end.xhtml" media-type="application/xhtml+xml"/>
     <item id="side-note-at-page-end" href="text/side-note-at-page-end.xhtml" media-type="application/xhtml+xml"/>
+    <item id="lowered-notes" href="text/lowered-notes.xhtml" media-type="application/xhtml+xml"/>
   </manifest>
   <spine>
     <itemref idref="first-letter"/>
@@ -25,5 +26,6 @@
     <itemref idref="empty-box"/>
     <itemref idref="first-letter-at-page-end"/>
     <itemref idref="side-note-at-page-end"/>
+    <itemref idref="lowered-notes"/>
   </spine>
 </package>

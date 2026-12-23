@@ -1,6 +1,6 @@
 use content::{
-    Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, RowGroup, Span, Table,
-    TableCell, TableRow, TextDirection, WhiteSpace,
+    Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, Length, RowGroup, Sides,
+    Span, Table, TableCell, TableRow, TextDirection, TextSide, WhiteSpace,
 };
 use layout::pages::{Column, Dimensions, Lane, Line, LineKind, Page, Word, lay_out};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels, TextStyle};
@@ -80,6 +80,7 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
                 words,
                 pictures: Vec::new(),
                 wide_table_cell: None,
+                floated_line_starts: Vec::new(),
                 borders: Vec::new(),
                 grounds: Vec::new(),
             });
@@ -361,7 +362,7 @@ fn pages_with_row_cut_after_two_lines() -> Vec<Page> {
         cells: vec![cell('a'), cell('b')],
         ..TableRow::default()
     };
-    pages_with(Block {
+    pages_with(vec![Block {
         inside: Inside::Table(Table {
             bodies: vec![RowGroup {
                 rows: vec![row],
@@ -370,12 +371,12 @@ fn pages_with_row_cut_after_two_lines() -> Vec<Page> {
             ..Table::default()
         }),
         ..Block::default()
-    })
+    }])
 }
 
-fn pages_with(block: Block) -> Vec<Page> {
+fn pages_with(blocks: Vec<Block>) -> Vec<Page> {
     let chapter = Chapter {
-        blocks: vec![block],
+        blocks,
         ..Chapter::default()
     };
     let column = Column {
@@ -426,6 +427,64 @@ fn motions_follow_each_cut_row_cell_to_next_page_and_back() {
     );
 }
 
+const NOTE_START: CharacterCount = CharacterCount(2);
+const NOTE_END: CharacterCount = CharacterCount(11);
+
+fn note_beside_floated_number(
+    number_margin_below: Pixels,
+    note_padding_above: Pixels,
+) -> ShownText {
+    let number = Block {
+        style: BlockStyle {
+            floated_at: Some(TextSide::Left),
+            margin: Sides {
+                bottom: Length::Pixels(number_margin_below),
+                ..BlockStyle::default().margin
+            },
+            ..BlockStyle::default()
+        },
+        inside: lines_of("12".to_string()),
+    };
+    let note = Block {
+        style: BlockStyle {
+            padding: Sides {
+                top: Length::Pixels(note_padding_above),
+                ..BlockStyle::default().padding
+            },
+            ..BlockStyle::default()
+        },
+        inside: lines_of("The lamps".to_string()),
+    };
+    ShownText::of(&pages_with(vec![number, note]))
+}
+
+#[test]
+fn floated_block_with_one_line_is_word_of_its_own_on_line_beside_it() {
+    let text = note_beside_floated_number(Pixels::ZERO, Pixels::ZERO);
+    assert_eq!(
+        text.line_holding(NOTE_START),
+        Some(CharacterCount(0)..NOTE_END)
+    );
+    assert_eq!(
+        text.word_around(NOTE_START),
+        Some(NOTE_START..CharacterCount(5))
+    );
+    assert_eq!(
+        text.word_around(CharacterCount(0)),
+        Some(CharacterCount(0)..NOTE_START)
+    );
+}
+
+#[test]
+fn floated_line_does_not_belong_to_line_beside_its_margin_alone() {
+    let text = note_beside_floated_number(Pixels(35.0), Pixels(25.0));
+    assert_eq!(text.line_holding(NOTE_START), Some(NOTE_START..NOTE_END));
+    assert_eq!(
+        text.line_holding(CharacterCount(0)),
+        Some(CharacterCount(0)..NOTE_START)
+    );
+}
+
 const CODE: &str = "let tide  = high; \n    let boats\u{a0}= 3;";
 
 fn shown_code(code: &str) -> ShownText {
@@ -433,14 +492,14 @@ fn shown_code(code: &str) -> ShownText {
 }
 
 fn shown_code_running(code: &str, text_direction: TextDirection) -> ShownText {
-    ShownText::of(&pages_with(Block {
+    ShownText::of(&pages_with(vec![Block {
         style: BlockStyle {
             white_space: WhiteSpace::Kept,
             text_direction,
             ..BlockStyle::default()
         },
         inside: lines_of(code.to_string()),
-    }))
+    }]))
 }
 
 fn place_in_code(text: &str) -> CharacterCount {

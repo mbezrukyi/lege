@@ -400,6 +400,7 @@ impl WideTable {
             grounds: Vec::new(),
             borders: Vec::new(),
             wide_table_cell: None,
+            floated_line_starts: Vec::new(),
             ..*first_line
         })
     }

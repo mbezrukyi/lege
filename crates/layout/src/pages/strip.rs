@@ -158,7 +158,7 @@ impl Placer for Strip<'_> {
                 self.put_floated(block, spot);
             }
         }
-        let (line, lines_beside) = text.take_line(plan.line);
+        let (line, lines_beside) = text.take_line(plan.line, &mut self.areas);
         self.close_uncut_part_when_passed();
         self.push_page_end(page_end_above);
         self.push(Item::Line(line));

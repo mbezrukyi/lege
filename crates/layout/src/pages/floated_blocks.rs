@@ -3,7 +3,7 @@ use std::ops::Range;
 use content::{CharacterCount, Clear, Inside, TextSide};
 
 use super::filling::fits;
-use super::{Frame, Item, Lane, LineKind, Stack, first_line};
+use super::{Frame, Item, Lane, Line, LineKind, Stack, first_line};
 use crate::Pixels;
 
 const ROUNDING_ERROR: Pixels = Pixels(0.01);
@@ -38,6 +38,8 @@ pub(super) struct RoomBeside {
     pub(super) frame: Frame,
     pub(super) is_narrowed_at_left: bool,
     pub(super) is_narrowed_at_right: bool,
+    lane_left: Option<Pixels>,
+    lane_right: Option<Pixels>,
 }
 
 #[derive(Clone)]
@@ -45,6 +47,13 @@ struct Area {
     page: usize,
     side: TextSide,
     edges: Range<Pixels>,
+    heights: Range<Pixels>,
+    floated_line: Option<FloatedLine>,
+}
+
+#[derive(Clone)]
+struct FloatedLine {
+    waiting_start: Option<CharacterCount>,
     heights: Range<Pixels>,
 }
 
@@ -72,10 +81,22 @@ impl FloatedBlock {
         least_height.unwrap_or_else(|| self.height_on_page())
     }
 
-    pub(super) fn is_one_line(&self) -> bool {
+    pub(super) fn only_line(&self) -> Option<&Line> {
         let mut solid_items = self.stack.items.iter().filter(|item| item.is_solid());
-        let is_line = |item: &Item| matches!(item, Item::Line(line) if line.pictures.is_empty());
-        solid_items.next().is_some_and(is_line) && solid_items.next().is_none()
+        match (solid_items.next(), solid_items.next()) {
+            (Some(Item::Line(line)), None) if line.pictures.is_empty() => Some(line),
+            _ => None,
+        }
+    }
+
+    fn only_line_at(&self, top: Pixels) -> Option<FloatedLine> {
+        let line = self.only_line()?;
+        let items_above = self.stack.items.iter().take_while(|item| !item.is_solid());
+        let line_top = items_above.fold(top, |top, item| top + item.height());
+        Some(FloatedLine {
+            waiting_start: (!line.holds_no_characters()).then_some(line.start),
+            heights: line_top..line_top + line.height,
+        })
     }
 
     fn height(&self) -> Pixels {
@@ -134,6 +155,8 @@ impl RoomBeside {
             frame,
             is_narrowed_at_left: false,
             is_narrowed_at_right: false,
+            lane_left: None,
+            lane_right: None,
         }
     }
 
@@ -143,14 +166,8 @@ impl RoomBeside {
 
     pub(super) fn lane_in(&self, lane: Lane) -> Lane {
         Lane {
-            left: match self.is_narrowed_at_left {
-                true => self.frame.left,
-                false => lane.left,
-            },
-            right: match self.is_narrowed_at_right {
-                true => self.frame.right(),
-                false => lane.right,
-            },
+            left: self.lane_left.unwrap_or(lane.left),
+            right: self.lane_right.unwrap_or(lane.right),
         }
     }
 
@@ -162,10 +179,16 @@ impl RoomBeside {
                     self.frame.left = area.edges.end;
                     self.frame.width = (right - area.edges.end).max(Pixels::ZERO);
                     self.is_narrowed_at_left = true;
+                    if area.floated_line.is_none() {
+                        self.lane_left = Some(area.edges.end);
+                    }
                 }
                 TextSide::Right => {
                     self.frame.width = (area.edges.start - self.frame.left).max(Pixels::ZERO);
                     self.is_narrowed_at_right = true;
+                    if area.floated_line.is_none() {
+                        self.lane_right = Some(area.edges.start);
+                    }
                 }
             }
         }
@@ -183,10 +206,12 @@ impl Area {
     }
 
     fn is_beside(&self, heights: &Range<Pixels>) -> bool {
-        self.heights.start < self.heights.end
-            && self.heights.end - heights.start > ROUNDING_ERROR
-            && heights.end - self.heights.start > ROUNDING_ERROR
+        self.heights.start < self.heights.end && overlap(&self.heights, heights)
     }
+}
+
+fn overlap(heights: &Range<Pixels>, others: &Range<Pixels>) -> bool {
+    heights.end - others.start > ROUNDING_ERROR && others.end - heights.start > ROUNDING_ERROR
 }
 
 impl FloatedAreas {
@@ -237,6 +262,20 @@ impl FloatedAreas {
             room.narrow_by(area);
         }
         room
+    }
+
+    pub(super) fn take_line_starts_beside(
+        &mut self,
+        heights: &Range<Pixels>,
+    ) -> Vec<CharacterCount> {
+        let page = self.page;
+        self.areas
+            .iter_mut()
+            .filter(|area| area.page == page)
+            .filter_map(|area| area.floated_line.as_mut())
+            .filter(|floated_line| overlap(&floated_line.heights, heights))
+            .filter_map(|floated_line| floated_line.waiting_start.take())
+            .collect()
     }
 
     pub(super) fn beside(
@@ -297,6 +336,7 @@ impl FloatedAreas {
             side: block.side,
             edges: block.edges_at(spot),
             heights: top..top + block.height().max(Pixels::ZERO),
+            floated_line: block.only_line_at(top),
         });
         Some(spot)
     }
@@ -320,6 +360,7 @@ impl FloatedAreas {
                         false => self.room.bottom,
                     },
                 },
+                floated_line: None,
             });
         }
     }

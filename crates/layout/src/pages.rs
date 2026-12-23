@@ -96,6 +96,7 @@ pub struct Line {
     pub grounds: Vec<Ground>,
     pub borders: Vec<Border>,
     pub wide_table_cell: Option<wide_tables::Cell>,
+    pub floated_line_starts: Vec<CharacterCount>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -918,6 +919,7 @@ fn lines_of(
                 grounds: Vec::new(),
                 borders: Vec::new(),
                 wide_table_cell: wide_table_cell.cloned(),
+                floated_line_starts: Vec::new(),
             })
         })
         .collect()
@@ -1551,6 +1553,7 @@ impl<'a> Flow<'a> {
                     grounds: Vec::new(),
                     borders: Vec::new(),
                     wide_table_cell: None,
+                    floated_line_starts: Vec::new(),
                     ..*line
                 };
                 marker_line.hold_marker(marker);
@@ -2028,6 +2031,7 @@ impl<'a> Flow<'a> {
             grounds: Vec::new(),
             borders: Vec::new(),
             wide_table_cell: self.wide_table_cell.clone(),
+            floated_line_starts: Vec::new(),
         }
     }
 

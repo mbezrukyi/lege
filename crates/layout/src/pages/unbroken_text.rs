@@ -183,7 +183,7 @@ impl UnbrokenText {
     pub(super) fn has_first_letter_waiting(&self, plan: &LinePlan) -> bool {
         self.floated_before_line()
             .zip(&plan.spots)
-            .any(|(block, spot)| spot.is_none() && block.is_one_line())
+            .any(|(block, spot)| spot.is_none() && block.only_line().is_some())
     }
 
     pub(super) fn plan_line(
@@ -346,13 +346,18 @@ impl UnbrokenText {
         line_box
     }
 
-    pub(super) fn take_line(&mut self, planned: PlannedLine) -> (Line, Vec<Line>) {
+    pub(super) fn take_line(
+        &mut self,
+        planned: PlannedLine,
+        areas: &mut FloatedAreas,
+    ) -> (Line, Vec<Line>) {
         let PlannedLine {
+            top,
             room,
             end,
             line_box,
-            ..
         } = planned;
+        let heights = top..top + line_box.height();
         let first_line = self.first_line.take();
         let (indent, kind) = first_line
             .as_ref()
@@ -384,6 +389,7 @@ impl UnbrokenText {
         );
         self.words.pass_line(end);
         let (mut line, lines_beside) = self.line_of(positioned, line_box, start, kind, &room);
+        line.floated_line_starts = areas.take_line_starts_beside(&heights);
         for marker in first_line.into_iter().flat_map(|first| first.markers) {
             line.hold_marker(match marker.text_direction {
                 TextDirection::LeftToRight => {
@@ -461,6 +467,7 @@ impl UnbrokenText {
             grounds,
             borders,
             wide_table_cell: self.wide_table_cell.clone(),
+            floated_line_starts: Vec::new(),
         };
         (line, description_lines)
     }

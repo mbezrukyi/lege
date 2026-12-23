@@ -144,7 +144,7 @@ impl FlowOnPages<'_> {
         let height = line.height();
         self.height_so_far += height;
         let top = self.pages.take_room_on_page(height, &mut self.position);
-        let (line, lines_beside) = text.take_line(line);
+        let (line, lines_beside) = text.take_line(line, &mut self.areas);
         for line in std::iter::once(line).chain(lines_beside) {
             self.pages.put_line(line, self.position.page, top);
         }

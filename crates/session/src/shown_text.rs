@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use content::{CharacterCount, PICTURE_LENGTH};
@@ -51,6 +52,8 @@ struct ShownWord {
     left: Pixels,
     width: Pixels,
     text_direction: TextDirection,
+    follows_break: bool,
+    starts_block: bool,
 }
 
 struct ShownLine {
@@ -63,8 +66,6 @@ struct ShownLine {
     is_cell_shown_whole: bool,
     characters: Range<CharacterCount>,
     words: Vec<usize>,
-    starts_block: bool,
-    starts_word: bool,
 }
 
 pub(crate) struct ShownText {
@@ -186,6 +187,13 @@ impl ShownLine {
         self.top + self.height
     }
 
+    fn join(&mut self, floated: ShownLine) {
+        self.characters.start = self.characters.start.min(floated.characters.start);
+        self.characters.end = self.characters.end.max(floated.characters.end);
+        self.words.extend(floated.words);
+        self.words.sort();
+    }
+
     fn first_word(&self) -> usize {
         self.words[0]
     }
@@ -212,13 +220,20 @@ impl ShownText {
         };
         let mut does_block_start = false;
         let mut does_word_start = false;
+        let mut owners_of_floated: BTreeMap<(usize, CharacterCount), usize> = BTreeMap::new();
         for (page_index, line) in lines_in_text_order(&pages) {
             does_block_start |= line.kind == LineKind::FirstInBlock;
             does_word_start |= line.kind != LineKind::Wrapped;
-            let word_count_before = text.words.len();
-            text.add_words_on(line);
-            if text.words.len() == word_count_before {
+            let line_index = text.lines.len();
+            let mut words = words_on(line, line_index);
+            let Some(first_word) = words.iter_mut().min_by_key(|word| word.characters.start) else {
                 continue;
+            };
+            first_word.starts_block = does_block_start;
+            first_word.follows_break = does_word_start;
+            text.words.extend(words);
+            for start in &line.floated_line_starts {
+                owners_of_floated.insert((page_index, *start), line_index);
             }
             text.lines.push(ShownLine {
                 page: page_index,
@@ -233,8 +248,6 @@ impl ShownText {
                     .is_none_or(Cell::is_shown_whole),
                 characters: characters_on(line),
                 words: Vec::new(),
-                starts_block: does_block_start,
-                starts_word: does_word_start,
             });
             does_block_start = false;
             does_word_start = false;
@@ -243,39 +256,57 @@ impl ShownText {
         for (index, word) in text.words.iter().enumerate() {
             text.lines[word.line].words.push(index);
         }
+        if !owners_of_floated.is_empty() {
+            text.join_floated_lines(&owners_of_floated);
+        }
         text
     }
 
-    fn add_words_on(&mut self, line: &Line) {
-        let line_index = self.lines.len();
-        for word in &line.words {
-            let Some(characters) = word.characters_in_chapter.clone() else {
-                continue;
-            };
-            let whole = ShownWord {
-                line: line_index,
-                characters,
-                left: word.left,
-                width: word.width,
-                text_direction: word.style.text_direction,
-            };
-            if word.text.contains(char::is_whitespace) {
-                self.words.extend(whole.split_at_spaces(&word.text));
-            } else if !whole.characters.is_empty() {
-                self.words.push(whole);
+    fn join_floated_lines(&mut self, owners_of_floated: &BTreeMap<(usize, CharacterCount), usize>) {
+        let owners: Vec<usize> = self
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| {
+                let owner = owners_of_floated.get(&(line.page, line.characters.start));
+                owner.copied().unwrap_or(index)
+            })
+            .collect();
+        let is_joined = |line: usize| {
+            let owner = owners[line];
+            self.words_between(line, owner)
+                .all(|word| owners[self.words[word].line] == owner)
+        };
+        let joined: Vec<bool> = (0..self.lines.len()).map(is_joined).collect();
+        let mut new_indexes = vec![0; self.lines.len()];
+        let mut lines: Vec<ShownLine> = Vec::with_capacity(self.lines.len());
+        let mut floated: Vec<(usize, ShownLine)> = Vec::new();
+        for (index, line) in std::mem::take(&mut self.lines).into_iter().enumerate() {
+            if joined[index] && owners[index] != index {
+                floated.push((owners[index], line));
+            } else {
+                new_indexes[index] = lines.len();
+                lines.push(line);
             }
         }
-        let pictures = line.pictures.iter().filter_map(|picture| {
-            let character = picture.character_in_chapter?;
-            Some(ShownWord {
-                line: line_index,
-                characters: character..character + PICTURE_LENGTH,
-                left: picture.left,
-                width: picture.width,
-                text_direction: TextDirection::LeftToRight,
-            })
-        });
-        self.words.extend(pictures);
+        for (owner, line) in floated {
+            lines[new_indexes[owner]].join(line);
+        }
+        for (index, line) in lines.iter().enumerate() {
+            for word in &line.words {
+                self.words[*word].line = index;
+            }
+        }
+        self.lines = lines;
+    }
+
+    fn words_between(&self, line: usize, other: usize) -> Range<usize> {
+        let (line, other) = (&self.lines[line], &self.lines[other]);
+        if line.last_word() < other.first_word() {
+            line.last_word() + 1..other.first_word()
+        } else {
+            other.last_word() + 1..line.first_word()
+        }
     }
 
     pub(crate) fn at_or_after(&self, character: CharacterCount) -> Option<PageCursor> {
@@ -315,7 +346,7 @@ impl ShownText {
             CursorToLandOn::LastCharacter => self.end_of(last_word),
             CursorToLandOn::LastWordStart => self.start_of(self.first_piece_of(last_word)),
             CursorToLandOn::LastLineStart => self.line_start(last_line),
-            CursorToLandOn::LastParagraphStart => self.line_start(self.block_first_line(last_line)),
+            CursorToLandOn::LastParagraphStart => self.start_of(self.block_first_word(last_word)),
         };
         Some(self.on_its_page(cursor))
     }
@@ -416,17 +447,17 @@ impl ShownText {
             }
             Motion::LineStart => Some(self.line_start(line)),
             Motion::LineEnd => Some(self.end_of(self.lines[line].last_word())),
-            Motion::NextParagraph => (line + 1..self.lines.len())
-                .find(|later_line| self.lines[*later_line].starts_block)
-                .map(|first_line| self.line_start(first_line)),
+            Motion::NextParagraph => (cursor.word + 1..self.words.len())
+                .find(|later_word| self.words[*later_word].starts_block)
+                .map(|first_word| self.start_of(first_word)),
             Motion::PreviousParagraph => {
-                let first_line = self.block_first_line(line);
-                let start = self.line_start(first_line);
+                let first_word = self.block_first_word(cursor.word);
+                let start = self.start_of(first_word);
                 if (cursor.word, cursor.character) != (start.word, start.character) {
                     return Some(start);
                 }
-                let previous_block_last_line = first_line.checked_sub(1)?;
-                Some(self.line_start(self.block_first_line(previous_block_last_line)))
+                let previous_block_last_word = first_word.checked_sub(1)?;
+                Some(self.start_of(self.block_first_word(previous_block_last_word)))
             }
         }
     }
@@ -518,9 +549,8 @@ impl ShownText {
         let Some(before) = word.checked_sub(1) else {
             return false;
         };
-        let line = &self.lines[self.words[word].line];
-        let starts_word = line.starts_word && line.first_word() == word;
-        !starts_word && self.words[before].characters.end == self.words[word].characters.start
+        let word = &self.words[word];
+        !word.follows_break && self.words[before].characters.end == word.characters.start
     }
 
     fn first_piece_of(&self, mut word: usize) -> usize {
@@ -537,10 +567,10 @@ impl ShownText {
         word
     }
 
-    fn block_first_line(&self, line: usize) -> usize {
-        (0..=line)
+    fn block_first_word(&self, word: usize) -> usize {
+        (0..=word)
             .rev()
-            .find(|line_above| self.lines[*line_above].starts_block)
+            .find(|word_before| self.words[*word_before].starts_block)
             .unwrap_or(0)
     }
 
@@ -624,6 +654,43 @@ fn lines_in_text_order<'a>(pages: &[&'a Page]) -> Vec<(usize, &'a Line)> {
         .collect();
     lines.sort_by_key(|(_, line)| line.start);
     lines
+}
+
+fn words_on(line: &Line, line_index: usize) -> Vec<ShownWord> {
+    let mut words = Vec::new();
+    for word in &line.words {
+        let Some(characters) = word.characters_in_chapter.clone() else {
+            continue;
+        };
+        let whole = ShownWord {
+            line: line_index,
+            characters,
+            left: word.left,
+            width: word.width,
+            text_direction: word.style.text_direction,
+            follows_break: false,
+            starts_block: false,
+        };
+        if word.text.contains(char::is_whitespace) {
+            words.extend(whole.split_at_spaces(&word.text));
+        } else if !whole.characters.is_empty() {
+            words.push(whole);
+        }
+    }
+    let pictures = line.pictures.iter().filter_map(|picture| {
+        let character = picture.character_in_chapter?;
+        Some(ShownWord {
+            line: line_index,
+            characters: character..character + PICTURE_LENGTH,
+            left: picture.left,
+            width: picture.width,
+            text_direction: TextDirection::LeftToRight,
+            follows_break: false,
+            starts_block: false,
+        })
+    });
+    words.extend(pictures);
+    words
 }
 
 fn characters_on(line: &Line) -> Range<CharacterCount> {

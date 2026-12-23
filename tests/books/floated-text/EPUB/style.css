@@ -9,3 +9,4 @@ p { margin: 0; }
 .title .name-of-chapter { float: right; font-size: 2em; }
 .term { float: left; margin-right: 9px; }
 .icon { float: left; width: 3em; height: 2em; margin-right: 1em; }
+.margin-note { float: right; clear: right; width: 20%; }
