@@ -11,9 +11,12 @@ const PAGES_TURNED_AFTER_CHAPTERS: usize = 3;
 const PAGES_TURNED: usize = 200;
 const PAGE_TURN_KEY: char = 'j';
 const TABLE_OF_CONTENTS_KEY: char = 't';
+const SETTINGS_BOX_KEY: char = 's';
 const DOWN_THEN_UP_KEYS: [char; 2] = ['j', 'k'];
 const HELD_KEY_REPEAT_TIME: Duration = Duration::from_millis(40);
 const ROWS_MOVED_EACH_WAY: usize = 25;
+const LARGER_THEN_SMALLER_KEYS: [char; 2] = ['+', '-'];
+const NEXT_THEN_PREVIOUS_CHOICE_KEYS: [char; 2] = ['l', 'h'];
 const TEXT_SIZE_STEPS_EACH_WAY: usize = 10;
 const FAR_PLACES: [Percent; 20] = [
     Percent(5.0),
@@ -56,6 +59,7 @@ pub enum Scenario {
     Turn,
     Box,
     Resize,
+    Settings,
     Jump,
     Search,
     WholeBook,
@@ -63,11 +67,12 @@ pub enum Scenario {
 }
 
 impl Scenario {
-    pub const EVERY: [Scenario; 8] = [
+    pub const EVERY: [Scenario; 9] = [
         Scenario::Start,
         Scenario::Turn,
         Scenario::Box,
         Scenario::Resize,
+        Scenario::Settings,
         Scenario::Jump,
         Scenario::Search,
         Scenario::WholeBook,
@@ -80,6 +85,7 @@ impl Scenario {
             Scenario::Turn => "turn",
             Scenario::Box => "box",
             Scenario::Resize => "resize",
+            Scenario::Settings => "settings",
             Scenario::Jump => "jump",
             Scenario::Search => "search",
             Scenario::WholeBook => "whole-book",
@@ -203,6 +209,20 @@ fn press_as_held_key(
     Ok(times)
 }
 
+fn step_text_size_each_way(
+    lege: &mut RunningLege<'_>,
+    keys: [char; 2],
+) -> Result<Vec<Duration>, Box<dyn Error>> {
+    let mut times = Vec::new();
+    for key in keys {
+        for _ in 0..TEXT_SIZE_STEPS_EACH_WAY {
+            times.push(lege.time_from_key_to_picture(KeyToPress::Character(key))?);
+            lege.wait_for_still_picture();
+        }
+    }
+    Ok(times)
+}
+
 fn cpu_time_of(process: ProcessId) -> Result<Duration, Box<dyn Error>> {
     let status = std::fs::read_to_string(format!("/proc/{}/stat", process.0))?;
     let after_name = status
@@ -276,6 +296,7 @@ impl<'a> Run<'a> {
             Scenario::Turn => self.turn(&run_folder),
             Scenario::Box => self.move_in_box(&run_folder),
             Scenario::Resize => self.resize(&run_folder),
+            Scenario::Settings => self.change_text_size_in_settings_box(&run_folder),
             Scenario::Jump => self.jump(&run_folder),
             Scenario::Search => self.search(&run_folder),
             Scenario::WholeBook => self.pass_over_whole_book(&run_folder),
@@ -343,18 +364,33 @@ impl<'a> Run<'a> {
 
     fn resize(&self, run_folder: &RunFolder) -> Result<Outcome, Box<dyn Error>> {
         let mut lege = self.open_on_text_page(run_folder)?;
-        let mut times = Vec::new();
-        for key in ['+', '-'] {
-            for _ in 0..TEXT_SIZE_STEPS_EACH_WAY {
-                times.push(lege.time_from_key_to_picture(KeyToPress::Character(key))?);
-                lege.wait_for_still_picture();
-            }
-        }
+        let times = step_text_size_each_way(&mut lege, LARGER_THEN_SMALLER_KEYS)?;
         let window_size = lege.window_size();
         lege.quit()?;
         Ok(Outcome {
             measured: vec![median_with_target(
                 "key to picture, a new text size",
+                times,
+                Targets::NEW_TEXT_SIZE,
+            )],
+            window_size,
+        })
+    }
+
+    fn change_text_size_in_settings_box(
+        &self,
+        run_folder: &RunFolder,
+    ) -> Result<Outcome, Box<dyn Error>> {
+        let mut lege = self.open_on_text_page(run_folder)?;
+        lege.time_from_key_to_picture(KeyToPress::Character(SETTINGS_BOX_KEY))?;
+        lege.wait_for_still_picture();
+        let times = step_text_size_each_way(&mut lege, NEXT_THEN_PREVIOUS_CHOICE_KEYS)?;
+        let window_size = lege.window_size();
+        lege.time_from_key_to_picture(KeyToPress::Escape)?;
+        lege.quit()?;
+        Ok(Outcome {
+            measured: vec![median_with_target(
+                "key to picture, a new text size in the box",
                 times,
                 Targets::NEW_TEXT_SIZE,
             )],
