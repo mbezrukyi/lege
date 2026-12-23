@@ -1,0 +1,4 @@
+@font-face { font-family: "Harbour Mono"; src: url(../fonts/harbour-mono.ttf) }
+.brought { font-family: "Harbour Mono", serif }
+.named { font-family: "JetBrains Mono", serif }
+.code { font-family: "Harbour Mono", monospace }

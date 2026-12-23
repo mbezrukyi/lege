@@ -3,6 +3,7 @@ pub(crate) mod test_book;
 #[path = "../../../tests/test_folder.rs"]
 pub(crate) mod test_folder;
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,16 +12,25 @@ use std::time::{Duration, Instant, SystemTime};
 use content::{CharacterCount, Place};
 use laid_out_book::ThreadCount;
 use layout::pages::{Line, Page, Word};
-use layout::{FixedWidthMeasurer, Pixels, TextDirection};
+use layout::{FixedWidthMeasurer, FontMetrics, Measurer, Pixels, TextDirection, TextStyle};
 
-use crate::config::Config;
+use crate::config::{Config, FontFamily, SystemFontFamilies};
 use crate::saved_state::{SavedBook, SavedState};
+use crate::system_fonts::SystemFonts;
 use crate::{
-    Event, Folders, HeldKey, Key, NotchCount, PressCount, Response, Session, Start,
-    SystemFontFamilies, Time, View, WheelDirection, WindowPoint, WindowSize, command_box,
+    Event, Folders, HeldKey, Key, NotchCount, PressCount, Response, Session, Start, Time, View,
+    WheelDirection, WindowPoint, WindowSize, command_box,
 };
 
-const SYSTEM_FONT_FAMILY: &str = "A Font Of The System";
+const FONTS_WITH_LATIN_LETTERS: [&str; 5] = [
+    "Noto Serif",
+    "A Font Of The System",
+    "Literata",
+    "FreeSerif",
+    "free mono",
+];
+const FONT_WITH_NO_LATIN_LETTERS: &str = "Noto Sans Runic";
+pub(crate) const FONT_OF_BOOK: &str = "Minion Pro";
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const FRAME: &str = "frame";
 const WORD_MIDDLE: f32 = 0.5;
@@ -59,9 +69,51 @@ pub(crate) fn test_time() -> Time {
     }
 }
 
+struct FontsOfTests;
+
+impl SystemFonts for FontsOfTests {
+    fn families(&self) -> SystemFontFamilies {
+        let families = FONTS_WITH_LATIN_LETTERS.into_iter();
+        let families = families.chain([FONT_WITH_NO_LATIN_LETTERS]);
+        SystemFontFamilies(families.map(str::to_string).collect())
+    }
+
+    fn families_with(&self, letters: &BTreeSet<char>) -> Vec<FontFamily> {
+        assert!(letters.iter().all(|letter| letter.is_alphabetic()));
+        FONTS_WITH_LATIN_LETTERS
+            .iter()
+            .filter(|_| letters.iter().all(char::is_ascii))
+            .map(|name| FontFamily(name.to_string()))
+            .collect()
+    }
+}
+
+struct MeasurerInOneFont {
+    reading_font: String,
+}
+
+impl Measurer for MeasurerInOneFont {
+    fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
+        FixedWidthMeasurer.width_of(text, style)
+    }
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics {
+        FixedWidthMeasurer.font_metrics(style)
+    }
+
+    fn reading_font_of(&self, _: &str, _: TextStyle) -> Option<String> {
+        Some(self.reading_font.clone())
+    }
+}
+
 pub(crate) fn one_thread_resources() -> laid_out_book::Resources {
     laid_out_book::Resources {
-        measurer_maker: Arc::new(|_, _| Box::new(FixedWidthMeasurer)),
+        measurer_maker: Arc::new(|_, font_families| {
+            let picked = font_families.picked_reading.clone();
+            Box::new(MeasurerInOneFont {
+                reading_font: picked.unwrap_or(FONT_OF_BOOK.to_string()),
+            })
+        }),
         threads: NO_WORKER,
     }
 }
@@ -145,7 +197,7 @@ impl TestSession {
             session: Session::start(
                 start.clone(),
                 &folders,
-                SystemFontFamilies(vec![SYSTEM_FONT_FAMILY.to_string()]),
+                Box::new(FontsOfTests),
                 one_thread_resources(),
                 now,
             ),

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -5,7 +6,7 @@ use content::{
     Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, LanguageTag, Length,
     LineHeight, PictureFile, Span, TextSizes,
 };
-use layout::pages::{self, Column, Page};
+use layout::pages::{self, Column, Page, Word};
 use layout::painting::Area;
 use layout::{LineHeights, Measurer, ParagraphAlignment, Pixels};
 
@@ -90,6 +91,26 @@ impl Specimen {
         self.measured(setup, |measurer| {
             pages::text_area(window_column(setup, measurer), &setup.dimensions)
         })
+    }
+
+    pub fn usual_reading_font_of<'a>(
+        &self,
+        words: impl Iterator<Item = &'a Word>,
+        setup: &PageSetup,
+    ) -> Option<String> {
+        self.measured(setup, |measurer| {
+            let mut character_counts: BTreeMap<String, usize> = BTreeMap::new();
+            for word in words {
+                if let Some(font) = measurer.reading_font_of(&word.text, word.style) {
+                    *character_counts.entry(font).or_default() += word.text.chars().count();
+                }
+            }
+            character_counts
+                .into_iter()
+                .max_by_key(|(_, character_count)| *character_count)
+                .map(|(font, _)| font)
+        })
+        .flatten()
     }
 
     pub fn picture(&self) -> Option<&PictureFile> {

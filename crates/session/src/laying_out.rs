@@ -1,4 +1,4 @@
-use laid_out_book::{FontFamilies, PageSetup};
+use laid_out_book::PageSetup;
 use layout::pages;
 
 use crate::open_book::OpenBook;
@@ -17,15 +17,15 @@ impl Session {
     }
 
     pub(crate) fn step_setting(&mut self, setting: Setting, step: Step) -> WindowRequests {
-        let book_look = self
+        let offer = self
             .boxes
             .settings_box()
-            .map(|settings_box| settings_box.book_look())
+            .map(|settings_box| settings_box.offer().clone())
             .unwrap_or_default();
         self.lay_out_when_changed_by(|session| {
             session
                 .config
-                .change(|settings| setting.step(settings, step, book_look));
+                .change(|settings| setting.step(settings, step, &offer));
         })
     }
 
@@ -79,10 +79,7 @@ impl Session {
             },
             text_size: settings.text_size,
             column_width: settings.column_width,
-            font_families: FontFamilies {
-                reading: settings.reading_font.0.clone(),
-                code: settings.code_font.0.clone(),
-            },
+            font_families: settings.font_families(),
         })
     }
 }

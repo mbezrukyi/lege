@@ -5,8 +5,9 @@ use layout::{LINE_SPACING_WHERE_BOOK_SETS_NONE, ParagraphAlignment};
 
 const HUNDREDTHS_IN_ONE: f32 = 100.0;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BookLook {
+    pub(crate) reading_font: Option<String>,
     pub(crate) line_spacing: f32,
     pub(crate) alignment: ParagraphAlignment,
 }
@@ -17,6 +18,7 @@ struct Hundredths(u32);
 impl Default for BookLook {
     fn default() -> BookLook {
         BookLook {
+            reading_font: None,
             line_spacing: LINE_SPACING_WHERE_BOOK_SETS_NONE,
             alignment: ParagraphAlignment::Uneven,
         }

@@ -48,6 +48,7 @@ const BOXES_THAT_NARROW: &[boxes::Kind] = &[
     boxes::Kind::RecentBooks,
     boxes::Kind::FilePicker,
     boxes::Kind::Keys,
+    boxes::Kind::Settings,
 ];
 
 static BINDINGS: [Binding; 15] = [

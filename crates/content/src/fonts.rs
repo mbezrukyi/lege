@@ -37,7 +37,7 @@ pub struct FontList {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FontFamily {
-    Brought(Vec<FontFace>),
+    Brought { name: String, faces: Vec<FontFace> },
     Named(String),
 }
 

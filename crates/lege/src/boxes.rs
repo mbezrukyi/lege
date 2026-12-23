@@ -102,20 +102,22 @@ fn row_name(name: &str) -> Div {
 }
 
 fn narrowing_line(narrowing: &Narrowing, colours: &Colours) -> Div {
-    let text_cursor_while_typing = narrowing.is_being_typed.then(|| text_cursor(colours));
     row()
         .gap(ICON_GAP)
         .child(icons::drawn(
             Icon::Search,
             icon_colours(colours.grey_text, colours),
         ))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .child(SharedString::new(&narrowing.typed))
-                .children(text_cursor_while_typing),
-        )
+        .child(narrowing_text(narrowing, colours))
+}
+
+fn narrowing_text(narrowing: &Narrowing, colours: &Colours) -> Div {
+    let text_cursor_while_typing = narrowing.is_being_typed.then(|| text_cursor(colours));
+    div()
+        .flex()
+        .items_center()
+        .child(SharedString::new(&narrowing.typed))
+        .children(text_cursor_while_typing)
 }
 
 fn icon_colours(drawing: impl Into<Hsla>, colours: &Colours) -> icons::Colours {

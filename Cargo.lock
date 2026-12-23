@@ -3047,6 +3047,7 @@ version = "0.1.0"
 dependencies = [
  "book",
  "content",
+ "fontdb 0.23.0",
  "gpui",
  "gpui_platform",
  "gpui_renderer_wgpu",
@@ -3055,6 +3056,7 @@ dependencies = [
  "laid_out_book",
  "layout",
  "session",
+ "ttf-parser",
  "unicode-bidi",
  "unicode-normalization",
  "unicode-properties",

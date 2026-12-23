@@ -11,7 +11,7 @@ use gpui::{
 use session::mouse::PressCount;
 use session::{Event, Session, Time, View, WindowPoint, WindowSize, view};
 
-use crate::fonts::{FontFamilies, Fonts};
+use crate::fonts::Fonts;
 use crate::page_fonts::PageFonts;
 use crate::pictures::PagePictures;
 use crate::shaped_words::ShapedWords;
@@ -203,7 +203,7 @@ impl Window {
     }
 
     fn page_fonts_for(&mut self, view: &View, cx: &gpui::App) -> Arc<PageFonts> {
-        let families = FontFamilies::in_settings(&view.settings);
+        let families = view.settings.font_families();
         let book = view.book.as_ref().map(|shown| &shown.0);
         let page_fonts = self
             .page_fonts

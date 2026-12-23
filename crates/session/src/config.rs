@@ -6,6 +6,7 @@ use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use laid_out_book::FontFamilies;
 use layout::{
     CharacterWidths, LINE_SPACING_WHERE_BOOK_SETS_NONE, LineHeights, LineSpacing, LongWords,
     ParagraphAlignment, Pixels,
@@ -20,11 +21,11 @@ use saving::{Entry, NotSaved, entries_of, save_entries};
 const FILE_NAME: &str = "config.toml";
 const DEFAULT_THEME: Theme = Theme::Dark;
 const DEFAULT_PICTURES: PictureBrightness = PictureBrightness::Dimmed;
-const DEFAULT_READING_FONT: &str = "Literata";
+pub(crate) const READING_FONT_WHERE_BOOK_SETS_NONE: &str = "Literata";
 const DEFAULT_INTERFACE_FONT: &str = "Inter";
 const DEFAULT_CODE_FONT: &str = "JetBrains Mono";
 const SHIPPED_FONT_FAMILIES: [&str; 3] = [
-    DEFAULT_READING_FONT,
+    READING_FONT_WHERE_BOOK_SETS_NONE,
     DEFAULT_INTERFACE_FONT,
     DEFAULT_CODE_FONT,
 ];
@@ -83,7 +84,7 @@ const DEFAULT_LIGHT_THEME: ThemeColours = ThemeColours {
 };
 pub(crate) const THEME_KEY: &str = "theme";
 pub(crate) const TEXT_SIZE_KEY: &str = "text_size";
-const READING_FONT_KEY: &str = "reading_font";
+pub(crate) const READING_FONT_KEY: &str = "reading_font";
 const INTERFACE_FONT_KEY: &str = "interface_font";
 const CODE_FONT_KEY: &str = "code_font";
 const INTERFACE_TEXT_SIZE_KEY: &str = "interface_text_size";
@@ -156,7 +157,7 @@ pub enum PictureBrightness {
 pub struct Settings {
     pub theme: Theme,
     pub text_size: Pixels,
-    pub reading_font: FontFamily,
+    pub picked_reading_font: Option<FontFamily>,
     pub interface_font: FontFamily,
     pub code_font: FontFamily,
     pub interface_text_size: Pixels,
@@ -292,7 +293,7 @@ impl Default for Settings {
         Settings {
             theme: DEFAULT_THEME,
             text_size: DEFAULT_TEXT_SIZE,
-            reading_font: FontFamily(DEFAULT_READING_FONT.to_string()),
+            picked_reading_font: None,
             interface_font: FontFamily(DEFAULT_INTERFACE_FONT.to_string()),
             code_font: FontFamily(DEFAULT_CODE_FONT.to_string()),
             interface_text_size: DEFAULT_INTERFACE_TEXT_SIZE,
@@ -309,6 +310,17 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn font_families(&self) -> FontFamilies {
+        FontFamilies {
+            picked_reading: self
+                .picked_reading_font
+                .as_ref()
+                .map(|FontFamily(name)| name.clone()),
+            reading_where_book_sets_none: READING_FONT_WHERE_BOOK_SETS_NONE.to_string(),
+            code: self.code_font.0.clone(),
+        }
+    }
+
     pub fn colours_of(&self, theme: Theme) -> &ThemeColours {
         match theme {
             Theme::Dark => &self.dark_theme,
@@ -543,9 +555,8 @@ fn read_into(
             THEME_KEY => named_value(name, value).map(|theme| settings.theme = theme),
             TEXT_SIZE_KEY => number_within(&TEXT_SIZE_LIMITS, name, value)
                 .map(|size| settings.text_size = Pixels(size)),
-            READING_FONT_KEY => {
-                font_family(name, value, font_families).map(|family| settings.reading_font = family)
-            }
+            READING_FONT_KEY => picked_font_family(name, value, font_families)
+                .map(|picked| settings.picked_reading_font = picked),
             INTERFACE_FONT_KEY => font_family(name, value, font_families)
                 .map(|family| settings.interface_font = family),
             CODE_FONT_KEY => {
@@ -660,6 +671,18 @@ fn what_is_wrong_with_named_value<Value: NamedValue>(name: &str, other_names: &[
     let mut names: Vec<&str> = other_names.iter().copied().chain(value_names).collect();
     let last = names.pop().unwrap_or_default();
     format!("{name} must be {} or {last}", names.join(", "))
+}
+
+fn picked_font_family(
+    name: &str,
+    value: &DeValue<'_>,
+    font_families: &SystemFontFamilies,
+) -> Result<Option<FontFamily>, String> {
+    match value {
+        DeValue::String(written) if written == BOOK_VALUE => Ok(None),
+        DeValue::String(_) => font_family(name, value, font_families).map(Some),
+        _ => Err(format!("{name} must be {BOOK_VALUE} or the name of a font")),
+    }
 }
 
 fn font_family(

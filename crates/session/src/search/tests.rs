@@ -31,7 +31,8 @@ fn laid_out_book() -> LaidOutBook {
         text_size: Pixels(18.0),
         column_width: CharacterWidths(66),
         font_families: FontFamilies {
-            reading: "A Reading Font".to_string(),
+            picked_reading: None,
+            reading_where_book_sets_none: "A Reading Font".to_string(),
             code: "A Code Font".to_string(),
         },
     });

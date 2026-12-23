@@ -8,9 +8,11 @@ use gpui::{
 use laid_out_book::SharedPage;
 use layout::pages::Page;
 use session::WindowSize;
+use session::narrowed_rows::Narrowing;
 use session::settings_box::{Choice, LineToMark, Mark, Row, SpecimenView, Tab, View};
 
-use super::plain_box;
+use super::{icon_colours, narrowing_text, plain_box};
+use crate::icons::{self, Icon};
 use crate::page::{self, Highlights};
 use crate::theme::Colours;
 use crate::window::PageLook;
@@ -48,11 +50,14 @@ const LABEL_PADDING: Pixels = px(7.0);
 const LABEL_GAP: Pixels = px(4.0);
 const LABEL_CORNER_RADIUS: Pixels = px(3.0);
 const LABEL_RIGHT: Pixels = px(8.0);
+const LABEL_BOTTOM: Pixels = px(8.0);
 const GAP_ABOVE_ROWS: Pixels = px(12.0);
 const ROW_HEIGHT: Pixels = px(32.0);
 const ROW_GAP: Pixels = px(4.0);
 const NAME_WIDTH: Pixels = px(106.0);
 const NAME_PADDING: Pixels = px(10.0);
+const NARROWING_GAP: Pixels = px(6.0);
+const FONT_NAME_PADDING: Pixels = px(4.0);
 const BOOK_CHOICE_WIDTH: Pixels = px(92.0);
 const BOOK_CHOICE_GAP: Pixels = px(6.0);
 const CHOICE_GAP: Pixels = px(2.0);
@@ -184,6 +189,7 @@ fn drawn_specimen(
         SpecimenView::Text {
             page,
             lines_to_mark,
+            label,
         } => {
             let page = page.clone();
             let text = painted_page(
@@ -204,6 +210,12 @@ fn drawn_specimen(
                     specimen_size.height,
                     &page_look.colours,
                 ))
+                .children(label.as_ref().map(|label| {
+                    drawn_label(label, &page_look.colours)
+                        .absolute()
+                        .right(LABEL_RIGHT)
+                        .bottom(LABEL_BOTTOM)
+                }))
         }
         SpecimenView::SmallWindow {
             page,
@@ -433,10 +445,7 @@ fn drawn_label(label: &str, colours: &Colours) -> Div {
 }
 
 fn drawn_row(row: &Row, colours: &Colours) -> Div {
-    let choices_together = |choices: &[Choice]| {
-        let drawn = choices
-            .iter()
-            .map(|choice| drawn_choice(choice, row.is_selected, colours));
+    let choices_together = |choices: Vec<Div>| {
         div()
             .h_full()
             .flex()
@@ -444,36 +453,73 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
             .p(CHOICE_GAP)
             .rounded(CORNER_RADIUS)
             .bg(colours.ground)
-            .children(drawn)
+            .children(choices)
     };
+    let choices = row.choices.iter().map(|choice| {
+        let name = match row.holds_fonts {
+            true => name_in_its_font(choice),
+            false => drawn_name(choice),
+        };
+        drawn_choice(choice, name, row, colours)
+    });
     let book_choice = row.book_choice.as_ref().map(|choice| {
-        choices_together(std::slice::from_ref(choice))
+        choices_together(vec![drawn_choice(choice, drawn_name(choice), row, colours)])
             .flex_none()
             .w(BOOK_CHOICE_WIDTH)
             .mr(BOOK_CHOICE_GAP)
     });
-    let name_colour = match row.is_selected {
-        true => colours.accent,
-        false => colours.text,
+    let name = match &row.narrowing {
+        Some(narrowing) => drawn_narrowing(narrowing, colours),
+        None => div()
+            .text_color(match row.is_selected {
+                true => colours.accent,
+                false => colours.text,
+            })
+            .child(row.name),
     };
     div()
         .flex()
         .flex_none()
         .items_center()
         .h(ROW_HEIGHT)
-        .child(
-            div()
-                .flex_none()
-                .w(NAME_WIDTH)
-                .pl(NAME_PADDING)
-                .text_color(name_colour)
-                .child(row.name),
-        )
+        .child(name.flex_none().w(NAME_WIDTH).pl(NAME_PADDING))
         .children(book_choice)
-        .child(choices_together(&row.choices).flex_1().min_w_0())
+        .child(choices_together(choices.collect()).flex_1().min_w_0())
 }
 
-fn drawn_choice(choice: &Choice, is_row_selected: bool, colours: &Colours) -> Div {
+fn drawn_narrowing(narrowing: &Narrowing, colours: &Colours) -> Div {
+    let text = div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .justify_end()
+        .child(narrowing_text(narrowing, colours).flex_none().mr_auto());
+    div()
+        .flex()
+        .items_center()
+        .gap(NARROWING_GAP)
+        .pr(NARROWING_GAP)
+        .child(icons::drawn(
+            Icon::Search,
+            icon_colours(colours.grey_text, colours),
+        ))
+        .child(text)
+}
+
+fn drawn_name(choice: &Choice) -> Div {
+    div().child(SharedString::new(choice.name.as_str()))
+}
+
+fn name_in_its_font(choice: &Choice) -> Div {
+    drawn_name(choice)
+        .min_w_0()
+        .px(FONT_NAME_PADDING)
+        .truncate()
+        .font_family(SharedString::new(choice.name.as_str()))
+}
+
+fn drawn_choice(choice: &Choice, name: Div, row: &Row, colours: &Colours) -> Div {
     let drawn = div()
         .flex_1()
         .min_w_0()
@@ -481,8 +527,8 @@ fn drawn_choice(choice: &Choice, is_row_selected: bool, colours: &Colours) -> Di
         .items_center()
         .justify_center()
         .rounded(CHOICE_CORNER_RADIUS)
-        .child(SharedString::new(choice.name.as_str()));
-    match (choice.is_chosen, is_row_selected) {
+        .child(name);
+    match (choice.is_chosen, row.is_selected) {
         (true, true) => drawn.bg(colours.accent).text_color(colours.ground),
         (true, false) => drawn.bg(colours.grey_fill).text_color(colours.text),
         (false, _) => drawn.text_color(colours.grey_text),

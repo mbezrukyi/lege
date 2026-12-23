@@ -20,7 +20,7 @@ const NOT_SAVED: &str = "error: not saved: config.toml line 2: the file is not v
 
 const DEFAULT_CONFIG_FILE: &str = r##"theme = "dark"
 text_size = 18
-reading_font = "Literata"
+reading_font = "book"
 code_font = "JetBrains Mono"
 line_spacing = "book"
 alignment = "book"
@@ -92,7 +92,7 @@ fn every_line_in_default_config_file_is_read() {
             "interface_font = \"Inter\"",
             "interface_font = \"JetBrains Mono\"",
         )
-        .replace("reading_font = \"Literata\"", "reading_font = \"Inter\"")
+        .replace("reading_font = \"book\"", "reading_font = \"Inter\"")
         .replace("code_font = \"JetBrains Mono\"", "code_font = \"Literata\"")
         .replace("= 18", "= 24")
         .replace("= 14", "= 16")
@@ -113,7 +113,10 @@ fn every_line_in_default_config_file_is_read() {
     let defaults = Settings::default();
     assert_eq!(settings.theme, Theme::Light);
     assert_eq!(settings.pictures, PictureBrightness::Full);
-    assert_eq!(settings.reading_font, FontFamily("Inter".to_string()));
+    assert_eq!(
+        settings.picked_reading_font,
+        Some(FontFamily("Inter".to_string()))
+    );
     assert_eq!(
         settings.interface_font,
         FontFamily("JetBrains Mono".to_string())
@@ -343,7 +346,7 @@ fn column_width_is_whole_number_and_other_numbers_take_fraction() {
 fn font_must_be_name_that_system_has() {
     assert_eq!(
         first_mistake_of("reading_font = 12\n"),
-        "config.toml line 1: reading_font must be the name of a font"
+        "config.toml line 1: reading_font must be book or the name of a font"
     );
     let known = SystemFontFamilies(vec!["Charter".to_string()]);
     let read_config = read(
@@ -358,7 +361,7 @@ fn font_must_be_name_that_system_has() {
     assert_eq!(
         read_config.settings,
         Settings {
-            reading_font: FontFamily("Charter".to_string()),
+            picked_reading_font: Some(FontFamily("Charter".to_string())),
             ..Settings::default()
         }
     );
@@ -396,7 +399,7 @@ fn reload_reads_file_again_with_same_folder_and_fonts() {
         "config.toml line 2: column_width must be from 20 to 200"
     );
     let with_system_font = Settings {
-        reading_font: FontFamily("Charter".to_string()),
+        picked_reading_font: Some(FontFamily("Charter".to_string())),
         ..Settings::default()
     };
     assert_eq!(*config.settings(), with_system_font);
@@ -529,7 +532,10 @@ fn system_font_is_taken_and_missing_font_falls_back_to_shipped_font() {
     );
     let session = TestSession::start(Start::LastBook, &data_folder);
     let settings = session.view().settings;
-    assert_eq!(settings.reading_font.0, "A Font Of The System");
+    assert_eq!(
+        settings.picked_reading_font,
+        Some(FontFamily("A Font Of The System".to_string()))
+    );
     assert_eq!(settings.code_font.0, "JetBrains Mono");
     assert_eq!(
         session.command_box(),

@@ -25,7 +25,12 @@ const ENTRIES: [(&str, ValueInSettings); 12] = [
     (THEME_KEY, |settings| Value::from(settings.theme.name())),
     (TEXT_SIZE_KEY, |settings| number(settings.text_size.0)),
     (READING_FONT_KEY, |settings| {
-        Value::from(settings.reading_font.0.as_str())
+        Value::from(
+            settings
+                .picked_reading_font
+                .as_ref()
+                .map_or(BOOK_VALUE, |family| family.0.as_str()),
+        )
     }),
     (CODE_FONT_KEY, |settings| {
         Value::from(settings.code_font.0.as_str())

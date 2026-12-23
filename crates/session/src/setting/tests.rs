@@ -1,12 +1,19 @@
 use laid_out_book::Direction;
 use layout::{LineHeights, LineSpacing, ParagraphAlignment, Pixels};
 
-use super::{Choice, Setting};
+use super::{Choice, Offer, Setting};
 use crate::book_look::BookLook;
 use crate::config::DEFAULT_LINE_SPACING;
 use crate::config::Settings;
 use crate::jump_list::StepCount;
 use crate::search::Step;
+
+fn offer_with(book_look: BookLook) -> Offer {
+    Offer {
+        book_look,
+        ..Offer::default()
+    }
+}
 
 fn with_text_size(text_size: f32) -> Settings {
     Settings {
@@ -21,12 +28,12 @@ fn text_size_after_step(text_size: f32, direction: Direction, count: usize) -> f
         direction,
         count: StepCount(count),
     };
-    Setting::TextSize.step(&mut settings, step, BookLook::default());
+    Setting::TextSize.step(&mut settings, step, &Offer::default());
     settings.text_size.0
 }
 
 fn text_sizes_in_sight(text_size: f32) -> String {
-    in_sight(&Setting::TextSize.choices_in_sight(&with_text_size(text_size), BookLook::default()))
+    in_sight(&Setting::TextSize.choices_in_sight(&with_text_size(text_size), &Offer::default()))
 }
 
 fn in_sight(choices: &[Choice]) -> String {
@@ -82,7 +89,7 @@ fn number_written_by_hand_between_two_choices_is_in_sight_and_named() {
     };
     assert_eq!(Setting::VerticalMargin.chosen_name(&settings), "2.5");
     assert_eq!(
-        in_sight(&Setting::VerticalMargin.choices_in_sight(&settings, BookLook::default())),
+        in_sight(&Setting::VerticalMargin.choices_in_sight(&settings, &Offer::default())),
         "1 2 [2.5] 3 4"
     );
 }
@@ -101,7 +108,7 @@ fn line_spacing_after(chosen: LineSpacing, steps: &[(Direction, usize)]) -> Line
             direction: *direction,
             count: StepCount(*count),
         };
-        Setting::LineSpacing.step(&mut settings, step, book_look);
+        Setting::LineSpacing.step(&mut settings, step, &offer_with(book_look.clone()));
     }
     settings.line_spacing
 }
@@ -116,7 +123,7 @@ fn line_spacings_in_sight(line_spacing: LineSpacing, in_book: f32) -> String {
         ..BookLook::default()
     };
     let book_choice = Setting::LineSpacing.book_choice(&settings);
-    let choices = Setting::LineSpacing.choices_in_sight(&settings, book_look);
+    let choices = Setting::LineSpacing.choices_in_sight(&settings, &offer_with(book_look));
     in_sight(&book_choice.into_iter().chain(choices).collect::<Vec<_>>())
 }
 
@@ -193,7 +200,7 @@ fn alignment_after(
         direction,
         count: StepCount(count),
     };
-    Setting::Alignment.step(&mut settings, step, book_look);
+    Setting::Alignment.step(&mut settings, step, &offer_with(book_look.clone()));
     settings.picked_alignment
 }
 

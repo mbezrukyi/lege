@@ -2,11 +2,10 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui::{App, SharedString, TextSystem};
-use session::config::{Settings, SystemFontFamilies};
 
 use crate::page_fonts::PageFonts;
 
-const FONT_FILES: [&[u8]; 6] = [
+pub(crate) const FONT_FILES: [&[u8]; 6] = [
     include_bytes!("../fonts/Literata-Regular.ttf"),
     include_bytes!("../fonts/Literata-Italic.ttf"),
     include_bytes!("../fonts/Literata-Bold.ttf"),
@@ -15,32 +14,10 @@ const FONT_FILES: [&[u8]; 6] = [
     include_bytes!("../fonts/Inter-Regular.ttf"),
 ];
 
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct FontFamilies {
-    pub(crate) reading: SharedString,
-    pub(crate) code: SharedString,
-}
-
 #[derive(Clone)]
 pub(crate) struct Fonts {
     pub(crate) page: Arc<PageFonts>,
     pub(crate) interface: SharedString,
-}
-
-impl FontFamilies {
-    pub(crate) fn of(font_families: &laid_out_book::FontFamilies) -> FontFamilies {
-        FontFamilies {
-            reading: SharedString::new(font_families.reading.as_str()),
-            code: SharedString::new(font_families.code.as_str()),
-        }
-    }
-
-    pub(crate) fn in_settings(settings: &Settings) -> FontFamilies {
-        FontFamilies {
-            reading: SharedString::new(settings.reading_font.0.as_str()),
-            code: SharedString::new(settings.code_font.0.as_str()),
-        }
-    }
 }
 
 pub fn load(cx: &App) {
@@ -52,8 +29,4 @@ pub(crate) fn add_shipped_fonts(text_system: &TextSystem) {
     if let Err(error) = text_system.add_fonts(fonts) {
         eprintln!("lege: the fonts did not load: {error}");
     }
-}
-
-pub fn system_font_families(cx: &App) -> SystemFontFamilies {
-    SystemFontFamilies(cx.text_system().all_font_names())
 }

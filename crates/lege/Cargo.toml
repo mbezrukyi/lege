@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 book.workspace = true
 content.workspace = true
+fontdb.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui_wgpu.workspace = true
@@ -15,6 +16,7 @@ image = { workspace = true, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 laid_out_book.workspace = true
 layout.workspace = true
 session.workspace = true
+ttf-parser.workspace = true
 unicode-bidi.workspace = true
 unicode-normalization.workspace = true
 unicode-properties.workspace = true

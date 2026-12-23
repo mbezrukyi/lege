@@ -2,11 +2,13 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use gpui::{LineLayout, SharedString};
+use laid_out_book::FontFamilies;
 use layout::{FontWeight, Pixels, TextStyle};
+use session::config::Settings;
 
 use super::{LARGEST_SIZE, ShapedWords, entry_size_of};
 use crate::bytes::Bytes;
-use crate::fonts::{FontFamilies, Fonts};
+use crate::fonts::Fonts;
 use crate::gpui_measurer::worker_text_system;
 use crate::page_fonts::PageFonts;
 
@@ -34,8 +36,8 @@ impl CountedShaping {
 
 fn fonts_with_reading(reading: &'static str) -> Fonts {
     let families = FontFamilies {
-        reading: SharedString::new(reading),
-        code: SharedString::new("JetBrains Mono"),
+        picked_reading: Some(reading.to_string()),
+        ..Settings::default().font_families()
     };
     Fonts {
         page: Arc::new(PageFonts::new(worker_text_system(), families, None)),

@@ -839,7 +839,10 @@ impl ContentBuilder<'_> {
         }
         match faces.is_empty() {
             true => FontFamily::Named(name.to_string()),
-            false => FontFamily::Brought(faces),
+            false => FontFamily::Brought {
+                name: name.to_string(),
+                faces,
+            },
         }
     }
 

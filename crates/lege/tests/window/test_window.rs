@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -13,11 +14,14 @@ use gpui::{
 use image::{Rgba, RgbaImage};
 use laid_out_book::ThreadCount;
 use lege::Window;
+use lege::installed_fonts::InstalledFonts;
+use session::config::{FontFamily, SystemFontFamilies};
 use session::file_picker::FileKind;
 use session::narrowed_rows::Narrowing;
 use session::position_box::Inside;
 use session::recent_books::StateMark;
 use session::settings_box::Tab;
+use session::system_fonts::SystemFonts;
 use session::{
     BookEdge, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box, mark_list,
 };
@@ -29,6 +33,7 @@ const WINDOW_HEIGHT: Pixels = px(700.0);
 const PIXELS_IN_PICTURE_PER_PIXEL: f32 = 2.0;
 const LINES_PER_WHEEL_NOTCH: f32 = 3.0;
 const FALLBACK_FONT_FAMILY: &str = "Literata";
+const SHIPPED_FONT_FAMILIES: [&str; 3] = ["Inter", "JetBrains Mono", "Literata"];
 const CONFIG_FILE_NAME: &str = "config.toml";
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const LONGER_THAN_BOX_OPENS: Duration = Duration::from_millis(150);
@@ -37,6 +42,24 @@ fn first_start_folders() -> Folders {
     Folders {
         data: test_folder::empty(),
         config: test_folder::empty(),
+    }
+}
+
+struct FontsOfTests {
+    installed: InstalledFonts,
+}
+
+impl SystemFonts for FontsOfTests {
+    fn families(&self) -> SystemFontFamilies {
+        self.installed.families()
+    }
+
+    fn families_with(&self, letters: &BTreeSet<char>) -> Vec<FontFamily> {
+        self.installed
+            .families_with(letters)
+            .into_iter()
+            .filter(|family| SHIPPED_FONT_FAMILIES.contains(&family.0.as_str()))
+            .collect()
     }
 }
 
@@ -115,9 +138,17 @@ impl TestWindow {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
         };
-        let font_families = cx.update(|cx| lege::fonts::system_font_families(cx));
-        let resources = lege::laid_out_book_resources(NO_WORKER);
-        let session = Session::start(start.clone(), &folders, font_families, resources, now);
+        let system_fonts = FontsOfTests {
+            installed: cx.update(|cx| InstalledFonts::of(cx)),
+        };
+        let resources = cx.update(|cx| lege::laid_out_book_resources(cx, NO_WORKER));
+        let session = Session::start(
+            start.clone(),
+            &folders,
+            Box::new(system_fonts),
+            resources,
+            now,
+        );
         let handle = cx
             .open_window(window_size, |window, cx| {
                 cx.new(|cx| Window::new(session, window, cx))
@@ -529,6 +560,9 @@ impl TestWindow {
                         words.push('\n');
                         for row in &settings_box.rows {
                             words.push_str(&format!("{} {}", row_sign(row.is_selected), row.name));
+                            if let Some(narrowing) = &row.narrowing {
+                                words.push_str(&format!(" /{}", narrowing.typed));
+                            }
                             for choice in row.book_choice.iter().chain(&row.choices) {
                                 words.push_str(&match choice.is_chosen {
                                     true => format!(" [{}]", choice.name),

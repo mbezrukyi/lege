@@ -1,11 +1,10 @@
 use std::cell::Cell;
 
-use gpui::SharedString;
 use layout::{Pixels, TextStyle};
+use session::config::Settings;
 
 use super::{LARGEST_SIZE, WordWidths, size_of};
 use crate::bytes::Bytes;
-use crate::fonts::FontFamilies;
 use crate::gpui_measurer::{WordLook, worker_text_system};
 use crate::page_fonts::PageFonts;
 
@@ -33,10 +32,7 @@ impl CountedMeasuring {
 }
 
 fn look_in(text_size: Pixels) -> WordLook {
-    let font_families = FontFamilies {
-        reading: SharedString::new("Literata"),
-        code: SharedString::new("JetBrains Mono"),
-    };
+    let font_families = Settings::default().font_families();
     let page_fonts = PageFonts::new(worker_text_system(), font_families, None);
     WordLook::of(TextStyle::reading(text_size), &page_fonts)
 }

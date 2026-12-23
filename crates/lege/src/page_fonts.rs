@@ -5,12 +5,12 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use book::Book;
 use content::{CharacterRanges, FontFace, FontFamily, FontList, FontSetting};
 use gpui::{FontStyle, Hsla, SharedString, TextRun, TextSystem, px};
+use laid_out_book::FontFamilies;
 use layout::{FontWeight, TextStyle, Typeface};
 use unicode_normalization::char::compose;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 use crate::font_file;
-use crate::fonts::FontFamilies;
 
 const SIZE_THAT_ASKS_FOR_LETTER: gpui::Pixels = px(1.0);
 
@@ -35,6 +35,7 @@ struct Wanted {
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct ListedFont {
     pub(crate) font: gpui::Font,
+    name: SharedString,
     characters: Option<CharacterRanges>,
 }
 
@@ -70,34 +71,48 @@ impl PageFonts {
     }
 
     fn found(&self, wanted: Wanted) -> Vec<ListedFont> {
-        let font_list = match wanted.typeface {
-            Typeface::FromSettings(setting) => {
-                return vec![self.font_from_settings(setting, wanted)];
-            }
-            Typeface::Listed(index) => self.book.as_ref().and_then(|book| book.font_list(index)),
+        let font_list = self.font_list_of(wanted.typeface);
+        let families = font_list.iter().flat_map(|list| &list.families);
+        let in_book = families.flat_map(|family| match family {
+            FontFamily::Brought { name, faces } => self.brought_fonts(name, faces, wanted),
+            FontFamily::Named(name) => self.system_font(name, wanted).into_iter().collect(),
+        });
+        let last_setting = self.last_setting_of(wanted.typeface);
+        let (picked, last) = match last_setting {
+            FontSetting::Reading => (
+                self.families.picked_reading.as_ref(),
+                &self.families.reading_where_book_sets_none,
+            ),
+            FontSetting::Code => (None, &self.families.code),
         };
-        let Some(FontList { families, last }) = font_list.as_deref() else {
-            return vec![self.font_from_settings(FontSetting::Reading, wanted)];
-        };
-        let mut fonts: Vec<ListedFont> = families
-            .iter()
-            .flat_map(|family| match family {
-                FontFamily::Brought(faces) => self.brought_fonts(faces, wanted),
-                FontFamily::Named(name) => self.system_font(name, wanted).into_iter().collect(),
-            })
+        let mut fonts: Vec<ListedFont> = picked
+            .map(|name| ListedFont::of(SharedString::new(name.as_str()), wanted))
+            .filter(|font| self.can_show(font))
+            .into_iter()
+            .chain(in_book)
             .collect();
-        fonts.push(self.font_from_settings(*last, wanted));
+        let last = ListedFont::of(SharedString::new(last.as_str()), wanted);
+        if fonts.last() != Some(&last) {
+            fonts.push(last);
+        }
         fonts
     }
 
-    fn font_from_settings(&self, setting: FontSetting, wanted: Wanted) -> ListedFont {
-        ListedFont::of(
-            match setting {
-                FontSetting::Reading => self.families.reading.clone(),
-                FontSetting::Code => self.families.code.clone(),
-            },
-            wanted,
-        )
+    fn font_list_of(&self, typeface: Typeface) -> Option<Arc<FontList>> {
+        match typeface {
+            Typeface::FromSettings(_) => None,
+            Typeface::Listed(index) => self.book.as_ref()?.font_list(index),
+        }
+    }
+
+    fn last_setting_of(&self, typeface: Typeface) -> FontSetting {
+        match typeface {
+            Typeface::FromSettings(setting) => setting,
+            Typeface::Listed(_) => self
+                .font_list_of(typeface)
+                .map(|list| list.last)
+                .unwrap_or_default(),
+        }
     }
 
     fn system_font(&self, name: &str, wanted: Wanted) -> Option<ListedFont> {
@@ -111,7 +126,7 @@ impl PageFonts {
         self.can_show(&font).then_some(font)
     }
 
-    fn brought_fonts(&self, faces: &[FontFace], wanted: Wanted) -> Vec<ListedFont> {
+    fn brought_fonts(&self, name: &str, faces: &[FontFace], wanted: Wanted) -> Vec<ListedFont> {
         let mut nearest: Vec<&FontFace> = faces.iter().rev().collect();
         nearest.sort_by_key(|face| distance_between(wanted, face));
         nearest
@@ -119,18 +134,19 @@ impl PageFonts {
             .map(|equally_near| {
                 equally_near
                     .iter()
-                    .filter_map(|face| self.brought_font(face, wanted))
+                    .filter_map(|face| self.brought_font(name, face, wanted))
                     .collect::<Vec<ListedFont>>()
             })
             .find(|fonts| !fonts.is_empty())
             .unwrap_or_default()
     }
 
-    fn brought_font(&self, face: &FontFace, wanted: Wanted) -> Option<ListedFont> {
+    fn brought_font(&self, name: &str, face: &FontFace, wanted: Wanted) -> Option<ListedFont> {
         let book = self.book.as_ref()?;
         face.files.iter().find_map(|href| {
             let family = format!("{}/{}", book.fingerprint().0, href.0);
             let font = ListedFont {
+                name: SharedString::new(name),
                 characters: face.characters.clone(),
                 ..ListedFont::of(SharedString::new(family.as_str()), wanted)
             };
@@ -167,6 +183,20 @@ impl PageFonts {
                 .is_some_and(|composed| self.has_letter(font, composed))
     }
 
+    fn font_with<'a>(&self, cluster: &str, fonts: &'a [ListedFont]) -> Option<&'a ListedFont> {
+        fonts.iter().find(|font| self.has_cluster(font, cluster))
+    }
+
+    pub(crate) fn reading_font_of(&self, text: &str, style: TextStyle) -> Option<String> {
+        if self.last_setting_of(style.typeface) == FontSetting::Code {
+            return None;
+        }
+        let letters = clusters_in(text).find(|cluster| cluster.contains(char::is_alphabetic))?;
+        let fonts = self.fonts_for(style);
+        let font = self.font_with(letters, &fonts)?;
+        Some(font.name.to_string())
+    }
+
     pub(crate) fn runs_in(&self, text: &str, style: TextStyle) -> Vec<TextRun> {
         let fonts = self.fonts_for(style);
         let Some((last, others)) = fonts.split_last() else {
@@ -177,10 +207,7 @@ impl PageFonts {
         }
         let mut runs: Vec<TextRun> = Vec::new();
         for cluster in clusters_in(text) {
-            let font = others
-                .iter()
-                .find(|font| self.has_cluster(font, cluster))
-                .unwrap_or(last);
+            let font = self.font_with(cluster, others).unwrap_or(last);
             match runs.last_mut() {
                 Some(run) if run.font == font.font => run.len += cluster.len(),
                 _ => runs.push(run_of(cluster.len(), &font.font)),
@@ -207,6 +234,7 @@ fn clusters_in(text: &str) -> impl Iterator<Item = &str> {
 impl ListedFont {
     fn of(family: SharedString, wanted: Wanted) -> ListedFont {
         ListedFont {
+            name: family.clone(),
             font: gpui::Font {
                 weight: gpui::FontWeight(f32::from(wanted.weight.0)),
                 style: match wanted.is_italic {

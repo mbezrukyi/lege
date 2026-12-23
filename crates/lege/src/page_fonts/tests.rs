@@ -1,22 +1,30 @@
+use std::borrow::Cow;
+use std::fs;
 use std::sync::Arc;
 
 use book::Book;
 use content::{ChapterIndex, FontFace, FontHref, Inline, Inside, Span};
-use gpui::SharedString;
+use laid_out_book::FontFamilies;
 use layout::{FontWeight, Measurer, Pixels, TextStyle, Typeface};
+use session::config::Settings;
 
 use super::{PageFonts, Wanted, distance_between};
-use crate::fonts::FontFamilies;
+use crate::font_file;
 use crate::gpui_measurer::{GpuiMeasurer, worker_text_system};
 use crate::tests::test_book;
 
 const READING: &str = "Literata";
 const CODE: &str = "JetBrains Mono";
+const PICKED: &str = "Inter";
+const CAPITALS_ALONE: &str = "Capitals Alone";
+const FONT_WITH_CAPITALS_ALONE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/books/brought-fonts/EPUB/fonts/harbour-capitals.ttf"
+);
 
-fn page_fonts() -> (PageFonts, Vec<Span>) {
-    let book = Arc::new(Book::open(&test_book::zipped("brought-fonts")).unwrap());
+fn spans_in(book: &Book) -> Vec<Span> {
     let chapter = book.chapter(ChapterIndex(0)).unwrap();
-    let spans = chapter
+    chapter
         .blocks
         .into_iter()
         .filter_map(|block| match block.inside {
@@ -27,13 +35,25 @@ fn page_fonts() -> (PageFonts, Vec<Span>) {
             Inline::Text(span) => Some(span),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+fn page_fonts_with(picked: Option<&str>) -> (PageFonts, Vec<Span>) {
+    let book = Arc::new(Book::open(&test_book::zipped("brought-fonts")).unwrap());
+    let spans = spans_in(&book);
     let families = FontFamilies {
-        reading: SharedString::new(READING),
-        code: SharedString::new(CODE),
+        picked_reading: picked.map(str::to_string),
+        ..Settings::default().font_families()
     };
-    let page_fonts = PageFonts::new(worker_text_system(), families, Some(book));
-    (page_fonts, spans)
+    let text_system = worker_text_system();
+    let file = fs::read(FONT_WITH_CAPITALS_ALONE).unwrap();
+    let file = font_file::renamed(file, CAPITALS_ALONE).unwrap();
+    text_system.add_fonts(vec![Cow::Owned(file)]).unwrap();
+    (PageFonts::new(text_system, families, Some(book)), spans)
+}
+
+fn page_fonts() -> (PageFonts, Vec<Span>) {
+    page_fonts_with(None)
 }
 
 fn style_in(typeface: Typeface) -> TextStyle {
@@ -173,4 +193,58 @@ fn face_is_picked_by_weight_as_css_says() {
     assert_eq!(nearest_weight(300, &[700, 400]), 400);
     assert_eq!(nearest_weight(700, &[600, 900]), 900);
     assert_eq!(nearest_weight(700, &[400, 500]), 500);
+}
+
+#[test]
+fn picked_font_replaces_each_font_of_book_but_not_code_font() {
+    let (page_fonts, spans) = page_fonts_with(Some(PICKED));
+    for start in ["The book names no", "A sans", "Harbour", "Only", "The font"] {
+        assert_eq!(
+            runs_in(&page_fonts, "Tern 1903", typeface_after(&spans, start)),
+            [run(PICKED, "Tern 1903")],
+            "{start}"
+        );
+    }
+    for typeface in [Typeface::CODE, typeface_after(&spans, "Nor is")] {
+        assert_eq!(runs_in(&page_fonts, "a", typeface), [run(CODE, "a")]);
+    }
+}
+
+#[test]
+fn letter_that_picked_font_lacks_comes_from_font_of_book() {
+    let (page_fonts, spans) = page_fonts_with(Some(CAPITALS_ALONE));
+    for (start, font_of_book) in [
+        ("A sans", "harbour-sans.ttf"),
+        ("The book names no", READING),
+    ] {
+        assert_eq!(
+            runs_in(&page_fonts, "Tern", typeface_after(&spans, start)),
+            [run(CAPITALS_ALONE, "T"), run(font_of_book, "ern")]
+        );
+    }
+}
+
+#[test]
+fn picked_font_that_cannot_be_shown_is_passed_over() {
+    let (page_fonts, _) = page_fonts_with(Some("No Such Font Family"));
+    assert_eq!(
+        runs_in(&page_fonts, "Tern", Typeface::READING),
+        [run(READING, "Tern")]
+    );
+}
+
+#[test]
+fn name_of_reading_font_is_that_which_book_gives_it() {
+    let name_in = |picked, start, text| {
+        let (page_fonts, spans) = page_fonts_with(picked);
+        page_fonts.reading_font_of(text, style_in(typeface_after(&spans, start)))
+    };
+    let name = |name: &str| Some(name.to_string());
+    assert_eq!(name_in(None, "A sans", "“Tern"), name("Harbour Sans"));
+    assert_eq!(name_in(None, "A sans", "гавань"), name(READING));
+    assert_eq!(name_in(None, "The book names no", "Tern"), name(READING));
+    assert_eq!(name_in(Some(PICKED), "A sans", "Tern"), name(PICKED));
+    assert_eq!(name_in(None, "A sans", "1903"), None);
+    assert_eq!(name_in(None, "A sans", "שלום"), None);
+    assert_eq!(name_in(None, "Nor is", "Tern"), None);
 }

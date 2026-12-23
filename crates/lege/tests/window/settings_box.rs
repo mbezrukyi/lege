@@ -17,6 +17,7 @@ const PAGE_ABOVE_BOX_HEIGHT: u32 = 400;
 const BOOK_WITH_PICTURES: &str = "code-tables-pictures";
 const BOOK_WITH_LINE_HEIGHTS: &str = "line-heights";
 const BOOK_WITH_ALIGNMENTS: &str = "alignments";
+const BOOK_WITH_FONTS: &str = "fonts-to-replace";
 const FIRST_PICTURE: usize = 0;
 const LIGHTHOUSE_MIDDLE: Rgba<u8> = Rgba([217, 72, 59, 255]);
 const PAGE_TAB_SPECIMEN_MIDDLE: (u32, u32) = (900, 598);
@@ -46,10 +47,10 @@ fn page_above_box(window: &mut TestWindow) -> RgbaImage {
 #[test]
 fn specimen_and_dimmed_page_change_at_each_key() {
     let mut window = TestWindow::open(BOOK);
-    window.press("s");
+    window.type_keys("sj");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\n[Letters] Lines Page \n> Size 14 16 [18] 20 22\n"
+        "a page\nsettings box\n[Letters] Lines Page \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 14 16 [18] 20 22\n"
     );
     for key in ["l", "l", "h", "h", "h"] {
         let specimen_before = specimen_picture(&mut window);
@@ -78,6 +79,7 @@ fn settings_box_in_empty_window_shows_built_in_text() {
             .starts_with("The keeper climbed the stairs")
     );
     assert_matches_reference("settings-box-in-empty-window", &window.picture());
+    window.press("j");
     let specimen_before = specimen_picture(&mut window);
     window.press("l");
     assert!(specimen_picture(&mut window) != specimen_before);
@@ -103,22 +105,21 @@ fn settings_box_fits_in_small_window() {
 #[test]
 fn new_start_keeps_text_size_that_box_changed() {
     let mut window = TestWindow::open(BOOK);
-    window.type_keys("s3l");
+    window.type_keys("sj3l");
     window.press("escape");
     let page = window.page_lines();
     window.wait(WRITE_WAIT);
     assert_eq!(window.start_again().page_lines(), page);
-    window.press("s");
-    window.press("h");
+    window.type_keys("sjh");
     window.press("escape");
     let page = window.page_lines();
     window.press("q");
     let mut started_again = window.start_again();
     assert_eq!(started_again.page_lines(), page);
-    started_again.press("s");
+    started_again.type_keys("sj");
     assert_eq!(
         started_again.words(),
-        "a page\nsettings box\n[Letters] Lines Page \n> Size 18 20 [22] 24 26\n"
+        "a page\nsettings box\n[Letters] Lines Page \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 18 20 [22] 24 26\n"
     );
 }
 
@@ -281,4 +282,40 @@ fn specimen_follows_alignment_and_long_words() {
     window.press("h");
     assert!(specimen_picture(&mut window) != uneven);
     assert_matches_reference("settings-box-whole-long-words", &window.picture());
+}
+
+#[test]
+fn letters_tab_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_FONTS);
+    window.press("s");
+    assert_matches_reference("settings-box-font-of-book", &window.picture());
+    window.press("l");
+    assert_eq!(
+        window.words(),
+        "a page\nsettings box\n[Letters] Lines Page \n> Font the book’s Inter JetBrains Mono [Literata]\n  Size 14 16 [18] 20 22\n"
+    );
+    assert_matches_reference("settings-box-picked-font", &window.picture());
+    window.type_keys("/inter");
+    assert_matches_reference("settings-box-narrowed-fonts", &window.picture());
+    window.press("enter");
+    window.press("l");
+    assert_eq!(
+        window.words(),
+        "a page\nsettings box\n[Letters] Lines Page \n> Font /inter the book’s [Inter]\n  Size 14 16 [18] 20 22\n"
+    );
+}
+
+#[test]
+fn picked_font_replaces_fonts_of_page_but_not_code_font_or_letter_it_lacks() {
+    let mut window = TestWindow::open(BOOK_WITH_FONTS);
+    assert_matches_reference("fonts-of-book", &window.picture());
+    window.type_keys("s/inter");
+    window.press("enter");
+    window.press("l");
+    window.press("escape");
+    assert_matches_reference("fonts-of-book-replaced", &window.picture());
+    window.wait(WRITE_WAIT);
+    assert_eq!(window.config_file_text(), "reading_font = \"Inter\"\n");
+    let page = window.page_lines();
+    assert_eq!(window.start_again().page_lines(), page);
 }

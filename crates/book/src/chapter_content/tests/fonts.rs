@@ -53,7 +53,10 @@ fn family_holds_every_face_that_book_brings_under_its_name() {
     assert_eq!(
         font_lists,
         [FontList {
-            families: vec![FontFamily::Brought(faces)],
+            families: vec![FontFamily::Brought {
+                name: "gull".to_string(),
+                faces,
+            }],
             last: FontSetting::Reading,
         }]
     );

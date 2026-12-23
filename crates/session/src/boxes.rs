@@ -63,7 +63,7 @@ enum OpenBox {
     RecentBooks(RecentBooks),
     FilePicker(FilePicker),
     Keys(KeysBox),
-    Settings(SettingsBox),
+    Settings(Box<SettingsBox>),
 }
 
 #[derive(Default)]
@@ -86,7 +86,8 @@ impl OpenBox {
 
     fn takes_key_into_narrowing(&mut self, key: Key, rows_that_fit: usize) -> bool {
         let rows = match self {
-            OpenBox::TableOfContents(_) | OpenBox::Settings(_) => return false,
+            OpenBox::TableOfContents(_) => return false,
+            OpenBox::Settings(settings_box) => return settings_box.takes_key_into_narrowing(key),
             OpenBox::RecentBooks(recent_books) => &mut recent_books.rows,
             OpenBox::FilePicker(file_picker) => &mut file_picker.rows,
             OpenBox::Keys(keys_box) => &mut keys_box.narrowed,
@@ -156,7 +157,7 @@ impl Boxes {
     }
 
     pub(crate) fn open_settings_box(&mut self, settings_box: SettingsBox) {
-        self.stack.push(OpenBox::Settings(settings_box));
+        self.stack.push(OpenBox::Settings(Box::new(settings_box)));
     }
 
     pub(crate) fn settings_box(&mut self) -> Option<&mut SettingsBox> {
@@ -326,6 +327,7 @@ impl Boxes {
             OpenBox::Settings(settings_box) => match action {
                 Action::Move(motion) => settings_box.move_by(motion, count),
                 Action::OpenNextTab => settings_box.open_next_tab(count),
+                Action::Narrow => settings_box.start_narrowing(),
                 Action::StepSelectedSetting(direction) => {
                     let step = Step {
                         direction,
@@ -336,10 +338,7 @@ impl Boxes {
                 Action::ResetSelectedSetting => {
                     return Some(Request::ResetSetting(settings_box.selected_setting()));
                 }
-                Action::ChooseSelectedRow
-                | Action::RemoveSelectedRow
-                | Action::GoUpFolder
-                | Action::Narrow => {}
+                Action::ChooseSelectedRow | Action::RemoveSelectedRow | Action::GoUpFolder => {}
             },
         }
         None

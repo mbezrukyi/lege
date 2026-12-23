@@ -19,6 +19,7 @@ pub mod mouse;
 mod moving;
 mod named_value;
 pub mod narrowed_rows;
+mod offered_fonts;
 mod open_book;
 mod pending_keys;
 mod percent;
@@ -30,11 +31,13 @@ mod search;
 mod setting;
 pub mod settings_box;
 mod shown_text;
+pub mod system_fonts;
 pub mod view;
 mod visual_mode;
 mod write_timer;
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
 use content::WebAddress;
@@ -43,7 +46,7 @@ use layout::Pixels;
 pub use book_edge::BookEdge;
 use boxes::Boxes;
 use command_box::CommandBox;
-use config::{Config, SystemFontFamilies};
+use config::Config;
 use link_labels::LinkLabels;
 use mark_list::MarkList;
 use mouse::{Mouse, PressCount};
@@ -51,6 +54,7 @@ use open_book::OpenBook;
 use pending_keys::{PendingKeys, Pressed};
 pub use percent::Percent;
 use saved_state::SavedState;
+use system_fonts::SystemFonts;
 pub use view::View;
 use visual_mode::VisualMode;
 use write_timer::{Cause, NextWrite, Unsaved, WriteTimer};
@@ -174,6 +178,7 @@ pub struct Session {
     mark_list: MarkList,
     window_size: Option<WindowSize>,
     laid_out_book_resources: laid_out_book::Resources,
+    system_fonts: Rc<dyn SystemFonts>,
     config: Config,
     saved_state: SavedState,
     write_timer: WriteTimer,
@@ -183,12 +188,12 @@ impl Session {
     pub fn start(
         start: Start,
         folders: &Folders,
-        font_families: SystemFontFamilies,
+        system_fonts: Box<dyn SystemFonts>,
         laid_out_book_resources: laid_out_book::Resources,
         now: Time,
     ) -> Session {
         let saved_state = SavedState::in_folder(&folders.data);
-        let (config, mistake) = Config::read_in(&folders.config, font_families);
+        let (config, mistake) = Config::read_in(&folders.config, system_fonts.families());
         let mut session = Session {
             now,
             open_book: None,
@@ -202,6 +207,7 @@ impl Session {
             mark_list: MarkList::default(),
             window_size: None,
             laid_out_book_resources,
+            system_fonts: Rc::from(system_fonts),
             config,
             saved_state,
             write_timer: WriteTimer::default(),

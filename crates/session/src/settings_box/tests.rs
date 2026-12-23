@@ -4,14 +4,15 @@ use laid_out_book::SharedPage;
 use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels};
 
 use super::{LineToMark, Mark, SpecimenView, Tab, View};
-use crate::config::PictureBrightness;
+use crate::config::{FontFamily, PictureBrightness};
 use crate::test_session::{
-    TestSession, WINDOW, config_file_text, test_book, test_folder, write_config_file,
+    FONT_OF_BOOK, TestSession, WINDOW, config_file_text, test_book, test_folder, write_config_file,
 };
 use crate::{Event, Key, Start, Theme, WindowSize, boxes};
 
 const SHORTER_THAN_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(900);
 const REMAINING_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(100);
+const FONTS_WITH_THAT_OF_BOOK: &str = "Font: [the book’s] FreeSerif Literata Noto Serif";
 const BROKEN_CONFIG_FILE: &str = "column_width = 50\nreading_font = \"Inter\n";
 
 fn settings_box(session: &TestSession) -> Option<View> {
@@ -114,19 +115,20 @@ fn empty_window() -> TestSession {
 fn s_and_settings_command_open_box_and_escape_closes_it() {
     let mut session = TestSession::open();
     let page = session.lines();
-    session.press("s");
+    session.press("sj");
     assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
     session.press_key(Key::Escape);
     assert_eq!(settings_box(&session), None);
     assert_eq!(session.lines(), page);
     session.run("settings");
+    session.press("j");
     assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
 }
 
 #[test]
 fn h_and_l_take_previous_and_next_number_with_count_and_stop_at_ends() {
     let mut session = TestSession::open();
-    session.press("sl");
+    session.press("sjl");
     assert_eq!(shown_row(&session), "Size: 16 18 [20] 22 24");
     session.press("hh");
     assert_eq!(shown_row(&session), "Size: 12 14 [16] 18 20");
@@ -143,7 +145,7 @@ fn h_and_l_take_previous_and_next_number_with_count_and_stop_at_ends() {
 #[test]
 fn specimen_and_page_follow_each_key_and_change_stays_after_escape() {
     let mut session = TestSession::open();
-    session.press("s");
+    session.press("sj");
     let page_before = session.view().page;
     let specimen_before = specimen_page(&session);
     session.press("l");
@@ -161,7 +163,7 @@ fn specimen_holds_text_of_page_behind_box_at_every_text_size() {
     session.press("jj");
     let page_words = session.lines().join(" ");
     let first_words: String = page_words.chars().take(60).collect();
-    session.press("s");
+    session.press("sj");
     for keys in ["", "99h", "99l"] {
         session.press(keys);
         let words = specimen_words(&session).replace('-', "");
@@ -196,7 +198,7 @@ fn specimen_starts_at_its_top_left_corner_in_every_place() {
 #[test]
 fn empty_window_shows_built_in_text() {
     let mut session = empty_window();
-    session.press("s");
+    session.press("sj");
     assert!(specimen_words(&session).starts_with("The keeper climbed the stairs"));
     session.press("l");
     assert_eq!(specimen_text_size(&session), Pixels(20.0));
@@ -256,7 +258,7 @@ fn change_is_saved_in_config_file_second_after_last_key() {
     );
     session.send(Event::Resized(WINDOW));
     let saved_text = || config_file_text(&data_folder).unwrap();
-    session.press("sl");
+    session.press("sjl");
     session.wait(SHORTER_THAN_WAIT_BEFORE_WRITE);
     session.press("l");
     session.wait(SHORTER_THAN_WAIT_BEFORE_WRITE);
@@ -269,7 +271,7 @@ fn change_is_saved_in_config_file_second_after_last_key() {
 #[test]
 fn change_is_saved_on_quit_and_before_reload() {
     let mut session = TestSession::open();
-    session.press("sl");
+    session.press("sjl");
     session.press_key(Key::Escape);
     session.run("reload");
     assert_eq!(session.view().settings.text_size, Pixels(20.0));
@@ -303,7 +305,7 @@ fn wrong_value_of_another_setting_does_not_stop_save() {
         &data_folder,
     );
     session.send(Event::Resized(WINDOW));
-    session.press("sl");
+    session.press("sjl");
     session.press_key(Key::Escape);
     session.press("q");
     assert_eq!(
@@ -322,7 +324,7 @@ fn broken_config_file_is_tried_once_for_each_change_and_never_touched() {
     write_config_file(&data_folder, BROKEN_CONFIG_FILE);
     let mut session = TestSession::start(Start::LastBook, &data_folder);
     session.send(Event::Resized(WINDOW));
-    session.press("sl");
+    session.press("sjl");
     assert!(session.wake_at.is_some());
     session.wait_for_saving();
     assert_eq!(session.wake_at, None);
@@ -342,7 +344,7 @@ fn tab_opens_next_tab_and_goes_round_with_count() {
     session.press("s");
     let open_tab = |session: &TestSession| settings_box(session).unwrap().open_tab;
     assert_eq!(open_tab(&session), Tab::Letters);
-    assert_eq!(row_names(&session), ["Size"]);
+    assert_eq!(row_names(&session), ["Font", "Size"]);
     session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Lines);
     assert_eq!(row_names(&session), ["Spacing", "Alignment", "Long words"]);
@@ -356,7 +358,7 @@ fn tab_opens_next_tab_and_goes_round_with_count() {
     session.press("j");
     session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Letters);
-    assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
+    assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
     press_tab(&mut session, 5);
     assert_eq!(open_tab(&session), Tab::Page);
     press_tab(&mut session, 3);
@@ -429,7 +431,7 @@ fn dd_puts_selected_setting_back_and_takes_its_line_out_of_config_file() {
     session.press("jddjdd");
     assert_eq!(shown_row(&session), "Theme: [dark] light");
     session.press_key(Key::Tab);
-    session.press("dd");
+    session.press("jdd");
     assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
     session.wait_for_saving();
     assert_eq!(saved_text(&session), "# narrow\n");
@@ -453,7 +455,7 @@ fn dd_takes_out_line_that_holds_default_or_wrong_value() {
 #[test]
 fn dd_on_untouched_setting_creates_no_config_file() {
     let mut session = TestSession::open();
-    session.press("sdd");
+    session.press("sjdd");
     session.wait_for_saving();
     assert_eq!(config_file_text(&session.data_folder), None);
 }
@@ -738,4 +740,154 @@ fn alignment_and_long_words_change_page_and_specimen_and_are_saved() {
     assert_eq!(look_of(&session), in_book);
     session.wait_for_saving();
     assert_eq!(saved_text(&session), "");
+}
+
+fn label(session: &TestSession) -> Option<String> {
+    match settings_box(session).unwrap().specimen {
+        SpecimenView::Text { label, .. } => label,
+        SpecimenView::SmallWindow { .. } | SpecimenView::Picture(_) => None,
+    }
+}
+
+fn picked_font(session: &TestSession) -> Option<String> {
+    let picked = session.view().settings.picked_reading_font;
+    picked.map(|FontFamily(name)| name)
+}
+
+fn typed_narrowing(session: &TestSession) -> Option<(String, bool)> {
+    let rows = settings_box(session).unwrap().rows;
+    let narrowing = rows.into_iter().find_map(|row| row.narrowing)?;
+    Some((narrowing.typed, narrowing.is_being_typed))
+}
+
+#[test]
+fn font_goes_from_book_to_one_of_system_and_back_and_is_saved() {
+    let mut session = TestSession::open();
+    session.press("s");
+    let saved_text = |session: &TestSession| config_file_text(&session.data_folder).unwrap();
+    assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
+    assert_eq!(label(&session).as_deref(), Some(FONT_OF_BOOK));
+    session.press("l");
+    assert_eq!(
+        shown_row(&session),
+        "Font: the book’s FreeSerif [Literata] Noto Serif"
+    );
+    assert_eq!(label(&session).as_deref(), Some("Literata"));
+    session.press("l");
+    assert_eq!(picked_font(&session).as_deref(), Some("Noto Serif"));
+    assert_eq!(label(&session).as_deref(), Some("Noto Serif"));
+    session.wait_for_saving();
+    assert_eq!(saved_text(&session), "reading_font = \"Noto Serif\"\n");
+    assert_eq!(
+        picked_font(&session.start_again()).as_deref(),
+        Some("Noto Serif")
+    );
+    session.press("99h");
+    assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
+    assert_eq!(label(&session).as_deref(), Some(FONT_OF_BOOK));
+    session.wait_for_saving();
+    assert_eq!(saved_text(&session), "");
+}
+
+#[test]
+fn label_names_font_only_while_font_is_selected() {
+    let mut session = TestSession::open();
+    session.press("s");
+    assert!(label(&session).is_some());
+    session.press("j");
+    assert_eq!(label(&session), None);
+}
+
+#[test]
+fn slash_leaves_fonts_with_typed_part_and_enter_gives_keys_back() {
+    let mut session = TestSession::open();
+    session.press("s/free");
+    assert_eq!(typed_narrowing(&session), Some(("free".to_string(), true)));
+    assert_eq!(
+        shown_row(&session),
+        "Font: [the book’s] free mono FreeSerif"
+    );
+    assert_eq!(picked_font(&session), None);
+    session.press_key(Key::Enter);
+    assert_eq!(typed_narrowing(&session), Some(("free".to_string(), false)));
+    session.press("l");
+    assert_eq!(picked_font(&session).as_deref(), Some("free mono"));
+    session.press("9l");
+    assert_eq!(picked_font(&session).as_deref(), Some("FreeSerif"));
+    session.press_key(Key::Escape);
+    assert_eq!(settings_box(&session), None);
+}
+
+#[test]
+fn escape_while_typing_brings_every_font_back_and_keeps_box_open() {
+    let mut session = TestSession::open();
+    session.press("s/jxk");
+    assert_eq!(shown_row(&session), "Font: [the book’s]");
+    session.press_key(Key::Escape);
+    assert_eq!(typed_narrowing(&session), None);
+    assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
+}
+
+#[test]
+fn narrowing_ends_on_another_line_and_on_another_tab() {
+    let mut session = TestSession::open();
+    session.press("s");
+    for leave_and_come_back in [
+        &[Key::Character('j'), Key::Character('k')][..],
+        &[Key::Tab; 3],
+    ] {
+        session.press("/free");
+        session.press_key(Key::Enter);
+        for key in leave_and_come_back {
+            session.press_key(*key);
+        }
+        assert_eq!(typed_narrowing(&session), None);
+        assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
+    }
+}
+
+#[test]
+fn slash_does_nothing_on_line_without_fonts() {
+    let mut session = TestSession::open();
+    session.press("sj/l");
+    assert_eq!(typed_narrowing(&session), None);
+    assert_eq!(shown_row(&session), "Size: 16 18 [20] 22 24");
+}
+
+#[test]
+fn fonts_that_lack_letters_of_specimen_are_left_out() {
+    let mut session = TestSession::open_book("text-direction");
+    session.press("s");
+    let has_letters_beyond_ascii = specimen_words(&session)
+        .chars()
+        .any(|character| character.is_alphabetic() && !character.is_ascii());
+    assert!(has_letters_beyond_ascii);
+    assert_eq!(shown_row(&session), "Font: [the book’s]");
+    session.press("l");
+    assert_eq!(picked_font(&session), None);
+}
+
+#[test]
+fn font_that_system_lacks_acts_as_that_of_book_and_its_line_stays() {
+    let line = "reading_font = \"Charter\"\n";
+    let mut session = session_with_config_file(line);
+    assert_eq!(picked_font(&session), None);
+    session.press("s");
+    assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
+    session.press("jl");
+    session.wait_for_saving();
+    assert_eq!(
+        config_file_text(&session.data_folder).unwrap(),
+        format!("{line}text_size = 20\n")
+    );
+}
+
+#[test]
+fn fonts_follow_letters_that_smaller_text_brings_into_sight() {
+    let mut session = TestSession::open_book("fonts-to-replace");
+    session.press("s");
+    assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
+    session.press("j99hk");
+    assert!(specimen_words(&session).contains('ℂ'));
+    assert_eq!(shown_row(&session), "Font: [the book’s]");
 }

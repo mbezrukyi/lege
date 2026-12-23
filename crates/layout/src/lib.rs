@@ -76,6 +76,10 @@ pub trait Measurer {
 
     fn font_metrics(&self, style: TextStyle) -> FontMetrics;
 
+    fn reading_font_of(&self, _text: &str, _style: TextStyle) -> Option<String> {
+        None
+    }
+
     fn character_edges(
         &self,
         text: &str,

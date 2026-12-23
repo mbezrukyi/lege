@@ -4,11 +4,12 @@ use layout::{CharacterWidths, LineHeights, LineSpacing, ParagraphAlignment, Pixe
 use crate::book_look::BookLook;
 use crate::config::{
     ALIGNMENT_KEY, COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, DEFAULT_LINE_SPACING, LINE_SPACING_KEY,
-    LINE_SPACING_LIMITS, LONG_WORDS_KEY, Limits, PICTURES_KEY, Settings, TEXT_SIZE_KEY,
-    TEXT_SIZE_LIMITS, THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
+    LINE_SPACING_LIMITS, LONG_WORDS_KEY, Limits, PICTURES_KEY, READING_FONT_KEY, Settings,
+    TEXT_SIZE_KEY, TEXT_SIZE_LIMITS, THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
 };
 use crate::jump_list::StepCount;
 use crate::named_value::NamedValue;
+use crate::offered_fonts::OfferedFonts;
 use crate::search::Step;
 
 const NUMBERS_IN_SIGHT: usize = 5;
@@ -33,6 +34,7 @@ const VERTICAL_MARGINS: Numbers = Numbers {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Setting {
+    ReadingFont,
     TextSize,
     LineSpacing,
     Alignment,
@@ -49,6 +51,12 @@ pub struct Choice {
     pub is_chosen: bool,
 }
 
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Offer {
+    pub(crate) book_look: BookLook,
+    pub(crate) reading_fonts: OfferedFonts,
+}
+
 struct Numbers {
     limits: Limits,
     distance: f32,
@@ -57,6 +65,7 @@ struct Numbers {
 impl Setting {
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Setting::ReadingFont => "Font",
             Setting::TextSize => "Size",
             Setting::LineSpacing => "Spacing",
             Setting::Alignment => "Alignment",
@@ -70,6 +79,7 @@ impl Setting {
 
     pub(crate) fn key(self) -> &'static str {
         match self {
+            Setting::ReadingFont => READING_FONT_KEY,
             Setting::TextSize => TEXT_SIZE_KEY,
             Setting::LineSpacing => LINE_SPACING_KEY,
             Setting::Alignment => ALIGNMENT_KEY,
@@ -81,8 +91,13 @@ impl Setting {
         }
     }
 
+    pub(crate) fn holds_fonts(self) -> bool {
+        self == Setting::ReadingFont
+    }
+
     pub(crate) fn book_choice(self, settings: &Settings) -> Option<Choice> {
         let is_chosen = match self {
+            Setting::ReadingFont => settings.picked_reading_font.is_none(),
             Setting::LineSpacing => {
                 matches!(settings.line_spacing, LineSpacing::WhereBookSetsNone(_))
             }
@@ -100,12 +115,16 @@ impl Setting {
         })
     }
 
-    pub(crate) fn choices_in_sight(self, settings: &Settings, book_look: BookLook) -> Vec<Choice> {
+    pub(crate) fn choices_in_sight(self, settings: &Settings, offer: &Offer) -> Vec<Choice> {
         match self {
+            Setting::ReadingFont => offer.reading_fonts.in_sight(
+                settings.picked_reading_font.as_ref(),
+                offer.book_look.reading_font.as_deref(),
+            ),
             Setting::TextSize => TEXT_SIZES.choices_around(settings.text_size.0),
             Setting::LineSpacing => match settings.line_spacing {
                 LineSpacing::WhereBookSetsNone(_) => {
-                    let nearest = LINE_SPACINGS.nearest_to(book_look.line_spacing);
+                    let nearest = LINE_SPACINGS.nearest_to(offer.book_look.line_spacing);
                     let choices = LINE_SPACINGS.choices_around(nearest).into_iter();
                     choices.map(Choice::not_chosen).collect()
                 }
@@ -121,25 +140,32 @@ impl Setting {
     }
 
     pub(crate) fn chosen_name(self, settings: &Settings) -> String {
-        self.choices_in_sight(settings, BookLook::default())
+        self.choices_in_sight(settings, &Offer::default())
             .into_iter()
             .find(|choice| choice.is_chosen)
             .map(|choice| choice.name)
             .unwrap_or_default()
     }
 
-    pub(crate) fn step(self, settings: &mut Settings, step: Step, book_look: BookLook) {
+    pub(crate) fn step(self, settings: &mut Settings, step: Step, offer: &Offer) {
         match self {
+            Setting::ReadingFont => {
+                settings.picked_reading_font = offer.reading_fonts.after_step(
+                    settings.picked_reading_font.as_ref(),
+                    step,
+                    offer.book_look.reading_font.as_deref(),
+                );
+            }
             Setting::TextSize => {
                 settings.text_size = Pixels(TEXT_SIZES.after_step(settings.text_size.0, step));
             }
             Setting::LineSpacing => {
                 settings.line_spacing =
-                    line_spacing_after_step(settings.line_spacing, step, book_look);
+                    line_spacing_after_step(settings.line_spacing, step, &offer.book_look);
             }
             Setting::Alignment => {
                 settings.picked_alignment =
-                    alignment_after_step(settings.picked_alignment, step, book_look);
+                    alignment_after_step(settings.picked_alignment, step, &offer.book_look);
             }
             Setting::LongWords => settings.long_words = after_step(settings.long_words, step),
             Setting::ColumnWidth => {
@@ -158,6 +184,7 @@ impl Setting {
     pub(crate) fn reset(self, settings: &mut Settings) {
         let default = Settings::default();
         match self {
+            Setting::ReadingFont => settings.picked_reading_font = default.picked_reading_font,
             Setting::TextSize => settings.text_size = default.text_size,
             Setting::LineSpacing => settings.line_spacing = default.line_spacing,
             Setting::Alignment => settings.picked_alignment = default.picked_alignment,
@@ -179,7 +206,7 @@ impl Choice {
     }
 }
 
-fn line_spacing_after_step(chosen: LineSpacing, step: Step, book_look: BookLook) -> LineSpacing {
+fn line_spacing_after_step(chosen: LineSpacing, step: Step, book_look: &BookLook) -> LineSpacing {
     let StepCount(count) = step.count;
     match (chosen, step.direction) {
         (LineSpacing::WhereBookSetsNone(_), Direction::Back) => chosen,
@@ -201,7 +228,7 @@ fn line_spacing_after_step(chosen: LineSpacing, step: Step, book_look: BookLook)
 fn alignment_after_step(
     picked: Option<ParagraphAlignment>,
     step: Step,
-    book_look: BookLook,
+    book_look: &BookLook,
 ) -> Option<ParagraphAlignment> {
     let StepCount(count) = step.count;
     match (picked, step.direction) {
@@ -212,12 +239,18 @@ fn alignment_after_step(
     }
 }
 
-fn after_first(step: Step) -> Step {
+pub(crate) fn after_first(step: Step) -> Step {
     let StepCount(count) = step.count;
     Step {
         count: StepCount(count.saturating_sub(1)),
         ..step
     }
+}
+
+pub(crate) fn around<Value>(place: usize, count: usize, values: &[Value]) -> &[Value] {
+    let count = count.min(values.len());
+    let first = place.saturating_sub(count / 2).min(values.len() - count);
+    &values[first..first + count]
 }
 
 fn rounded_to_hundredths(number: f32) -> f32 {
@@ -288,13 +321,8 @@ impl Numbers {
         if numbers.get(place) != Some(&chosen) {
             numbers.insert(place, chosen);
         }
-        let first_in_sight = place
-            .saturating_sub(NUMBERS_IN_SIGHT / 2)
-            .min(numbers.len().saturating_sub(NUMBERS_IN_SIGHT));
-        numbers
+        around(place, NUMBERS_IN_SIGHT, &numbers)
             .iter()
-            .skip(first_in_sight)
-            .take(NUMBERS_IN_SIGHT)
             .map(|number| Choice {
                 name: number.to_string(),
                 is_chosen: *number == chosen,

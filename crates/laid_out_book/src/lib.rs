@@ -28,7 +28,8 @@ const PAGES_ASKED_FOR_BEFORE_ANY_SETUP: &str =
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontFamilies {
-    pub reading: String,
+    pub picked_reading: Option<String>,
+    pub reading_where_book_sets_none: String,
     pub code: String,
 }
 
