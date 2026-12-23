@@ -64,6 +64,17 @@ impl FlowOnPages<'_> {
         self.page_ends.turn_to(self.position.page);
     }
 
+    fn start_page_of_position(&mut self) {
+        self.turn_to_page_of_position();
+        self.position.is_on_page |= self.areas.holds_any();
+        while let Some(waiting) = self.waiting.pop_front() {
+            match self.areas.place(&waiting.block, self.pages.room.top) {
+                Some(spot) => self.put_floated(waiting.block, spot, waiting.page_after),
+                None => return self.waiting.push_front(waiting),
+            }
+        }
+    }
+
     fn room_below(&self, top: Pixels) -> Pixels {
         self.pages.room.bottom - top
     }
@@ -187,14 +198,7 @@ impl Placer for FlowOnPages<'_> {
 
     fn break_page(&mut self) {
         self.position.go_to_next_page(self.pages.room);
-        self.turn_to_page_of_position();
-        self.position.is_on_page |= self.areas.holds_any();
-        while let Some(waiting) = self.waiting.pop_front() {
-            match self.areas.place(&waiting.block, self.pages.room.top) {
-                Some(spot) => self.put_floated(waiting.block, spot, waiting.page_after),
-                None => return self.waiting.push_front(waiting),
-            }
-        }
+        self.start_page_of_position();
     }
 
     fn place_next_line(
@@ -307,8 +311,11 @@ impl Placer for FlowOnPages<'_> {
     }
 
     fn end_decoration(&mut self) {
+        let page_before = self.position.page;
         self.pages.end_block(None, &mut self.position);
-        self.turn_to_page_of_position();
+        if self.position.page > page_before {
+            self.start_page_of_position();
+        }
     }
 
     fn has_to_clear(&self, clear: Clear, space_above: Pixels) -> bool {

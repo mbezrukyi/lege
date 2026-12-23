@@ -7,7 +7,8 @@ use super::floated_pictures::{
     clearing, cuttable, floating, lines, paragraphs_above, shown, shown_on, shown_on_pages,
 };
 use super::{
-    COLUMN, DIMENSIONS, SENTENCE, em, english, holding, lines_with, plain, px, span, table, text,
+    COLUMN, DIMENSIONS, SENTENCE, em, english, holding, horizontal_rule, lines_with, plain, px,
+    span, table, text,
 };
 use crate::pages::lay_out;
 use crate::{FixedWidthMeasurer, TextSizes};
@@ -468,4 +469,22 @@ fn box_with_no_words_that_does_not_fit_at_page_end_starts_next_page() {
     let pages = shown_on_pages(cuttable(blocks));
     assert_eq!(pages[0][7..], ["0,140 The gulls walked along the"]);
     assert_eq!(pages[1], ["40,0 wall."]);
+}
+
+#[test]
+fn text_below_decorated_block_with_float_alone_is_shown_where_both_go_to_next_page() {
+    let mut decorated = horizontal_rule();
+    decorated.style.margin = Sides {
+        top: px(40.0),
+        ..Sides::all(px(0.0))
+    };
+    decorated.inside = Inside::Blocks(vec![note(Left, "Note")]);
+    let below = vec![decorated, plain("After"), plain("Last")];
+    let pages = shown_on_pages([paragraphs_above(6), below].concat());
+    let words: Vec<&String> = pages[1]
+        .iter()
+        .filter(|shown| !shown.contains("border"))
+        .collect();
+    assert_eq!(pages.len(), 2);
+    assert_eq!(words, ["1,0 Note", "61,2 After", "0,22 Last"]);
 }
