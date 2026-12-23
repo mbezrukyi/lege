@@ -30,3 +30,6 @@ pub(crate) fn add_shipped_fonts(text_system: &TextSystem) {
         eprintln!("lege: the fonts did not load: {error}");
     }
 }
+
+#[cfg(test)]
+mod tests;

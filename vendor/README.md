@@ -1,8 +1,8 @@
 # Vendored crates
 
-Each folder here is a crate from crates.io with one pull request applied: two
-crates of GPUI 0.3.0, and `unicode-bidi` 0.3.18. The workspace takes them
-through `[patch.crates-io]`.
+Each folder here is a crate from crates.io with one change applied: two crates
+of GPUI 0.3.0, `unicode-bidi` 0.3.18 and `fontdb` 0.23.0. The workspace takes
+them through `[patch.crates-io]`.
 
 - `gpui_platform_linux` holds `pr67766.diff`: Zed's pull request
   [67766](https://github.com/zed-industries/zed/pull/67766), which stops the
@@ -19,6 +19,14 @@ through `[patch.crates-io]`.
   the run. The diff leaves out the rest of the pull request. Delete the
   folder, the diff and the line in `[patch.crates-io]` when a release of
   `unicode-bidi` holds the pull request.
+- `fontdb` holds `shared-font-files.diff`, a change of our own that is in no
+  pull request. Each text system has its own `Database`, and without the change
+  each one maps the same font file again, so a page of the file counts once
+  for each of them in the memory of `lege`. With it, all of them share one
+  mapping. The diff also replaces a deprecated constant, since the compiler
+  warns about the crates in this folder. When `cosmic-text` moves to a new
+  version of `fontdb`, copy that crate over the folder and run
+  `patch -p1 < ../shared-font-files.diff` inside it.
 
 To move to a new version of `gpui`, copy the new crate from the cargo
 registry over its folder and run `patch -p3 < ../<its diff>` inside it.
