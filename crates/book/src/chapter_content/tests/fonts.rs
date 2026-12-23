@@ -92,3 +92,17 @@ fn weight_keeps_its_number() {
     let (font, _) = font_and_lists("font-weight: 300");
     assert_eq!(font.weight, FontWeight(300));
 }
+
+#[test]
+fn text_takes_font_from_settings_when_book_has_too_many_font_lists() {
+    let files = TestFiles::default();
+    let any_list = FontList {
+        families: Vec::new(),
+        last: FontSetting::Reading,
+    };
+    let most_lists = usize::from(u16::MAX) + 1;
+    files.font_lists.replace(vec![any_list; most_lists]);
+    let body = format!("{FACES}<p style='font-family: gull, monospace'>Gulls</p>");
+    let font = font_in(&chapter_with_files(&files, "", &body));
+    assert_eq!(font.typeface, Typeface::CODE);
+}

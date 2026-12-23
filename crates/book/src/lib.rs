@@ -358,7 +358,7 @@ impl Book {
             .font_lists
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        font_lists.get(index).cloned()
+        font_lists.get(usize::from(index)).cloned()
     }
 }
 
@@ -403,16 +403,17 @@ impl BookFiles for FilesBesideChapter<'_> {
         Some(FontHref(file.href().as_str().to_string()))
     }
 
-    fn index_of_font_list(&self, font_list: FontList) -> FontListIndex {
+    fn index_of_font_list(&self, font_list: FontList) -> Option<FontListIndex> {
         let mut font_lists = self
             .font_lists
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let known = font_lists.iter().position(|known| **known == font_list);
-        FontListIndex(known.unwrap_or_else(|| {
+        let index = u16::try_from(known.unwrap_or(font_lists.len())).ok()?;
+        if known.is_none() {
             font_lists.push(Arc::new(font_list));
-            font_lists.len() - 1
-        }))
+        }
+        Some(FontListIndex(index))
     }
 
     fn link_target(&self, href: &str) -> LinkTarget {

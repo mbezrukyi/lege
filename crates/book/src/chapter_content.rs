@@ -73,7 +73,7 @@ pub(crate) trait BookFiles {
     fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet>;
     fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile>;
     fn font(&self, referrer_href: &str, href: &str) -> Option<FontHref>;
-    fn index_of_font_list(&self, font_list: FontList) -> FontListIndex;
+    fn index_of_font_list(&self, font_list: FontList) -> Option<FontListIndex>;
     fn link_target(&self, href: &str) -> LinkTarget;
 }
 
@@ -784,16 +784,19 @@ impl ContentBuilder<'_> {
         };
         let typeface = match families.names.is_empty() {
             true => Typeface::FromSettings(last),
-            false => Typeface::Listed(
-                self.files.index_of_font_list(FontList {
+            false => {
+                let font_list = FontList {
                     families: families
                         .names
                         .iter()
                         .map(|name| self.font_family_named(name))
                         .collect(),
                     last,
-                }),
-            ),
+                };
+                self.files
+                    .index_of_font_list(font_list)
+                    .map_or(Typeface::FromSettings(last), Typeface::Listed)
+            }
         };
         self.typefaces.push((families.clone(), typeface));
         typeface

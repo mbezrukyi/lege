@@ -27,7 +27,7 @@ pub enum FontSetting {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct FontListIndex(pub usize);
+pub struct FontListIndex(pub u16);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontList {

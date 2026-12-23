@@ -66,10 +66,11 @@ impl BookFiles for TestFiles {
         (referrer_href == CHAPTER_HREF && href == "gull.otf").then(|| FontHref(href.to_string()))
     }
 
-    fn index_of_font_list(&self, font_list: FontList) -> FontListIndex {
+    fn index_of_font_list(&self, font_list: FontList) -> Option<FontListIndex> {
         let mut font_lists = self.font_lists.borrow_mut();
+        let index = u16::try_from(font_lists.len()).ok()?;
         font_lists.push(font_list);
-        FontListIndex(font_lists.len() - 1)
+        Some(FontListIndex(index))
     }
 
     fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile> {
