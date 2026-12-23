@@ -519,6 +519,22 @@ fn lists_take_their_space_from_html_default_style() {
 }
 
 #[test]
+fn chapter_keeps_no_spare_room_for_blocks_and_lines() {
+    let chapter = chapter_of("", "<div><p>Gulls <i>cry</i> loudly</p></div>");
+    let mut blocks = &chapter.blocks;
+    loop {
+        assert_eq!(blocks.capacity(), blocks.len());
+        match &blocks[0].inside {
+            Inside::Blocks(inner) => blocks = inner,
+            Inside::Lines(inlines) => {
+                return assert_eq!(inlines.capacity(), inlines.len());
+            }
+            _ => panic!("the chapter holds more than blocks and lines"),
+        }
+    }
+}
+
+#[test]
 fn chapter_language_goes_before_book_language() {
     let language_of = |html_attributes| chapter_of(html_attributes, "").language;
     assert_eq!(language_of(""), Some(LanguageTag("en".to_string())));

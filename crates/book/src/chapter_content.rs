@@ -384,6 +384,7 @@ impl OpenBlock {
                 inside: Inside::Lines(self.inlines),
             });
         }
+        self.blocks.shrink_to_fit();
         self.blocks
     }
 }
@@ -1097,7 +1098,9 @@ impl ContentBuilder<'_> {
     fn trimmed_open_inlines(&mut self) -> Vec<Inline> {
         self.open_block().end_runs_down_to(0);
         self.trim_spaces_at_end();
-        std::mem::take(&mut self.open_block().inlines)
+        let mut inlines = std::mem::take(&mut self.open_block().inlines);
+        inlines.shrink_to_fit();
+        inlines
     }
 
     fn trim_spaces_at_end(&mut self) {
