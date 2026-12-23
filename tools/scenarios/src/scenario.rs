@@ -21,6 +21,8 @@ const TEXT_SIZE_STEPS_EACH_WAY: usize = 10;
 const FONT_STEPS_EACH_WAY: usize = 8;
 const TIMES_BOX_IS_OPENED_AGAIN: usize = 10;
 const KEY_TO_LINE_WITH_TEXT_SIZE: &str = "j";
+const KEYS_TO_LAST_FONT: [&str; 2] = ["l", "999l"];
+const PRESSES_WITH_SAME_PICTURE_AT_LIST_START: usize = 2;
 const FAR_PLACES: [Percent; 20] = [
     Percent(5.0),
     Percent(95.0),
@@ -55,6 +57,7 @@ const PERCENT_PER_WHOLE: f64 = 100.0;
 const USER_TIME_FIELD: usize = 11;
 const KERNEL_TIME_FIELD: usize = 12;
 const MEMORY_LINE_START: &str = "VmRSS:";
+const FILE_PAGES_LINE_START: &str = "RssFile:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Scenario {
@@ -64,6 +67,7 @@ pub enum Scenario {
     Resize,
     Settings,
     Fonts,
+    EveryFont,
     Jump,
     Search,
     WholeBook,
@@ -71,13 +75,14 @@ pub enum Scenario {
 }
 
 impl Scenario {
-    pub const EVERY: [Scenario; 10] = [
+    pub const EVERY: [Scenario; 11] = [
         Scenario::Start,
         Scenario::Turn,
         Scenario::Box,
         Scenario::Resize,
         Scenario::Settings,
         Scenario::Fonts,
+        Scenario::EveryFont,
         Scenario::Jump,
         Scenario::Search,
         Scenario::WholeBook,
@@ -92,6 +97,7 @@ impl Scenario {
             Scenario::Resize => "resize",
             Scenario::Settings => "settings",
             Scenario::Fonts => "fonts",
+            Scenario::EveryFont => "every-font",
             Scenario::Jump => "jump",
             Scenario::Search => "search",
             Scenario::WholeBook => "whole-book",
@@ -112,7 +118,16 @@ pub struct Percent(f64);
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Mebibytes(f64);
 
+#[derive(Clone, Copy)]
 struct Kibibytes(f64);
+
+impl std::ops::Sub for Kibibytes {
+    type Output = Kibibytes;
+
+    fn sub(self, other: Kibibytes) -> Kibibytes {
+        Kibibytes(self.0 - other.0)
+    }
+}
 
 impl From<Kibibytes> for Mebibytes {
     fn from(size: Kibibytes) -> Mebibytes {
@@ -239,6 +254,30 @@ fn step_text_size_each_way(
     Ok(times)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FontCount(usize);
+
+fn go_through_every_font(lege: &mut RunningLege<'_>) -> Result<FontCount, Box<dyn Error>> {
+    for keys in KEYS_TO_LAST_FONT {
+        lege.type_text(keys)?;
+        lege.wait_for_still_picture();
+    }
+    let [_, previous] = NEXT_THEN_PREVIOUS_CHOICE_KEYS;
+    let mut fonts_shown = FontCount(0);
+    let mut presses_with_same_picture = 0;
+    while presses_with_same_picture < PRESSES_WITH_SAME_PICTURE_AT_LIST_START {
+        match lege.shows_new_picture_after(KeyToPress::Character(previous))? {
+            true => {
+                fonts_shown.0 += 1;
+                presses_with_same_picture = 0;
+            }
+            false => presses_with_same_picture += 1,
+        }
+    }
+    std::thread::sleep(TIME_BEFORE_REST);
+    Ok(fonts_shown)
+}
+
 fn cpu_time_of(process: ProcessId) -> Result<Duration, Box<dyn Error>> {
     let status = std::fs::read_to_string(format!("/proc/{}/stat", process.0))?;
     let after_name = status
@@ -258,15 +297,37 @@ fn cpu_time_of(process: ProcessId) -> Result<Duration, Box<dyn Error>> {
     Ok(time_in(USER_TIME_FIELD)? + time_in(KERNEL_TIME_FIELD)?)
 }
 
-fn memory_in_use_of(process: ProcessId) -> Result<Mebibytes, Box<dyn Error>> {
+#[derive(Clone, Copy)]
+struct MemoryInUse {
+    whole: Mebibytes,
+    without_file_pages: Mebibytes,
+}
+
+fn memory_in_use_of(process: ProcessId) -> Result<MemoryInUse, Box<dyn Error>> {
     let status = std::fs::read_to_string(format!("/proc/{}/status", process.0))?;
-    let memory = status
-        .lines()
-        .find_map(|line| line.strip_prefix(MEMORY_LINE_START))
-        .and_then(|rest| rest.split_whitespace().next())
-        .ok_or("the memory of the process cannot be read")?
-        .parse()?;
-    Ok(Kibibytes(memory).into())
+    let memory_after = |line_start: &str| -> Result<Kibibytes, Box<dyn Error>> {
+        let size = status
+            .lines()
+            .find_map(|line| line.strip_prefix(line_start))
+            .and_then(|rest| rest.split_whitespace().next())
+            .ok_or("the memory of the process cannot be read")?;
+        Ok(Kibibytes(size.parse()?))
+    };
+    let whole = memory_after(MEMORY_LINE_START)?;
+    let file_pages = memory_after(FILE_PAGES_LINE_START)?;
+    Ok(MemoryInUse {
+        whole: whole.into(),
+        without_file_pages: (whole - file_pages).into(),
+    })
+}
+
+fn measured_memory(what: &'static str, memory: Mebibytes) -> Measured {
+    Measured {
+        what,
+        number: Number::Memory(memory),
+        lowest_and_highest: None,
+        target: Targets::MEMORY,
+    }
 }
 
 struct Targets;
@@ -314,6 +375,7 @@ impl<'a> Run<'a> {
             Scenario::Resize => self.resize(&run_folder),
             Scenario::Settings => self.change_text_size_in_settings_box(&run_folder),
             Scenario::Fonts => self.change_font_in_settings_box(&run_folder),
+            Scenario::EveryFont => self.show_every_font_twice(&run_folder),
             Scenario::Jump => self.jump(&run_folder),
             Scenario::Search => self.search(&run_folder),
             Scenario::WholeBook => self.pass_over_whole_book(&run_folder),
@@ -440,12 +502,6 @@ impl<'a> Run<'a> {
         let window_size = lege.window_size();
         lege.time_from_key_to_picture(KeyToPress::Escape)?;
         lege.quit()?;
-        let memory = |what, memory| Measured {
-            what,
-            number: Number::Memory(memory),
-            lowest_and_highest: None,
-            target: Targets::MEMORY,
-        };
         Ok(Outcome {
             measured: vec![
                 one_time(
@@ -468,8 +524,49 @@ impl<'a> Run<'a> {
                     fonts_shown_again,
                     Targets::NEW_TEXT_SIZE,
                 ),
-                memory("memory before the settings box", memory_before),
-                memory("memory after the fonts", memory_after),
+                measured_memory("memory before the settings box", memory_before.whole),
+                measured_memory("memory after the fonts", memory_after.whole),
+            ],
+            window_size,
+        })
+    }
+
+    fn show_every_font_twice(&self, run_folder: &RunFolder) -> Result<Outcome, Box<dyn Error>> {
+        let mut lege = self.open_on_text_page(run_folder)?;
+        std::thread::sleep(TIME_BEFORE_REST);
+        let before = memory_in_use_of(lege.process_id())?;
+        lege.time_from_key_to_picture(KeyToPress::Character(SETTINGS_BOX_KEY))?;
+        lege.wait_for_still_picture();
+        let fonts_in_first_round = go_through_every_font(&mut lege)?;
+        let shown_once = memory_in_use_of(lege.process_id())?;
+        let fonts_in_second_round = go_through_every_font(&mut lege)?;
+        if fonts_in_first_round != fonts_in_second_round {
+            return Err(format!(
+                "the first round showed {fonts_in_first_round:?}, and the second {fonts_in_second_round:?}"
+            )
+            .into());
+        }
+        let shown_twice = memory_in_use_of(lege.process_id())?;
+        let window_size = lege.window_size();
+        lege.time_from_key_to_picture(KeyToPress::Escape)?;
+        lege.quit()?;
+        Ok(Outcome {
+            measured: vec![
+                measured_memory("memory before the fonts", before.whole),
+                measured_memory("memory, every font shown once", shown_once.whole),
+                measured_memory("memory, every font shown twice", shown_twice.whole),
+                measured_memory(
+                    "without file pages, before the fonts",
+                    before.without_file_pages,
+                ),
+                measured_memory(
+                    "without file pages, every font shown once",
+                    shown_once.without_file_pages,
+                ),
+                measured_memory(
+                    "without file pages, every font shown twice",
+                    shown_twice.without_file_pages,
+                ),
             ],
             window_size,
         })
@@ -548,12 +645,7 @@ impl<'a> Run<'a> {
         lege.quit()?;
         Ok(Outcome {
             measured: vec![
-                Measured {
-                    what: "memory after 200 pages",
-                    number: Number::Memory(memory),
-                    lowest_and_highest: None,
-                    target: Targets::MEMORY,
-                },
+                measured_memory("memory after 200 pages", memory.whole),
                 Measured {
                     what: "CPU at rest over 10 s",
                     number: Number::CpuUse(cpu_use),

@@ -243,6 +243,13 @@ impl<'a> RunningLege<'a> {
         });
     }
 
+    pub fn shows_new_picture_after(&mut self, key: KeyToPress) -> Result<bool, Box<dyn Error>> {
+        let picture_before = self.x_server.samples_of(self.window);
+        self.press(key)?;
+        self.wait_for_still_picture();
+        Ok(self.x_server.samples_of(self.window) != picture_before)
+    }
+
     fn press(&mut self, key: KeyToPress) -> Result<MonotonicTime, Box<dyn Error>> {
         let is_lege_active = wait_until(PATIENCE_FOR_KEYBOARD, || {
             (!self.x_server.is_other_window_active(self.window)).then_some(())
