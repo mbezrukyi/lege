@@ -123,6 +123,11 @@ expression: "content_of(\"<p>The <span class=\\\"ship\\\">Arrow</span> was <em>v
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [

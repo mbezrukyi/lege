@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::rc::Rc;
 
 use super::{BlockStart, PagePoint, PagesInWork, Position, ROUNDING_ERROR, Room, fits};
 use crate::Pixels;
@@ -6,6 +7,11 @@ use crate::pages::Page;
 use crate::pages::table_look::{RowSlice, Slice, TableDrawing, TableLook};
 use crate::pages::table_repeats::{RepeatedRows, Repeats};
 use crate::pages::table_rows::{Cell, Row, Rows};
+
+pub(super) struct PlacedTable {
+    pub(super) first_page: usize,
+    pub(super) end: Position,
+}
 
 struct TableInWork {
     look: TableLook,
@@ -95,7 +101,7 @@ impl PagesInWork<'_> {
         rows: Rows,
         start: Position,
         kept_below: Option<Pixels>,
-    ) -> Position {
+    ) -> PlacedTable {
         let room_around = self.room;
         let kept_below_rows = rows.kept_below_rows(kept_below);
         let rows_between_repeats = rows.rows_between_repeats();
@@ -104,6 +110,7 @@ impl PagesInWork<'_> {
             rows: mut head_rows,
             look,
             repeats,
+            ..
         } = rows;
         let foot_rows = head_rows.split_off(rows_between_repeats.end);
         let rows = head_rows.split_off(rows_between_repeats.start);
@@ -153,7 +160,10 @@ impl PagesInWork<'_> {
         if table.look.grid.is_visible {
             position.use_space_before(self.room);
         }
-        position
+        PlacedTable {
+            first_page,
+            end: position,
+        }
     }
 
     fn place_head(
@@ -320,10 +330,10 @@ impl PagesInWork<'_> {
             self.points_left_by_pictures.push(left_point);
         }
         let does_part_fit = row.is_only_space(kept_below_rows[index])
-            || row.whole_in(room, kept_below_rows[index]).is_some()
-            || row
-                .rooms_for_first_lines(kept_below_rows)
-                .any(|needed| fits(needed, room));
+            || match row.room_for_first_parts(kept_below_rows) {
+                Some(needed) => fits(needed, room),
+                None => row.whole_in(room, kept_below_rows[index]).is_some(),
+            };
         has_picture_for_next_page || !does_part_fit
     }
 
@@ -413,8 +423,12 @@ impl PagesInWork<'_> {
             return;
         }
         let distance = cell.lines_top(area_bottom - start.next_top()) - cell.insets.top;
-        if let Some(page) = self.pages.get_mut(start.page) {
-            move_down(page, &spanning_cell.on_first_page, distance);
+        if start.page < self.pages.len() {
+            move_down(
+                self.page_mut(start.page),
+                &spanning_cell.on_first_page,
+                distance,
+            );
         }
     }
 
@@ -436,7 +450,7 @@ impl PagesInWork<'_> {
                 grounds_below: self.pages[page].grounds.len(),
             };
             rows.look
-                .draw_on(&mut self.pages[page], &slices, &edges, table_drawing);
+                .draw_on(self.page_mut(page), &slices, &edges, table_drawing);
         }
         self.put_cells(rows.rows, &slices);
     }
@@ -480,7 +494,7 @@ impl PagesInWork<'_> {
         {
             let last = rows_on_page[rows_on_page.len() - 1];
             self.add_pages_up_to(last.page);
-            let page = &mut self.pages[last.page];
+            let page = self.page_mut(last.page);
             let head_on_page = head
                 .as_ref()
                 .filter(|_| pages.start < last.page && last.page < pages.end)
@@ -525,7 +539,7 @@ impl PagesInWork<'_> {
             .collect();
         apart.put_cells(repeated.copied_rows(), &slices);
         DrawnRepeat {
-            page: apart.pages.swap_remove(0),
+            page: Rc::unwrap_or_clone(apart.pages.swap_remove(0)),
             slices,
         }
     }
@@ -553,7 +567,7 @@ impl PagesInWork<'_> {
     pub(super) fn lengths_of(&self, page: usize) -> PageLengths {
         self.pages
             .get(page)
-            .map_or(PageLengths::default(), PageLengths::of)
+            .map_or(PageLengths::default(), |page| PageLengths::of(page))
     }
 }
 

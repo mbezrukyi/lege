@@ -1,7 +1,7 @@
 use super::{
     Border, BorderSpacing, BorderStyle, Clear, ContentItem, CounterChange, DefaultStyle, Display,
-    Float, Length, LineHeight, ListStylePosition, PseudoElement, QuotePair, Referrer, Sides, Size,
-    Style, Styles, TextAlign, Url, VerticalAlign, WhiteSpace,
+    Float, Length, LineHeight, ListStylePosition, PageBreak, PseudoElement, QuotePair, Referrer,
+    Sides, Size, Style, Styles, TextAlign, Url, VerticalAlign, WhiteSpace,
 };
 use crate::counter_style::CounterStyle;
 use crate::fonts::GenericFamily;
@@ -427,8 +427,8 @@ fn hidden_element_can_hold_visible_one() {
 
 #[test]
 fn new_page_comes_from_old_and_new_property_and_is_not_inherited() {
-    let starts = |css_text, markup| style_of(css_text, markup).starts_new_page;
-    let ends = |css_text, markup| style_of(css_text, markup).ends_its_page;
+    let starts = |css_text, markup| style_of(css_text, markup).break_before == PageBreak::Always;
+    let ends = |css_text, markup| style_of(css_text, markup).break_after == PageBreak::Always;
     assert!(starts("h1 { page-break-before: always }", "<h1 ask></h1>"));
     assert!(starts("h1 { break-before: page }", "<h1 ask></h1>"));
     assert!(!starts("h1 { break-before: avoid }", "<h1 ask></h1>"));
@@ -442,6 +442,51 @@ fn new_page_comes_from_old_and_new_property_and_is_not_inherited() {
         "div { page-break-before: always }",
         "<div ask></div>"
     ));
+}
+
+#[test]
+fn book_avoids_page_break_with_old_and_new_property() {
+    let breaks = |css_text| {
+        let style = style_of(css_text, "<h1 ask></h1>");
+        [style.break_before, style.break_after, style.break_inside]
+    };
+    let (auto, avoid) = (PageBreak::Auto, PageBreak::Avoid);
+    for css_text in [
+        "h1 { page-break-before: avoid; page-break-after: avoid; page-break-inside: avoid }",
+        "h1 { break-before: avoid; break-after: avoid; break-inside: avoid }",
+        "h1 { break-before: avoid-page; break-after: avoid-page; break-inside: avoid-page }",
+    ] {
+        assert_eq!(breaks(css_text), [avoid; 3]);
+    }
+    assert_eq!(
+        breaks("h1 { break-before: avoid-column; break-inside: avoid-column }"),
+        [auto; 3]
+    );
+    assert_eq!(
+        breaks("h1 { break-inside: avoid; break-inside: page; page-break-inside: avoid-page }"),
+        [auto, auto, avoid]
+    );
+    let inside = "div { break-inside: avoid }";
+    assert_eq!(
+        style_of(inside, "<div><p ask></p></div>").break_inside,
+        auto
+    );
+}
+
+#[test]
+fn orphans_and_widows_are_positive_counts_two_at_first_and_inherited() {
+    let counts = |css_text| {
+        let style = style_of(css_text, "<div><p ask></p></div>");
+        (style.orphans, style.widows)
+    };
+    assert_eq!(counts(""), (2, 2));
+    assert_eq!(counts("div { orphans: 1; widows: 3 }"), (1, 3));
+    assert_eq!(counts("p { orphans: 0; widows: -1 }"), (2, 2));
+    assert_eq!(counts("p { orphans: 1.5; widows: auto }"), (2, 2));
+    assert_eq!(
+        counts("div { orphans: 4; widows: 4 } p { orphans: initial }"),
+        (2, 4)
+    );
 }
 
 #[test]
@@ -1288,7 +1333,7 @@ fn items_in_navigation_document_have_no_marker_unless_book_gives_one() {
 fn all_inherit_takes_every_property_from_parent() {
     let css_text = "section { page-break-before: always; font-style: italic } h2 { all: inherit }";
     let style = style_of(css_text, "<section><h2 ask></h2></section>");
-    assert!(style.starts_new_page);
+    assert_eq!(style.break_before, PageBreak::Always);
     assert!(style.is_italic);
     assert!(!style.is_bold());
     let style = style_of("h2 { all: initial }", "<i><h2 ask></h2></i>");

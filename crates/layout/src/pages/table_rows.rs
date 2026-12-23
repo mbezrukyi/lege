@@ -13,6 +13,7 @@ pub(super) struct Rows {
     pub(super) rows: Vec<Row>,
     pub(super) look: TableLook,
     pub(super) repeats: Repeats,
+    pub(super) is_kept_together: bool,
 }
 
 #[derive(Clone)]
@@ -46,7 +47,12 @@ struct TallPicture {
 }
 
 impl Rows {
-    pub(super) fn of(mut rows: Vec<Row>, look: TableLook, repeats: Repeats) -> Rows {
+    pub(super) fn of(
+        mut rows: Vec<Row>,
+        look: TableLook,
+        repeats: Repeats,
+        is_kept_together: bool,
+    ) -> Rows {
         for (index, row) in rows.iter_mut().enumerate() {
             row.space_above = repeats.space_above(index, &look.grid);
             row.space_below = repeats.space_below(index, &look.grid);
@@ -55,6 +61,7 @@ impl Rows {
             rows,
             look,
             repeats,
+            is_kept_together,
         }
     }
 
@@ -155,7 +162,7 @@ impl Rows {
             .map(|(top, row)| top + row.baseline())
     }
 
-    fn room_for_first_line(&self, kept_below: Option<Pixels>) -> Option<Pixels> {
+    pub(super) fn room_for_first_part(&self, kept_below: Option<Pixels>) -> Option<Pixels> {
         let kept_below_rows = self.kept_below_rows(kept_below);
         let rows_between_repeats = self.rows_between_repeats();
         let room_below_rows = self.repeats.room_below_rows();
@@ -164,8 +171,8 @@ impl Rows {
             .take(rows_between_repeats.end)
             .skip(rows_between_repeats.start)
             .find_map(|(top, row)| {
-                let rooms = row.rooms_for_first_lines(&kept_below_rows);
-                Some(top + rooms.reduce(Pixels::min)? + room_below_rows)
+                let room = row.room_for_first_parts(&kept_below_rows)?;
+                Some(top + room + room_below_rows)
             });
         between_repeats.or_else(|| {
             let has_repeats = rows_between_repeats.len() < self.rows.len();
@@ -263,14 +270,17 @@ impl Row {
             .find(|whole_row| fits(whole_row.room_for_lines, room))
     }
 
-    pub(super) fn rooms_for_first_lines(
+    pub(super) fn room_for_first_parts(
         &self,
         kept_below_rows: &[Option<Pixels>],
-    ) -> impl Iterator<Item = Pixels> {
-        self.cells.iter().filter_map(|cell| {
-            let kept_below = cell.kept_below_lines(kept_below_rows);
-            Some(cell.insets.top + cell.stack.room_for_first_line(kept_below)?)
-        })
+    ) -> Option<Pixels> {
+        self.cells
+            .iter()
+            .filter_map(|cell| {
+                let kept_below = cell.kept_below_lines(kept_below_rows);
+                Some(cell.insets.top + cell.stack.room_for_first_part(kept_below)?)
+            })
+            .reduce(Pixels::max)
     }
 
     pub(super) fn room_needed_at_start(
@@ -283,7 +293,7 @@ impl Row {
         whole_row
             .map(|whole_row| whole_row.room_for_lines + kept_below)
             .into_iter()
-            .chain(self.rooms_for_first_lines(kept_below_rows))
+            .chain(self.room_for_first_parts(kept_below_rows))
             .fold(Pixels::ZERO, Pixels::max)
     }
 
@@ -405,6 +415,7 @@ impl Item {
             Item::Table(rows) => rows.is_solid(),
             Item::Space(_)
             | Item::PageBreak
+            | Item::PageEnd(_)
             | Item::DecorationStart(_)
             | Item::DecorationEnd
             | Item::Beside(_)
@@ -436,6 +447,7 @@ impl Stack {
             Item::PageBreak => true,
             Item::Table(rows) => rows.holds_page_break(),
             Item::Space(_)
+            | Item::PageEnd(_)
             | Item::Line(_)
             | Item::BlockPicture(_)
             | Item::Beside(_)
@@ -458,6 +470,7 @@ impl Stack {
             Item::Table(rows) => Some(top + rows.baseline()?),
             Item::Space(_)
             | Item::PageBreak
+            | Item::PageEnd(_)
             | Item::BlockPicture(_)
             | Item::Beside(_)
             | Item::Floated { .. }
@@ -465,28 +478,6 @@ impl Stack {
             | Item::DecorationEnd
             | Item::EmptyBlock { .. } => None,
         })
-    }
-
-    pub(super) fn room_for_first_line(&self, kept_below: Option<Pixels>) -> Option<Pixels> {
-        let kept_below_items = kept_below_each_of(&self.items, kept_below);
-        self.items_before_page_break()
-            .enumerate()
-            .find_map(|(index, (top, item))| match item {
-                Item::Line(_)
-                | Item::BlockPicture(_)
-                | Item::Uncut(_)
-                | Item::EmptyBlock { .. } => {
-                    let kept_below = kept_below_items[index].unwrap_or(Pixels::ZERO);
-                    Some(top + item.height() + kept_below)
-                }
-                Item::Table(rows) => Some(top + rows.room_for_first_line(kept_below_items[index])?),
-                Item::Space(_)
-                | Item::PageBreak
-                | Item::DecorationStart(_)
-                | Item::DecorationEnd
-                | Item::Beside(_)
-                | Item::Floated { .. } => None,
-            })
     }
 
     fn room_for_every_line(&self) -> Option<Pixels> {
@@ -499,6 +490,7 @@ impl Stack {
                 Item::Table(rows) => Some(top + rows.room_for_every_line()?),
                 Item::Space(_)
                 | Item::PageBreak
+                | Item::PageEnd(_)
                 | Item::DecorationStart(_)
                 | Item::DecorationEnd
                 | Item::Beside(_)
@@ -530,6 +522,7 @@ impl Stack {
                 | Item::BlockPicture(_)
                 | Item::Space(_)
                 | Item::PageBreak
+                | Item::PageEnd(_)
                 | Item::Beside(_)
                 | Item::Floated { .. }
                 | Item::DecorationStart(_)

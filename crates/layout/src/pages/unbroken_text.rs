@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use content::{CharacterCount, LineHeight, WhiteSpace};
+use content::{CharacterCount, LeastLines, LineHeight, WhiteSpace};
 
 use super::filling::fits;
 use super::floated_blocks::{FloatedAreas, FloatedBlock, RoomBeside, Spot};
@@ -8,12 +8,13 @@ use super::{Frame, Lane, Line, LineKind, Picture, Word, lines_of};
 use crate::decoration::DecoratedPart;
 use crate::justification::{LineAlignment, LineFrame, LinePicture, PositionedLine, position_words};
 use crate::line_box::{LineBox, PlacedPicture, Strut};
-use crate::line_breaking::{LineBreaker, LineEnd, PointAmongWords, UnbrokenWord};
+use crate::line_breaking::{LineBreaker, LineEnd, PointAmongWords, UnbrokenWord, WaitingWords};
 use crate::painting::Area;
 use crate::{Pixels, TextDirection, TextStyle, Tone, wide_tables};
 
+#[derive(Clone)]
 pub(super) struct UnbrokenText {
-    pub(super) words: VecDeque<UnbrokenWord>,
+    pub(super) words: WaitingWords,
     pub(super) floated: VecDeque<FloatedInText>,
     pub(super) first_line: Option<FirstLine>,
     pub(super) look: TextLook,
@@ -21,13 +22,23 @@ pub(super) struct UnbrokenText {
     pub(super) lane: Lane,
     pub(super) wide_table_cell: Option<wide_tables::Cell>,
     pub(super) kept_below_last_line: Option<Pixels>,
+    pub(super) block_lines: BlockLines,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct BlockLines {
+    pub(super) starts_block: bool,
+    pub(super) least: LeastLines,
+    pub(super) after_text: usize,
+}
+
+#[derive(Clone)]
 pub(super) struct FloatedInText {
     pub(super) point: PointAmongWords,
     pub(super) block: FloatedBlock,
 }
 
+#[derive(Clone)]
 pub(super) struct FirstLine {
     pub(super) start: CharacterCount,
     pub(super) indent: Pixels,
@@ -35,12 +46,14 @@ pub(super) struct FirstLine {
     pub(super) markers: Vec<MarkerBeside>,
 }
 
+#[derive(Clone)]
 pub(super) struct MarkerBeside {
     pub(super) words: Vec<Word>,
     pub(super) pictures: Vec<Picture>,
     pub(super) text_direction: TextDirection,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct TextLook {
     pub(super) strut: Strut,
     pub(super) line_height: LineHeight,
@@ -77,10 +90,12 @@ impl UnbrokenText {
     }
 
     pub(super) fn show_as_notice(&mut self) {
-        for piece in self.words.iter_mut().flat_map(|word| &mut word.pieces) {
-            piece.characters_in_chapter = None;
-            piece.style.tone = Tone::Grey;
-        }
+        self.words.change_each(|word| {
+            for piece in &mut word.pieces {
+                piece.characters_in_chapter = None;
+                piece.style.tone = Tone::Grey;
+            }
+        });
     }
 
     pub(super) fn kept_below(&self, line: &PlannedLine) -> Pixels {
@@ -92,6 +107,57 @@ impl UnbrokenText {
 
     pub(super) fn is_finished(&self) -> bool {
         self.first_line.is_none() && self.words.is_empty()
+    }
+
+    pub(super) fn leaves_enough_lines(
+        &self,
+        lines_before: usize,
+        line_breaker: &LineBreaker,
+    ) -> bool {
+        let LeastLines {
+            before_page_end,
+            after_page_end,
+        } = self.block_lines.least;
+        lines_before >= before_page_end
+            && self.lines_to_block_end(after_page_end, line_breaker) >= after_page_end
+    }
+
+    pub(super) fn lines_to_block_end(&self, most: usize, line_breaker: &LineBreaker) -> usize {
+        let after_text = self.block_lines.after_text;
+        let most_in_text = most.saturating_sub(after_text);
+        (after_text + self.count_lines(most_in_text, line_breaker)).min(most)
+    }
+
+    fn count_lines(&self, most: usize, line_breaker: &LineBreaker) -> usize {
+        if most <= 1 {
+            return most;
+        }
+        let TextLook {
+            white_space,
+            space_width,
+            ..
+        } = self.look;
+        let width = self.containing.width;
+        if white_space == WhiteSpace::Collapsed && self.are_words_wider_than(width * most as f32) {
+            return most;
+        }
+        let mut words = self.words.clone();
+        let mut count = 0;
+        while count < most && !words.is_empty() {
+            words.pass_line(line_breaker.line_end(&words, width, space_width, white_space));
+            count += 1;
+        }
+        count.max(1)
+    }
+
+    fn are_words_wider_than(&self, width: Pixels) -> bool {
+        self.words
+            .iter()
+            .scan(Pixels::ZERO, |words_width, word| {
+                *words_width += word.width().min(self.containing.width);
+                Some(*words_width)
+            })
+            .any(|words_width| words_width > width)
     }
 
     pub(super) fn least_line_height(&self) -> Pixels {
@@ -295,7 +361,7 @@ impl UnbrokenText {
             });
         let start = self
             .words
-            .front()
+            .first()
             .map(|word| word.start)
             .or(first_line.as_ref().map(|first_line| first_line.start))
             .unwrap_or_default();
@@ -310,12 +376,13 @@ impl UnbrokenText {
             width: room.frame.width - indent,
         };
         let positioned = position_words(
-            end.take_line_from(&mut self.words),
+            end.line_in(&self.words),
             line_frame,
             self.look.alignment,
             self.look.space_width,
             self.look.text_direction,
         );
+        self.words.pass_line(end);
         let (mut line, lines_beside) = self.line_of(positioned, line_box, start, kind, &room);
         for marker in first_line.into_iter().flat_map(|first| first.markers) {
             line.hold_marker(match marker.text_direction {

@@ -2,6 +2,7 @@ mod flow;
 mod tables;
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use content::CharacterCount;
 
@@ -9,6 +10,7 @@ pub(super) use flow::pages_of;
 
 use super::decorated_block::DecoratedBlock;
 use super::floated_blocks::Room;
+use super::page_ends::{PageEnd, does_page_end_above_first, solids_of};
 use super::table_look::Slice;
 use super::table_rows::kept_below_each_of;
 use super::{Geometry, Item, Line, Page, Word};
@@ -34,6 +36,7 @@ struct WaitingBlocks {
     count: usize,
 }
 
+#[derive(Clone)]
 struct OpenBlock {
     block: DecoratedBlock,
     top: BlockTop,
@@ -57,16 +60,18 @@ struct PagePoint {
     top: Pixels,
 }
 
+#[derive(Clone)]
 struct CharacterRun {
     start: CharacterCount,
     page: usize,
     is_carried_over: bool,
 }
 
+#[derive(Clone)]
 struct PagesInWork<'a> {
     geometry: &'a Geometry,
     room: Room,
-    pages: Vec<Page>,
+    pages: Vec<Rc<Page>>,
     runs: Vec<CharacterRun>,
     points_left_by_pictures: Vec<PagePoint>,
     open_blocks: Vec<OpenBlock>,
@@ -225,10 +230,27 @@ impl PagesInWork<'_> {
 
     fn place(&mut self, items: Vec<Item>, start: Position, kept_below: Option<Pixels>) -> Position {
         let kept_below_items = kept_below_each_of(&items, kept_below);
+        let solids = solids_of(&items, kept_below, self.room.height());
+        let mut next_solid = 0;
+        let mut best_page_end: Option<PageEnd> = None;
         let mut position = start;
         for (index, item) in items.into_iter().enumerate() {
             let kept_below = kept_below_items[index];
+            let before_item = position;
+            let solids_left = &solids[next_solid..];
+            let solid = solids_left.first().filter(|solid| solid.item == index);
+            if solid.is_some()
+                && position.is_on_page
+                && does_page_end_above_first(
+                    solids_left,
+                    best_page_end,
+                    position.room_on_page(self.room),
+                )
+            {
+                position.go_to_next_page(self.room);
+            }
             match item {
+                Item::PageEnd(_) => {}
                 Item::Space(space) => position.space_before += space,
                 Item::PageBreak => position.go_to_next_page(self.room),
                 Item::DecorationStart(block) => self.start_block(block, &mut position),
@@ -237,19 +259,17 @@ impl PagesInWork<'_> {
                     self.place_empty_block(&block, height, kept_below, &mut position);
                 }
                 Item::Line(line) | Item::BlockPicture(line) => {
-                    let before = position;
                     position.last_line_top = self.take_room(line.height, kept_below, &mut position);
-                    if position.page > before.page && line.holds_tall_picture() {
-                        self.points_left_by_pictures.push(before.point());
+                    if position.page > before_item.page && line.holds_tall_picture() {
+                        self.points_left_by_pictures.push(before_item.point());
                     }
                     self.put_line(line, position.page, position.last_line_top);
                 }
                 Item::Beside(line) => self.put_line(line, position.page, position.last_line_top),
                 Item::Uncut(stack) if fits(stack.height, self.room.height()) => {
-                    let before = position;
                     let top = self.take_room(stack.height, kept_below, &mut position);
-                    if position.page > before.page {
-                        self.points_left_by_pictures.push(before.point());
+                    if position.page > before_item.page {
+                        self.points_left_by_pictures.push(before_item.point());
                     }
                     self.put_items(stack.items, position.page, top);
                 }
@@ -260,7 +280,17 @@ impl PagesInWork<'_> {
                     self.add_pages_up_to(position.page);
                     self.put_items(stack.items, position.page, top);
                 }
-                Item::Table(rows) => position = self.place_rows(*rows, position, kept_below),
+                Item::Table(rows) => {
+                    position = self.place_rows(*rows, position, kept_below).end;
+                }
+            }
+            if let Some(solid) = solid {
+                next_solid += 1;
+                best_page_end = match position.page == before_item.page {
+                    true if before_item.is_on_page => Some(solid.page_end_with(best_page_end)),
+                    true => best_page_end,
+                    false => None,
+                };
             }
         }
         position
@@ -370,7 +400,7 @@ impl PagesInWork<'_> {
         position: &mut Position,
     ) {
         let top = self.take_room(height, kept_below, position);
-        block.draw_whole(&mut self.pages[position.page], top, height);
+        block.draw_whole(self.page_mut(position.page), top, height);
     }
 
     fn draw_block(&mut self, block: &DecoratedBlock, start: BlockStart, bottom: PagePoint) {
@@ -384,7 +414,7 @@ impl PagesInWork<'_> {
         };
         for (page, slice) in self.page_slices(start.point, bottom) {
             block.draw_on(
-                &mut self.pages[page],
+                self.page_mut(page),
                 &slice,
                 whole.clone(),
                 start.grounds_below_on(page),
@@ -437,8 +467,12 @@ impl PagesInWork<'_> {
 
     fn add_pages_up_to(&mut self, page: usize) {
         if self.pages.len() <= page {
-            self.pages.resize_with(page + 1, Page::default);
+            self.pages.resize_with(page + 1, Rc::default);
         }
+    }
+
+    fn page_mut(&mut self, page: usize) -> &mut Page {
+        Rc::make_mut(&mut self.pages[page])
     }
 
     fn put_items(&mut self, items: Vec<Item>, page: usize, mut top: Pixels) {
@@ -446,7 +480,7 @@ impl PagesInWork<'_> {
         for item in items {
             let height = item.height();
             match item {
-                Item::Space(_) | Item::PageBreak => {}
+                Item::Space(_) | Item::PageBreak | Item::PageEnd(_) => {}
                 Item::DecorationStart(block) => self.open_blocks.push(OpenBlock {
                     block,
                     top: BlockTop::OnPage(self.start_at(self.point_at(page, top))),
@@ -461,7 +495,7 @@ impl PagesInWork<'_> {
                     }
                 }
                 Item::EmptyBlock { block, height } => {
-                    block.draw_whole(&mut self.pages[page], top, height);
+                    block.draw_whole(self.page_mut(page), top, height);
                 }
                 Item::Line(line) | Item::BlockPicture(line) => {
                     last_line_top = top;
@@ -481,7 +515,7 @@ impl PagesInWork<'_> {
     fn put_line(&mut self, mut line: Line, page: usize, top: Pixels) {
         line.move_down(top);
         self.start_run(line.start, page);
-        self.pages[page].lines.push(line);
+        self.page_mut(page).lines.push(line);
     }
 
     fn start_run(&mut self, start: CharacterCount, page: usize) {
@@ -506,7 +540,10 @@ impl PagesInWork<'_> {
         self.runs
             .retain(|run| shows_something(&self.pages[run.page]));
         if self.runs.is_empty()
-            && let Some(page) = self.pages.iter().position(Page::has_painted_picture)
+            && let Some(page) = self
+                .pages
+                .iter()
+                .position(|page| page.has_painted_picture())
         {
             self.start_run(CharacterCount(0), page);
         }
@@ -518,6 +555,7 @@ impl PagesInWork<'_> {
             }
             starts_at_same_character
         });
+        let mut pages: Vec<Page> = self.pages.into_iter().map(Rc::unwrap_or_clone).collect();
         let mut carried_over = Vec::new();
         for (index, run) in self.runs.iter().enumerate() {
             let next_run = self.runs.get(index + 1);
@@ -530,14 +568,14 @@ impl PagesInWork<'_> {
             if run.is_carried_over && !goes_on_here {
                 carried_over.push((run.page, start..end));
             } else {
-                add_run(&mut self.pages[run.page].characters, start..end);
+                add_run(&mut pages[run.page].characters, start..end);
             }
         }
         for (page, characters) in carried_over {
-            add_run(&mut self.pages[page].characters, characters);
+            add_run(&mut pages[page].characters, characters);
         }
-        self.pages.retain(|page| !page.characters.is_empty());
-        self.pages
+        pages.retain(|page| !page.characters.is_empty());
+        pages
     }
 }
 

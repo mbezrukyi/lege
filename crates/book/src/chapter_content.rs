@@ -1,13 +1,13 @@
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, BoxArea,
-    Break, CellVerticalAlign, Chapter, CharacterCount, CharacterRanges, Clear, ColumnGroup,
-    ColumnSpan, DecoratedRun, DecoratedRunIndex, Decoration, Description, DirectedRun, EmptyBlock,
-    Font, FontFace, FontFamily, FontHref, FontList, FontListIndex, FontSetting, FontWeight, Inline,
-    Inside, LanguageTag, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker, Offset,
-    PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize, Picture, PictureDisplay,
-    PictureFile, PictureStyle, Pixels, Repeat, Repeats, RowGroup, RowSpan, Sides, Size, Span,
-    Table, TableCell, TableRow, TextDirection, TextDirectionSource, TextSide, TextSizes, Typeface,
-    VerticalAlign, WhiteSpace,
+    Break, BreakInside, CellVerticalAlign, Chapter, CharacterCount, CharacterRanges, Clear,
+    ColumnGroup, ColumnSpan, DecoratedRun, DecoratedRunIndex, Decoration, Description, DirectedRun,
+    EmptyBlock, Font, FontFace, FontFamily, FontHref, FontList, FontListIndex, FontSetting,
+    FontWeight, Inline, Inside, LanguageTag, LeastLines, Length, LineHeight, LinkIndex, LinkTarget,
+    ListItem, Marker, Offset, PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize,
+    Picture, PictureDisplay, PictureFile, PictureStyle, Pixels, Repeat, Repeats, RowGroup, RowSpan,
+    Sides, Size, Span, Table, TableCell, TableRow, TextDirection, TextDirectionSource, TextSide,
+    TextSizes, Typeface, VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -15,8 +15,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use css::cascade::{
-    self, ContentItem, DefaultStyle, Direction, Display, Float, ListStylePosition, PseudoElement,
-    QuotePair, Referrer, Style, Styles, TextAlign, UnicodeBidi, Url,
+    self, ContentItem, DefaultStyle, Direction, Display, Float, ListStylePosition, PageBreak,
+    PseudoElement, QuotePair, Referrer, Style, Styles, TextAlign, UnicodeBidi, Url,
 };
 use css::counter_style::CounterStyle;
 use css::directionality::attribute_text_direction;
@@ -1391,7 +1391,11 @@ impl ContentBuilder<'_> {
                     let (cells, text) =
                         self.visit_text_with(|builder| builder.visited_cells(*child));
                     if let Some(visited) = parts.row_groups.last_mut() {
-                        visited.group.rows.push(TableRow { decoration, cells });
+                        visited.group.rows.push(TableRow {
+                            decoration,
+                            break_inside: break_inside_from(style.break_inside),
+                            cells,
+                        });
                         visited.texts.push(text);
                     }
                 }
@@ -1468,6 +1472,7 @@ impl ContentBuilder<'_> {
                 decoration: visited.style.decoration,
                 padding: visited.style.padding,
                 vertical_align: cell_vertical_align_of(&style),
+                break_inside: visited.style.break_inside,
                 blocks: visited.into_blocks(),
             });
         }
@@ -1879,16 +1884,9 @@ fn block_style_of(
             .map(|width| width_from(width, inline_block_width)),
         height: height_from(style.height, Length::Auto),
         clear: clear_from(style.clear),
-        break_before: if style.starts_new_page {
-            Break::Page
-        } else {
-            Break::Auto
-        },
-        break_after: if style.ends_its_page {
-            Break::Page
-        } else {
-            Break::Auto
-        },
+        break_before: break_from(style.break_before),
+        break_after: break_from(style.break_after),
+        break_inside: break_inside_from(style.break_inside),
         ..lines_style_of(style, font)
     }
 }
@@ -1988,6 +1986,21 @@ fn border_model_of(table_style: &Style) -> BorderModel {
     }
 }
 
+fn break_from(page_break: PageBreak) -> Break {
+    match page_break {
+        PageBreak::Auto => Break::Auto,
+        PageBreak::Avoid => Break::Avoid,
+        PageBreak::Always => Break::Page,
+    }
+}
+
+fn break_inside_from(page_break: PageBreak) -> BreakInside {
+    match page_break {
+        PageBreak::Avoid => BreakInside::Avoid,
+        PageBreak::Auto | PageBreak::Always => BreakInside::Auto,
+    }
+}
+
 fn lines_style_of(style: &Style, font: Font) -> BlockStyle {
     BlockStyle {
         text_direction: text_direction_from(style.direction),
@@ -2004,6 +2017,10 @@ fn lines_style_of(style: &Style, font: Font) -> BlockStyle {
             cascade::WhiteSpace::Collapsed | cascade::WhiteSpace::LineBreaksKept => {
                 WhiteSpace::Collapsed
             }
+        },
+        least_lines: LeastLines {
+            before_page_end: style.orphans,
+            after_page_end: style.widows,
         },
         ..BlockStyle::default()
     }

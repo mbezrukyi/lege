@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::backgrounds::{self, BoxArea, PaintedPosition, PaintedSize, Repeats};
 use crate::cascade::{
     BorderStyle, Clear, ContentItem, CounterChange, Direction, Display, Float, ListStylePosition,
-    QuotePair, Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
+    PageBreak, QuotePair, Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
 };
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
@@ -52,6 +52,9 @@ pub(crate) enum Property {
     Visibility,
     BreakBefore,
     BreakAfter,
+    BreakInside,
+    Orphans,
+    Widows,
     Height,
     FontSize,
     LineHeight,
@@ -110,7 +113,7 @@ pub(crate) enum Property {
     Clear,
 }
 
-const PROPERTIES_ALL_SETS: [Property; 53] = [
+const PROPERTIES_ALL_SETS: [Property; 56] = [
     Property::FontStyle,
     Property::FontWeight,
     Property::TextAlign,
@@ -118,6 +121,9 @@ const PROPERTIES_ALL_SETS: [Property; 53] = [
     Property::Visibility,
     Property::BreakBefore,
     Property::BreakAfter,
+    Property::BreakInside,
+    Property::Orphans,
+    Property::Widows,
     Property::Height,
     Property::FontSize,
     Property::LineHeight,
@@ -250,7 +256,7 @@ const SET_BY_BACKGROUND: [Property; 7] = [
     Property::BackgroundClip,
 ];
 
-const NAMES_ON_SHORT_LIST: [&str; 94] = [
+const NAMES_ON_SHORT_LIST: [&str; 98] = [
     "font-style",
     "font-weight",
     "font-size",
@@ -270,6 +276,10 @@ const NAMES_ON_SHORT_LIST: [&str; 94] = [
     "break-before",
     "page-break-after",
     "break-after",
+    "page-break-inside",
+    "break-inside",
+    "orphans",
+    "widows",
     "height",
     "width",
     "min-width",
@@ -394,7 +404,8 @@ pub(crate) enum Specified {
     Float(SideValue<Float>),
     Clear(SideValue<Clear>),
     Visible(bool),
-    BreaksPage(bool),
+    PageBreak(PageBreak),
+    LineCount(usize),
     Dimension(Dimension),
     FontSize(FontSizeValue),
     LineHeight(LineHeightValue),
@@ -682,6 +693,10 @@ fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)>
         "break-before" => one(Property::BreakBefore, fragment_break),
         "page-break-after" => one(Property::BreakAfter, page_break),
         "break-after" => one(Property::BreakAfter, fragment_break),
+        "page-break-inside" => one(Property::BreakInside, page_break_inside),
+        "break-inside" => one(Property::BreakInside, fragment_break_inside),
+        "orphans" => one(Property::Orphans, line_count),
+        "widows" => one(Property::Widows, line_count),
         "height" | "block-size" => one(Property::Height, size),
         "width" | "inline-size" => one(Property::Width, size),
         "min-width" | "min-inline-size" => one(Property::MinWidth, size),
@@ -1505,20 +1520,40 @@ fn visibility(value: &str) -> Option<Specified> {
 
 fn page_break(value: &str) -> Option<Specified> {
     match value {
-        "always" | "left" | "right" => Some(Specified::BreaksPage(true)),
-        "auto" | "avoid" => Some(Specified::BreaksPage(false)),
-        _ => None,
+        "always" | "left" | "right" => Some(Specified::PageBreak(PageBreak::Always)),
+        _ => page_break_inside(value),
     }
 }
 
 fn fragment_break(value: &str) -> Option<Specified> {
     match value {
-        "page" | "left" | "right" | "recto" | "verso" => Some(Specified::BreaksPage(true)),
-        "auto" | "avoid" | "avoid-page" | "avoid-column" | "column" => {
-            Some(Specified::BreaksPage(false))
+        "page" | "left" | "right" | "recto" | "verso" => {
+            Some(Specified::PageBreak(PageBreak::Always))
         }
+        "column" => Some(Specified::PageBreak(PageBreak::Auto)),
+        _ => fragment_break_inside(value),
+    }
+}
+
+fn page_break_inside(value: &str) -> Option<Specified> {
+    match value {
+        "auto" => Some(Specified::PageBreak(PageBreak::Auto)),
+        "avoid" => Some(Specified::PageBreak(PageBreak::Avoid)),
         _ => None,
     }
+}
+
+fn fragment_break_inside(value: &str) -> Option<Specified> {
+    match value {
+        "avoid-page" => Some(Specified::PageBreak(PageBreak::Avoid)),
+        "avoid-column" => Some(Specified::PageBreak(PageBreak::Auto)),
+        _ => page_break_inside(value),
+    }
+}
+
+fn line_count(value: &str) -> Option<Specified> {
+    let count = value.parse().ok().filter(|count| *count > 0)?;
+    Some(Specified::LineCount(count))
 }
 
 fn font_shorthand(written_value: &Value) -> Vec<(Property, Specified)> {

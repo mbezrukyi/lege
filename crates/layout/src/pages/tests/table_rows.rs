@@ -438,7 +438,7 @@ fn row_as_high_as_remaining_room_stays_whole() {
 }
 
 #[test]
-fn space_above_first_cell_line_stays_at_page_top_and_goes_when_page_ends_under_it() {
+fn row_with_no_room_for_one_of_its_cells_goes_to_next_page_with_space_above_first_line() {
     let row = || {
         row(vec![
             silent_cell(numbered_lines('a', LINES_ON_PAGE + 1)),
@@ -454,7 +454,7 @@ fn space_above_first_cell_line_stays_at_page_top_and_goes_when_page_ends_under_i
     let after_page_with_room_for_one_line = pages_after_lines(LINES_ON_PAGE - 1, vec![row()]);
     assert_eq!(
         pages_and_tops(&after_page_with_room_for_one_line, ["a1", "a2", "b"]),
-        [(0, 140.0), (1, 0.0), (1, 0.0)]
+        [(1, 0.0), (1, 20.0), (1, 10.0)]
     );
 }
 

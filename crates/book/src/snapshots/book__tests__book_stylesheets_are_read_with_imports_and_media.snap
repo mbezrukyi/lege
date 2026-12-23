@@ -123,6 +123,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -270,6 +275,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -417,6 +427,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -564,6 +579,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -711,6 +731,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -900,6 +925,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -1047,6 +1077,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
             clear: None,
             break_before: Auto,
             break_after: Page,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -1194,6 +1229,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -1341,6 +1381,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Blocks(
             [
@@ -1464,6 +1509,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                         clear: None,
                         break_before: Page,
                         break_after: Auto,
+                        break_inside: Auto,
+                        least_lines: LeastLines {
+                            before_page_end: 2,
+                            after_page_end: 2,
+                        },
                     },
                     inside: Lines(
                         [
@@ -1611,6 +1661,11 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                         clear: None,
                         break_before: Auto,
                         break_after: Auto,
+                        break_inside: Auto,
+                        least_lines: LeastLines {
+                            before_page_end: 2,
+                            after_page_end: 2,
+                        },
                     },
                     inside: Lines(
                         [

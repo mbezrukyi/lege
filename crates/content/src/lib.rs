@@ -124,6 +124,8 @@ pub struct BlockStyle {
     pub clear: Clear,
     pub break_before: Break,
     pub break_after: Break,
+    pub break_inside: BreakInside,
+    pub least_lines: LeastLines,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,7 +232,21 @@ pub enum WhiteSpace {
 pub enum Break {
     #[default]
     Auto,
+    Avoid,
     Page,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BreakInside {
+    #[default]
+    Auto,
+    Avoid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeastLines {
+    pub before_page_end: usize,
+    pub after_page_end: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -299,6 +315,7 @@ pub struct RowGroup {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TableRow {
     pub decoration: Decoration,
+    pub break_inside: BreakInside,
     pub cells: Vec<TableCell>,
 }
 
@@ -309,6 +326,7 @@ pub struct TableCell {
     pub decoration: Decoration,
     pub padding: Sides<Length>,
     pub vertical_align: CellVerticalAlign,
+    pub break_inside: BreakInside,
     pub blocks: Vec<Block>,
 }
 
@@ -587,6 +605,17 @@ impl Default for BlockStyle {
             clear: Clear::None,
             break_before: Break::Auto,
             break_after: Break::Auto,
+            break_inside: BreakInside::Auto,
+            least_lines: LeastLines::default(),
+        }
+    }
+}
+
+impl Default for LeastLines {
+    fn default() -> Self {
+        LeastLines {
+            before_page_end: 2,
+            after_page_end: 2,
         }
     }
 }
@@ -611,6 +640,7 @@ impl Default for TableCell {
             decoration: Decoration::default(),
             padding: Sides::all(Length::ZERO),
             vertical_align: CellVerticalAlign::default(),
+            break_inside: BreakInside::default(),
             blocks: Vec::new(),
         }
     }

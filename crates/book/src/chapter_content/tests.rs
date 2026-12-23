@@ -2,12 +2,12 @@ use std::cell::RefCell;
 use std::num::NonZeroUsize;
 
 use content::{
-    AnchorName, Block, BlockStyle, Border, BorderModel, Break, CellVerticalAlign, Chapter,
-    ChapterIndex, CharacterCount, Clear, Decoration, DirectedRun, Font, FontHref, FontList,
-    FontListIndex, FontWeight, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex,
-    LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref, PictureSize, PictureStyle,
-    Pixels, RowGroup, RowSpan, Sides, Size, Table, TableCell, TextDirection, TextSide, TextSizes,
-    Typeface, VerticalAlign, WebAddress,
+    AnchorName, Block, BlockStyle, Border, BorderModel, Break, BreakInside, CellVerticalAlign,
+    Chapter, ChapterIndex, CharacterCount, Clear, Decoration, DirectedRun, Font, FontHref,
+    FontList, FontListIndex, FontWeight, Inline, Inside, LanguageTag, Length, LineHeight,
+    LinkIndex, LinkTarget, Marker, PictureDisplay, PictureFile, PictureHref, PictureSize,
+    PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size, Table, TableCell, TextDirection,
+    TextSide, TextSizes, Typeface, VerticalAlign, WebAddress,
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
@@ -286,11 +286,24 @@ fn described(style: &BlockStyle) -> String {
     if style.white_space != default.white_space {
         parts.push(format!("white space {:?}", style.white_space));
     }
-    if style.break_before == Break::Page {
-        parts.push("page break before".to_string());
+    match style.break_before {
+        Break::Auto => {}
+        Break::Avoid => parts.push("no page end before".to_string()),
+        Break::Page => parts.push("page break before".to_string()),
     }
-    if style.break_after == Break::Page {
-        parts.push("page break after".to_string());
+    match style.break_after {
+        Break::Auto => {}
+        Break::Avoid => parts.push("no page end after".to_string()),
+        Break::Page => parts.push("page break after".to_string()),
+    }
+    if style.break_inside == BreakInside::Avoid {
+        parts.push("no page end inside".to_string());
+    }
+    if style.least_lines != default.least_lines {
+        parts.push(format!(
+            "least lines {} and {}",
+            style.least_lines.before_page_end, style.least_lines.after_page_end
+        ));
     }
     in_parentheses(&parts)
 }
@@ -1002,6 +1015,28 @@ fn element_that_starts_or_ends_page_breaks_page_before_or_after_it() {
          <p>A <span class=\"part\">span</span> breaks no page.</p>\
          <div style=\"break-before: page\"></div><p>Last.</p>"
     ));
+}
+
+#[test]
+fn block_and_table_parts_take_page_ends_that_book_avoids_and_least_lines() {
+    let outline = outline_of(
+        "<div style=\"orphans: 3; widows: 4; break-inside: avoid\">\
+         <h2 style=\"break-after: avoid; break-before: avoid\">Title</h2><p>Text.</p></div>",
+    );
+    assert_eq!(outline.matches("no page end inside").count(), 1);
+    assert_eq!(outline.matches("no page end before").count(), 1);
+    assert_eq!(outline.matches("no page end after").count(), 1);
+    assert_eq!(outline.matches("least lines 3 and 4").count(), 3);
+    let (style, table) = table_in(
+        "<table style=\"page-break-inside: avoid\"><tr style=\"break-inside: avoid\">\
+         <td style=\"break-inside: avoid\">a</td><td>b</td></tr><tr><td>c</td></tr></table>",
+    );
+    assert_eq!(style.break_inside, BreakInside::Avoid);
+    let rows = &table.bodies[0].rows;
+    let (auto, avoid) = (BreakInside::Auto, BreakInside::Avoid);
+    assert_eq!([rows[0].break_inside, rows[1].break_inside], [avoid, auto]);
+    let cells = [&rows[0].cells[0], &rows[0].cells[1]];
+    assert_eq!(cells.map(|cell| cell.break_inside), [avoid, auto]);
 }
 
 #[test]

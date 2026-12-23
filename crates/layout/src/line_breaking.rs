@@ -1,6 +1,6 @@
 use std::borrow::Cow;
-use std::collections::VecDeque;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use content::{
@@ -144,6 +144,18 @@ pub(crate) struct BrokenLine {
     pub(crate) is_last_in_block: bool,
 }
 
+pub(crate) struct LineWords<'a> {
+    pub(crate) words: Vec<&'a UnbrokenWord>,
+    pub(crate) is_last_in_block: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WaitingWords {
+    all: Rc<Vec<UnbrokenWord>>,
+    taken: usize,
+    rest_of_first: Option<UnbrokenWord>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LineEnd {
     pub(crate) whole_words: usize,
@@ -181,6 +193,51 @@ impl PointAmongWords {
     }
 }
 
+impl From<Vec<UnbrokenWord>> for WaitingWords {
+    fn from(words: Vec<UnbrokenWord>) -> Self {
+        WaitingWords {
+            all: Rc::new(words),
+            taken: 0,
+            rest_of_first: None,
+        }
+    }
+}
+
+impl WaitingWords {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &UnbrokenWord> {
+        let whole_words = self.taken + usize::from(self.rest_of_first.is_some());
+        self.rest_of_first
+            .iter()
+            .chain(self.all.iter().skip(whole_words))
+    }
+
+    pub(crate) fn first(&self) -> Option<&UnbrokenWord> {
+        self.iter().next()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.all.len() - self.taken
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub(crate) fn change_each(&mut self, change: impl FnMut(&mut UnbrokenWord)) {
+        Rc::make_mut(&mut self.all).iter_mut().for_each(change);
+    }
+
+    pub(crate) fn pass_line(&mut self, end: LineEnd) {
+        if end.whole_words > 0 {
+            self.taken += end.whole_words;
+            self.rest_of_first = None;
+        }
+        if let Some((_, tail)) = end.split {
+            self.rest_of_first = Some(tail);
+        }
+    }
+}
+
 impl LineEnd {
     pub(crate) fn after(whole_words: usize) -> LineEnd {
         LineEnd {
@@ -189,27 +246,31 @@ impl LineEnd {
         }
     }
 
-    pub(crate) fn is_after_all(&self, words: &VecDeque<UnbrokenWord>) -> bool {
+    pub(crate) fn is_after_all(&self, words: &WaitingWords) -> bool {
         self.whole_words == words.len()
     }
 
     pub(crate) fn words_in<'a>(
         &'a self,
-        words: &'a VecDeque<UnbrokenWord>,
+        words: &'a WaitingWords,
     ) -> impl Iterator<Item = &'a UnbrokenWord> {
         let split_word = self.split.iter().map(|(head, _)| head);
         words.iter().take(self.whole_words).chain(split_word)
     }
 
-    pub(crate) fn take_line_from(self, words: &mut VecDeque<UnbrokenWord>) -> BrokenLine {
-        let mut taken: Vec<UnbrokenWord> = words.drain(..self.whole_words).collect();
-        if let Some((head, tail)) = self.split {
-            taken.push(head);
-            words[0] = tail;
+    pub(crate) fn line_in<'a>(&'a self, words: &'a WaitingWords) -> LineWords<'a> {
+        LineWords {
+            words: self.words_in(words).collect(),
+            is_last_in_block: self.split.is_none() && self.is_after_all(words),
         }
-        BrokenLine {
-            words: taken,
-            is_last_in_block: words.is_empty(),
+    }
+}
+
+impl BrokenLine {
+    pub(crate) fn as_words(&self) -> LineWords<'_> {
+        LineWords {
+            words: self.words.iter().collect(),
+            is_last_in_block: self.is_last_in_block,
         }
     }
 }
@@ -947,11 +1008,19 @@ impl LineBreaker<'_> {
         white_space: WhiteSpace,
     ) -> Vec<BrokenLine> {
         let mut lines = Vec::new();
-        let mut waiting_words = VecDeque::from(words);
+        let mut waiting_words = WaitingWords::from(words);
         let mut width = widths.first;
         while !waiting_words.is_empty() {
             let end = self.line_end(&waiting_words, width, space_width, white_space);
-            lines.push(end.take_line_from(&mut waiting_words));
+            let LineWords {
+                words,
+                is_last_in_block,
+            } = end.line_in(&waiting_words);
+            lines.push(BrokenLine {
+                words: words.into_iter().cloned().collect(),
+                is_last_in_block,
+            });
+            waiting_words.pass_line(end);
             width = widths.rest;
         }
         lines
@@ -959,7 +1028,7 @@ impl LineBreaker<'_> {
 
     pub(crate) fn line_end(
         &self,
-        words: &VecDeque<UnbrokenWord>,
+        words: &WaitingWords,
         width: Pixels,
         space_width: Pixels,
         white_space: WhiteSpace,
@@ -994,12 +1063,12 @@ impl LineBreaker<'_> {
 
     pub(crate) fn does_first_word_fit(
         &self,
-        words: &VecDeque<UnbrokenWord>,
+        words: &WaitingWords,
         width: Pixels,
         white_space: WhiteSpace,
     ) -> bool {
         words
-            .front()
+            .first()
             .and_then(|word| self.parts_of(word, white_space).into_iter().next())
             .is_none_or(|part| {
                 self.fitting_width_of(&part, white_space) <= width + WIDTH_LOST_TO_ROUNDING

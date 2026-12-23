@@ -2,9 +2,9 @@ use std::num::NonZeroUsize;
 
 use content::{
     Alignment, Block, BlockStyle, Border, BorderModel, BorderStyle, Break, Chapter, CharacterCount,
-    ColumnSpan, Decoration, Description, Font, FontWeight, Inline, Inside, LanguageTag, Length,
-    LineHeight, ListItem, Marker, Picture, PictureFile, PictureHref, PictureSize, PictureStyle,
-    RowGroup, RowSpan, Sides, Size, Span, Table, TableCell, TableRow, WhiteSpace,
+    ColumnSpan, Decoration, Description, Font, FontWeight, Inline, Inside, LanguageTag, LeastLines,
+    Length, LineHeight, ListItem, Marker, Picture, PictureFile, PictureHref, PictureSize,
+    PictureStyle, RowGroup, RowSpan, Sides, Size, Span, Table, TableCell, TableRow, WhiteSpace,
 };
 
 use super::{
@@ -70,6 +70,30 @@ fn lines_with(style: BlockStyle, inlines: Vec<Inline>) -> Block {
         style,
         inside: Inside::Lines(inlines),
     }
+}
+
+fn cut_after_any_line(mut block: Block) -> Block {
+    block.style.least_lines = LeastLines {
+        before_page_end: 1,
+        after_page_end: 1,
+    };
+    match &mut block.inside {
+        Inside::Blocks(blocks) => {
+            *blocks = std::mem::take(blocks)
+                .into_iter()
+                .map(cut_after_any_line)
+                .collect();
+        }
+        Inside::Lines(inlines) => {
+            for inline in inlines {
+                if let Inline::Floated(floated) = inline {
+                    **floated = cut_after_any_line(floated.as_ref().clone());
+                }
+            }
+        }
+        Inside::ListItem(_) | Inside::Table(_) | Inside::Picture(_) => {}
+    }
+    block
 }
 
 fn plain(text_in_block: &str) -> Block {
@@ -1389,6 +1413,7 @@ mod decorated_blocks;
 mod decorated_runs;
 mod floated_pictures;
 mod floated_text;
+mod page_ends;
 mod painted_pictures;
 mod table_cells;
 mod table_look;

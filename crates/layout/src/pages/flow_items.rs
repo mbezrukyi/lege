@@ -10,6 +10,7 @@ use super::unbroken_text::UnbrokenText;
 use super::{Frame, Item, Lane, first_line, left_in};
 use crate::Pixels;
 
+#[derive(Clone)]
 pub(super) enum FlowItem {
     BlockStart { margin_top: Pixels, clear: Clear },
     BlockEnd { margin_bottom: Pixels },
@@ -19,11 +20,15 @@ pub(super) enum FlowItem {
     HeightEnd(Pixels),
     Space(Pixels),
     PageBreak,
+    PageEndAvoided,
+    KeptWholeStart,
+    KeptWholeEnd,
     Text(Box<UnbrokenText>),
     Piece(Box<Piece>),
     Floated(Box<FloatedBlock>),
 }
 
+#[derive(Clone)]
 pub(super) struct Piece {
     pub(super) item: Item,
     pub(super) containing: Frame,
@@ -112,7 +117,10 @@ pub(super) fn keep_room_below_last_lines(items: &mut [FlowItem]) {
                     };
                 }
             }
-            FlowItem::HeightEnd(_) => {}
+            FlowItem::HeightEnd(_)
+            | FlowItem::PageEndAvoided
+            | FlowItem::KeptWholeStart
+            | FlowItem::KeptWholeEnd => {}
             FlowItem::Text(text) => text.kept_below_last_line = take_room(&mut room_below),
             FlowItem::Piece(piece) => piece.kept_below = take_room(&mut room_below),
             FlowItem::BlockStart { .. }

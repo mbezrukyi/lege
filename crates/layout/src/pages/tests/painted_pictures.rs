@@ -128,6 +128,7 @@ fn row(decoration: Decoration, names: &[&str]) -> TableRow {
             .iter()
             .map(|name| cell_holding(vec![plain(name)]))
             .collect(),
+        ..TableRow::default()
     }
 }
 

@@ -78,18 +78,24 @@ fn positioned_in_block(
     text_direction: TextDirection,
 ) -> String {
     let line = line.broken(text_direction);
-    let words: Vec<String> = position_words(line, FRAME, alignment, SPACE_WIDTH, text_direction)
-        .words
-        .iter()
-        .map(|word| {
-            format!(
-                "{}@{}..{}",
-                to_capitals(&word.text),
-                word.left.0,
-                (word.left + word.width).0
-            )
-        })
-        .collect();
+    let words: Vec<String> = position_words(
+        line.as_words(),
+        FRAME,
+        alignment,
+        SPACE_WIDTH,
+        text_direction,
+    )
+    .words
+    .iter()
+    .map(|word| {
+        format!(
+            "{}@{}..{}",
+            to_capitals(&word.text),
+            word.left.0,
+            (word.left + word.width).0
+        )
+    })
+    .collect();
     words.join(" ")
 }
 

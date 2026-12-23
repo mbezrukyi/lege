@@ -4,6 +4,7 @@ mod filling;
 mod floated_blocks;
 mod flow_items;
 mod margins;
+mod page_ends;
 mod placing;
 mod strip;
 mod table_grid;
@@ -18,10 +19,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use content::{
-    Alignment, Block, BlockStyle, BorderStyle, Break, Chapter, CharacterCount, DecoratedRun, Font,
-    Inline, Inside, LanguageTag, Length, LineHeight, LinkTarget, ListItem, Marker, PictureFile,
-    PictureHref, RowGroup, Shown, Sides, Size, Span, Table, TableCell, TextDirectionSource,
-    TextSide, WhiteSpace, length_of,
+    Alignment, Block, BlockStyle, BorderStyle, Break, BreakInside, Chapter, CharacterCount,
+    DecoratedRun, Font, Inline, Inside, LanguageTag, LeastLines, Length, LineHeight, LinkTarget,
+    ListItem, Marker, PictureFile, PictureHref, RowGroup, Shown, Sides, Size, Span, Table,
+    TableCell, TextDirectionSource, TextSide, WhiteSpace, length_of,
 };
 
 use crate::content_width::ContentWidth;
@@ -32,7 +33,7 @@ use crate::justification::{LineAlignment, LineFrame, PositionedDescription, posi
 use crate::line_box::Strut;
 use crate::line_breaking::{
     BrokenLine, Counting, DescriptionBox, LineBreaker, LineWidths, PictureRoom, PointAmongWords,
-    Segment, Words, segments_of,
+    Segment, WaitingWords, Words, segments_of,
 };
 use crate::links::{ChapterLinks, Link};
 use crate::painting::{Area, Painting, PictureCopies, lay_out_painted_pictures};
@@ -43,11 +44,13 @@ use decorated_block::{DecoratedBlock, end_decoration_in};
 use filling::pages_of;
 use floated_blocks::FloatedBlock;
 use flow_items::{FirstLineHolder, FlowItem, Piece, WidthBesideFloated, first_line_holder};
+use page_ends::PageEnd;
+use placing::PageEndsInside;
 use strip::stack_of;
 use table_grid::TableGrid;
 use table_look::TableLook;
 use table_repeats::{RepeatedRows, Repeats};
-use unbroken_text::{FirstLine, FloatedInText, MarkerBeside, TextLook, UnbrokenText};
+use unbroken_text::{BlockLines, FirstLine, FloatedInText, MarkerBeside, TextLook, UnbrokenText};
 
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);
@@ -186,6 +189,7 @@ pub struct Page {
 enum Item {
     Space(Pixels),
     PageBreak,
+    PageEnd(PageEnd),
     Line(Line),
     BlockPicture(Line),
     Beside(Line),
@@ -254,6 +258,7 @@ struct LinesStyle {
     white_space: WhiteSpace,
     first_line_indent: Pixels,
     text_direction_source: TextDirectionSource,
+    least_lines: LeastLines,
 }
 
 struct Flow<'a> {
@@ -262,6 +267,7 @@ struct Flow<'a> {
     items: Vec<FlowItem>,
     lane: Lane,
     wide_table_cell: Option<wide_tables::Cell>,
+    page_ends_inside: PageEndsInside,
     links: ChapterLinks<'a>,
     characters: CharacterCount,
 }
@@ -761,6 +767,7 @@ impl Item {
         match self {
             Item::Space(height) | Item::EmptyBlock { height, .. } => *height,
             Item::PageBreak
+            | Item::PageEnd(_)
             | Item::DecorationStart(_)
             | Item::DecorationEnd
             | Item::Beside(_)
@@ -773,7 +780,7 @@ impl Item {
 
     fn move_right(&mut self, distance: Pixels, room: Lane) {
         match self {
-            Item::Space(_) | Item::PageBreak | Item::DecorationEnd => {}
+            Item::Space(_) | Item::PageBreak | Item::PageEnd(_) | Item::DecorationEnd => {}
             Item::Line(line) | Item::BlockPicture(line) | Item::Beside(line) => {
                 line.move_right(distance, room);
             }
@@ -813,6 +820,7 @@ impl Stack {
             Item::Table(rows) => rows.cells().any(|cell| cell.stack.holds_picture()),
             Item::Space(_)
             | Item::PageBreak
+            | Item::PageEnd(_)
             | Item::DecorationStart(_)
             | Item::DecorationEnd
             | Item::EmptyBlock { .. } => false,
@@ -928,6 +936,7 @@ fn first_line(items: &mut [Item]) -> Option<&mut Line> {
             .find_map(|cell| first_line(&mut cell.stack.items)),
         Item::Space(_)
         | Item::PageBreak
+        | Item::PageEnd(_)
         | Item::Beside(_)
         | Item::Floated { .. }
         | Item::DecorationStart(_)
@@ -978,6 +987,7 @@ impl<'a> Flow<'a> {
             items: Vec::new(),
             lane: geometry.column_lane(),
             wide_table_cell: None,
+            page_ends_inside: PageEndsInside::Allowed,
             links: ChapterLinks::of(link_targets),
             characters: CharacterCount(0),
         }
@@ -1095,8 +1105,11 @@ impl<'a> Flow<'a> {
             self.characters = floated.characters.end;
             return self.items.push(FlowItem::Floated(Box::new(floated)));
         }
-        if style.break_before == Break::Page {
-            self.items.push(FlowItem::PageBreak);
+        self.add_break(style.break_before);
+        let page_ends_around = self.page_ends_inside;
+        if style.break_inside == BreakInside::Avoid {
+            self.page_ends_inside = PageEndsInside::Avoided;
+            self.items.push(FlowItem::KeptWholeStart);
         }
         let insets = self.insets_of(style, containing.width);
         let insets_outside = insets.outside(&block.inside);
@@ -1155,8 +1168,25 @@ impl<'a> Flow<'a> {
         self.items.push(FlowItem::BlockEnd {
             margin_bottom: margin.bottom,
         });
-        if style.break_after == Break::Page {
-            self.items.push(FlowItem::PageBreak);
+        if style.break_inside == BreakInside::Avoid {
+            self.page_ends_inside = page_ends_around;
+            self.items.push(FlowItem::KeptWholeEnd);
+        }
+        self.add_break(style.break_after);
+    }
+
+    fn add_break(&mut self, page_break: Break) {
+        match page_break {
+            Break::Auto => {}
+            Break::Avoid => self.items.push(FlowItem::PageEndAvoided),
+            Break::Page => self.items.push(FlowItem::PageBreak),
+        }
+    }
+
+    fn page_ends_in(&self, break_inside: BreakInside) -> PageEndsInside {
+        match break_inside {
+            BreakInside::Auto => self.page_ends_inside,
+            BreakInside::Avoid => PageEndsInside::Avoided,
         }
     }
 
@@ -1265,11 +1295,17 @@ impl<'a> Flow<'a> {
             TextSide::Right => Lane { left, ..self.lane },
         };
         let characters_around = std::mem::replace(&mut self.characters, start);
-        let mut stack = self.stack_apart(lane, self.wide_table_cell.clone(), |flow| {
-            if !holds_nothing(&block.inside) {
-                flow.add_inside(block, &insets, frame, containing);
-            }
-        });
+        let page_ends_inside = self.page_ends_in(style.break_inside);
+        let mut stack = self.stack_apart(
+            lane,
+            self.wide_table_cell.clone(),
+            page_ends_inside,
+            |flow| {
+                if !holds_nothing(&block.inside) {
+                    flow.add_inside(block, &insets, frame, containing);
+                }
+            },
+        );
         let is_table = matches!(block.inside, Inside::Table(_));
         if let Some(height) = self.given_height(style, containing.width)
             && !is_table
@@ -1315,6 +1351,7 @@ impl<'a> Flow<'a> {
             white_space: style.white_space,
             first_line_indent: self.geometry.resolved(style.text_indent, containing_width),
             text_direction_source: style.text_direction_source,
+            least_lines: style.least_lines,
         }
     }
 
@@ -1361,12 +1398,32 @@ impl<'a> Flow<'a> {
             style.text_style.text_direction,
             style.text_direction_source,
         );
+        let item_count_before = self.items.len();
         for (index, segment) in segments.iter().enumerate() {
             let (indent, first_line_kind) = match index {
                 0 => (style.first_line_indent, LineKind::FirstInBlock),
                 _ => (Pixels::ZERO, LineKind::AfterLineBreak),
             };
             self.add_segment(segment, style, frame, indent, first_line_kind);
+        }
+        self.count_lines_after_texts(item_count_before, style.least_lines);
+    }
+
+    fn count_lines_after_texts(&mut self, first_item: usize, least: LeastLines) {
+        let mut texts: Vec<&mut UnbrokenText> = self.items[first_item..]
+            .iter_mut()
+            .filter_map(|item| match item {
+                FlowItem::Text(text) => Some(&mut **text),
+                _ => None,
+            })
+            .collect();
+        let mut after_text = 0;
+        for text in texts.iter_mut().rev() {
+            text.block_lines.after_text = after_text;
+            after_text = text.lines_to_block_end(least.after_page_end, &self.line_breaker);
+        }
+        if let Some(first) = texts.first_mut() {
+            first.block_lines.starts_block = true;
         }
     }
 
@@ -1422,7 +1479,7 @@ impl<'a> Flow<'a> {
             return;
         }
         self.push_text(UnbrokenText {
-            words: VecDeque::from(words),
+            words: WaitingWords::from(words),
             floated,
             first_line: Some(FirstLine {
                 start: segment.start,
@@ -1442,6 +1499,11 @@ impl<'a> Flow<'a> {
             lane: self.lane,
             wide_table_cell: self.wide_table_cell.clone(),
             kept_below_last_line: None,
+            block_lines: BlockLines {
+                starts_block: false,
+                least: style.least_lines,
+                after_text: 0,
+            },
         });
     }
 
@@ -1526,7 +1588,7 @@ impl<'a> Flow<'a> {
                     is_last_in_block: true,
                 };
                 let positioned = position_words(
-                    line,
+                    line.as_words(),
                     line_frame,
                     LineAlignment::Start,
                     Pixels::ZERO,
@@ -1605,7 +1667,12 @@ impl<'a> Flow<'a> {
             frame,
         };
         let (rows, repeats) = self.rows_of(&table_in_frame);
-        let mut rows = table_rows::Rows::of(rows, look, repeats);
+        let mut rows = table_rows::Rows::of(
+            rows,
+            look,
+            repeats,
+            self.page_ends_inside == PageEndsInside::Avoided,
+        );
         if let Some(height) = height {
             rows.stretch_to(height);
         }
@@ -1675,7 +1742,18 @@ impl<'a> Flow<'a> {
                     .zip(grid.cells_starting_in(index))
                     .map(|(cell, grid_cell)| {
                         let height_beside = repeats.height_beside(&grid_cell.area.rows, grid);
-                        self.cell_in(table_in_frame, cell, grid_cell, height_beside)
+                        let page_ends_in_row = self.page_ends_in(row.break_inside);
+                        let page_ends_inside = match cell.break_inside {
+                            BreakInside::Auto => page_ends_in_row,
+                            BreakInside::Avoid => PageEndsInside::Avoided,
+                        };
+                        self.cell_in(
+                            table_in_frame,
+                            cell,
+                            grid_cell,
+                            height_beside,
+                            page_ends_inside,
+                        )
                     })
                     .collect();
                 table_rows::Row::of(cells)
@@ -1695,6 +1773,7 @@ impl<'a> Flow<'a> {
         cell: &TableCell,
         grid_cell: &table_grid::Cell,
         height_beside_rows: Pixels,
+        page_ends_inside: PageEndsInside,
     ) -> table_rows::Cell {
         let TableInFrame {
             look,
@@ -1730,7 +1809,7 @@ impl<'a> Flow<'a> {
             ..*frame
         }
         .inside_cell(grid_cell, height_beside_rows);
-        let stack = self.stack_apart(lane, wide_table_cell, |flow| {
+        let stack = self.stack_apart(lane, wide_table_cell, page_ends_inside, |flow| {
             for block in &cell.blocks {
                 flow.add_block(block, cell_frame);
             }
@@ -1797,16 +1876,19 @@ impl<'a> Flow<'a> {
         &mut self,
         lane: Lane,
         wide_table_cell: Option<wide_tables::Cell>,
+        page_ends_inside: PageEndsInside,
         add_items: impl FnOnce(&mut Self),
     ) -> Stack {
         let items_around = std::mem::take(&mut self.items);
         let lane_around = std::mem::replace(&mut self.lane, lane);
         let cell_around = std::mem::replace(&mut self.wide_table_cell, wide_table_cell);
+        let page_ends_around = std::mem::replace(&mut self.page_ends_inside, page_ends_inside);
         add_items(self);
+        self.page_ends_inside = page_ends_around;
         self.lane = lane_around;
         self.wide_table_cell = cell_around;
         let items = std::mem::replace(&mut self.items, items_around);
-        stack_of(items, self.line_breaker)
+        stack_of(items, self.line_breaker, page_ends_inside)
     }
 
     fn add_block_picture(
@@ -1844,7 +1926,14 @@ impl<'a> Flow<'a> {
                     space_below: around.bottom,
                 };
                 self.add_decorated(decorated, |flow| {
-                    flow.add_description_box(picture, described, frame_inside, left, start);
+                    flow.add_description_box(
+                        picture,
+                        described,
+                        frame_inside,
+                        left,
+                        start,
+                        style.least_lines,
+                    );
                 });
             }
             Shown::Space => {
@@ -1975,10 +2064,11 @@ impl<'a> Flow<'a> {
         frame: Frame,
         left: Pixels,
         start: CharacterCount,
+        least_lines: LeastLines,
     ) {
         self.items.push(FlowItem::HeightStart);
         self.push_text(UnbrokenText {
-            words: VecDeque::from(described.words),
+            words: WaitingWords::from(described.words),
             floated: VecDeque::new(),
             first_line: Some(FirstLine {
                 start,
@@ -2002,6 +2092,11 @@ impl<'a> Flow<'a> {
             lane: self.lane,
             wide_table_cell: self.wide_table_cell.clone(),
             kept_below_last_line: None,
+            block_lines: BlockLines {
+                starts_block: true,
+                least: least_lines,
+                after_text: 0,
+            },
         });
         self.items.push(FlowItem::HeightEnd(described.height));
     }

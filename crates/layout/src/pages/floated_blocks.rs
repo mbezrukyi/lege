@@ -67,7 +67,7 @@ impl FloatedBlock {
     pub(super) fn least_height_on_page(&self) -> Pixels {
         let least_height = match self.stack.holds_picture() {
             true => None,
-            false => self.stack.room_for_first_line(None),
+            false => self.stack.room_for_first_part(None),
         };
         least_height.unwrap_or_else(|| self.height_on_page())
     }

@@ -123,6 +123,11 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -270,6 +275,11 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Lines(
             [
@@ -417,6 +427,11 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
             clear: None,
             break_before: Auto,
             break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
         inside: Blocks(
             [
@@ -540,6 +555,11 @@ expression: "content_of(\"<h1>The Storm</h1>\\n<p>It began\\n   at dawn.</p>\\n<
                         clear: None,
                         break_before: Auto,
                         break_after: Auto,
+                        break_inside: Auto,
+                        least_lines: LeastLines {
+                            before_page_end: 2,
+                            after_page_end: 2,
+                        },
                     },
                     inside: Lines(
                         [

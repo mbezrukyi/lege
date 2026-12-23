@@ -3,9 +3,9 @@ use content::{Block, BlockStyle, Clear, Inline, Inside, Length, Sides};
 
 use super::{
     COLUMN, COLUMN_LEFT, DIMENSIONS, SENTENCE, above_and_below, aligned, bulleted, cell_holding,
-    em, empty_block, english, first_row_top, holding, horizontal_rule, lines_with,
-    pages_in_tall_window, paragraph, picture, picture_of, plain, px, table, table_with_cells, text,
-    title,
+    cut_after_any_line, em, empty_block, english, first_row_top, holding, horizontal_rule,
+    lines_with, pages_in_tall_window, paragraph, picture, picture_of, plain, px, table,
+    table_with_cells, text, title,
 };
 use crate::pages::{Lane, Line, Page, Side, lay_out};
 use crate::{FixedWidthMeasurer, Pixels};
@@ -591,6 +591,10 @@ fn table_and_block_picture_lanes_beside_picture_end_at_picture_and_column_edge()
     );
 }
 
+pub(super) fn cuttable(blocks: Vec<Block>) -> Vec<Block> {
+    blocks.into_iter().map(cut_after_any_line).collect()
+}
+
 pub(super) fn paragraphs_above(count: usize) -> Vec<Block> {
     (0..count).map(|_| plain("Row")).collect()
 }
@@ -601,7 +605,12 @@ fn text_goes_on_at_page_end_and_picture_that_does_not_fit_starts_next_page() {
     blocks.push(floated_block(Left, 60, 60));
     blocks.push(plain(SENTENCE));
     blocks.push(plain(SENTENCE));
-    let pages = lay_out(&english(blocks), COLUMN, &DIMENSIONS, &FixedWidthMeasurer);
+    let pages = lay_out(
+        &english(cuttable(blocks)),
+        COLUMN,
+        &DIMENSIONS,
+        &FixedWidthMeasurer,
+    );
     assert_eq!(
         shown_on(&pages[0]).split_off(6),
         [
@@ -631,7 +640,7 @@ fn pictures_that_wait_for_next_page_keep_their_order() {
     blocks.push(floated_block(Left, 60, 60));
     blocks.push(floated_block(Right, 20, 20));
     blocks.push(plain(SENTENCE));
-    let pages = shown_on_pages(blocks);
+    let pages = shown_on_pages(cuttable(blocks));
     assert!(!pages[0].iter().any(|shown| shown.contains("picture")));
     assert_eq!(
         pages[1],
@@ -654,7 +663,7 @@ fn picture_that_fits_stays_at_page_end_and_its_text_goes_on_beside_nothing() {
     let mut blocks = paragraphs_above(6);
     blocks.push(floated_block(Left, 60, 40));
     blocks.push(plain(SENTENCE));
-    let pages = shown_on_pages(blocks);
+    let pages = shown_on_pages(cuttable(blocks));
     assert_eq!(
         pages[0][6..],
         [
@@ -731,7 +740,7 @@ fn floated_block_taller_than_page_goes_on_at_next_page_top() {
             plain("A gull on the quay and a gull on the wall"),
         ],
     );
-    let pages = shown_on_pages(vec![photo, plain(&[SENTENCE; 3].join(" "))]);
+    let pages = shown_on_pages(cuttable(vec![photo, plain(&[SENTENCE; 3].join(" "))]));
     assert_eq!(
         pages[0][..4],
         [

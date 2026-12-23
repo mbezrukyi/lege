@@ -77,6 +77,7 @@ const HTML_DEFAULT_STYLES: &str = "
     head, link, meta, script, style, title, area, base, datalist, param, rp, template, [hidden],
     input[type=hidden], audio:not([controls]), dialog:not([open]) { display: none }
 ";
+const LEAST_LINES_AT_PAGE_END: usize = 2;
 const NAVIGATION_DOCUMENT_STYLES: &str = "nav li { list-style-type: none }";
 const LISTS: [&str; 4] = ["dir", "menu", "ol", "ul"];
 const BULLETED_LISTS: [&str; 3] = ["dir", "menu", "ul"];
@@ -274,6 +275,14 @@ pub enum DefaultStyle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageBreak {
+    #[default]
+    Auto,
+    Avoid,
+    Always,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WhiteSpace {
     #[default]
     Collapsed,
@@ -364,8 +373,11 @@ pub struct Style {
     pub float: Float,
     pub clear: Clear,
     pub is_visible: bool,
-    pub starts_new_page: bool,
-    pub ends_its_page: bool,
+    pub break_before: PageBreak,
+    pub break_after: PageBreak,
+    pub break_inside: PageBreak,
+    pub orphans: usize,
+    pub widows: usize,
     pub height: Length,
     pub width: Length,
     pub min_width: Length,
@@ -561,8 +573,11 @@ impl Default for Style {
             float: Float::None,
             clear: Clear::None,
             is_visible: true,
-            starts_new_page: false,
-            ends_its_page: false,
+            break_before: PageBreak::Auto,
+            break_after: PageBreak::Auto,
+            break_inside: PageBreak::Auto,
+            orphans: LEAST_LINES_AT_PAGE_END,
+            widows: LEAST_LINES_AT_PAGE_END,
             height: Length::Auto,
             width: Length::Auto,
             min_width: Length::ZERO,
@@ -725,6 +740,22 @@ impl Computing<'_> {
             Some(Specified::Dimension(dimension)) => self.length(dimension),
             Some(Specified::Inherit) => inherited,
             _ => initial,
+        }
+    }
+
+    fn page_break(&self, property: Property, inherited: PageBreak) -> PageBreak {
+        match self.winners.of(property) {
+            Some(Specified::PageBreak(page_break)) => page_break,
+            Some(Specified::Inherit) => inherited,
+            _ => PageBreak::Auto,
+        }
+    }
+
+    fn line_count(&self, property: Property, inherited: usize) -> usize {
+        match self.winners.of(property) {
+            Some(Specified::LineCount(count)) => count,
+            Some(Specified::Initial) => LEAST_LINES_AT_PAGE_END,
+            _ => inherited,
         }
     }
 
@@ -1110,16 +1141,11 @@ fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
             Some(Specified::Initial) => true,
             _ => parent.is_visible,
         },
-        starts_new_page: match winners.of(Property::BreakBefore) {
-            Some(Specified::BreaksPage(breaks_page)) => breaks_page,
-            Some(Specified::Inherit) => parent.starts_new_page,
-            _ => false,
-        },
-        ends_its_page: match winners.of(Property::BreakAfter) {
-            Some(Specified::BreaksPage(breaks_page)) => breaks_page,
-            Some(Specified::Inherit) => parent.ends_its_page,
-            _ => false,
-        },
+        break_before: computing.page_break(Property::BreakBefore, parent.break_before),
+        break_after: computing.page_break(Property::BreakAfter, parent.break_after),
+        break_inside: computing.page_break(Property::BreakInside, parent.break_inside),
+        orphans: computing.line_count(Property::Orphans, parent.orphans),
+        widows: computing.line_count(Property::Widows, parent.widows),
         height: computing.not_inherited_length(Property::Height, Length::Auto, parent.height),
         width: computing.not_inherited_length(Property::Width, Length::Auto, parent.width),
         min_width: computing.least_length(Property::MinWidth, parent.min_width),

@@ -4,7 +4,7 @@ use content::{
 };
 
 use super::floated_pictures::{
-    clearing, floating, lines, paragraphs_above, shown, shown_on, shown_on_pages,
+    clearing, cuttable, floating, lines, paragraphs_above, shown, shown_on, shown_on_pages,
 };
 use super::{
     COLUMN, DIMENSIONS, SENTENCE, em, english, holding, lines_with, plain, px, span, table, text,
@@ -334,7 +334,12 @@ fn side_note_is_cut_between_two_lines_at_page_end() {
     let mut blocks = paragraphs_above(6);
     blocks.push(note(Right, "one two three four five six"));
     blocks.push(plain(SENTENCE));
-    let pages = lay_out(&english(blocks), COLUMN, &DIMENSIONS, &FixedWidthMeasurer);
+    let pages = lay_out(
+        &english(cuttable(blocks)),
+        COLUMN,
+        &DIMENSIONS,
+        &FixedWidthMeasurer,
+    );
     assert_eq!(
         shown_on(&pages[0])[6..],
         [
@@ -369,7 +374,7 @@ fn side_note_with_no_room_for_its_first_line_starts_next_page() {
         note,
         text(" walked along the wall."),
     ]));
-    let pages = shown_on_pages(blocks);
+    let pages = shown_on_pages(cuttable(blocks));
     assert_eq!(pages[0][7..], ["0,140 The gulls walked along the"]);
     assert_eq!(pages[1], ["120,0 Fog", "0,0 wall."]);
 }
@@ -383,7 +388,7 @@ fn floated_text_that_runs_over_its_height_is_cut_at_page_end() {
     };
     let mut blocks = paragraphs_above(7);
     blocks.push(lines(vec![floated_words(style, "one two three four")]));
-    let pages = shown_on_pages(blocks);
+    let pages = shown_on_pages(cuttable(blocks));
     assert_eq!(pages[0][7..], ["0,140 one two"]);
     assert_eq!(pages[1], ["0,0 three four"]);
 }
@@ -426,7 +431,7 @@ fn text_goes_on_without_note_at_its_start_that_does_not_fit() {
         floated_words(large, "Fog lamp"),
         text("The gulls walked along the wall."),
     ]));
-    let pages = shown_on_pages(blocks);
+    let pages = shown_on_pages(cuttable(blocks));
     assert_eq!(pages[0][7..], ["0,140 The gulls walked along the"]);
     assert_eq!(pages[1], ["90,0 Fog", "90,40 lamp", "0,0 wall."]);
 }
@@ -460,7 +465,7 @@ fn box_with_no_words_that_does_not_fit_at_page_end_starts_next_page() {
         empty_box(px(40.0), em(3.0)),
         text("The gulls walked along the wall."),
     ]));
-    let pages = shown_on_pages(blocks);
+    let pages = shown_on_pages(cuttable(blocks));
     assert_eq!(pages[0][7..], ["0,140 The gulls walked along the"]);
     assert_eq!(pages[1], ["40,0 wall."]);
 }

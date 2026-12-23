@@ -8,19 +8,23 @@ use crate::line_breaking::LineBreaker;
 use crate::pages::decorated_block::DecoratedBlock;
 use crate::pages::floated_blocks::{FloatedAreas, FloatedBlock, RoomBeside, Spot};
 use crate::pages::flow_items::{FlowItem, Piece};
-use crate::pages::placing::{Placer, TopMargin, place_all};
+use crate::pages::page_ends::{EarlierPageEnd, PageEnd, PageEnds};
+use crate::pages::placing::{PageEndsInside, Placer, TopMargin, place_all};
 use crate::pages::unbroken_text::{LinePlan, UnbrokenText};
-use crate::pages::{Geometry, Page};
+use crate::pages::{Geometry, Item, Page};
 
+#[derive(Clone)]
 struct FlowOnPages<'a> {
     pages: PagesInWork<'a>,
     line_breaker: LineBreaker<'a>,
     position: Position,
     height_so_far: Pixels,
     areas: FloatedAreas,
+    page_ends: PageEnds,
     waiting: VecDeque<WaitingBlock>,
 }
 
+#[derive(Clone)]
 struct WaitingBlock {
     block: FloatedBlock,
     page_after: usize,
@@ -33,15 +37,21 @@ pub(in crate::pages) fn pages_of(
 ) -> Vec<Page> {
     let pages = PagesInWork::with(geometry);
     let position = Position::CHAPTER_START;
-    let mut flow = FlowOnPages {
+    let flow = FlowOnPages {
         areas: FloatedAreas::on_page(position.page, pages.room),
+        page_ends: PageEnds::on_page(position.page),
         pages,
         line_breaker,
         position,
         height_so_far: Pixels::ZERO,
         waiting: VecDeque::new(),
     };
-    place_all(&mut flow, items, TopMargin::JoinsMarginsInside);
+    let (mut flow, _) = place_all(
+        flow,
+        items,
+        TopMargin::JoinsMarginsInside,
+        PageEndsInside::Allowed,
+    );
     while !flow.waiting.is_empty() {
         flow.break_page();
     }
@@ -49,6 +59,11 @@ pub(in crate::pages) fn pages_of(
 }
 
 impl FlowOnPages<'_> {
+    fn turn_to_page_of_position(&mut self) {
+        self.areas.turn_to(self.position.page);
+        self.page_ends.turn_to(self.position.page);
+    }
+
     fn room_below(&self, top: Pixels) -> Pixels {
         self.pages.room.bottom - top
     }
@@ -153,6 +168,18 @@ impl FlowOnPages<'_> {
 }
 
 impl Placer for FlowOnPages<'_> {
+    fn page(&self) -> Option<usize> {
+        Some(self.position.page)
+    }
+
+    fn choose_page_end(&mut self, page_end: EarlierPageEnd) {
+        self.page_ends.choose(page_end);
+    }
+
+    fn line_breaker(&self) -> &LineBreaker<'_> {
+        &self.line_breaker
+    }
+
     fn add_space(&mut self, height: Pixels) {
         self.position = self.position.with_space(height);
         self.height_so_far += height;
@@ -160,7 +187,7 @@ impl Placer for FlowOnPages<'_> {
 
     fn break_page(&mut self) {
         self.position.go_to_next_page(self.pages.room);
-        self.areas.turn_to(self.position.page);
+        self.turn_to_page_of_position();
         self.position.is_on_page |= self.areas.holds_any();
         while let Some(waiting) = self.waiting.pop_front() {
             match self.areas.place(&waiting.block, self.pages.room.top) {
@@ -170,7 +197,14 @@ impl Placer for FlowOnPages<'_> {
         }
     }
 
-    fn place_next_line(&mut self, text: &mut UnbrokenText) {
+    fn place_next_line(
+        &mut self,
+        text: &mut UnbrokenText,
+        page_end_above: PageEnd,
+    ) -> Result<(), EarlierPageEnd> {
+        if self.page_ends.is_chosen_here() {
+            self.break_page();
+        }
         loop {
             let floated_height = text
                 .floated_before_line()
@@ -185,18 +219,20 @@ impl Placer for FlowOnPages<'_> {
             let is_page_full =
                 !is_page_empty && !fits(text.least_line_height(), self.room_below(top));
             if is_page_full && !has_floated_before {
+                self.page_ends.refuse_worse_than_earlier(page_end_above)?;
                 self.break_page();
                 continue;
             }
             let plan = text.plan_line(top, &self.areas, &self.line_breaker);
             if !is_page_empty && text.has_first_letter_waiting(&plan) {
+                self.page_ends.refuse_worse_than_earlier(page_end_above)?;
                 self.break_page();
                 continue;
             }
             let line_top = plan.line.top;
             let height = plan.line.height() + text.kept_below(&plan.line);
             if fits(height, self.room_below(line_top)) {
-                return self.put_next_line(text, plan);
+                break self.put_next_line(text, plan);
             }
             if is_page_empty {
                 self.keep_space_that_fits_above(height);
@@ -204,9 +240,10 @@ impl Placer for FlowOnPages<'_> {
                     continue;
                 }
                 if !has_floated_before {
-                    return self.put_next_line(text, plan);
+                    break self.put_next_line(text, plan);
                 }
             }
+            self.page_ends.refuse_worse_than_earlier(page_end_above)?;
             if is_page_empty || line_top > top {
                 while let Some(block) = text.take_floated_before_line() {
                     self.place_floated(block);
@@ -214,24 +251,48 @@ impl Placer for FlowOnPages<'_> {
             }
             self.break_page();
         }
+        self.page_ends.pass_solid(page_end_above);
+        Ok(())
     }
 
-    fn place_piece(&mut self, piece: Piece) {
+    fn place_piece(&mut self, piece: Piece, page_end_above: PageEnd) -> Result<(), EarlierPageEnd> {
+        if self.page_ends.is_chosen_here() {
+            self.break_page();
+        }
         loop {
             let room_here = self
                 .piece_room(&piece)
                 .or_else(|| self.table_room(&piece).filter(|_| piece.is_table()));
             let Some((top, room)) = room_here else {
+                self.page_ends.refuse_worse_than_earlier(page_end_above)?;
                 self.break_page();
                 continue;
             };
             self.lower_to(top);
             self.height_so_far += piece.item.height();
             let kept_below = piece.kept_below;
-            let items = vec![piece.item_in(&room)];
-            self.position = self.pages.place(items, self.position, kept_below);
-            self.areas.turn_to(self.position.page);
-            return;
+            match piece.item_in(&room) {
+                Item::Table(rows) => {
+                    let page_before = self.position.page;
+                    let is_kept_together = rows.is_kept_together;
+                    let table = self.pages.place_rows(*rows, self.position, kept_below);
+                    if table.first_page > page_before {
+                        self.page_ends.refuse_worse_than_earlier(page_end_above)?;
+                    } else if is_kept_together && table.end.page > page_before {
+                        self.page_ends.refuse_cut_in_kept_table(page_end_above)?;
+                    }
+                    self.position = table.end;
+                }
+                item => {
+                    self.position = self.pages.place(vec![item], self.position, kept_below);
+                }
+            }
+            self.turn_to_page_of_position();
+            match self.position.is_on_page {
+                true => self.page_ends.pass_solid(page_end_above),
+                false => self.page_ends.pass_solid_with_nothing_on_page(),
+            }
+            return Ok(());
         }
     }
 
@@ -247,7 +308,7 @@ impl Placer for FlowOnPages<'_> {
 
     fn end_decoration(&mut self) {
         self.pages.end_block(None, &mut self.position);
-        self.areas.turn_to(self.position.page);
+        self.turn_to_page_of_position();
     }
 
     fn has_to_clear(&self, clear: Clear, space_above: Pixels) -> bool {
@@ -255,13 +316,15 @@ impl Placer for FlowOnPages<'_> {
         self.has_to_clear_on_later_page(clear) || self.areas.is_any_below(clear, top)
     }
 
-    fn clear(&mut self, clear: Clear) {
+    fn clear(&mut self, clear: Clear, page_end_above: PageEnd) -> Result<(), EarlierPageEnd> {
         while self.has_to_clear_on_later_page(clear) {
+            self.page_ends.refuse_worse_than_earlier(page_end_above)?;
             self.break_page();
         }
         if let Some(bottom) = self.areas.lowest_bottom(clear) {
             self.lower_to(bottom);
         }
+        Ok(())
     }
 
     fn height_so_far(&self) -> Pixels {

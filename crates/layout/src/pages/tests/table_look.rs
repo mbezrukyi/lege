@@ -77,7 +77,11 @@ fn cell_with(decoration: Decoration, blocks: Vec<Block>) -> TableCell {
 }
 
 fn row(decoration: Decoration, cells: Vec<TableCell>) -> TableRow {
-    TableRow { decoration, cells }
+    TableRow {
+        decoration,
+        cells,
+        ..TableRow::default()
+    }
 }
 
 fn table_of(border_model: BorderModel, rows: Vec<TableRow>) -> Table {
