@@ -1,5 +1,6 @@
 use content::{
-    Alignment, Block, Chapter, LanguageTag, List, ListItem, ListKind, Paragraph, Picture, Span,
+    Block, Chapter, Description, Font, Inline, Inside, LanguageTag, ListItem, Marker, Picture,
+    PictureStyle, Span,
 };
 use layout::pages::{self, Column, Page};
 use layout::{FixedWidthMeasurer, LineHeights, Pixels};
@@ -17,19 +18,37 @@ const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     vertical_margin: LineHeights(2.0),
 };
 
-fn paragraph(text: &str) -> Block {
-    Block::Paragraph(Paragraph {
-        alignment: Alignment::Start,
-        spans: vec![Span {
-            text: text.to_string(),
-            is_italic: false,
-            is_bold: false,
-            link: None,
-        }],
+fn plain(text: &str) -> Inline {
+    Inline::Text(Span {
+        text: text.to_string(),
+        font: Font::default(),
+        link: None,
+        decorated_run: None,
     })
 }
 
-fn chapter_with_hyphenated_text_list_and_picture_without_file() -> Chapter {
+fn lines(inlines: Vec<Inline>) -> Block {
+    Block {
+        inside: Inside::Lines(inlines),
+        ..Block::default()
+    }
+}
+
+fn paragraph(text: &str) -> Block {
+    lines(vec![plain(text)])
+}
+
+fn picture_without_file(description: &str) -> Picture {
+    Picture {
+        file: None,
+        description: Description::Words(description.to_string()),
+        style: PictureStyle::default(),
+        link: None,
+        decorated_run: None,
+    }
+}
+
+fn chapter_with_hyphenated_text_list_and_pictures_without_file() -> Chapter {
     Chapter {
         language: Some(LanguageTag("en".to_string())),
         blocks: vec![
@@ -37,18 +56,35 @@ fn chapter_with_hyphenated_text_list_and_picture_without_file() -> Chapter {
                 "Extraordinary circumstances notwithstanding, the harbourmaster \
                  acknowledged the unmistakable responsibility of the lighthouse keepers.",
             ),
-            Block::List(List {
-                kind: ListKind::Numbered,
-                items: vec![ListItem {
-                    blocks: vec![paragraph("The first of 2 tides.")],
-                }],
-            }),
-            Block::Picture(Picture {
-                file: None,
-                description: Some("A chart of the coast".to_string()),
-            }),
+            Block {
+                inside: Inside::Blocks(vec![Block {
+                    inside: Inside::ListItem(ListItem {
+                        outside_marker: Some(Marker::Text(Span {
+                            text: "1. ".to_string(),
+                            font: Font::default(),
+                            link: None,
+                            decorated_run: None,
+                        })),
+                        blocks: vec![paragraph("The first of 2 tides.")],
+                    }),
+                    ..Block::default()
+                }]),
+                ..Block::default()
+            },
+            Block {
+                inside: Inside::Picture(picture_without_file("A chart of the coast")),
+                ..Block::default()
+            },
+            lines(vec![
+                plain("The keeper drew "),
+                Inline::Picture(Box::new(picture_without_file("a gull"))),
+                plain(" on the wall."),
+            ]),
         ],
         anchors: Vec::new(),
+        links: Vec::new(),
+        decorated_runs: Vec::new(),
+        painted_pictures: Vec::new(),
     }
 }
 
@@ -58,7 +94,7 @@ fn pages_of(chapter: &Chapter) -> Vec<Page> {
 
 #[test]
 fn pages_hold_content_letters() {
-    let chapter = chapter_with_hyphenated_text_list_and_picture_without_file();
+    let chapter = chapter_with_hyphenated_text_list_and_pictures_without_file();
     let pages = pages_of(&chapter);
     let is_any_word_hyphenated = pages
         .iter()
@@ -71,7 +107,7 @@ fn pages_hold_content_letters() {
 
 #[test]
 fn pages_with_lost_line_hold_other_letters_than_content() {
-    let chapter = chapter_with_hyphenated_text_list_and_picture_without_file();
+    let chapter = chapter_with_hyphenated_text_list_and_pictures_without_file();
     let mut pages = pages_of(&chapter);
     let lost_line = pages[0].lines.remove(0);
     assert!(!lost_line.words.is_empty());

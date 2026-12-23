@@ -1,0 +1,9 @@
+.boxed { margin: 9px 0 0 36px; padding: 0 0 0 18px }
+.spaced { margin-top: 36px }
+.indented { text-indent: 2em }
+.hanging { text-indent: -1em; margin-left: 2em }
+.small { font-size: 12px; line-height: 20px }
+.large { font-size: 1.5em; line-height: 2em }
+.tight p { margin: 0 }
+.part { page-break-before: always }
+img.block { display: block }

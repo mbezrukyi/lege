@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:8f2d4c61-1a7e-4b93-9c05-6e3b2a7d14f8</dc:identifier>
+    <dc:title>Added Text</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-21T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="lists" href="text/lists.xhtml" media-type="application/xhtml+xml"/>
+    <item id="play" href="text/play.xhtml" media-type="application/xhtml+xml"/>
+    <item id="style" href="css/added.css" media-type="text/css"/>
+  </manifest>
+  <spine>
+    <itemref idref="lists"/>
+    <itemref idref="play"/>
+  </spine>
+</package>

@@ -12,6 +12,7 @@ Pages
   [gg] [G]  start, end of the book
   []]] [[[]  next, previous chapter
   [N%]  percent of the book
+  [l] [h]  next, previous table column
 Search
   [/]  search
   [n] [N]  next, previous match

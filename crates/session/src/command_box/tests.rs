@@ -150,7 +150,7 @@ fn tab_with_nothing_typed_walks_every_command() {
     let mut session = TestSession::open();
     session.press(":");
     let mut walked = Vec::new();
-    for _ in 0..30 {
+    for _ in 0..32 {
         session.press_key(Key::Tab);
         walked.push(session.command_box());
     }
@@ -171,12 +171,14 @@ fn tab_with_nothing_typed_walks_every_command() {
             ":[next-chapter]",
             ":[next-match]",
             ":[next-page]",
+            ":[next-table-column]",
             ":[open]",
             ":[percent]",
             ":[position]",
             ":[previous-chapter]",
             ":[previous-match]",
             ":[previous-page]",
+            ":[previous-table-column]",
             ":[quit]",
             ":[recent]",
             ":[reload]",

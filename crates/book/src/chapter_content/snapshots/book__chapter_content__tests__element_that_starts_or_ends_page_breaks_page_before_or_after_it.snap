@@ -1,0 +1,13 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p>End of part one.</p><h2 class=\\\"part\\\">Part Two</h2><p>It began.</p>\\\n         <div class=\\\"colophon\\\"><p>Printed on the island.</p></div><p>After.</p>\\\n         <p>A <span class=\\\"part\\\">span</span> breaks no page.</p>\\\n         <div style=\\\"break-before: page\\\"></div><p>Last.</p>\")"
+---
+lines (margin 1em 0 1em 0): End of part one.
+lines (margin 1.245em 0 1.245em 0, size 1.5em, page break before): Part Two
+lines (margin 1em 0 1em 0): It began.
+block (page break after)
+  lines (margin 1em 0 1em 0): Printed on the island.
+lines (margin 1em 0 1em 0): After.
+lines (margin 1em 0 1em 0): A span breaks no page.
+block (page break before)
+lines (margin 1em 0 1em 0): Last.

@@ -32,7 +32,7 @@ The list inside a book that names its files in the order they are read.
 _Avoid_: Spine, itemref list
 
 **Chapter**:
-One entry of the reading order that names a file of the book. An entry that names no file is no chapter.
+One entry of the reading order.
 
 _Avoid_: Section, spine item, document
 
@@ -42,17 +42,17 @@ A chapter that gives nothing to show on a page: no text and no picture that the 
 _Avoid_: Blank chapter, blank page, chapter with nothing to show
 
 **Content**:
-A chapter in the application's own words: paragraphs, headings, lists, tables, code blocks, pictures, blank lines, horizontal rules and page breaks, with spans of italic, bold and link. It holds no HTML and no CSS.
+A chapter in the application's own words: boxes that hold boxes or lines of text and pictures, list items and tables, each with the space, the size and the look that its book gives, computed from its CSS. It holds no HTML and no CSS.
 
 _Avoid_: Document, tree, markup, DOM
 
 **Blank line**:
-An empty row that the book puts between two blocks of text, to set apart an example, a stanza or a scene.
+A line that shows no text, a line of spaces or a lone line break, that the book puts between two blocks of text, to set apart an example, a stanza or a scene.
 
 _Avoid_: Empty line, spacer, gap, scene break
 
 **Horizontal rule**:
-A short line that the book draws between two blocks of text, most often between two scenes.
+A thin line that the book draws across its block between two blocks of text, most often between two scenes.
 
 _Avoid_: Rule, divider, separator, scene break
 
@@ -60,6 +60,41 @@ _Avoid_: Rule, divider, separator, scene break
 A point in a chapter where the book asks that what follows start at the top of a new page.
 
 _Avoid_: Forced break, new page, section break
+
+**Inline picture**:
+A picture that stands in a line of text as a letter does, beside words or beside another picture.
+
+_Avoid_: Inline image, symbol, glyph
+
+**Floated picture**:
+A picture that the book sets at the left or the right side of the text, so that the lines beside it are shorter and run down its other side.
+
+_Avoid_: Float, side picture, wrapped picture
+
+**Floated text**:
+Text that the book sets at the left or the right side of the other text, so that the lines beside it are shorter and run down its other side, such as a large first letter, the number of a note or a side note.
+
+_Avoid_: Float, drop cap, sidebar
+
+**Painted picture**:
+A picture that the book draws behind the words of a box as a part of its look, such as a bullet, a pattern or a sign. It is no part of the text: no cursor stands on it, and no copy holds it.
+
+_Avoid_: Background image, background picture, decoration
+
+**Brought font**:
+A font whose file is inside the book, for the text that the book sets in it. It is never a choice in the settings, and other books don't see it.
+
+_Avoid_: Embedded font, book font, web font
+
+**Own size**:
+The width and height that the file of a picture brings, before the book or the page changes them.
+
+_Avoid_: Natural size, intrinsic size, real size
+
+**Description**:
+The words that a book gives for a picture, to stand in its place in a copy and when it cannot be shown.
+
+_Avoid_: Alt text, alternative text
 
 **Last book**:
 The book the user read most recently. The application opens it when it starts with no file.
@@ -85,6 +120,11 @@ _Avoid_: Progress icon, badge, status
 A book in recent books whose file is no longer at its saved path.
 
 _Avoid_: Missing book, broken book
+
+**Damaged**:
+Said of a book, or of its table of contents, that the application cannot show because the file holds a mistake or lacks a part. What still shows in spite of a mistake is not damaged.
+
+_Avoid_: Broken, corrupt, invalid
 
 **Fingerprint**:
 A short value computed from a book's content, by which the application recognises the book after its file moves.
@@ -113,6 +153,11 @@ The unit in which a book is read: one screen of text, laid out for the window an
 
 _Avoid_: Screen, sheet, slide
 
+**Page end**:
+A place in a chapter where one page stops and the next one goes on. The application chooses it, except where the book has a page break.
+
+_Avoid_: Page bottom, page boundary
+
 **Laid-out book**:
 A book broken into pages for the window, the text size and the settings of the moment.
 
@@ -122,6 +167,21 @@ _Avoid_: Paged book, pagination, page cache
 The one centred block of text on a page. Its width is a setting, counted in characters, and the rest of the window beside it stays empty.
 
 _Avoid_: Text block, text area, line width
+
+**Line**:
+One row of text that the application breaks from one block, such as a paragraph, a table cell or a side note. Lines of different blocks can stand side by side.
+
+_Avoid_: Line box, visual line, screen line
+
+**Text direction**:
+The way a text runs, from left to right as English or from right to left as Hebrew and Arabic. The book sets it, and it decides at which side a line, its indent, the marker of a list and an entry of the table of contents start.
+
+_Avoid_: Direction alone, writing direction, base direction
+
+**Marker**:
+The bullet, number or letter that stands before an item of a list, at the side where its text starts. The book chooses its kind, or none.
+
+_Avoid_: Bullet, list symbol, counter, label
 
 **Text size**:
 The size of the body text of a book, which the user chooses and which holds for all books. Every other size on the page is counted from it, and so is a length that a book gives in `em`.
@@ -175,13 +235,13 @@ The letters shown after a link while the user follows links from the keyboard. T
 
 _Avoid_: Hint, tag
 
-**Book strip**:
-The drawing of a whole book as one row of pieces, one piece for each chapter, as long as the chapter.
+**Book edge**:
+The edge of a box, drawn as the whole book from its start to its end. It has one piece for each entry of the table of contents, or for each chapter when the book has none, as long as the text up to the next one.
 
-_Avoid_: Progress bar, rail, timeline
+_Avoid_: Book strip, progress bar, border, frame, timeline
 
 **Position box**:
-The box that shows where the user is in the book: the chapter, the book strip and the percent.
+The box that shows where the user is in the book: the percent, the chapter and the book edge. While the application waits for the letter of a mark to jump to, it lists the marks in place of the percent and the chapter.
 
 _Avoid_: Status bar, status line
 
@@ -193,7 +253,7 @@ A state of the application in which the keys have their own meaning. There are f
 _Avoid_: State, context, layer
 
 **Visual mode**:
-The mode in which a cursor sits in the text of the page and Vim motions select text to copy.
+The mode in which a cursor sits on a letter or a picture of the page and Vim motions select what to copy.
 
 _Avoid_: Selection mode, caret mode
 
@@ -239,7 +299,7 @@ _Avoid_: Option, preference, parameter
 ### Testing
 
 **Test book**:
-A small book that we write ourselves to test one case, such as a broken chapter or a nested table of contents. It lives in the repo.
+A small book that we write ourselves to test one case, such as a chapter that cannot be read or a nested table of contents. It lives in the repo.
 
 _Avoid_: Fixture, sample, test file
 
@@ -249,9 +309,14 @@ A real public-domain book on which the performance targets are measured. There a
 _Avoid_: Benchmark book, sample book
 
 **Corpus**:
-The collection of real books from many makers, kept outside the repo, on which the application is run to find files it handles badly.
+The collection of books that people usually read, in the files that their publishers, authors, libraries and stores give out, whole or as excerpts, kept outside the repo, on which the application is run to find books it handles badly.
 
 _Avoid_: Sample set, test set, library
+
+**Excerpt**:
+A book that holds only the opening of another book, given out free so that people can try the whole one.
+
+_Avoid_: Sample, preview
 
 **Logic test**:
 A test that calls the code with no window, such as one that breaks a chapter into lines.

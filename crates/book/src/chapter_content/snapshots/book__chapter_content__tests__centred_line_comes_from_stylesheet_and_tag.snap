@@ -1,8 +1,0 @@
----
-source: crates/book/src/chapter_content/tests.rs
-expression: "outline_of(\"<p class=\\\"verse\\\">O Captain!</p><div class=\\\"verse\\\"><h2>Part <em>Two</em></h2></div>\\\n         <center>* * *</center><p>Plain.</p>\")"
----
-paragraph Centred: O Captain!
-heading Two Centred: Part Two
-paragraph Centred: * * *
-paragraph Start: Plain.

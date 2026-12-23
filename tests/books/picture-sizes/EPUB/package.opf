@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:3b7d9e42-6a1c-4f85-b2e0-8c5a1d7f4e93</dc:identifier>
+    <dc:title>Picture Sizes</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-21T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="sizes" href="text/sizes.xhtml" media-type="application/xhtml+xml"/>
+    <item id="vertical-align" href="text/vertical-align.xhtml" media-type="application/xhtml+xml"/>
+    <item id="style" href="css/picture-sizes.css" media-type="text/css"/>
+    <item id="sign" href="pictures/sign.png" media-type="image/png"/>
+    <item id="beacon" href="pictures/beacon.png" media-type="image/png"/>
+    <item id="coast" href="pictures/coast.png" media-type="image/png"/>
+    <item id="harbour-board" href="pictures/harbour-board.png" media-type="image/png"/>
+  </manifest>
+  <spine>
+    <itemref idref="sizes"/>
+    <itemref idref="vertical-align"/>
+  </spine>
+</package>

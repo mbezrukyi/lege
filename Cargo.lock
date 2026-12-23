@@ -152,6 +152,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "alloc-no-stdlib"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2fb6cfd47bf496ff64095c20eaba0c201404ee38714d4142fcfa1dc334fcc7a"
+
+[[package]]
 name = "alloca"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -650,6 +656,8 @@ dependencies = [
  "percent-encoding",
  "quick-xml 0.42.0",
  "rbook",
+ "sha1_smol",
+ "unicode-properties",
  "zip",
 ]
 
@@ -675,6 +683,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "brotli-decompressor"
+version = "6.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2"
+dependencies = [
+ "alloc-no-stdlib",
 ]
 
 [[package]]
@@ -981,6 +998,7 @@ name = "content"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "unicode-bidi",
 ]
 
 [[package]]
@@ -1214,6 +1232,7 @@ name = "css"
 version = "0.1.0"
 dependencies = [
  "content",
+ "unicode-bidi",
 ]
 
 [[package]]
@@ -2994,6 +3013,7 @@ version = "0.1.0"
 dependencies = [
  "book",
  "content",
+ "insta",
  "layout",
  "zip",
 ]
@@ -3005,6 +3025,8 @@ dependencies = [
  "content",
  "hypher",
  "insta",
+ "unicode-bidi",
+ "unicode-linebreak",
 ]
 
 [[package]]
@@ -3033,6 +3055,10 @@ dependencies = [
  "laid_out_book",
  "layout",
  "session",
+ "unicode-bidi",
+ "unicode-normalization",
+ "unicode-properties",
+ "wuff",
  "zip",
 ]
 
@@ -5655,8 +5681,6 @@ checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
 [[package]]
 name = "unicode-bidi"
 version = "0.3.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
 
 [[package]]
 name = "unicode-ident"
@@ -5669,6 +5693,15 @@ name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-properties"
@@ -6704,6 +6737,17 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "wuff"
+version = "0.2.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6a992b57b3d1ee972b2e3fd9225e44793104d49818836dd812d5459187712dd"
+dependencies = [
+ "brotli-decompressor",
+ "bytes",
+ "flate2",
+]
 
 [[package]]
 name = "x11"

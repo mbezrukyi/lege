@@ -1,0 +1,32 @@
+---
+source: crates/laid_out_book/src/tests/inline_pictures.rs
+expression: drawn
+---
+page 0
+  top   79.6 height  54.0  Signs in the Text
+  top  157.7 height  27.0  The keeper wrote the sign between the names of
+  top  184.7 height  27.0  the two lamps.
+  top  164.6 from  252.0 to  261.0  picture 12.0 high, sign.png
+page 1
+  top   55.5 height  27.0  So a b holds when one lamp burns, and ((a b) c)
+  top   82.5 height  27.0  when one of three does.
+  top  127.5 height  27.0  He drew the sign , as his father did, in the mar-
+  top  154.5 height  27.0  gin of the log.
+  top   62.4 from   54.0 to   63.0  picture 12.0 high, sign.png
+  top   62.4 from  387.0 to  396.0  picture 12.0 high, sign.png
+  top   62.4 from  414.0 to  423.0  picture 12.0 high, sign.png
+  top  134.4 from  171.0 to  180.0  picture 12.0 high, sign.png
+page 2
+  top   55.5 height  48.1  He marked each rock with and each wreck with
+  top  103.6 height  27.0  nothing at all.
+  top  148.6 height  27.0  The line below the beacon stands lower, and so does
+  top  175.6 height  27.0  every line after it on the page.
+  top   55.5 from  243.0 to  257.0  picture 40.0 high, beacon.png
+page 3
+  top   55.5 height  68.1  
+  top  141.6 height  27.0  The whole coast
+  top  168.6 height  34.2  
+  top  202.8 height  27.0  fits on one chart.
+  top   55.5 from   18.0 to  138.0  picture 60.0 high, harbour-board.png
+  top   55.5 from  147.0 to  267.0  picture 60.0 high, lighthouse-trust.png
+  top  168.6 from   18.0 to  482.0  picture 26.1 high, coast.png

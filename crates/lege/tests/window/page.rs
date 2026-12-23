@@ -1,5 +1,3 @@
-use content::Pixels;
-
 use crate::reference_picture::assert_matches_reference;
 use crate::test_window::TestWindow;
 
@@ -28,27 +26,39 @@ fn picture_is_dimmed_in_dark_theme_as_its_reference_picture() {
     assert_matches_reference("dimmed-picture", &window.picture());
 }
 
-const PAGES_WITH_PICTURES_CODE_AND_TABLE: usize = 4;
-const PICTURE_PIXELS_PER_WINDOW_PIXEL: usize = 2;
+const BOOK_WITH_PICTURES_THAT_CANNOT_BE_SHOWN: &str = "pictures-that-cannot-be-shown";
 
 #[test]
-fn horizontal_rule_between_two_scenes_is_drawn_as_one_thin_grey_line() {
-    let mut window = TestWindow::open("horizontal-rules");
-    let page = window.page_lines();
-    assert_eq!(page.matches("horizontal rule").count(), 1);
-    let width = window.only_horizontal_rule_width();
-    assert!(width > Pixels::ZERO);
-    assert_eq!(
-        window.grey_text_pixel_count(),
-        width.0.round() as usize * PICTURE_PIXELS_PER_WINDOW_PIXEL.pow(2)
-    );
-    insta::assert_snapshot!(page);
+fn frame_and_rectangle_in_line_are_drawn_as_their_reference_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_PICTURES_THAT_CANNOT_BE_SHOWN);
+    assert_matches_reference("frame-and-rectangle-in-line", &window.picture());
 }
 
 #[test]
-fn justified_page_is_drawn_as_its_reference_picture() {
+fn half_picture_file_is_drawn_grey_where_unread_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_PICTURES_THAT_CANNOT_BE_SHOWN);
+    window.press("]");
+    window.press("]");
+    assert_matches_reference("half-picture-file", &window.picture());
+}
+
+const PAGES_WITH_PICTURES_CODE_AND_TABLE: usize = 4;
+#[test]
+fn horizontal_rules_are_drawn_as_their_reference_picture() {
+    let mut window = TestWindow::open("horizontal-rules");
+    assert_matches_reference("horizontal-rules", &window.picture());
+}
+
+#[test]
+fn sign_in_line_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open("inline-pictures");
+    assert_matches_reference("sign-in-line", &window.picture());
+}
+
+#[test]
+fn page_is_drawn_as_its_reference_picture() {
     let mut window = TestWindow::open("page-structure");
-    assert_matches_reference("justified-page", &window.picture());
+    assert_matches_reference("page-structure", &window.picture());
 }
 
 const SIGNAL_FLAG_FRAME_LIGHT_SHARE: f32 = 0.05;

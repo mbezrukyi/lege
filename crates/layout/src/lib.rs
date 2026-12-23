@@ -1,39 +1,40 @@
 use std::ops::Range;
 
+mod cell_areas;
 mod character_widths;
-mod code;
-mod direction;
+mod content_width;
+mod decorated_runs;
+mod decoration;
+mod embedding_levels;
 mod fixed_width_measurer;
+#[cfg(test)]
+mod hebrew_letters;
 pub mod highlights;
 mod hyphenation;
 mod justification;
+mod line_box;
 mod line_breaking;
 mod line_heights;
 pub mod links;
 pub mod pages;
+pub mod painting;
+mod picture_size;
 mod table;
-mod text_sizes;
+pub mod wide_tables;
 
 pub use character_widths::CharacterWidths;
-pub use content::Pixels;
+pub use content::{FontWeight, Pixels, TextDirection, TextSizes, Typeface};
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use line_heights::LineHeights;
-pub use text_sizes::TextSizes;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {
     pub size: Pixels,
     pub is_italic: bool,
-    pub is_bold: bool,
+    pub weight: FontWeight,
     pub typeface: Typeface,
     pub tone: Tone,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Typeface {
-    #[default]
-    Reading,
-    Code,
+    pub text_direction: TextDirection,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -48,15 +49,26 @@ impl TextStyle {
         TextStyle {
             size,
             is_italic: false,
-            is_bold: false,
-            typeface: Typeface::Reading,
+            weight: FontWeight::NORMAL,
+            typeface: Typeface::READING,
             tone: Tone::Text,
+            text_direction: TextDirection::LeftToRight,
         }
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FontMetrics {
+    pub ascent: Pixels,
+    pub descent: Pixels,
+    pub x_height: Pixels,
+    pub cap_height: Pixels,
+}
+
 pub trait Measurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels;
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics;
 
     fn character_edges(
         &self,

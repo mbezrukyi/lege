@@ -1,0 +1,10 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<h1>One</h1><h2>Two</h2><h3>Three</h3><h4>Four</h4><h5>Five</h5><h6>Six</h6>\")"
+---
+lines (margin 1.34em 0 1.34em 0, size 2em): One
+lines (margin 1.245em 0 1.245em 0, size 1.5em): Two
+lines (margin 1.17em 0 1.17em 0, size 1.17em): Three
+lines (margin 1.33em 0 1.33em 0): Four
+lines (margin 1.3860999em 0 1.3860999em 0, size 0.83em): Five
+lines (margin 1.5611em 0 1.5611em 0, size 0.67em): Six

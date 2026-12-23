@@ -38,7 +38,7 @@ impl ChapterPage {
     pub(crate) fn start(&self) -> CharacterCount {
         self.pages
             .get(self.index)
-            .map_or(CharacterCount(0), |page| page.start)
+            .map_or(CharacterCount(0), Page::start)
     }
 
     fn last_index(&self) -> usize {
@@ -58,11 +58,11 @@ pub(crate) struct ChapterToSearch {
 }
 
 #[derive(Default)]
-pub(crate) struct OutOfDate {
+pub(crate) struct Outdated {
     chapter_pages: Vec<Pages>,
 }
 
-impl OutOfDate {
+impl Outdated {
     fn is_empty(&self) -> bool {
         self.chapter_pages.is_empty()
     }
@@ -71,7 +71,7 @@ impl OutOfDate {
 pub(crate) enum Work {
     LayOut(ChapterToLayOut),
     Search(ChapterToSearch),
-    Drop(OutOfDate),
+    Drop(Outdated),
     Read(ChapterIndex),
 }
 
@@ -91,7 +91,7 @@ pub(crate) struct Chapters {
     setup: Option<PageSetup>,
     setup_number: SetupNumber,
     chapters: Vec<ChapterState>,
-    out_of_date: OutOfDate,
+    outdated: Outdated,
     chapter_asked_for: ChapterIndex,
     search: Option<Arc<BookSearch>>,
     is_closed: bool,
@@ -109,7 +109,7 @@ impl Chapters {
                     pages: Pages::NotLaidOut,
                 })
                 .collect(),
-            out_of_date: OutOfDate::default(),
+            outdated: Outdated::default(),
             chapter_asked_for: ChapterIndex(0),
             search: None,
             is_closed: false,
@@ -127,7 +127,7 @@ impl Chapters {
             .iter_mut()
             .map(|chapter| mem::replace(&mut chapter.pages, Pages::NotLaidOut))
             .filter(|pages| matches!(pages, Pages::LaidOut(_)));
-        self.out_of_date.chapter_pages.extend(pages_before);
+        self.outdated.chapter_pages.extend(pages_before);
     }
 
     pub(crate) fn font_families(&self) -> Option<FontFamilies> {
@@ -192,8 +192,8 @@ impl Chapters {
             if let Some(to_search) = self.take_next_chapter_to_search() {
                 return Some(Work::Search(to_search));
             }
-            if !self.out_of_date.is_empty() {
-                return Some(Work::Drop(mem::take(&mut self.out_of_date)));
+            if !self.outdated.is_empty() {
+                return Some(Work::Drop(mem::take(&mut self.outdated)));
             }
             if let Some(to_read) = self.take_chapter_to_read() {
                 return Some(Work::Read(to_read));

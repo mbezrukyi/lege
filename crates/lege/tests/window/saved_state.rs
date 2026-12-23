@@ -55,10 +55,10 @@ fn ctrl_r_switches_to_light_theme_and_new_start_keeps_it() {
     assert_eq!(window.theme(), Theme::Dark);
     window.press("ctrl-r");
     assert_eq!(window.theme(), Theme::Light);
-    assert_matches_reference("justified-page-in-light-theme", &window.picture());
+    assert_matches_reference("page-structure-in-light-theme", &window.picture());
     window.press("q");
     let mut started_again = window.start_again();
     assert_eq!(started_again.theme(), Theme::Light);
     started_again.press("ctrl-r");
-    assert_matches_reference("justified-page", &started_again.picture());
+    assert_matches_reference("page-structure", &started_again.picture());
 }

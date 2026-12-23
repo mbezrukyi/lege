@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
-use layout::pages::{self, Page, Word};
+use layout::pages::{self, Page, WordPoint};
 use layout::{CharacterWidths, Measurer, Pixels};
 
 use chapters::{AskedChapter, ChapterToLayOut, Chapters, LaidOutChapter, NotLaidOutYet};
@@ -34,7 +34,8 @@ pub struct PageSetup {
     pub font_families: FontFamilies,
 }
 
-pub type MeasurerMaker = Arc<dyn Fn(&FontFamilies) -> Box<dyn Measurer + Send> + Send + Sync>;
+pub type MeasurerMaker =
+    Arc<dyn Fn(&Arc<Book>, &FontFamilies) -> Box<dyn Measurer + Send> + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThreadCount(pub usize);
@@ -65,14 +66,22 @@ pub struct NoSuchChapter;
 
 #[derive(Clone)]
 pub struct SharedPage {
-    chapter_pages: Arc<[Page]>,
-    index_in_chapter: usize,
+    pages: Arc<[Page]>,
+    index: usize,
+}
+
+impl From<Page> for SharedPage {
+    fn from(page: Page) -> SharedPage {
+        SharedPage {
+            pages: Arc::from([page]),
+            index: 0,
+        }
+    }
 }
 
 impl PartialEq for SharedPage {
     fn eq(&self, other: &SharedPage) -> bool {
-        Arc::ptr_eq(&self.chapter_pages, &other.chapter_pages)
-            && self.index_in_chapter == other.index_in_chapter
+        Arc::ptr_eq(&self.pages, &other.pages) && self.index == other.index
     }
 }
 
@@ -80,14 +89,14 @@ impl Deref for SharedPage {
     type Target = Page;
 
     fn deref(&self) -> &Page {
-        &self.chapter_pages[self.index_in_chapter]
+        &self.pages[self.index]
     }
 }
 
 #[derive(Clone)]
 pub struct BookPage {
     pub chapter: ChapterIndex,
-    pub characters: Range<CharacterCount>,
+    pub next_page_start: CharacterCount,
     pub page: SharedPage,
 }
 
@@ -95,15 +104,13 @@ impl BookPage {
     pub fn start(&self) -> Place {
         Place {
             chapter: self.chapter,
-            distance_from_chapter_start: self.characters.start,
+            distance_from_chapter_start: self.page.start(),
         }
     }
-}
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct WordPoint {
-    pub word: Word,
-    pub left: Pixels,
+    pub fn holds(&self, place: Place) -> bool {
+        place.chapter == self.chapter && self.page.holds(place.distance_from_chapter_start)
+    }
 }
 
 pub(crate) struct ThreadMeasurer {
@@ -114,7 +121,7 @@ pub(crate) struct ThreadMeasurer {
 fn measurer_of<'a>(
     font_families: &FontFamilies,
     thread_measurer: &'a mut Option<ThreadMeasurer>,
-    measurer_maker: &MeasurerMaker,
+    shared: &Shared,
 ) -> &'a (dyn Measurer + Send) {
     let has_same_font_families = thread_measurer
         .as_ref()
@@ -125,7 +132,7 @@ fn measurer_of<'a>(
     &*thread_measurer
         .get_or_insert_with(|| ThreadMeasurer {
             font_families: font_families.clone(),
-            measurer: measurer_maker(font_families),
+            measurer: (shared.measurer_maker)(&shared.book, font_families),
         })
         .measurer
 }
@@ -162,8 +169,12 @@ impl Shared {
         let content = self.chapters().content_of(chapter)?;
         content
             .get_or_init(|| {
-                catch_unwind(AssertUnwindSafe(|| {
-                    self.book.chapter(chapter).ok().map(Arc::new)
+                catch_unwind(AssertUnwindSafe(|| match self.book.chapter(chapter) {
+                    Ok(content) => Some(Arc::new(content)),
+                    Err(error) => {
+                        eprintln!("lege: chapter {} cannot be read: {error}", chapter.0);
+                        None
+                    }
                 }))
                 .ok()
                 .flatten()
@@ -193,7 +204,7 @@ impl Shared {
             *thread_measurer = None;
             Vec::new()
         });
-        let out_of_date = self
+        let outdated = self
             .chapters()
             .hold(LaidOutChapter {
                 chapter: to_lay_out.chapter,
@@ -203,7 +214,7 @@ impl Shared {
             .err();
         self.has_work_or_is_closed.notify_all();
         self.has_new_pages.notify_all();
-        drop(out_of_date);
+        drop(outdated);
     }
 
     fn pages_of(
@@ -212,7 +223,7 @@ impl Shared {
         thread_measurer: &mut Option<ThreadMeasurer>,
     ) -> Vec<Page> {
         let setup = &to_lay_out.setup;
-        let measurer = measurer_of(&setup.font_families, thread_measurer, &self.measurer_maker);
+        let measurer = measurer_of(&setup.font_families, thread_measurer, self);
         let column = pages::window_column(
             setup.dimensions.window_width,
             setup.text_size,
@@ -301,13 +312,13 @@ impl LaidOutBook {
             let next_page_start = page
                 .pages
                 .get(page.index + 1)
-                .map_or(CharacterCount(usize::MAX), |next_page| next_page.start);
+                .map_or(CharacterCount(usize::MAX), Page::start);
             Ok(Ok(BookPage {
                 chapter: page.chapter,
-                characters: page.start()..next_page_start,
+                next_page_start,
                 page: SharedPage {
-                    chapter_pages: page.pages,
-                    index_in_chapter: page.index,
+                    pages: page.pages,
+                    index: page.index,
                 },
             }))
         })
@@ -415,11 +426,7 @@ impl LaidOutBook {
             .calling_thread_measurer
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let measurer = measurer_of(
-            &font_families,
-            &mut thread_measurer,
-            &self.shared.measurer_maker,
-        );
+        let measurer = measurer_of(&font_families, &mut thread_measurer, &self.shared);
         point.word.character_at(point.left, measurer)
     }
 }

@@ -3,43 +3,460 @@ source: crates/book/src/chapter_content/tests.rs
 expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
 ---
 [
-    Paragraph(
-        Paragraph {
-            alignment: Start,
-            spans: [
-                Span {
-                    text: "loose text",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
                 },
-            ],
-        },
-    ),
-    Paragraph(
-        Paragraph {
+                has_ground: false,
+                painted_pictures: None,
+            },
+            text_direction: LeftToRight,
+            text_direction_source: Block,
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            spans: [
-                Span {
-                    text: "a paragraph",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                },
-            ],
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
+            line_height: Normal,
+            width: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            height: Auto,
+            white_space: Collapsed,
+            floated_at: None,
+            clear: None,
+            break_before: Auto,
+            break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
-    ),
-    Paragraph(
-        Paragraph {
+        inside: Lines(
+            [
+                Text(
+                    Span {
+                        text: "loose text",
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
+                        link: None,
+                        decorated_run: None,
+                    },
+                ),
+            ],
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+                painted_pictures: None,
+            },
+            text_direction: LeftToRight,
+            text_direction_source: Block,
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
             alignment: Start,
-            spans: [
-                Span {
-                    text: "more loose text",
-                    is_italic: false,
-                    is_bold: false,
-                    link: None,
-                },
-            ],
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
+            line_height: Normal,
+            width: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            height: Auto,
+            white_space: Collapsed,
+            floated_at: None,
+            clear: None,
+            break_before: Auto,
+            break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
         },
-    ),
+        inside: Lines(
+            [
+                Text(
+                    Span {
+                        text: "a paragraph",
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
+                        link: None,
+                        decorated_run: None,
+                    },
+                ),
+            ],
+        ),
+    },
+    Block {
+        style: BlockStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+                painted_pictures: None,
+            },
+            text_direction: LeftToRight,
+            text_direction_source: Block,
+            text_indent: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            alignment: Start,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
+            line_height: Normal,
+            width: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            height: Auto,
+            white_space: Collapsed,
+            floated_at: None,
+            clear: None,
+            break_before: Auto,
+            break_after: Auto,
+            break_inside: Auto,
+            least_lines: LeastLines {
+                before_page_end: 2,
+                after_page_end: 2,
+            },
+        },
+        inside: Lines(
+            [
+                Text(
+                    Span {
+                        text: "more loose text",
+                        font: Font {
+                            size: TextSizes(
+                                TextSizes(
+                                    1.0,
+                                ),
+                            ),
+                            weight: FontWeight(
+                                400,
+                            ),
+                            is_italic: false,
+                            typeface: FromSettings(
+                                Reading,
+                            ),
+                        },
+                        link: None,
+                        decorated_run: None,
+                    },
+                ),
+            ],
+        ),
+    },
 ]

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::slice;
 
-use content::{Block, Chapter, Span};
+use content::{Block, Chapter, Inline, Inside, Marker, Picture, Shown};
 use layout::pages::Page;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -53,37 +54,51 @@ impl Letters {
         }
     }
 
-    fn add_spans(&mut self, spans: &[Span]) {
-        for span in spans {
-            self.add_text(&span.text);
+    fn add_inlines(&mut self, inlines: &[Inline]) {
+        for inline in inlines {
+            match inline {
+                Inline::Text(span) | Inline::AddedText(span) => self.add_text(&span.text),
+                Inline::Picture(picture) => self.add_shown_description(picture),
+                Inline::Floated(block) => self.add_blocks(slice::from_ref(block)),
+                Inline::Marker(marker) => self.add_marker(marker),
+                Inline::EmptyBlock(_)
+                | Inline::LineBreak
+                | Inline::RunStart(_)
+                | Inline::RunEnd(_) => {}
+            }
+        }
+    }
+
+    fn add_marker(&mut self, marker: &Marker) {
+        match marker {
+            Marker::Text(span) => self.add_text(&span.text),
+            Marker::Picture(_) => {}
+        }
+    }
+
+    fn add_shown_description(&mut self, picture: &Picture) {
+        if let Shown::Words(words) = picture.shown() {
+            self.add_text(words);
         }
     }
 
     fn add_blocks(&mut self, blocks: &[Block]) {
         for block in blocks {
-            match block {
-                Block::Heading(heading) => self.add_spans(&heading.spans),
-                Block::Paragraph(paragraph) => self.add_spans(&paragraph.spans),
-                Block::BlockQuote(block_quote) => self.add_blocks(&block_quote.blocks),
-                Block::List(list) => {
-                    for item in &list.items {
-                        self.add_blocks(&item.blocks);
+            match &block.inside {
+                Inside::Blocks(blocks) => self.add_blocks(blocks),
+                Inside::Lines(inlines) => self.add_inlines(inlines),
+                Inside::ListItem(item) => {
+                    if let Some(marker) = &item.outside_marker {
+                        self.add_marker(marker);
+                    }
+                    self.add_blocks(&item.blocks);
+                }
+                Inside::Table(table) => {
+                    for cell in table.rows().flat_map(|row| &row.cells) {
+                        self.add_blocks(&cell.blocks);
                     }
                 }
-                Block::CodeBlock(code_block) => self.add_text(&code_block.text),
-                Block::Table(table) => {
-                    for cell in table.rows.iter().flat_map(|row| &row.cells) {
-                        self.add_spans(&cell.spans);
-                    }
-                }
-                Block::Picture(picture) => {
-                    if picture.file.is_none()
-                        && let Some(description) = &picture.description
-                    {
-                        self.add_text(description);
-                    }
-                }
-                Block::BlankLine | Block::HorizontalRule | Block::PageBreak => {}
+                Inside::Picture(picture) => self.add_shown_description(picture),
             }
         }
     }

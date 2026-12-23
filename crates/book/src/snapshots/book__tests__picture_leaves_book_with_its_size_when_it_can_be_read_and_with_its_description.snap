@@ -1,0 +1,644 @@
+---
+source: crates/book/src/tests.rs
+expression: pictures_in(chapter_blocks(CHAPTER_WITH_PICTURES))
+---
+[
+    Picture {
+        file: Some(
+            PictureFile {
+                href: PictureHref(
+                    "/EPUB/pictures/lighthouse.png",
+                ),
+                size: PictureSize {
+                    width: 240,
+                    height: 160,
+                },
+            },
+        ),
+        description: Words(
+            "The lighthouse, drawn by its keeper",
+        ),
+        style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+                painted_pictures: None,
+            },
+            width: Auto,
+            height: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            min_height: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            max_height: None,
+            vertical_align: Baseline,
+            text_direction: LeftToRight,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
+            line_height: Normal,
+            display: Inline,
+        },
+        link: None,
+        decorated_run: None,
+    },
+    Picture {
+        file: None,
+        description: Words(
+            "The lost chart of the harbour",
+        ),
+        style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+                painted_pictures: None,
+            },
+            width: Auto,
+            height: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            min_height: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            max_height: None,
+            vertical_align: Baseline,
+            text_direction: LeftToRight,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
+            line_height: Normal,
+            display: Inline,
+        },
+        link: None,
+        decorated_run: None,
+    },
+    Picture {
+        file: None,
+        description: Words(
+            "The torn chart",
+        ),
+        style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+                painted_pictures: None,
+            },
+            width: Auto,
+            height: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            min_height: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            max_height: None,
+            vertical_align: Baseline,
+            text_direction: LeftToRight,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
+            line_height: Normal,
+            display: Inline,
+        },
+        link: None,
+        decorated_run: None,
+    },
+    Picture {
+        file: None,
+        description: Absent,
+        style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+                painted_pictures: None,
+            },
+            width: Auto,
+            height: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            min_height: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            max_height: None,
+            vertical_align: Baseline,
+            text_direction: LeftToRight,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
+            line_height: Normal,
+            display: Inline,
+        },
+        link: None,
+        decorated_run: None,
+    },
+    Picture {
+        file: Some(
+            PictureFile {
+                href: PictureHref(
+                    "/EPUB/pictures/harbour.jpg",
+                ),
+                size: PictureSize {
+                    width: 1200,
+                    height: 900,
+                },
+            },
+        ),
+        description: Words(
+            "The evening sky over the harbour",
+        ),
+        style: PictureStyle {
+            margin: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            padding: Sides {
+                top: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                right: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                bottom: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+                left: Pixels(
+                    Pixels(
+                        0.0,
+                    ),
+                ),
+            },
+            decoration: Decoration {
+                border: Sides {
+                    top: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    right: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    bottom: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                    left: Border {
+                        width: Pixels(
+                            Pixels(
+                                0.0,
+                            ),
+                        ),
+                        style: None,
+                    },
+                },
+                has_ground: false,
+                painted_pictures: None,
+            },
+            width: Auto,
+            height: Auto,
+            min_width: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            min_height: Pixels(
+                Pixels(
+                    0.0,
+                ),
+            ),
+            max_width: None,
+            max_height: None,
+            vertical_align: Baseline,
+            text_direction: LeftToRight,
+            font: Font {
+                size: TextSizes(
+                    TextSizes(
+                        1.0,
+                    ),
+                ),
+                weight: FontWeight(
+                    400,
+                ),
+                is_italic: false,
+                typeface: FromSettings(
+                    Reading,
+                ),
+            },
+            line_height: Normal,
+            display: Inline,
+        },
+        link: None,
+        decorated_run: None,
+    },
+]

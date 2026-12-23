@@ -15,8 +15,11 @@ use laid_out_book::ThreadCount;
 use lege::Window;
 use session::file_picker::FileKind;
 use session::narrowed_rows::Narrowing;
+use session::position_box::Inside;
 use session::recent_books::StateMark;
-use session::{BookStrip, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box};
+use session::{
+    BookEdge, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box, mark_list,
+};
 
 use crate::{test_book, test_folder};
 
@@ -187,6 +190,24 @@ impl TestWindow {
         ]);
     }
 
+    pub fn click_on_picture(&mut self, number_on_page: usize) {
+        let position = self
+            .cx
+            .read_window(&self.handle, |this, cx| {
+                let page = this.read(cx).view().page.unwrap();
+                let picture = page.pictures().nth(number_on_page).unwrap();
+                point(
+                    px((picture.left + picture.width / 2.0).0),
+                    px((picture.top + picture.height / 2.0).0),
+                )
+            })
+            .unwrap();
+        self.send_mouse_events(vec![
+            mouse_down(position, FIRST_PRESS),
+            mouse_up(position, FIRST_PRESS),
+        ]);
+    }
+
     pub fn double_click_on_word(&mut self, text: &str) {
         let position = self.point_on_word(text);
         self.send_mouse_events(vec![
@@ -310,13 +331,41 @@ impl TestWindow {
     }
 
     pub fn turn_wheel(&mut self, notches_away_from_user: f32, modifiers: Modifiers) {
-        let turned = PlatformInput::Scroll(ScrollEvent {
+        let lines = notches_away_from_user * LINES_PER_WHEEL_NOTCH;
+        self.scroll(ScrollDelta::Lines(point(0.0, lines)), modifiers);
+    }
+
+    pub fn turn_wheel_with_shift(&mut self, notches_away_from_user: f32) {
+        let lines = notches_away_from_user * LINES_PER_WHEEL_NOTCH;
+        self.scroll(ScrollDelta::Lines(point(lines, 0.0)), Modifiers::shift());
+    }
+
+    pub fn move_two_fingers_left(&mut self, distance: Pixels, drift: Pixels) {
+        self.scroll(
+            ScrollDelta::Pixels(point(-distance, drift)),
+            Modifiers::default(),
+        );
+    }
+
+    fn scroll(&mut self, delta: ScrollDelta, modifiers: Modifiers) {
+        let scrolled = PlatformInput::Scroll(ScrollEvent {
             position: point(WINDOW_WIDTH / 2.0, WINDOW_HEIGHT / 2.0),
-            delta: ScrollDelta::Lines(point(0.0, notches_away_from_user * LINES_PER_WHEEL_NOTCH)),
+            delta,
             modifiers,
             ..ScrollEvent::default()
         });
-        self.send_mouse_events(vec![turned]);
+        self.send_mouse_events(vec![scrolled]);
+    }
+
+    pub fn word_left(&mut self, text: &str) -> Pixels {
+        self.cx
+            .read_window(&self.handle, |this, cx| {
+                let page = this.read(cx).view().page.unwrap();
+                let words = page.lines.iter().flat_map(|line| &line.words);
+                let left = words.clone().find(|word| word.text == text).unwrap().left;
+                px(left.0)
+            })
+            .unwrap()
     }
 
     pub fn tallest_line_height(&mut self) -> content::Pixels {
@@ -381,22 +430,34 @@ impl TestWindow {
                 match view.shown_box {
                     Some(boxes::View::TableOfContents(table_of_contents)) => {
                         words.push_str("table of contents\n");
-                        words.push_str(&book_strip_words(&table_of_contents.book_strip));
+                        words.push_str(&book_edge_words(&table_of_contents.book_edge));
                         for row in &table_of_contents.shown_rows {
                             words.push_str(&format!(
-                                "{} {}{}\n",
+                                "{} {}{}{}\n",
                                 if row.is_selected { ">" } else { " " },
                                 "  ".repeat(row.level.0),
-                                row.name
+                                row.name.text,
+                                if row.leads_to_chapter { "" } else { ", grey" }
                             ));
                         }
                     }
                     Some(boxes::View::Position(position_box)) => {
-                        words.push_str(&format!(
-                            "position box: {}, {}\n",
-                            position_box.chapter_name, position_box.percent
-                        ));
-                        words.push_str(&book_strip_words(&position_box.book_strip));
+                        match &position_box.inside {
+                            Inside::Place {
+                                percent,
+                                chapter_name,
+                            } => {
+                                words.push_str(&format!(
+                                    "position box: {}, {percent}\n",
+                                    chapter_name.text
+                                ));
+                            }
+                            Inside::Marks(mark_list) => {
+                                words.push_str("position box with marks\n");
+                                words.push_str(&mark_list_words(mark_list));
+                            }
+                        }
+                        words.push_str(&book_edge_words(&position_box.book_edge));
                     }
                     Some(boxes::View::RecentBooks(recent_books)) => {
                         words.push_str("recent books\n");
@@ -411,7 +472,7 @@ impl TestWindow {
                             words.push_str(&format!(
                                 "{} {}, {state_mark}\n",
                                 row_sign(row.is_selected),
-                                row.name
+                                row.name.text
                             ));
                         }
                     }
@@ -502,36 +563,17 @@ impl TestWindow {
                         words.join(" ")
                     ));
                 }
-                for horizontal_rule in &page.horizontal_rules {
-                    text.push_str(&format!(
-                        "centre {:>4} from {:>4} to {:>4}  horizontal rule\n",
-                        horizontal_rule.vertical_centre.0.round(),
-                        horizontal_rule.left.0.round(),
-                        (horizontal_rule.left + horizontal_rule.width).0.round()
-                    ));
-                }
-                for picture in &page.pictures {
+                for picture in page.pictures() {
                     text.push_str(&format!(
                         "top {:>4} from {:>4} to {:>4}  picture {} high, {}\n",
                         picture.top.0.round(),
                         picture.left.0.round(),
                         (picture.left + picture.width).0.round(),
                         picture.height.0.round(),
-                        picture.href.0
+                        picture.href().map_or("frame", |href| href.0.as_str())
                     ));
                 }
                 text
-            })
-            .unwrap()
-    }
-
-    pub fn only_horizontal_rule_width(&mut self) -> content::Pixels {
-        self.cx
-            .read_window(&self.handle, |this, cx| {
-                let page = this.read(cx).view().page.unwrap();
-                let horizontal_rules = &page.horizontal_rules;
-                assert_eq!(horizontal_rules.len(), 1);
-                horizontal_rules[0].width
             })
             .unwrap()
     }
@@ -647,21 +689,44 @@ fn narrowing_words(narrowing: Option<Narrowing>) -> String {
     }
 }
 
-fn book_strip_words(book_strip: &BookStrip) -> String {
-    let pieces: Vec<String> = book_strip
+fn mark_list_words(mark_list: &mark_list::View) -> String {
+    let mut words = String::new();
+    if mark_list.hides_rows_above {
+        words.push_str("more above\n");
+    }
+    for row in &mark_list.shown_rows {
+        words.push_str(&format!(
+            "{} {}, {}\n",
+            row.letter, row.chapter_name.text, row.percent
+        ));
+    }
+    if mark_list.hides_rows_below {
+        words.push_str("more below\n");
+    }
+    words
+}
+
+fn book_edge_words(book_edge: &BookEdge) -> String {
+    let pieces: Vec<String> = book_edge
         .pieces
         .iter()
         .map(|piece| {
+            let read = if piece.read_share >= 1.0 {
+                " read".to_string()
+            } else if piece.read_share > 0.0 {
+                format!(" read {:.0}%", piece.read_share * PERCENT_PER_WHOLE)
+            } else {
+                String::new()
+            };
             format!(
-                "{:.0}%{}{}",
+                "{:.0}%{read}{}",
                 piece.book_share * PERCENT_PER_WHOLE,
-                if piece.holds_place { " place" } else { "" },
                 if piece.is_selected { " selected" } else { "" }
             )
         })
         .collect();
-    let mut words = format!("book strip: {}\n", pieces.join(" | "));
-    for mark in &book_strip.marks {
+    let mut words = format!("book edge: {}\n", pieces.join(" | "));
+    for mark in &book_edge.marks {
         words.push_str(&format!(
             "mark {} in piece {} at {:.0}%\n",
             mark.letter,

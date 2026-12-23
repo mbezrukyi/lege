@@ -2,21 +2,21 @@
 source: crates/book/src/chapter_content/tests.rs
 expression: "outline_of(\"<ul><li>Rope</li><li><p>Sail</p><ol><li>Main</li><li>Jib</li></ol></li></ul>\\\n         <ol><li>One</li>loose<li>Two</li></ol><li>No list</li>\")"
 ---
-list Bulleted
-  item
-    paragraph Start: Rope
-  item
-    paragraph Start: Sail
-    list Numbered
-      item
-        paragraph Start: Main
-      item
-        paragraph Start: Jib
-list Numbered
-  item
-    paragraph Start: One
-  item
-    paragraph Start: loose
-  item
-    paragraph Start: Two
-paragraph Start: No list
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «• » (Left)
+    lines (Left): Rope
+  item «• » (Left)
+    lines (margin 1em 0 1em 0, Left): Sail
+    block (padding 0 0 0 40px, Left)
+      item «1. » (Left)
+        lines (Left): Main
+      item «2. » (Left)
+        lines (Left): Jib
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «1. » (Left)
+    lines (Left): One
+  lines: loose
+  item «2. » (Left)
+    lines (Left): Two
+item «• » (Left)
+  lines (Left): No list

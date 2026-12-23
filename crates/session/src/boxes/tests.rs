@@ -1,7 +1,13 @@
+use content::{Name, TextDirection};
 use layout::Pixels;
 
-use crate::test_session::{BOOK_WITH_EMPTY_CHAPTERS, TestSession, WINDOW};
-use crate::{Event, Key, Percent, WindowSize, boxes};
+use crate::position_box::Inside;
+use crate::test_session::{
+    BOOK_WITH_EMPTY_CHAPTERS, BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT, TestSession, WINDOW,
+};
+use crate::{Event, Key, Percent, WindowSize, boxes, contents_box};
+
+const EXCERPT: &str = "excerpt-contents";
 
 fn shown_contents_rows(session: &TestSession) -> Vec<String> {
     match session.view().shown_box {
@@ -10,7 +16,8 @@ fn shown_contents_rows(session: &TestSession) -> Vec<String> {
             .iter()
             .map(|row| {
                 let selection_sign = if row.is_selected { "> " } else { "" };
-                format!("{selection_sign}{}", row.name)
+                let grey_sign = if row.leads_to_chapter { "" } else { ", grey" };
+                format!("{selection_sign}{}{grey_sign}", row.name.text)
             })
             .collect(),
         Some(
@@ -21,6 +28,76 @@ fn shown_contents_rows(session: &TestSession) -> Vec<String> {
         )
         | None => Vec::new(),
     }
+}
+
+fn shown_place(session: &TestSession) -> (String, Percent) {
+    let Some(boxes::View::Position(position_box)) = session.view().shown_box else {
+        panic!("the position box does not show");
+    };
+    let Inside::Place {
+        percent,
+        chapter_name,
+    } = position_box.inside
+    else {
+        panic!("the position box lists marks");
+    };
+    (chapter_name.text, percent)
+}
+
+fn shown_names(session: &TestSession) -> Vec<Name> {
+    match session.view().shown_box {
+        Some(boxes::View::TableOfContents(table_of_contents)) => table_of_contents
+            .shown_rows
+            .into_iter()
+            .map(|row| row.name)
+            .collect(),
+        Some(boxes::View::Position(position_box)) => match position_box.inside {
+            Inside::Place { chapter_name, .. } => vec![chapter_name],
+            Inside::Marks(mark_list) => mark_list
+                .shown_rows
+                .into_iter()
+                .map(|row| row.chapter_name)
+                .collect(),
+        },
+        Some(boxes::View::RecentBooks(recent_books)) => recent_books
+            .shown_rows
+            .into_iter()
+            .map(|row| row.name)
+            .collect(),
+        Some(boxes::View::FilePicker(_) | boxes::View::Keys(_)) | None => Vec::new(),
+    }
+}
+
+#[test]
+fn name_keeps_text_direction_that_its_book_sets_in_every_box() {
+    let from_right_to_left = |text: &str| Name {
+        text: text.to_string(),
+        text_direction: TextDirection::RightToLeft,
+    };
+    let mut session = TestSession::open_book(BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT);
+    session.press("t");
+    let names = shown_names(&session);
+    assert_eq!(names[2], from_right_to_left("Seal Rock."));
+    assert_eq!(
+        names[3],
+        Name {
+            text: "The Crossing, נמל.".to_string(),
+            text_direction: TextDirection::LeftToRight,
+        }
+    );
+    session.press_key(Key::Escape);
+    session.press_control('g');
+    assert_eq!(shown_names(&session), [from_right_to_left("Seal Rock.")]);
+    session.press("ma'");
+    assert_eq!(shown_names(&session), [from_right_to_left("Seal Rock.")]);
+    session.press_key(Key::Escape);
+    session.press("q");
+    let mut started_again = session.start_again();
+    started_again.press("b");
+    assert_eq!(
+        shown_names(&started_again),
+        [from_right_to_left("Harbour, נמל.")]
+    );
 }
 
 #[test]
@@ -56,13 +133,14 @@ fn position_box_shows_percent_and_piece_lengths_right_after_book_opens() {
         panic!("the position box does not show");
     };
     let shares: Vec<f32> = position_box
-        .book_strip
+        .book_edge
         .pieces
         .iter()
         .map(|piece| piece.book_share)
         .collect();
-    assert_eq!(position_box.percent, Percent::ZERO);
-    assert!(shares[0] > shares[1] && shares[1] > shares[2]);
+    assert_eq!(shown_place(&session).1, Percent::ZERO);
+    assert_eq!(shares.len(), 7);
+    assert!(shares.iter().all(|share| *share > 0.0));
 }
 
 #[test]
@@ -76,7 +154,7 @@ fn chosen_contents_entry_is_jump() {
 }
 
 #[test]
-fn contents_entry_for_middle_of_chapter_lands_on_page_with_its_anchor() {
+fn contents_entry_for_chapter_middle_lands_on_page_with_its_anchor() {
     let mut session = TestSession::open_book("links");
     session.press("t2j");
     assert_eq!(
@@ -107,13 +185,10 @@ fn table_of_contents_and_position_box_follow_last_entry_that_starts_by_page_end(
             .find_map(|row| Some(row.strip_prefix("> ")?.to_string()));
         session.press_key(Key::Escape);
         session.press_control('g');
-        let Some(boxes::View::Position(position_box)) = session.view().shown_box else {
-            panic!("the position box does not show");
-        };
         followed_entries.push((
             session.first_line(),
             selected_row.unwrap(),
-            position_box.chapter_name,
+            shown_place(&session).0,
         ));
         session.press("j");
     }
@@ -209,4 +284,109 @@ fn contents_entry_for_empty_chapter_lands_on_next_chapter_that_shows_something()
     session.press("t4j");
     session.press_key(Key::Enter);
     assert_eq!(session.lines(), last_page_lines);
+}
+
+fn shown_contents_box(session: &TestSession) -> contents_box::View {
+    match session.view().shown_box {
+        Some(boxes::View::TableOfContents(table_of_contents)) => table_of_contents,
+        shown_box => panic!("the table of contents does not show, but {shown_box:?}"),
+    }
+}
+
+#[test]
+fn entry_that_leads_to_no_chapter_is_grey_and_heading_with_chapter_below_is_not() {
+    let mut session = TestSession::open_book(EXCERPT);
+    session.press("t");
+    assert_eq!(
+        shown_contents_rows(&session),
+        [
+            "> Title Page",
+            "Part One: Winter",
+            "Foreword, grey",
+            "The Harbour",
+            "The Tide",
+            "The Island, grey",
+            "Part Two: Summer, grey",
+            "The Lighthouse, grey",
+            "The Gazetteer, grey",
+            "Order the Whole Book, grey",
+        ]
+    );
+}
+
+#[test]
+fn enter_on_grey_entry_shows_error_and_keeps_box_open_and_place() {
+    for keys_to_grey_entry in ["2j", "6j", "G"] {
+        let mut session = TestSession::open_book(EXCERPT);
+        session.press("j");
+        let shown_lines = session.lines();
+        session.press("t");
+        session.press(keys_to_grey_entry);
+        let rows = shown_contents_rows(&session);
+        session.press_key(Key::Enter);
+        assert_eq!(
+            session.command_box(),
+            "error: the chapter is not in the book",
+            "after {keys_to_grey_entry}"
+        );
+        assert_eq!(shown_contents_rows(&session), rows);
+        assert_eq!(session.lines(), shown_lines);
+    }
+}
+
+#[test]
+fn enter_on_heading_with_chapters_below_opens_first_chapter() {
+    let mut session = TestSession::open_book(EXCERPT);
+    session.press("tj");
+    session.press_key(Key::Enter);
+    assert_eq!(session.chapter(), 1);
+    assert_eq!(session.first_line(), "The Harbour");
+}
+
+#[test]
+fn grey_entry_has_no_book_edge_piece_and_selects_none() {
+    let mut session = TestSession::open_book(EXCERPT);
+    session.press("t");
+    let piece_count = shown_contents_box(&session).book_edge.pieces.len();
+    let mut selected_pieces = Vec::new();
+    for _ in 0..10 {
+        let book_edge = shown_contents_box(&session).book_edge;
+        let selected: Vec<usize> = book_edge
+            .pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, piece)| piece.is_selected)
+            .map(|(index, _)| index)
+            .collect();
+        selected_pieces.push(selected);
+        session.press("j");
+    }
+    assert_eq!(piece_count, 3);
+    assert_eq!(
+        selected_pieces,
+        [
+            vec![0],
+            vec![1, 2],
+            vec![],
+            vec![1],
+            vec![2],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![]
+        ]
+    );
+}
+
+#[test]
+fn entry_below_heading_at_same_place_is_followed_instead() {
+    let mut session = TestSession::open_book(EXCERPT);
+    session.press("tj");
+    session.press_key(Key::Enter);
+    session.press("t");
+    assert!(shown_contents_rows(&session).contains(&"> The Harbour".to_string()));
+    session.press_key(Key::Escape);
+    session.press_control('g');
+    assert_eq!(shown_place(&session).0, "The Harbour");
 }

@@ -5,7 +5,7 @@ use image::RgbaImage;
 use crate::test_window::TestWindow;
 
 const BOOK: &str = "nested-contents";
-const HALF_OF_OPENING: Duration = Duration::from_millis(60);
+const HALF_OPENING: Duration = Duration::from_millis(60);
 
 fn picture_with_no_animation(keys: &'static str) -> RgbaImage {
     let mut window = TestWindow::open(BOOK);
@@ -20,7 +20,7 @@ fn box_shows_in_first_frame_and_changes_until_it_is_open() {
     window.press("t");
     let first_frame = window.picture();
     assert!(first_frame != page);
-    window.wait(HALF_OF_OPENING);
+    window.wait(HALF_OPENING);
     let middle_frame = window.picture();
     assert!(middle_frame != first_frame);
     window.wait_until_box_is_open();

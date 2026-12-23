@@ -1,0 +1,11 @@
+---
+source: crates/layout/src/pages/tests/table_cells.rs
+expression: "drawn_with_word_positions(vec![row(vec![blocks, vec![plain(\"Day\")]])])"
+---
+top    30  Arrow@135
+top    60  Gull@135
+top    90  •@165 Rope@175
+top   110  •@165 Sail@175
+top   130  Quay@135
+top   150  Pier@135
+top    85  Day@205

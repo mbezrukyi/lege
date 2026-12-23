@@ -5,7 +5,7 @@ use gpui::{Animation, AnimationElement, AnimationExt, Div, Hsla, Pixels, Styled,
 const TIME: Duration = Duration::from_millis(120);
 const RISE: Pixels = px(8.0);
 const TIME_SHARE_AT_FIRST_FRAME: f32 = 0.05;
-const TIME_SHARE_OF_FADE: f32 = 0.5;
+const TIME_SHARE_AT_FADE_END: f32 = 0.5;
 
 pub(super) fn dimming(page_cover: Div, dimming: Hsla) -> AnimationElement<Div> {
     page_cover.with_animation(
@@ -20,7 +20,7 @@ pub(super) fn rising(opened_box: Div, scale_factor: f32) -> AnimationElement<Div
         "rising box",
         animation(),
         move |opened_box, time_share| {
-            let fade_time_share = (time_share / TIME_SHARE_OF_FADE).min(1.0);
+            let fade_time_share = (time_share / TIME_SHARE_AT_FADE_END).min(1.0);
             let remaining_rise = RISE * (1.0 - eased_out(time_share));
             opened_box
                 .opacity(eased_out(fade_time_share))

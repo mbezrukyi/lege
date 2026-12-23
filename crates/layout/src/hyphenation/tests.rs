@@ -11,6 +11,7 @@ fn broken(word: &str, language: &str) -> String {
         text.push(match opportunity.hyphen {
             HyphenAtBreak::Added => '|',
             HyphenAtBreak::AlreadyThere => '/',
+            HyphenAtBreak::Absent => '^',
         });
         part_offset = opportunity.offset_in_word;
     }
@@ -49,6 +50,15 @@ fn web_address_breaks_after_slash() {
     assert_eq!(
         broken("example.org/books/logic", "tlh"),
         "example.org//books//logic"
+    );
+}
+
+#[test]
+fn slash_before_digit_or_other_slash_is_no_break() {
+    assert_eq!(broken("2006/2007", "en"), "2006/2007");
+    assert_eq!(
+        broken("https://example.org/2006/07/logic", "tlh"),
+        "https:///example.org/2006/07//logic"
     );
 }
 

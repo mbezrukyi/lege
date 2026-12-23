@@ -1,0 +1,20 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<ul><li style=\\\"display: block\\\">Block</li><li>Kept</li>\\\n         <div style=\\\"display: list-item\\\">Division</div><li></li></ul>\\\n         <ol><li style=\\\"display: block\\\">Block</li><li>Counted</li></ol>\\\n         <ol><li style=\\\"font-weight: bold; font-style: italic\\\">Bold</li></ol>\\\n         <li>Alone</li>\")"
+---
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  lines (Left): Block
+  item «• » (Left)
+    lines (Left): Kept
+  item «• »
+    lines: Division
+  item «• » (Left)
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  lines (Left): Block
+  item «1. » (Left)
+    lines (Left): Counted
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «1. , bold» (Left)
+    lines (Left): Bold
+item «• » (Left)
+  lines (Left): Alone

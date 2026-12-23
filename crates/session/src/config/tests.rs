@@ -20,6 +20,7 @@ vertical_margin = 2
 ground = "#16181c"
 text = "#d6d3cc"
 grey_text = "#9197a1"
+grey_ground = "#2d2e31"
 box_fill = "#1c1f25"
 grey_fill = "#3a3f4a"
 selected_row = "#262a32"
@@ -32,6 +33,7 @@ book_icon = "#7fb0e0"
 ground = "#d3ccbc"
 text = "#2b2722"
 grey_text = "#5e574b"
+grey_ground = "#bfb8aa"
 box_fill = "#c7bfad"
 grey_fill = "#a39a86"
 selected_row = "#b8af9b"
@@ -103,6 +105,7 @@ fn every_line_in_default_config_file_is_read() {
             (colours.ground, default_colours.ground),
             (colours.text, default_colours.text),
             (colours.grey_text, default_colours.grey_text),
+            (colours.grey_ground, default_colours.grey_ground),
             (colours.box_fill, default_colours.box_fill),
             (colours.grey_fill, default_colours.grey_fill),
             (colours.selected_row, default_colours.selected_row),
@@ -375,7 +378,7 @@ fn reload_reads_config_file_again_and_keeps_place() {
     session.run("reload");
     assert_eq!(session.command_box(), "closed");
     assert_eq!(session.place(), place);
-    assert!(session.view().page.unwrap().start <= place.distance_from_chapter_start);
+    assert!(session.view().page.unwrap().start() <= place.distance_from_chapter_start);
     assert!(session.lines().len() < lines_before.len());
     std::fs::remove_file(config_folder_of(&session.data_folder).join("config.toml")).unwrap();
     session.run("reload");

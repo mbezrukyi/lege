@@ -19,7 +19,7 @@ section > h2 { page-break-before: always; }
   .only-narrow { display: none; }
 }
 
-@supports (font-size: 0) {
+@supports (transform: none) {
   .motto { display: none; }
 }
 

@@ -1,0 +1,14 @@
+---
+source: crates/lege/tests/window/boxes.rs
+expression: window.words()
+---
+a page
+table of contents
+book edge: 1% read 52% selected | 45% selected | 0% selected | 27% selected | 1% | 26% | 1%
+> Part One: Winter
+    The Harbour
+    The Crossing
+      The Tide
+  Part Two: Summer
+    The Island
+  Afterword

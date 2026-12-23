@@ -2,7 +2,6 @@ use crate::reference_picture::assert_matches_reference;
 use crate::test_window::TestWindow;
 
 const BOOK: &str = "three-chapters";
-const PLUS_PRESSES_THAT_HYPHENATE_BEFORE: &str = "++++";
 
 fn search(window: &mut TestWindow, text: &'static str) {
     window.press("/");
@@ -31,12 +30,12 @@ fn search_highlights_every_match_on_page_and_counts_matches_in_book() {
 #[test]
 fn search_finds_word_across_hyphen_that_layout_added() {
     let mut window = TestWindow::open(BOOK);
-    window.type_keys(PLUS_PRESSES_THAT_HYPHENATE_BEFORE);
-    assert!(window.page_lines().contains("to the west be-\n"));
-    search(&mut window, "west before noon");
-    let highlighted_matches = window.highlighted_matches();
-    assert_eq!(highlighted_matches[0], "west before noon, current");
-    assert!(highlighted_matches.contains(&"west be- fore noon".to_string()));
+    assert!(window.page_lines().contains("when the old cap-\n"));
+    search(&mut window, "old captain would");
+    assert_eq!(
+        window.highlighted_matches()[0],
+        "old cap- tain would, current"
+    );
 }
 
 #[test]
@@ -92,8 +91,7 @@ fn matches_are_drawn_as_their_reference_picture() {
 #[test]
 fn match_across_hyphen_is_drawn_as_its_reference_picture() {
     let mut window = TestWindow::open(BOOK);
-    window.type_keys(PLUS_PRESSES_THAT_HYPHENATE_BEFORE);
-    search(&mut window, "west before noon");
+    search(&mut window, "old captain would");
     window.press("n");
     assert_matches_reference("match-across-hyphen", &window.picture());
 }

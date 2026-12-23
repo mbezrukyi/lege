@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use book::Fingerprint;
-use content::{ChapterIndex, CharacterCount, Place};
+use content::{ChapterIndex, CharacterCount, Name, Place, TextDirection};
 use layout::Pixels;
 use serde::{Deserialize, Serialize};
 
@@ -58,11 +58,11 @@ pub(crate) struct SavedBook {
     file: PathBuf,
     pub(crate) path: PathBuf,
     pub(crate) fingerprint: Fingerprint,
-    pub(crate) title: String,
+    pub(crate) title: Name,
     pub(crate) place: Place,
     pub(crate) last_read: SystemTime,
     pub(crate) progress: Percent,
-    pub(crate) is_progress_out_of_date: bool,
+    pub(crate) is_progress_outdated: bool,
     pub(crate) marks: Marks,
 }
 
@@ -71,12 +71,17 @@ impl SavedBook {
         !self.path.exists()
     }
 
-    pub(crate) fn found_at(self, path: &Path, fingerprint: &Fingerprint, title: &str) -> SavedBook {
+    pub(crate) fn found_at(
+        self,
+        path: &Path,
+        fingerprint: &Fingerprint,
+        title: &Name,
+    ) -> SavedBook {
         SavedBook {
-            is_progress_out_of_date: self.fingerprint != *fingerprint,
+            is_progress_outdated: self.fingerprint != *fingerprint,
             path: path.to_path_buf(),
             fingerprint: fingerprint.clone(),
-            title: title.to_string(),
+            title: title.clone(),
             ..self
         }
     }
@@ -98,6 +103,7 @@ struct BookFile {
     path: PathBuf,
     fingerprint: String,
     title: String,
+    title_text_direction: Option<TextDirection>,
     last_read: u64,
     #[serde(default)]
     progress: Percent,
@@ -210,9 +216,9 @@ impl SavedState {
                 }
             }
         };
-        if book.is_progress_out_of_date || book.place != current.place {
+        if book.is_progress_outdated || book.place != current.place {
             book.progress = (current.count_percent)();
-            book.is_progress_out_of_date = false;
+            book.is_progress_outdated = false;
         }
         book.place = current.place;
         book.marks.clone_from(current.marks);
@@ -227,7 +233,7 @@ impl SavedState {
         written
     }
 
-    pub(crate) fn book(&self, path: &Path, fingerprint: &Fingerprint, title: &str) -> SavedBook {
+    pub(crate) fn book(&self, path: &Path, fingerprint: &Fingerprint, title: &Name) -> SavedBook {
         let mut books = self.books();
         let known = books.iter().position(|book| book.path == path).or_else(|| {
             books
@@ -240,11 +246,11 @@ impl SavedState {
                 file: self.unused_book_file(fingerprint),
                 path: path.to_path_buf(),
                 fingerprint: fingerprint.clone(),
-                title: title.to_string(),
+                title: title.clone(),
                 place: Place::default(),
                 last_read: SystemTime::UNIX_EPOCH,
                 progress: Percent::ZERO,
-                is_progress_out_of_date: false,
+                is_progress_outdated: false,
                 marks: Marks::new(),
             },
         }
@@ -293,7 +299,8 @@ impl SavedState {
         let book_file = BookFile {
             path: book.path.clone(),
             fingerprint: book.fingerprint.0.clone(),
-            title: book.title.clone(),
+            title: book.title.text.clone(),
+            title_text_direction: Some(book.title.text_direction),
             last_read: last_read.as_secs(),
             progress: book.progress,
             place: PlaceInBookFile::of(book.place),
@@ -374,11 +381,11 @@ fn read_book(file: PathBuf) -> Option<SavedBook> {
         file,
         path: book_file.path,
         fingerprint: Fingerprint(book_file.fingerprint),
-        title: book_file.title,
+        title: Name::new(book_file.title, book_file.title_text_direction),
         place: book_file.place.place(),
         last_read: SystemTime::UNIX_EPOCH + Duration::from_secs(book_file.last_read),
         progress: book_file.progress,
-        is_progress_out_of_date: false,
+        is_progress_outdated: false,
         marks: book_file
             .marks
             .iter()

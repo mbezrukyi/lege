@@ -1,0 +1,10 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p style=\\\"margin: 2px 4px; padding: 1em 5%; text-indent: -1.5em\\\">Hanging.</p>\\\n         <p style=\\\"font-size: 12px; line-height: 2\\\">Small.</p>\\\n         <p style=\\\"font-size: 1.5em; line-height: 1.5em; text-align: justify\\\">Large.</p>\\\n         <div style=\\\"text-align: right; border-bottom: 2px solid\\\"><p>Right.</p>Loose.</div>\")"
+---
+lines (margin 2px 4px 2px 4px, padding 1em 5% 1em 5%, indent -1.5em): Hanging.
+lines (margin 12px 0 12px 0, size 12px, line height 2): Small.
+lines (margin 1.5em 0 1.5em 0, Justified, size 1.5em, line height 2.25em): Large.
+block (border 0 0 2px solid 0, Right)
+  lines (margin 1em 0 1em 0, Right): Right.
+  lines (Right): Loose.

@@ -3,6 +3,8 @@ use crate::test_window::TestWindow;
 
 const BOOK: &str = "nested-contents";
 const BOOK_WITH_NO_TABLE_OF_CONTENTS: &str = "no-contents";
+const BOOK_WITH_DAMAGED_TABLE_OF_CONTENTS: &str = "contents-entry-never-closed";
+const EXCERPT: &str = "excerpt-contents";
 
 fn first_line(window: &mut TestWindow) -> String {
     let lines = window.page_lines();
@@ -20,14 +22,14 @@ fn selected_row(window: &mut TestWindow) -> String {
         .to_string()
 }
 
-fn book_strip(window: &mut TestWindow) -> String {
+fn book_edge(window: &mut TestWindow) -> String {
     let words = window.words();
-    let strip = words.lines().find(|line| line.starts_with("book strip"));
-    strip.unwrap_or("no book strip").to_string()
+    let edge = words.lines().find(|line| line.starts_with("book edge"));
+    edge.unwrap_or("no book edge").to_string()
 }
 
 #[test]
-fn t_opens_table_of_contents_with_every_level_and_book_strip() {
+fn t_opens_table_of_contents_with_every_level_and_book_edge() {
     let mut window = TestWindow::open(BOOK);
     window.press("t");
     insta::assert_snapshot!(window.words());
@@ -39,21 +41,21 @@ fn table_of_contents_opens_with_selection_on_last_entry_that_starts_on_shown_pag
     window.type_keys("]]]]]]t");
     assert_eq!(selected_row(&mut window), "The Tide");
     assert_eq!(
-        book_strip(&mut window),
-        "book strip: 73% place selected | 27% | 1%"
+        book_edge(&mut window),
+        "book edge: 1% read | 45% read | 0% read | 27% read 29% selected | 1% | 26% | 1%"
     );
 }
 
 #[test]
-fn box_mode_keys_move_selection_and_outlined_piece_follows() {
+fn box_mode_keys_move_selection_and_selected_pieces_follow_with_entries_below() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("tj");
     assert_eq!(selected_row(&mut window), "The Harbour");
     window.type_keys("3j");
     assert_eq!(selected_row(&mut window), "Part Two: Summer");
     assert_eq!(
-        book_strip(&mut window),
-        "book strip: 73% place | 27% selected | 1%"
+        book_edge(&mut window),
+        "book edge: 1% read 52% | 45% | 0% | 27% | 1% selected | 26% selected | 1%"
     );
     window.press("k");
     assert_eq!(selected_row(&mut window), "The Tide");
@@ -110,6 +112,30 @@ fn book_with_no_table_of_contents_shows_message_that_next_key_removes() {
 }
 
 #[test]
+fn book_with_damaged_table_of_contents_opens_and_shows_error_only_when_t_is_pressed() {
+    let mut window = TestWindow::open(BOOK_WITH_DAMAGED_TABLE_OF_CONTENTS);
+    assert_eq!(window.words(), "a page\n");
+    window.press("t");
+    assert_eq!(
+        window.words(),
+        "a page\ncommand box, error: the table of contents is damaged\n"
+    );
+    window.press("j");
+    assert_eq!(window.words(), "a page\n");
+}
+
+#[test]
+fn enter_on_grey_entry_shows_error_and_leaves_table_of_contents_open_on_same_page() {
+    let mut window = TestWindow::open(EXCERPT);
+    window.press("j");
+    let shown_page = window.page_lines();
+    window.type_keys("tG");
+    window.press("enter");
+    insta::assert_snapshot!(window.words());
+    assert_eq!(window.page_lines(), shown_page);
+}
+
+#[test]
 fn ctrl_g_shows_position_box_until_next_key_which_also_does_its_action() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]]]");
@@ -117,7 +143,8 @@ fn ctrl_g_shows_position_box_until_next_key_which_also_does_its_action() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: The Tide, 55%\nbook strip: 73% place | 27% | 1%\n"
+        "a page\nposition box: The Tide, 53%\n\
+         book edge: 1% read | 45% read | 0% read | 27% read 29% | 1% | 26% | 1%\n"
     );
     window.press("j");
     assert_eq!(window.words(), "a page\n");
@@ -130,7 +157,8 @@ fn position_box_names_book_before_first_chapter_in_table_of_contents() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: A Year at the Harbour, 0%\nbook strip: 73% place | 27% | 1%\n"
+        "a page\nposition box: A Year at the Harbour, 0%\n\
+         book edge: 1% read 52% | 45% | 0% | 27% | 1% | 26% | 1%\n"
     );
 }
 
@@ -161,7 +189,8 @@ fn book_last_page_is_at_100_percent() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: Afterword, 100%\nbook strip: 73% | 27% | 1% place\n"
+        "a page\nposition box: Afterword, 100%\n\
+         book edge: 1% read | 45% read | 0% read | 27% read | 1% read | 26% read | 1% read\n"
     );
 }
 
@@ -172,21 +201,33 @@ fn book_with_no_table_of_contents_has_piece_for_each_chapter() {
     window.press("ctrl-g");
     assert_eq!(
         window.words(),
-        "a page\nposition box: No Contents, 100%\nbook strip: 95% | 5% place\n"
+        "a page\nposition box: No Contents, 100%\nbook edge: 95% read | 5% read\n"
     );
 }
 
 #[test]
-fn mark_letters_sit_on_book_strip_after_quote() {
+fn book_with_damaged_table_of_contents_has_piece_for_each_chapter() {
+    let mut window = TestWindow::open(BOOK_WITH_DAMAGED_TABLE_OF_CONTENTS);
+    window.type_keys("]]");
+    window.press("ctrl-g");
+    assert_eq!(
+        window.words(),
+        "a page\nposition box: Entry Never Closed, 100%\nbook edge: 95% read | 5% read\n"
+    );
+}
+
+#[test]
+fn quote_lists_marks_and_sets_their_letters_on_book_edge() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]ma]]]]mbgg");
     let first_page = window.page_lines();
     window.press("'");
     assert_eq!(
         window.words(),
-        "a page\nposition box: A Year at the Harbour, 0%\n\
-         book strip: 73% place | 27% | 1%\n\
-         mark a in piece 1 at 1%\nmark b in piece 2 at 0%\npending key: '\n"
+        "a page\nposition box with marks\n\
+         a The Harbour, 9%\nb Part Two: Summer, 73%\n\
+         book edge: 1% read 52% | 45% | 0% | 27% | 1% | 26% | 1%\n\
+         mark a in piece 2 at 0%\nmark b in piece 5 at 0%\npending key: '\n"
     );
     window.press("b");
     assert_eq!(window.words(), "a page\n");
@@ -232,10 +273,33 @@ fn table_of_contents_is_drawn_over_dimmed_page_as_its_reference_picture() {
 }
 
 #[test]
+fn position_box_after_ctrl_g_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_keys("]]]]]]");
+    window.press("ctrl-g");
+    assert_matches_reference("position-box", &window.picture());
+}
+
+#[test]
 fn position_box_with_marks_is_drawn_as_its_reference_picture() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("]]]]jma]]]]mbgg'");
     assert_matches_reference("position-box-with-marks", &window.picture());
+}
+
+#[test]
+fn position_box_with_more_marks_than_rows_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_keys("mambmcmd]]memfmgmh]]mimjmkml]]mmmnmomp]]mqmrmsmt]]mumvmwmx]]mymz");
+    window.type_keys("gg]]]]]]'");
+    assert_matches_reference("position-box-with-pale-rows", &window.picture());
+}
+
+#[test]
+fn table_of_contents_with_grey_entries_is_drawn_as_its_reference_picture() {
+    let mut window = TestWindow::open(EXCERPT);
+    window.type_keys("t2j");
+    assert_matches_reference("table-of-contents-with-grey-entries", &window.picture());
 }
 
 #[test]

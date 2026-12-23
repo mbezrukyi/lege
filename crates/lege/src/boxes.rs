@@ -1,5 +1,6 @@
-mod book_strip;
+mod book_edge;
 mod contents;
+mod directed_name;
 mod file_picker;
 mod keys_box;
 mod opening;
@@ -30,29 +31,20 @@ pub(crate) fn drawn(
     colours: &Colours,
     window: &gpui::Window,
 ) -> impl IntoElement + use<> {
-    let width = WIDTH
-        .min(window.viewport_size().width - LEAST_WINDOW_GAP * 2.0)
-        .max(Pixels::ZERO);
-    let inner_width = (width - SIDE_PADDING * 2.0).max(Pixels::ZERO);
-    let parts = match shown_box {
+    let widest = (window.viewport_size().width - LEAST_WINDOW_GAP * 2.0).max(Pixels::ZERO);
+    let opened_box = match shown_box {
         View::TableOfContents(table_of_contents) => {
-            contents::parts(table_of_contents, colours, inner_width)
+            contents::drawn(table_of_contents, colours, widest)
         }
-        View::Position(position_box) => position_box::parts(position_box, colours, inner_width),
-        View::RecentBooks(recent_books) => recent_books::parts(recent_books, colours),
-        View::FilePicker(file_picker) => file_picker::parts(file_picker, colours),
-        View::Keys(keys_box) => keys_box::parts(keys_box, colours),
+        View::Position(position_box) => position_box::drawn(position_box, colours, widest),
+        View::RecentBooks(recent_books) => {
+            plain_box(recent_books::parts(recent_books, colours), colours, widest)
+        }
+        View::FilePicker(file_picker) => {
+            plain_box(file_picker::parts(file_picker, colours), colours, widest)
+        }
+        View::Keys(keys_box) => plain_box(keys_box::parts(keys_box, colours), colours, widest),
     };
-    let opened_box = div()
-        .w(width)
-        .flex()
-        .flex_col()
-        .py(VERTICAL_PADDING)
-        .bg(colours.box_fill)
-        .rounded(CORNER_RADIUS)
-        .shadow(shadow::wide(colours))
-        .text_color(colours.text)
-        .children(parts);
     let page_cover = div()
         .absolute()
         .inset_0()
@@ -61,6 +53,19 @@ pub(crate) fn drawn(
         .justify_center()
         .child(opening::rising(opened_box, window.scale_factor()));
     opening::dimming(page_cover, colours.page_dimming())
+}
+
+fn plain_box(parts: Vec<Div>, colours: &Colours, widest: Pixels) -> Div {
+    div()
+        .w(WIDTH.min(widest))
+        .flex()
+        .flex_col()
+        .py(VERTICAL_PADDING)
+        .bg(colours.box_fill)
+        .rounded(CORNER_RADIUS)
+        .shadow(shadow::wide(colours))
+        .text_color(colours.text)
+        .children(parts)
 }
 
 fn row() -> Div {

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use content::Place;
+use content::{Name, Place};
 
 use crate::narrowed_rows::{NarrowedRows, Narrowing, WholeListIndex};
 use crate::percent::Percent;
@@ -22,7 +22,7 @@ pub struct View {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
-    pub name: String,
+    pub name: Name,
     pub state_mark: StateMark,
     pub is_selected: bool,
 }
@@ -68,7 +68,7 @@ impl RecentBooks {
             .collect();
         let names = books
             .iter()
-            .map(|book| book.saved_book.title.clone())
+            .map(|book| book.saved_book.title.text.clone())
             .collect();
         let last_book = books.len().saturating_sub(1);
         RecentBooks {

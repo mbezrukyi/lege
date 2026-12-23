@@ -4,6 +4,11 @@ pub(crate) const COMMENT_START: &str = "/*";
 pub(crate) const COMMENT_END: &str = "*/";
 const MARKUP_COMMENT_START: &str = "<!--";
 const MARKUP_COMMENT_END: &str = "-->";
+const LINE_ENDS: [char; 3] = ['\n', '\r', '\u{c}'];
+const CARRIAGE_RETURN_LINE_FEED: &str = "\r\n";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BadString;
 
 pub(crate) struct Scanner<'a> {
     text: &'a str,
@@ -77,23 +82,36 @@ impl<'a> Scanner<'a> {
         (!name.is_empty()).then_some(name)
     }
 
-    pub(crate) fn string(&mut self, quote: char) -> String {
+    pub(crate) fn string(&mut self, quote: char) -> Result<String, BadString> {
         let mut value = String::new();
-        while let Some(character) = self.advance() {
+        while let Some(character) = self.peek() {
+            if LINE_ENDS.contains(&character) {
+                return Err(BadString);
+            }
+            self.advance();
             if character == quote {
                 break;
             }
             if character == '\\' {
-                value.extend(self.escaped_character());
+                if !self.eat_line_end() {
+                    value.extend(self.escaped_character());
+                }
             } else {
                 value.push(character);
             }
         }
-        value
+        Ok(value)
     }
 
     pub(crate) fn until(&mut self, stops: &[char]) -> &'a str {
         let start = self.position;
+        let _ = self.checked_until(stops);
+        &self.text[start..self.position]
+    }
+
+    pub(crate) fn checked_until(&mut self, stops: &[char]) -> Result<&'a str, BadString> {
+        let start = self.position;
+        let mut has_bad_string = false;
         let mut depth = 0usize;
         while let Some(character) = self.peek() {
             if depth == 0 && stops.contains(&character) {
@@ -106,7 +124,7 @@ impl<'a> Scanner<'a> {
             self.advance();
             match character {
                 '"' | '\'' => {
-                    self.string(character);
+                    has_bad_string |= self.string(character).is_err();
                 }
                 '\\' => {
                     self.advance();
@@ -116,7 +134,23 @@ impl<'a> Scanner<'a> {
                 _ => {}
             }
         }
-        &self.text[start..self.position]
+        if has_bad_string {
+            return Err(BadString);
+        }
+        Ok(&self.text[start..self.position])
+    }
+
+    fn eat_line_end(&mut self) -> bool {
+        if self.eat(CARRIAGE_RETURN_LINE_FEED) {
+            return true;
+        }
+        let is_line_end = self
+            .peek()
+            .is_some_and(|character| LINE_ENDS.contains(&character));
+        if is_line_end {
+            self.advance();
+        }
+        is_line_end
     }
 
     fn escaped_character(&mut self) -> Option<char> {

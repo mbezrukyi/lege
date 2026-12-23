@@ -1,31 +1,32 @@
 use std::cmp::Reverse;
 
 use book::{ContentsEntry, ContentsLevel, ContentsTarget};
-use content::{CharacterCount, Place};
+use content::{CharacterCount, Name, Place};
 
-use crate::book_strip::{BookStrip, PieceIndex};
+use crate::book_edge::BookEdge;
 use crate::list_box::{ListBox, Motion, RowCounts};
 use crate::open_book::OpenBook;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
-    pub book_strip: BookStrip,
+    pub book_edge: BookEdge,
     pub shown_rows: Vec<Row>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
-    pub name: String,
+    pub name: Name,
     pub level: ContentsLevel,
     pub is_selected: bool,
+    pub leads_to_chapter: bool,
 }
 
 pub(crate) struct ContentsBox {
-    targets: Vec<ContentsTarget>,
+    targets: Vec<Option<ContentsTarget>>,
     list_box: ListBox,
 }
 
-fn row_counts(targets: &[ContentsTarget], rows_that_fit: usize) -> RowCounts {
+fn row_counts(targets: &[Option<ContentsTarget>], rows_that_fit: usize) -> RowCounts {
     RowCounts {
         in_list: targets.len(),
         that_fit: rows_that_fit,
@@ -38,7 +39,7 @@ impl ContentsBox {
         selected: usize,
         rows_that_fit: usize,
     ) -> ContentsBox {
-        let targets: Vec<ContentsTarget> =
+        let targets: Vec<Option<ContentsTarget>> =
             contents.iter().map(|entry| entry.target.clone()).collect();
         ContentsBox {
             list_box: ListBox::open_on(selected, row_counts(&targets, rows_that_fit)),
@@ -47,7 +48,7 @@ impl ContentsBox {
     }
 
     pub(crate) fn selected_target(&self) -> Option<ContentsTarget> {
-        self.targets.get(self.list_box.selected()).cloned()
+        self.targets.get(self.list_box.selected())?.clone()
     }
 
     pub(crate) fn move_by(&mut self, motion: Motion, count: Option<usize>, rows_that_fit: usize) {
@@ -62,30 +63,25 @@ impl ContentsBox {
 
     pub(crate) fn view(&self, open_book: &OpenBook, rows_that_fit: usize) -> View {
         let selected = self.list_box.selected();
-        let top_level_entries_up_to_selected = open_book
-            .contents
-            .iter()
-            .take(selected + 1)
-            .filter(|entry| entry.level == ContentsLevel::TOP)
-            .count();
-        let selected_piece = PieceIndex(top_level_entries_up_to_selected.saturating_sub(1));
+        let entries = open_book.table_of_contents.entries();
         let shown_rows = self
             .list_box
             .shown_rows(row_counts(&self.targets, rows_that_fit))
             .filter_map(|index| {
-                let entry = open_book.contents.get(index)?;
+                let entry = entries.get(index)?;
                 Some(Row {
                     name: entry.name.clone(),
                     level: entry.level,
                     is_selected: index == selected,
+                    leads_to_chapter: entry.target.is_some(),
                 })
             })
             .collect();
         View {
-            book_strip: open_book.pieces.strip(
+            book_edge: open_book.pieces().edge(
                 &open_book.chapter_lengths(),
-                open_book.place,
-                Some(selected_piece),
+                open_book.shown_page_end(),
+                Some(selected),
                 std::iter::empty(),
             ),
             shown_rows,
@@ -106,12 +102,23 @@ impl OpenBook {
     }
 
     pub(crate) fn entry_holding_shown_page(&self) -> Option<usize> {
-        let page_end = self.shown_page_end();
+        self.entry_holding_page(self.place, self.shown_page_end())
+    }
+
+    pub(crate) fn entry_name_or_title(&self, entry: Option<usize>) -> Name {
+        entry
+            .and_then(|index| self.table_of_contents.entries().get(index))
+            .map_or(&self.title, |entry| &entry.name)
+            .clone()
+    }
+
+    pub(crate) fn entry_holding_page(&self, place: Place, page_end: Place) -> Option<usize> {
         let mut targets_latest_chapter_first: Vec<(usize, &ContentsTarget)> = self
-            .contents
+            .table_of_contents
+            .entries()
             .iter()
-            .map(|entry| &entry.target)
             .enumerate()
+            .filter_map(|(index, entry)| Some((index, entry.target.as_ref()?)))
             .filter(|(_, target)| target.chapter <= page_end.chapter)
             .collect();
         targets_latest_chapter_first.sort_by_key(|(_, target)| Reverse(target.chapter));
@@ -121,8 +128,8 @@ impl OpenBook {
                 chapter_targets
                     .iter()
                     .map(|(index, target)| (*index, self.contents_target_place(target)))
-                    .filter(|(_, start)| *start <= self.place || *start < page_end)
-                    .min_by_key(|(_, start)| Reverse(*start))
+                    .filter(|(_, start)| *start <= place || *start < page_end)
+                    .max_by_key(|(_, start)| *start)
                     .map(|(index, _)| index)
             })
     }

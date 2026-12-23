@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use book::Fingerprint;
-use content::{ChapterIndex, CharacterCount, Place};
+use content::{ChapterIndex, CharacterCount, Name, Place, TextDirection};
 use layout::Pixels;
 
 use super::{Cause, Current, CurrentBook, ForAllBooks, SavedBook, SavedState, WAIT_AFTER_LAST_KEY};
@@ -13,7 +13,6 @@ use crate::percent::Percent;
 use crate::test_session::{TestSession, test_book, test_folder, test_time};
 use crate::{Event, Theme, Time, view};
 
-const TITLE: &str = "The Harbour";
 const SAVED_CHAPTER: ChapterIndex = ChapterIndex(2);
 const SAVED_DISTANCE_FROM_CHAPTER_START: CharacterCount = CharacterCount(1530);
 const SAVED_LAST_READ_SINCE_1970: Duration = Duration::from_secs(1_800_000_000);
@@ -22,6 +21,10 @@ const REMAINING_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(100);
 
 fn fingerprint(text: &str) -> Fingerprint {
     Fingerprint(text.to_string())
+}
+
+fn title() -> Name {
+    Name::new("The Harbour".to_string(), None)
 }
 
 fn counted_percent() -> Percent {
@@ -39,7 +42,7 @@ fn files_in(folder: &Path) -> Vec<PathBuf> {
 
 fn write_book_with_place(folder: &Path, book_path: &Path, fingerprint_text: &str) {
     let saved_state = SavedState::in_folder(folder);
-    let mut book = saved_state.book(book_path, &fingerprint(fingerprint_text), TITLE);
+    let mut book = saved_state.book(book_path, &fingerprint(fingerprint_text), &title());
     book.place = Place {
         chapter: SAVED_CHAPTER,
         distance_from_chapter_start: SAVED_DISTANCE_FROM_CHAPTER_START,
@@ -61,6 +64,7 @@ fn book_file_is_toml_that_person_can_read() {
     path = "/books/harbour.epub"
     fingerprint = "00aa11bb22cc33dd"
     title = "The Harbour"
+    title_text_direction = "left-to-right"
     last_read = 1800000000
     progress = 0
 
@@ -76,7 +80,7 @@ fn written_book_is_read_back_as_it_was() {
     let saved_state = SavedState::in_folder(&folder);
     let path = Path::new("/books/harbour.epub");
     write_book_with_place(&folder, path, "00aa");
-    let book = saved_state.book(path, &fingerprint("00aa"), TITLE);
+    let book = saved_state.book(path, &fingerprint("00aa"), &title());
     assert_eq!(book.place.chapter, SAVED_CHAPTER);
     assert_eq!(
         book.place.distance_from_chapter_start,
@@ -86,6 +90,40 @@ fn written_book_is_read_back_as_it_was() {
         book.last_read,
         SystemTime::UNIX_EPOCH + SAVED_LAST_READ_SINCE_1970
     );
+}
+
+#[test]
+fn title_is_read_back_with_text_direction_that_book_set() {
+    let folder = test_folder::empty();
+    let saved_state = SavedState::in_folder(&folder);
+    let path = Path::new("/books/harbour.epub");
+    for text_direction in [TextDirection::LeftToRight, TextDirection::RightToLeft] {
+        for text in ["Harbour, נמל.", "נמל, Harbour."] {
+            let title = Name::new(text.to_string(), Some(text_direction));
+            let book = saved_state.book(path, &fingerprint("00aa"), &title);
+            saved_state.write_book(&book).unwrap();
+            assert_eq!(saved_state.last_book().unwrap().title, title);
+        }
+    }
+}
+
+#[test]
+fn title_in_book_file_with_no_text_direction_runs_by_its_first_letter() {
+    let folder = test_folder::empty();
+    fs::create_dir(folder.join("books")).unwrap();
+    fs::write(
+        folder.join("books/00aa.toml"),
+        r#"
+            path = "/books/harbour.epub"
+            fingerprint = "00aa"
+            title = "נמל, Harbour."
+            last_read = 0
+            place = { chapter = 0, distance_from_chapter_start = 0 }
+        "#,
+    )
+    .unwrap();
+    let book = SavedState::in_folder(&folder).last_book().unwrap();
+    assert_eq!(book.title.text_direction, TextDirection::RightToLeft);
 }
 
 #[test]
@@ -106,10 +144,11 @@ fn book_is_recognised_by_its_path_first_and_its_fingerprint_is_refreshed() {
     let saved_state = SavedState::in_folder(&folder);
     let path = Path::new("/books/harbour.epub");
     write_book_with_place(&folder, path, "00aa");
-    let book = saved_state.book(path, &fingerprint("99ff"), "A New Title");
+    let new_title = Name::new("A New Title".to_string(), None);
+    let book = saved_state.book(path, &fingerprint("99ff"), &new_title);
     assert_eq!(book.place.chapter, SAVED_CHAPTER);
     assert_eq!(book.fingerprint, fingerprint("99ff"));
-    assert_eq!(book.title, "A New Title");
+    assert_eq!(book.title, new_title);
     saved_state.write_book(&book).unwrap();
     assert_eq!(files_in(&folder.join("books")).len(), 1);
 }
@@ -120,7 +159,7 @@ fn book_at_unknown_path_is_recognised_by_its_fingerprint_when_saved_path_is_gone
     let saved_state = SavedState::in_folder(&folder);
     write_book_with_place(&folder, &folder.join("gone.epub"), "00aa");
     let new_path = folder.join("moved.epub");
-    let book = saved_state.book(&new_path, &fingerprint("00aa"), TITLE);
+    let book = saved_state.book(&new_path, &fingerprint("00aa"), &title());
     assert_eq!(book.place.chapter, SAVED_CHAPTER);
     assert_eq!(book.path, new_path);
     saved_state.write_book(&book).unwrap();
@@ -138,7 +177,7 @@ fn book_with_known_fingerprint_is_new_book_while_saved_path_exists() {
     let original = folder.join("original.epub");
     fs::write(&original, "a book").unwrap();
     write_book_with_place(&folder, &original, "00aa");
-    let copy = saved_state.book(&folder.join("copy.epub"), &fingerprint("00aa"), TITLE);
+    let copy = saved_state.book(&folder.join("copy.epub"), &fingerprint("00aa"), &title());
     assert_eq!(copy.place, Place::default());
     saved_state.write_book(&copy).unwrap();
     assert_eq!(
@@ -148,7 +187,7 @@ fn book_with_known_fingerprint_is_new_book_while_saved_path_exists() {
             folder.join("books/00aa.toml")
         ]
     );
-    let original_again = saved_state.book(&original, &fingerprint("00aa"), TITLE);
+    let original_again = saved_state.book(&original, &fingerprint("00aa"), &title());
     assert_eq!(original_again.place.chapter, SAVED_CHAPTER);
 }
 
@@ -160,7 +199,7 @@ fn book_file_that_cannot_be_read_is_ignored() {
     write_book_with_place(&folder, path, "00aa");
     fs::write(folder.join("books/00aa.toml"), "path = [not toml").unwrap();
     assert_eq!(saved_state.last_book(), None);
-    let book = saved_state.book(path, &fingerprint("00aa"), TITLE);
+    let book = saved_state.book(path, &fingerprint("00aa"), &title());
     assert_eq!(book.place, Place::default());
 }
 
@@ -225,7 +264,7 @@ fn marks_are_in_book_file_and_come_back() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
     let book_path = Path::new("/books/harbour.epub");
-    let mut book = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), TITLE);
+    let mut book = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), &title());
     let mark_place = Place {
         chapter: SAVED_CHAPTER,
         distance_from_chapter_start: SAVED_DISTANCE_FROM_CHAPTER_START,
@@ -239,6 +278,7 @@ fn marks_are_in_book_file_and_come_back() {
     path = "/books/harbour.epub"
     fingerprint = "00aa11bb22cc33dd"
     title = "The Harbour"
+    title_text_direction = "left-to-right"
     last_read = 0
     progress = 0
 
@@ -254,7 +294,7 @@ fn marks_are_in_book_file_and_come_back() {
     chapter = 2
     distance_from_chapter_start = 1530
     "#);
-    let read_again = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), TITLE);
+    let read_again = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), &title());
     assert_eq!(read_again.marks, book.marks);
 }
 
@@ -263,7 +303,7 @@ fn mark_in_book_file_with_no_lowercase_letter_is_left_out() {
     let folder = test_folder::empty();
     let saved_state = SavedState::in_folder(&folder);
     let book_path = Path::new("/books/harbour.epub");
-    let book = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), TITLE);
+    let book = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), &title());
     saved_state.write_book(&book).unwrap();
     let book_file = folder.join("books/00aa11bb22cc33dd.toml");
     let mut text = fs::read_to_string(&book_file).unwrap();
@@ -271,7 +311,7 @@ fn mark_in_book_file_with_no_lowercase_letter_is_left_out() {
         "\n[marks.A]\nchapter = 1\ndistance_from_chapter_start = 2\n\n[marks.b]\nchapter = 1\ndistance_from_chapter_start = 2\n",
     );
     fs::write(&book_file, text).unwrap();
-    let read_again = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), TITLE);
+    let read_again = saved_state.book(book_path, &fingerprint("00aa11bb22cc33dd"), &title());
     let letters: String = read_again
         .marks
         .keys()
@@ -321,7 +361,7 @@ struct BookInHand {
 impl BookInHand {
     fn new(saved_state: &SavedState, fingerprint_text: &str) -> BookInHand {
         let path = Path::new("/books/harbour.epub");
-        let found = saved_state.book(path, &fingerprint(fingerprint_text), TITLE);
+        let found = saved_state.book(path, &fingerprint(fingerprint_text), &title());
         BookInHand {
             place: found.place,
             marks: found.marks.clone(),

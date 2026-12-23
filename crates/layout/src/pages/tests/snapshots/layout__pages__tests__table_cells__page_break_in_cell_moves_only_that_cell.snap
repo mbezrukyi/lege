@@ -1,0 +1,11 @@
+---
+source: crates/layout/src/pages/tests/table_cells.rs
+expression: drawn(&pages)
+---
+page 0, from character 0
+  top    20 high   20 from   135 to   145  a1
+  top    20 high   20 from   155 to   165  b1
+  top    40 high   20 from   155 to   165  b2
+page 1, from character 2
+  top    20 high   20 from   135 to   145  a2
+  top    40 high   20 from   125 to   155  After.

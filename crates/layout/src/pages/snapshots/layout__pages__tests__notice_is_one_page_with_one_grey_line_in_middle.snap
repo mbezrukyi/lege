@@ -3,4 +3,4 @@ source: crates/layout/src/pages/tests.rs
 expression: drawn(&pages)
 ---
 page 0, from character 0
-  top   480 from 132.5 to 267.5  this chapter cannot be read
+  top   490 high   20 from 132.5 to 267.5  this chapter cannot be read

@@ -6,7 +6,8 @@ use layout::{Pixels, TextStyle};
 use super::{LARGEST_SIZE, WordWidths, size_of};
 use crate::bytes::Bytes;
 use crate::fonts::FontFamilies;
-use crate::gpui_measurer::WordLook;
+use crate::gpui_measurer::{WordLook, worker_text_system};
+use crate::page_fonts::PageFonts;
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const LARGER_TEXT_SIZE: Pixels = Pixels(19.0);
@@ -36,7 +37,8 @@ fn look_in(text_size: Pixels) -> WordLook {
         reading: SharedString::new("Literata"),
         code: SharedString::new("JetBrains Mono"),
     };
-    WordLook::of(TextStyle::reading(text_size), &font_families)
+    let page_fonts = PageFonts::new(worker_text_system(), font_families, None);
+    WordLook::of(TextStyle::reading(text_size), &page_fonts)
 }
 
 fn numbered_word(number: usize) -> String {

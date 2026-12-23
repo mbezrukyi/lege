@@ -1,0 +1,21 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<table><tr><td><img src=\\\"lighthouse.png\\\"/></td>\\\n         <td>Fog <img src=\\\"lighthouse.png\\\"/><br/>Gale<hr/></td></tr>\\\n         <tr><td><figure><img style=\\\"display: block\\\" src=\\\"lighthouse.png\\\"/>\\\n         <figcaption>The lamp.</figcaption></figure></td>\\\n         <td><table><tr><td>Rope</td></tr></table></td></tr></table>\")"
+---
+table
+  row
+    cell
+      lines: [picture Some("lighthouse.png")]
+    cell
+      lines: Fog [picture Some("lighthouse.png")]⏎Gale
+      block (margin 0.5em auto 0.5em auto, border 1px inset)
+  row
+    cell
+      block (margin 1em 40px 1em 40px)
+        picture Some(("lighthouse.png", 240, 160)), described as Absent
+        lines: The lamp.
+    cell
+      table
+        row
+          cell
+            lines: Rope

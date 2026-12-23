@@ -1,0 +1,7 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_with_word_positions(vec![plain(\"abc def\"),\nlines_with(BlockStyle\n{\n    margin: Sides\n    { top: px(3.0), right: px(20.0), bottom: px(4.0), left: px(10.0), },\n    padding: Sides\n    {\n        top: px(1.0), right: Length::Percent(0.1), bottom: px(2.0), left:\n        em(1.0),\n    }, alignment: Alignment::Right, ..BlockStyle::default()\n}, vec![text(\"ghi jkl\")],), plain(\"mno\"),])"
+---
+top    20  abc@125 def@145
+top    44  ghi@205 jkl@225
+top    70  mno@125

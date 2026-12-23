@@ -478,7 +478,7 @@ fn session_closed_with_percent_that_no_page_gives() -> TestSession {
     session.press("jq");
     let mut saved_state = SavedState::in_folder(&session.data_folder);
     let mut found = saved_state.last_book().unwrap();
-    found.is_progress_out_of_date = true;
+    found.is_progress_outdated = true;
     let current = Current {
         book: Some(CurrentBook {
             found: &found,

@@ -63,6 +63,15 @@ impl Session {
         self.respond_to_gesture(gesture)
     }
 
+    pub(crate) fn release_mouse(&mut self, point: WindowPoint) -> WindowRequests {
+        let gesture = self.mouse.release(point);
+        let requests = self.respond_to_gesture(gesture);
+        if let (Some(open_book), Some(visual_mode)) = (&mut self.open_book, &self.visual_mode) {
+            open_book.scroll_wide_table_to_cursor_of(visual_mode);
+        }
+        requests
+    }
+
     pub(crate) fn respond_to_gesture(&mut self, gesture: Option<Gesture>) -> WindowRequests {
         match gesture.filter(|_| !self.is_page_covered()) {
             Some(Gesture::Click(point)) => return self.click(point),

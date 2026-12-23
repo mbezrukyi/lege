@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:ca7c6df3-4132-4e2e-bbe0-86abf2f5db10</dc:identifier>
+    <dc:title>Text Direction</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-22T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="paragraphs" href="text/paragraphs.xhtml" media-type="application/xhtml+xml"/>
+    <item id="words" href="text/words.xhtml" media-type="application/xhtml+xml"/>
+    <item id="lists" href="text/lists.xhtml" media-type="application/xhtml+xml"/>
+    <item id="tables" href="text/tables.xhtml" media-type="application/xhtml+xml"/>
+    <item id="boats" href="text/boats.xhtml" media-type="application/xhtml+xml"/>
+    <item id="style" href="css/text-direction.css" media-type="text/css"/>
+  </manifest>
+  <spine>
+    <itemref idref="paragraphs"/>
+    <itemref idref="words"/>
+    <itemref idref="lists"/>
+    <itemref idref="tables"/>
+    <itemref idref="boats"/>
+  </spine>
+</package>

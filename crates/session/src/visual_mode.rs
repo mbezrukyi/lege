@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::search::Match;
-use laid_out_book::{BookPage, Direction, PageCount, WordPoint};
-use layout::pages::{self, Page};
+use laid_out_book::{BookPage, Direction, PageCount};
+use layout::pages::{self, Page, WordPoint};
 
 use crate::command::{self, Command};
 use crate::command_box::Sign;
@@ -362,24 +362,19 @@ impl VisualMode {
             .unwrap_or_else(|| one_character_at(self.cursor));
     }
 
-    pub(crate) fn rest_on(
-        &mut self,
-        shown: &BookPage,
-        chapter_pages: &[Page],
-    ) -> Option<CharacterCount> {
-        let text = ShownText::of(chapter_pages);
+    pub(crate) fn rest_on(&mut self, shown: &BookPage, text: &ShownText) -> Option<CharacterCount> {
         let cursor = match self.cursor_to_land_on.take() {
-            Some(cursor_to_land_on) => text.landing(cursor_to_land_on, shown.characters.start),
+            Some(cursor_to_land_on) => text.landing(cursor_to_land_on, shown.page.start()),
             None if self.cursor.chapter == shown.chapter => {
                 text.at_or_after(self.cursor.distance_from_chapter_start)
             }
             None if self.cursor.chapter > shown.chapter => {
-                text.landing(CursorToLandOn::LastCharacter, shown.characters.start)
+                text.landing(CursorToLandOn::LastCharacter, shown.page.start())
             }
-            None => text.first_on_page(shown.characters.start),
+            None => text.first_on_page(shown.page.start()),
         };
         match cursor {
-            Some(cursor) => self.put_cursor(shown.chapter, &text, cursor),
+            Some(cursor) => self.put_cursor(shown.chapter, text, cursor),
             None => {
                 self.cursor = Place {
                     chapter: shown.chapter,
@@ -423,13 +418,12 @@ impl Session {
             return;
         };
         let current_match = open_book.highlighted_matches().current.map(Match::place);
-        let (Some(shown), Some(pages)) = (&open_book.shown, open_book.shown_chapter_pages()) else {
+        let (Some(shown), Some(text)) = (&open_book.shown, open_book.shown_text()) else {
             return;
         };
-        let text = ShownText::of(&pages);
         let first_cursor = current_match
             .and_then(|place| text.at_or_after(place.distance_from_chapter_start))
-            .or_else(|| text.first_on_page(shown.characters.start));
+            .or_else(|| text.first_on_page(shown.page.start()));
         let Some(cursor) = first_cursor else {
             return;
         };
@@ -438,6 +432,7 @@ impl Session {
             distance_from_chapter_start: cursor.character,
         });
         open_book.rest_cursor_of(&mut visual_mode);
+        open_book.scroll_wide_table_to_cursor_of(&visual_mode);
         self.visual_mode = Some(visual_mode);
         self.link_labels = None;
     }
@@ -529,14 +524,17 @@ impl Session {
         else {
             return WindowRequests::default();
         };
-        let (Some(shown), Some(pages)) = (&open_book.shown, open_book.shown_chapter_pages()) else {
+        let (Some(shown), Some(pages), Some(text)) = (
+            &open_book.shown,
+            open_book.shown_chapter_pages(),
+            open_book.shown_text(),
+        ) else {
             return WindowRequests::default();
         };
-        let text = ShownText::of(&pages);
         let chapter = shown.chapter;
         let page_start = |page: Option<&Page>| Place {
             chapter,
-            distance_from_chapter_start: page.map_or(CharacterCount(0), |page| page.start),
+            distance_from_chapter_start: page.map_or(CharacterCount(0), Page::start),
         };
         let first_page_start = page_start(pages.first());
         let last_page_start = page_start(pages.last());
@@ -545,6 +543,7 @@ impl Session {
             Moved::To(cursor) => {
                 visual_mode.put_cursor(chapter, &text, cursor);
                 open_book.show_page_starting_at(cursor.page_start);
+                open_book.scroll_wide_table_to_cursor_of(visual_mode);
                 AfterMotion::Stay
             }
             Moved::PastChapterEnd => {
@@ -631,14 +630,19 @@ impl Session {
         let Some(open_book) = &self.open_book else {
             return;
         };
-        let (Some(shown), Some(pages)) = (&open_book.shown, open_book.shown_chapter_pages()) else {
+        let Some(shown) = &open_book.shown else {
             return;
         };
-        let word = shown
+        let word_point = shown
             .page
             .word_at(point.left, point.top)
-            .and_then(|word| word.characters_in_chapter.clone())
-            .and_then(|characters| ShownText::of(&pages).word_around(characters.start));
+            .map(|word| WordPoint {
+                word: word.clone(),
+                left: point.left,
+            });
+        let word = word_point
+            .and_then(|word_point| open_book.laid_out_book.character_under(&word_point))
+            .and_then(|character| open_book.shown_text()?.word_around(character));
         let Some(word) = word else {
             return;
         };
@@ -660,6 +664,7 @@ impl Session {
             chapter,
             distance_from_chapter_start: cursor,
         });
+        visual_mode.cursor_to_land_on = Some(CursorToLandOn::NearestTo(cursor));
         let other_end = Place {
             chapter,
             distance_from_chapter_start: other_end,
@@ -681,14 +686,12 @@ impl Session {
         let Some(shown) = &open_book.shown else {
             return;
         };
-        let character_under = |point: WindowPoint| {
-            let word = shown.page.word_nearest_to(point.left, point.top)?.clone();
-            open_book.laid_out_book.character_under(&WordPoint {
-                word,
-                left: point.left,
-            })
+        let character_nearest_to = |point: WindowPoint| {
+            let word_point = shown.page.word_point_nearest_to(point.left, point.top)?;
+            open_book.laid_out_book.character_under(&word_point)
         };
-        let (Some(other_end), Some(cursor)) = (character_under(press), character_under(pointer))
+        let (Some(other_end), Some(cursor)) =
+            (character_nearest_to(press), character_nearest_to(pointer))
         else {
             return;
         };

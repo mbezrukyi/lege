@@ -2,11 +2,13 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use gpui::{LineLayout, SharedString};
-use layout::{Pixels, TextStyle};
+use layout::{FontWeight, Pixels, TextStyle};
 
 use super::{LARGEST_SIZE, ShapedWords, entry_size_of};
 use crate::bytes::Bytes;
 use crate::fonts::{FontFamilies, Fonts};
+use crate::gpui_measurer::worker_text_system;
+use crate::page_fonts::PageFonts;
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const LARGER_TEXT_SIZE: Pixels = Pixels(19.0);
@@ -31,11 +33,12 @@ impl CountedShaping {
 }
 
 fn fonts_with_reading(reading: &'static str) -> Fonts {
+    let families = FontFamilies {
+        reading: SharedString::new(reading),
+        code: SharedString::new("JetBrains Mono"),
+    };
     Fonts {
-        page: FontFamilies {
-            reading: SharedString::new(reading),
-            code: SharedString::new("JetBrains Mono"),
-        },
+        page: Arc::new(PageFonts::new(worker_text_system(), families, None)),
         interface: SharedString::new("Inter"),
     }
 }
@@ -80,7 +83,7 @@ fn word_is_shaped_again_for_bold_and_for_italic() {
     let fonts = fonts_with_reading("Literata");
     let plain = TextStyle::reading(TEXT_SIZE);
     let bold = TextStyle {
-        is_bold: true,
+        weight: FontWeight::BOLD,
         ..plain
     };
     let italic = TextStyle {

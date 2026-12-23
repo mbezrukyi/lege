@@ -1,0 +1,13 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: drawn(&pages)
+---
+page 0, from character 0
+  top    30 high   20 from   125 to   255  The gulls walked along the
+  top    50 high   20 from   125 to   270  harbour wall as if they owned
+  top    70 high   20 from   125 to   140  it.
+page 1, from character 60
+  top  33.4 high   40 from   125 to   205  Part Two
+  top  86.8 high   20 from   125 to   255  The gulls walked along the
+  top 106.8 high   20 from   125 to   270  harbour wall as if they owned
+  top 126.8 high   20 from   125 to   140  it.

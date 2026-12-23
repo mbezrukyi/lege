@@ -1,0 +1,14 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p>All men are mortal.</p><div class=\\\"empty-line\\\"></div><p>Socrates is a man.</p>\\\n         <div></div><p></p><div class=\\\"anchor\\\"></div><div style=\\\"height: 50%\\\"> </div>\\\n         <p>Socrates is mortal.</p><div class=\\\"empty-line\\\"><p>Not empty.</p></div>\")"
+---
+lines (margin 1em 0 1em 0): All men are mortal.
+block (height 1em)
+lines (margin 1em 0 1em 0): Socrates is a man.
+block
+block (margin 1em 0 1em 0)
+block (height 0)
+block
+lines (margin 1em 0 1em 0): Socrates is mortal.
+block (height 1em)
+  lines (margin 1em 0 1em 0): Not empty.

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:5d0f3f0e-6c1b-4b7a-8a52-91c4e7d2b360</dc:identifier>
+    <dc:title>Floated Text</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-23T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="style" href="style.css" media-type="text/css"/>
+    <item id="first-letter" href="text/first-letter.xhtml" media-type="application/xhtml+xml"/>
+    <item id="notes" href="text/notes.xhtml" media-type="application/xhtml+xml"/>
+    <item id="side-note" href="text/side-note.xhtml" media-type="application/xhtml+xml"/>
+    <item id="no-width" href="text/no-width.xhtml" media-type="application/xhtml+xml"/>
+    <item id="empty-box" href="text/empty-box.xhtml" media-type="application/xhtml+xml"/>
+    <item id="first-letter-at-page-end" href="text/first-letter-at-page-end.xhtml" media-type="application/xhtml+xml"/>
+    <item id="side-note-at-page-end" href="text/side-note-at-page-end.xhtml" media-type="application/xhtml+xml"/>
+    <item id="lowered-notes" href="text/lowered-notes.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="first-letter"/>
+    <itemref idref="notes"/>
+    <itemref idref="side-note"/>
+    <itemref idref="no-width"/>
+    <itemref idref="empty-box"/>
+    <itemref idref="first-letter-at-page-end"/>
+    <itemref idref="side-note-at-page-end"/>
+    <itemref idref="lowered-notes"/>
+  </spine>
+</package>

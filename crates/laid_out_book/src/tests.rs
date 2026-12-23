@@ -1,6 +1,23 @@
 #[path = "../../../tests/test_book.rs"]
 mod test_book;
 
+mod added_text;
+mod block_styles;
+mod borders_and_grounds;
+mod floated_pictures;
+mod floated_text;
+mod inline_pictures;
+mod list_markers;
+mod painted_pictures;
+mod picture_sizes;
+mod pictures_that_cannot_be_shown;
+mod repeated_heads;
+mod spanning_cells;
+mod table_cells;
+mod table_rows;
+mod text_direction;
+
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
@@ -8,8 +25,10 @@ use std::time::{Duration, Instant};
 
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
+use layout::pages::{Column, Line, Page, WordPoint, window_column};
 use layout::{
-    CharacterWidths, FixedWidthMeasurer, LineHeights, Measurer, Pixels, TextStyle, pages,
+    CharacterWidths, FixedWidthMeasurer, FontMetrics, LineHeights, Measurer, Pixels, TextStyle,
+    pages,
 };
 
 use crate::chapters::{
@@ -19,15 +38,16 @@ use crate::search::{Match, Matches, SearchedText};
 use crate::{
     BookPage, ChapterCount, Direction, EveryChapterIsEmpty, FontFamilies, LaidOutBook,
     NoSuchChapter, PageCount, PageSetup, Resources, ThreadCount, UNREADABLE_CHAPTER_NOTICE,
-    WordPoint,
 };
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const LARGER_TEXT_SIZE: Pixels = Pixels(30.0);
+const TALL_WINDOW_HEIGHT: Pixels = Pixels(3000.0);
 const ONE_PAGE: PageCount = PageCount(1);
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const ONE_WORKER: ThreadCount = ThreadCount(1);
 const FOUR_WORKERS: ThreadCount = ThreadCount(4);
+const ROUNDING_ERROR: Pixels = Pixels(0.01);
 
 struct BookOnOneThread {
     laid_out_book: LaidOutBook,
@@ -51,6 +71,62 @@ fn setup_with(text_size: Pixels) -> PageSetup {
     }
 }
 
+fn column() -> Column {
+    let setup = setup_with(TEXT_SIZE);
+    window_column(
+        setup.dimensions.window_width,
+        TEXT_SIZE,
+        setup.column_width,
+        &FixedWidthMeasurer,
+    )
+}
+
+fn column_left() -> Pixels {
+    (setup_with(TEXT_SIZE).dimensions.window_width - column().width) / 2.0
+}
+
+fn column_right() -> Pixels {
+    column_left() + column().width
+}
+
+fn assert_near(one: Pixels, other: Pixels) {
+    assert!(
+        (one - other).0.abs() <= ROUNDING_ERROR.0,
+        "{one:?} is not {other:?}"
+    );
+}
+
+fn text_in(line: &Line) -> String {
+    let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
+    words.join(" ")
+}
+
+fn line_with<'a>(page: &'a Page, text: &str) -> &'a Line {
+    page.lines
+        .iter()
+        .find(|line| text_in(line).contains(text))
+        .unwrap_or_else(|| panic!("no line holds {text}"))
+}
+
+fn lines_beside<'a>(page: &'a Page, heights: &Range<Pixels>) -> Vec<&'a Line> {
+    page.lines
+        .iter()
+        .filter(|line| !line.words.is_empty())
+        .filter(|line| line.top < heights.end && heights.start < line.top + line.height)
+        .collect()
+}
+
+fn text_left(line: &Line) -> Pixels {
+    line.words[0].left
+}
+
+fn text_right(line: &Line) -> Pixels {
+    line.words
+        .last()
+        .map(|word| word.left + word.width)
+        .unwrap_or_default()
+}
+
 fn start_of(chapter: usize) -> Place {
     Place {
         chapter: ChapterIndex(chapter),
@@ -67,7 +143,7 @@ fn resources_with(
     threads: ThreadCount,
 ) -> Resources {
     Resources {
-        measurer_maker: Arc::new(move |_| Box::new(measurer.clone())),
+        measurer_maker: Arc::new(move |_, _| Box::new(measurer.clone())),
         threads,
     }
 }
@@ -92,6 +168,15 @@ impl BookOnOneThread {
         for chapter in 0..self.chapter_count {
             self.page_count_of(chapter);
         }
+    }
+
+    fn only_page_in_tall_window(&self, text_size: Pixels, chapter: ChapterIndex) -> Page {
+        let mut setup = setup_with(text_size);
+        setup.dimensions.window_height = TALL_WINDOW_HEIGHT;
+        self.laid_out_book.lay_out_for(setup);
+        let pages = self.laid_out_book.pages_of(chapter).unwrap();
+        assert_eq!(pages.len(), 1);
+        pages[0].clone()
     }
 
     fn page_holding(&self, place: Place) -> BookPage {
@@ -125,11 +210,7 @@ impl BookOnOneThread {
             chapter: ChapterIndex(chapter),
             distance_from_chapter_start: CharacterCount(usize::MAX),
         };
-        let last_page = self.page_holding(chapter_end);
-        Place {
-            chapter: last_page.chapter,
-            distance_from_chapter_start: last_page.characters.start,
-        }
+        self.page_holding(chapter_end).start()
     }
 
     fn empty_chapter_between_non_empty_ones(&self) -> usize {
@@ -159,7 +240,7 @@ fn page_holding_place_is_laid_out_on_calling_thread() {
     book.laid_out_book.lay_out_for(setup_with(TEXT_SIZE));
     let page = book.page_holding(start_of(0));
     assert_eq!(page.chapter, ChapterIndex(0));
-    assert_eq!(page.characters.start, CharacterCount(0));
+    assert_eq!(page.page.start(), CharacterCount(0));
     assert!(!page.page.lines.is_empty());
 }
 
@@ -210,17 +291,13 @@ fn place_in_empty_chapter_is_on_first_page_in_next_non_empty_chapter() {
     let empty_chapter = book.empty_chapter_between_non_empty_ones();
     let page = book.page_holding(start_of(empty_chapter));
     assert_eq!(page.chapter, ChapterIndex(empty_chapter + 1));
-    assert_eq!(page.characters.start, CharacterCount(0));
+    assert_eq!(page.page.start(), CharacterCount(0));
 }
 
 #[test]
 fn turn_stops_at_both_book_ends() {
     let book = BookOnOneThread::laid_out_whole("three-chapters");
-    let first_page = book.page_holding(start_of(0));
-    let book_start = Place {
-        chapter: first_page.chapter,
-        distance_from_chapter_start: first_page.characters.start,
-    };
+    let book_start = book.page_holding(start_of(0)).start();
     assert_eq!(book.place_one_page(Direction::Back, book_start), book_start);
     let last_page = book.last_page_start_of(book.chapter_count - 1);
     assert_eq!(
@@ -243,8 +320,7 @@ fn place_past_last_chapter_is_on_last_page_in_book() {
     let book = BookOnOneThread::laid_out_whole("three-chapters");
     let last_page = book.last_page_start_of(book.chapter_count - 1);
     let page = book.page_holding(start_of(book.chapter_count + 5));
-    assert_eq!(page.chapter, last_page.chapter);
-    assert_eq!(page.characters.start, last_page.distance_from_chapter_start);
+    assert_eq!(page.start(), last_page);
 }
 
 #[test]
@@ -421,6 +497,10 @@ impl Measurer for GatedMeasurer {
         self.threads_at_gate.fetch_sub(1, Ordering::SeqCst);
         FixedWidthMeasurer.width_of(text, style)
     }
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics {
+        FixedWidthMeasurer.font_metrics(style)
+    }
 }
 
 #[test]
@@ -480,6 +560,10 @@ impl Measurer for MeasurerThatPanicsOnce {
         );
         FixedWidthMeasurer.width_of(text, style)
     }
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics {
+        FixedWidthMeasurer.font_metrics(style)
+    }
 }
 
 #[test]
@@ -488,7 +572,7 @@ fn chapter_whose_layout_panics_shows_unreadable_chapter_notice_and_work_goes_on(
     let chapter_count = book.chapter_count();
     let widths_asked = Arc::new(AtomicUsize::new(0));
     let resources = Resources {
-        measurer_maker: Arc::new(move |_| {
+        measurer_maker: Arc::new(move |_, _| {
             Box::new(MeasurerThatPanicsOnce {
                 widths_asked: widths_asked.clone(),
             })

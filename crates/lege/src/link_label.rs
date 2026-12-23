@@ -1,12 +1,14 @@
 use gpui::{
     Bounds, ContentMask, Hsla, SharedString, TextAlign, TextRun, fill, font, point, px, size,
 };
-use layout::highlights::{self, Highlight};
+use layout::highlights::{self, Height};
+use layout::links::{self, LabelSide, LastPart, LinkEnd};
 use layout::pages::Page;
-use layout::{LineHeights, Tone};
+use layout::{LineHeights, Pixels, Tone};
 use session::link_labels::LinkLabel;
 
 use crate::page::{self, Baseline};
+use crate::pictures::PagePictures;
 use crate::shaped_words::ShapedWords;
 use crate::window::Look;
 
@@ -15,55 +17,89 @@ const HEIGHT: LineHeights = LineHeights(0.45);
 const BASELINE_GAP: LineHeights = LineHeights(0.31);
 const PADDING: LineHeights = LineHeights(0.14);
 const LINK_GAP: LineHeights = LineHeights(0.03);
+const ABOVE_PICTURE: LineHeights = LineHeights(0.27);
 const CORNER_RADIUS: LineHeights = LineHeights(0.08);
+
+struct Place {
+    side: LabelSide,
+    top: Pixels,
+    line_height: Pixels,
+}
 
 pub(crate) fn paint_with_links(
     page: &Page,
     link_labels: &[LinkLabel],
+    pictures: &PagePictures,
     look: Look<'_>,
     shaped_words: &mut ShapedWords,
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) {
     let Look { colours, fonts } = look;
-    let measurer = page::measurer_with(fonts, cx);
+    let measurer = page::measurer_with(fonts);
     let tone_colour = |tone: Tone| colours.colour_of(tone);
-    let link_highlights: Vec<Vec<Highlight>> = link_labels
-        .iter()
-        .map(|link_label| highlights::highlights_of(page, &link_label.characters, &measurer))
-        .collect();
-    for highlight in link_highlights.iter().flatten() {
-        let bounds = page::bounds_of(highlight);
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for line in page
-                .lines
-                .iter()
-                .filter(|line| page::holds(line, highlight))
-            {
-                page::paint_line(line, &tone_colour, fonts, shaped_words, window, cx);
-            }
+    for line in page.drawn_lines() {
+        let link_highlights = link_labels.iter().flat_map(|link_label| {
+            highlights::highlights_in(line, &link_label.characters, Height::Letters, &measurer)
         });
+        for highlight in link_highlights {
+            let bounds = page::bounds_of(&highlight);
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                page::paint_line(line, &tone_colour, fonts, shaped_words, window, cx);
+            });
+        }
     }
-    for (link_label, highlights) in link_labels.iter().zip(&link_highlights) {
-        if let Some(last_highlight) = highlights.last() {
-            let baseline =
-                page::text_baseline(page, last_highlight, &link_label.characters, fonts, window);
-            paint(
-                &link_label.letters,
-                last_highlight,
-                baseline,
-                look,
-                window,
-                cx,
-            );
+    let link_pictures = page::pictures_on(page).filter(|(_, picture)| {
+        link_labels
+            .iter()
+            .any(|link_label| picture.is_among(&link_label.characters))
+    });
+    for (line, picture) in link_pictures {
+        let ground = page::ground_behind(page, picture, colours).blend(colours.page_dimming());
+        page::hide_picture(line, picture, ground, window);
+        page::paint_picture(line, picture, ground, pictures, colours, window);
+    }
+    for link_label in link_labels {
+        if let Some(place) = place_of(page, link_label, &measurer) {
+            paint(&link_label.letters, place, look, window, cx);
         }
     }
 }
 
+fn place_of(page: &Page, link_label: &LinkLabel, measurer: &dyn layout::Measurer) -> Option<Place> {
+    let LinkEnd {
+        last_part,
+        label_side: side,
+    } = links::end_of(page, &link_label.characters, measurer)?;
+    let place = match last_part {
+        LastPart::Letters(highlight) => {
+            let line_height = highlight.height;
+            let height = line_height * HEIGHT;
+            let baseline = page::text_baseline(page, &highlight, &link_label.characters);
+            Place {
+                side,
+                top: match baseline {
+                    Some(Baseline { top, .. }) => top - line_height * BASELINE_GAP - height,
+                    None => highlight.top + (line_height - height) / 2.0,
+                },
+                line_height,
+            }
+        }
+        LastPart::Picture {
+            picture,
+            line_height,
+        } => Place {
+            side,
+            top: picture.top - line_height * ABOVE_PICTURE,
+            line_height,
+        },
+    };
+    Some(place)
+}
+
 fn paint(
     letters: &str,
-    last_link_highlight: &Highlight,
-    link_baseline: Option<Baseline>,
+    place: Place,
     look: Look<'_>,
     window: &mut gpui::Window,
     cx: &mut gpui::App,
@@ -77,27 +113,30 @@ fn paint(
         underline: None,
         strikethrough: None,
     };
-    let line_height = last_link_highlight.height;
+    let Place {
+        side,
+        top,
+        line_height,
+    } = place;
     let height = line_height * HEIGHT;
     let padding = line_height * PADDING;
+    let gap = line_height * LINK_GAP;
     let shaped = window.text_system().shape_line(
         SharedString::new(letters),
         px((line_height * LETTER_SIZE).0),
         &[run],
         None,
     );
-    let left = last_link_highlight.left + last_link_highlight.width + line_height * LINK_GAP;
-    let top = match link_baseline {
-        Some(baseline) => baseline.top - line_height * BASELINE_GAP - height,
-        None => last_link_highlight.top + (line_height - height) / 2.0,
+    let width = shaped.width() + px((padding * 2.0).0);
+    let left = match side {
+        LabelSide::Left(edge) => px((edge - gap).0) - width,
+        LabelSide::Right(edge) => px((edge + gap).0),
     };
-    let bounds = Bounds::new(
-        point(px(left.0), px(top.0)),
-        size(shaped.width() + px((padding * 2.0).0), px(height.0)),
-    );
+    let left = left.min(window.viewport_size().width - width).max(px(0.0));
+    let bounds = Bounds::new(point(left, px(top.0)), size(width, px(height.0)));
     window
         .paint_quad(fill(bounds, colours.accent).corner_radii(px((line_height * CORNER_RADIUS).0)));
-    let origin = point(px((left + padding).0), px(top.0));
+    let origin = point(left + px(padding.0), px(top.0));
     let painted = shaped.paint(origin, px(height.0), TextAlign::Left, None, window, cx);
     if let Err(error) = painted {
         eprintln!("lege: a link label was not painted: {error}");

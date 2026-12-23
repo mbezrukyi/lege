@@ -1,10 +1,13 @@
 ---
 source: crates/layout/src/pages/tests.rs
-expression: "drawn_with_the_place_of_each_word(vec![table(&[&[\"Ship\",\n\"What the keeper wrote about it\"], &[\"Arrow\", SENTENCE], &[\"Gull\"],])])"
+expression: "drawn_with_word_positions(vec![table(&[&[\"Ship\",\n\"What the keeper wrote about it\"], &[\"Arrow\", SENTENCE], &[\"Gull\"],])])"
 ---
-top    20  Ship@125 What@160 the@185 keeper@205 wrote@240
-top    40  about@160 it@190
-top    60  Arrow@125 The@160 gulls@180 walked@210 along@245
-top    80  the@160 harbour@180 wall@220 as@245 if@260
-top   100  they@160 owned@185 it.@215
-top   120  Gull@125
+top    30  Ship@135
+top    20  What@170 the@195 keeper@215
+top    40  wrote@170 about@200 it@230
+top    90  Arrow@135
+top    60  The@170 gulls@190 walked@220
+top    80  along@170 the@200 harbour@220
+top   100  wall@170 as@195 if@210 they@225
+top   120  owned@170 it.@200
+top   140  Gull@135

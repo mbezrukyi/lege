@@ -1,0 +1,22 @@
+ul.painted { list-style: none; margin: 0 0 1em; padding: 0; }
+ul.painted li { background: url(../pictures/bullet.png) no-repeat 0px 6px; padding-left: 20px; }
+.water { background-image: url("../pictures/wave.png"); border: 2px solid #345; padding: 1em; }
+.water p { background-color: #ddd; margin: 0; padding: 0.3em; }
+.warning {
+  background: url(../pictures/sign.png) no-repeat right 1em center / 2em;
+  border: 1px solid; margin: 1em 0; padding: 0.5em 4em 0.5em 0.5em;
+}
+.sign {
+  float: left; width: 3em; height: 3em; margin: 0 1em 0 0;
+  background: url(../pictures/sign.png) no-repeat; background-size: 3em 3em;
+}
+.lost { background: url(../pictures/lost.png); height: 2em; }
+hr.transition {
+  background: url(../pictures/stars.png) no-repeat center;
+  border: none; clear: both; height: 1em; margin: 1em 0;
+}
+.contact {
+  background: url(../pictures/envelope.png) no-repeat; background-size: contain;
+  display: inline-block; width: 1.2em;
+}
+.marked { background: url(../pictures/wave.png) repeat-x bottom; padding: 0 0.3em; }

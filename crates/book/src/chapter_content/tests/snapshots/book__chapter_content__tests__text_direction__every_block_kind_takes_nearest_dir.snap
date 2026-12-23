@@ -1,0 +1,18 @@
+---
+source: crates/book/src/chapter_content/tests/text_direction.rs
+expression: "outline_of(\"<h1 dir=\\\"rtl\\\">Title</h1><blockquote dir=\\\"rtl\\\"><p>Quote</p><p dir=\\\"ltr\\\">Back</p>\\\n         </blockquote><pre dir=\\\"rtl\\\">Code</pre><ol dir=\\\"rtl\\\"><li>Item</li></ol>\\\n         <table dir=\\\"rtl\\\"><tr><td>Cell</td><td dir=\\\"ltr\\\">Back</td></tr></table>\")"
+---
+lines (margin 1.34em 0 1.34em 0, ←, size 2em): Title
+block (margin 1em 40px 1em 40px, ←)
+  lines (margin 1em 0 1em 0, ←): Quote
+  lines (margin 1em 0 1em 0): Back
+lines (margin 1em 0 1em 0, ←, white space Kept): ‹Code›
+block (margin 1em 0 1em 0, padding 0 40px 0 0, ←)
+  item «1. » (←, Right)
+    lines (←, Right): Item
+table (←)
+  row
+    cell
+      lines (←): Cell
+    cell
+      lines: Back

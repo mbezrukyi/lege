@@ -1,0 +1,9 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<p class=\\\"verse\\\">O Captain!</p><div class=\\\"verse\\\"><h2>Part <em>Two</em></h2></div>\\\n         <center>* * *</center><p>Plain.</p>\")"
+---
+lines (margin 1em 0 1em 0, Centred): O Captain!
+block (Centred)
+  lines (margin 1.245em 0 1.245em 0, Centred, size 1.5em): Part Two
+lines: * * *
+lines (margin 1em 0 1em 0): Plain.

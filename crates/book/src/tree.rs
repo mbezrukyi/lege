@@ -1,5 +1,8 @@
+use std::fmt;
+
 use quick_xml::Reader;
-use quick_xml::escape::{resolve_html5_entity, unescape_with};
+use quick_xml::errors::{Error, IllFormedError};
+use quick_xml::escape::{EscapeError, resolve_html5_entity, unescape_with};
 use quick_xml::events::{BytesStart, Event};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,10 +30,16 @@ pub(crate) struct Tree {
     nodes: Vec<Node>,
 }
 
+#[derive(Debug)]
+pub(crate) struct XmlMistake {
+    line: usize,
+    error: Error,
+}
+
 const ROOT_NAME: &str = "#root";
 
 impl Tree {
-    pub(crate) fn parse(markup: &str) -> Tree {
+    pub(crate) fn parse(markup: &str) -> Result<Tree, XmlMistake> {
         let mut tree = Tree {
             nodes: vec![Node {
                 kind: NodeKind::Element {
@@ -43,34 +52,32 @@ impl Tree {
             }],
         };
         let mut reader = Reader::from_str(markup);
-        let config = reader.config_mut();
-        config.check_end_names = false;
-        config.allow_unmatched_ends = true;
-        config.allow_dangling_amp = true;
-
         let mut open = tree.root();
-        while let Ok(event) = reader.read_event() {
+        loop {
+            let event = reader
+                .read_event()
+                .map_err(|error| XmlMistake::at(markup, reader.error_position(), error))?;
+            let mistake_in_event =
+                |error: Error| XmlMistake::at(markup, reader.buffer_position(), error);
             match event {
-                Event::Start(start) => open = tree.push_element(open, &start),
+                Event::Start(start) => {
+                    open = tree.push_element(open, &start).map_err(mistake_in_event)?
+                }
                 Event::Empty(start) => {
-                    tree.push_element(open, &start);
+                    tree.push_element(open, &start).map_err(mistake_in_event)?;
                 }
-                Event::End(end) => {
-                    let name = local_name(end.name().as_ref());
-                    if let Some(closed) = tree.nearest_open(open, &name) {
-                        open = tree.node(closed).parent.unwrap_or(tree.root());
-                    }
-                }
+                Event::End(_) => open = tree.node(open).parent.unwrap_or(tree.root()),
                 Event::Text(text) => tree.push_text(open, &text.into_inner()),
                 Event::CData(data) => tree.push_text(open, &data.into_inner()),
                 Event::GeneralRef(reference) => {
-                    if let Ok(Some(character)) = reference.resolve_char_ref() {
-                        tree.push_text(open, character.encode_utf8(&mut [0; 4]));
-                    } else {
-                        let name = reference.into_inner();
-                        match resolve_html5_entity(&name) {
-                            Some(text) => tree.push_text(open, text),
-                            None => tree.push_text(open, &format!("&{name};")),
+                    match reference.resolve_char_ref().map_err(mistake_in_event)? {
+                        Some(character) => tree.push_text(open, character.encode_utf8(&mut [0; 4])),
+                        None => {
+                            let name = reference.into_inner();
+                            match resolve_html5_entity(&name) {
+                                Some(text) => tree.push_text(open, text),
+                                None => tree.push_text(open, &format!("&{name};")),
+                            }
                         }
                     }
                 }
@@ -78,11 +85,27 @@ impl Tree {
                 _ => {}
             }
         }
-        tree
+        if open != tree.root()
+            && let Some(name) = tree.name(open)
+        {
+            let never_closed = IllFormedError::MissingEndTag(name.to_string());
+            return Err(XmlMistake::at(
+                markup,
+                reader.buffer_position(),
+                never_closed.into(),
+            ));
+        }
+        Ok(tree)
     }
 
     pub(crate) fn root(&self) -> NodeId {
         NodeId(0)
+    }
+
+    pub(crate) fn elements(&self) -> impl Iterator<Item = NodeId> {
+        (0..self.nodes.len())
+            .map(NodeId)
+            .filter(|id| self.name(*id).is_some())
     }
 
     pub(crate) fn node(&self, id: NodeId) -> &Node {
@@ -150,25 +173,22 @@ impl Tree {
         id
     }
 
-    fn push_element(&mut self, parent: NodeId, start: &BytesStart<'_>) -> NodeId {
+    fn push_element(&mut self, parent: NodeId, start: &BytesStart<'_>) -> Result<NodeId, Error> {
         let attributes = start
             .attributes()
-            .with_checks(false)
-            .flatten()
             .map(|attribute| {
-                let value = unescape_with(&attribute.value, resolve_html5_entity)
-                    .map(|value| value.into_owned())
-                    .unwrap_or_else(|_| attribute.value.to_string());
-                (local_name(attribute.key.as_ref()), value)
+                let attribute = attribute?;
+                let value = attribute_value(&attribute.value)?;
+                Ok((local_name(attribute.key.as_ref()), value))
             })
-            .collect();
-        self.push(
+            .collect::<Result<_, Error>>()?;
+        Ok(self.push(
             parent,
             NodeKind::Element {
                 name: local_name(start.name().as_ref()),
                 attributes,
             },
-        )
+        ))
     }
 
     fn push_text(&mut self, parent: NodeId, text: &str) {
@@ -180,22 +200,53 @@ impl Tree {
         }
         self.push(parent, NodeKind::Text(text.to_string()));
     }
+}
 
-    fn nearest_open(&self, open: NodeId, name: &str) -> Option<NodeId> {
-        let mut candidate = Some(open);
-        while let Some(id) = candidate {
-            if id != self.root() && self.name(id) == Some(name) {
-                return Some(id);
+impl XmlMistake {
+    fn at(markup: &str, position: u64, error: Error) -> XmlMistake {
+        let end = usize::try_from(position).map_or(markup.len(), |end| end.min(markup.len()));
+        let line = markup
+            .bytes()
+            .take(end)
+            .filter(|byte| *byte == b'\n')
+            .count()
+            + 1;
+        XmlMistake { line, error }
+    }
+}
+
+impl fmt::Display for XmlMistake {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "line {}: {}", self.line, self.error)
+    }
+}
+
+fn attribute_value(raw: &str) -> Result<String, EscapeError> {
+    let mut value = String::with_capacity(raw.len());
+    let mut rest = raw;
+    loop {
+        match unescape_with(rest, resolve_html5_entity) {
+            Ok(unescaped) => {
+                value.push_str(&unescaped);
+                return Ok(value);
             }
-            candidate = self.node(id).parent;
+            Err(EscapeError::UnrecognizedEntity(name, _)) => {
+                let reference = name.start.saturating_sub(1)..name.end + 1;
+                value.push_str(&unescape_with(
+                    &rest[..reference.start],
+                    resolve_html5_entity,
+                )?);
+                value.push_str(&rest[reference.clone()]);
+                rest = &rest[reference.end..];
+            }
+            Err(error) => return Err(error),
         }
-        None
     }
 }
 
 fn local_name(qualified_name: &str) -> String {
     let local = qualified_name.rsplit(':').next().unwrap_or(qualified_name);
-    local.to_ascii_lowercase()
+    local.to_string()
 }
 
 #[cfg(test)]

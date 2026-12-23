@@ -1,0 +1,6 @@
+p { margin: 0; }
+.left { float: left; }
+.right { float: right; }
+.below { clear: both; }
+.photo { float: right; width: 40%; margin: 0 0 9px 18px; }
+.photo img { display: block; width: 100%; }

@@ -1,16 +1,18 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use gpui::{
     ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Rems,
-    Render, ScrollEvent, Size, Styled, Task, canvas, div, fill, px, rems,
+    Render, ScrollEvent, SharedString, Size, Styled, Task, canvas, div, fill, px, rems,
 };
 use session::mouse::PressCount;
 use session::{Event, Session, Time, View, WindowPoint, WindowSize, view};
 
-use crate::fonts::Fonts;
+use crate::fonts::{FontFamilies, Fonts};
+use crate::page_fonts::PageFonts;
 use crate::pictures::PagePictures;
 use crate::shaped_words::ShapedWords;
 use crate::theme::Colours;
@@ -30,6 +32,7 @@ pub struct Window {
     wake: Option<Task<()>>,
     wheel: Wheel,
     shaped_words: Rc<RefCell<ShapedWords>>,
+    page_fonts: Option<Arc<PageFonts>>,
 }
 
 #[derive(Clone, Copy)]
@@ -81,6 +84,7 @@ impl Window {
             wake: None,
             wheel: Wheel::default(),
             shaped_words: Rc::default(),
+            page_fonts: None,
         }
     }
 
@@ -181,6 +185,20 @@ impl Window {
         }
     }
 
+    fn page_fonts_for(&mut self, view: &View, cx: &gpui::App) -> Arc<PageFonts> {
+        let families = FontFamilies::in_settings(&view.settings);
+        let book = view.book.as_ref().map(|shown| &shown.0);
+        let page_fonts = self
+            .page_fonts
+            .take()
+            .filter(|page_fonts| page_fonts.are_for(&families, book))
+            .unwrap_or_else(|| {
+                let text_system = cx.text_system().clone();
+                Arc::new(PageFonts::new(text_system, families, book.cloned()))
+            });
+        self.page_fonts.insert(page_fonts).clone()
+    }
+
     fn follow_window_size(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         let viewport_size = window.viewport_size();
         if self.viewport_size == Some(viewport_size) {
@@ -208,7 +226,10 @@ impl Render for Window {
         let view = self.session.view();
         self.pictures.follow_page(&view, window, cx);
         let colours = Colours::of(view.theme, &view.settings);
-        let fonts = Fonts::of(&view.settings);
+        let fonts = Fonts {
+            page: self.page_fonts_for(&view, cx),
+            interface: SharedString::new(view.settings.interface_font.0.as_str()),
+        };
         window.set_rem_size(px(view.settings.interface_text_size.0));
         let empty_window = view
             .empty_window_hints
@@ -248,7 +269,6 @@ impl Render for Window {
                                 view.selection.as_ref(),
                                 view.cursor.as_ref(),
                                 &fonts,
-                                cx,
                             );
                             let look = Look {
                                 colours: &colours,
@@ -269,6 +289,7 @@ impl Render for Window {
                                 link_label::paint_with_links(
                                     page,
                                     link_labels,
+                                    &pictures,
                                     look,
                                     shaped_words,
                                     window,

@@ -1,0 +1,6 @@
+---
+source: crates/layout/src/pages/tests/table_cells.rs
+expression: "drawn_with_word_positions(vec![bulleted(vec![vec![table(&[&[\"Rope\",\n\"Sail\"]])]])])"
+---
+top    20  •@155 Rope@175
+top    20  Sail@205

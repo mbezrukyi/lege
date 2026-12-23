@@ -1,4 +1,4 @@
-use layout::Pixels;
+use layout::{Pixels, pages};
 
 use crate::test_session::{NARROW_WINDOW, TestSession, test_book};
 use crate::{Event, WindowSize};
@@ -7,14 +7,14 @@ use crate::{Event, WindowSize};
 fn resize_keeps_text_that_was_at_page_top() {
     let mut session = TestSession::open();
     session.press("jj");
-    let start_before = session.view().page.unwrap().start;
+    let start_before = session.view().page.unwrap().start();
     session.send(Event::Resized(WindowSize {
         width: Pixels(500.0),
         height: Pixels(400.0),
     }));
-    assert!(session.view().page.unwrap().start <= start_before);
+    assert!(session.view().page.unwrap().start() <= start_before);
     session.press("j");
-    assert!(session.view().page.unwrap().start > start_before);
+    assert!(session.view().page.unwrap().start() > start_before);
 }
 
 fn widest_line_right_edge(session: &TestSession) -> Pixels {
@@ -45,7 +45,7 @@ fn chapter_that_cannot_be_read_is_one_page_that_says_so() {
     session.turn_to_page_starting_with("The Log");
     session.turn_to_page_starting_with("this chapter cannot be read");
     assert_eq!(session.lines().len(), 1);
-    let chapter_start = session.view().page.unwrap().start;
+    let chapter_start = session.view().page.unwrap().start();
     assert_eq!(chapter_start.0, 0);
     session.press("j");
     assert_ne!(session.first_line(), "this chapter cannot be read");
@@ -55,12 +55,32 @@ fn chapter_that_cannot_be_read_is_one_page_that_says_so() {
     assert_ne!(session.first_line(), "this chapter cannot be read");
 }
 
+#[test]
+fn book_whose_first_reading_order_entry_names_no_file_opens_on_page_that_says_so() {
+    let mut session = TestSession::open_book("entries-that-name-no-file");
+    assert_eq!(session.lines(), ["this chapter cannot be read"]);
+    session.press("j");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("j");
+    assert_eq!(session.lines(), ["this chapter cannot be read"]);
+    session.press("j");
+    assert_eq!(session.first_line(), "The Crossing");
+}
+
+#[test]
+fn chapter_with_mistake_in_xml_is_one_page_that_says_so() {
+    let mut session = TestSession::open_book("mistake-in-xml");
+    assert_eq!(session.first_line(), "The Harbour");
+    session.press("j");
+    assert_eq!(session.lines(), ["this chapter cannot be read"]);
+}
+
 fn every_page_text(session: &mut TestSession) -> String {
     let mut text = session.lines().join(" ");
     loop {
-        let start = session.view().page.unwrap().start;
+        let start = session.view().page.unwrap().start();
         session.press("j");
-        if session.view().page.unwrap().start == start {
+        if session.view().page.unwrap().start() == start {
             return text;
         }
         text.push(' ');
@@ -106,7 +126,8 @@ fn styles_stay_same_when_column_changes() {
 }
 
 const SHRUNK_COLUMN_SIDE_MARGIN: f32 = 18.0;
-const FULL_LINE_LARGEST_ROUNDING: f32 = 0.01;
+const LARGEST_ROUNDING: f32 = 0.01;
+const CENTRED_LINE: &str = "ALL IS WELL";
 
 fn window_with_column(column_width: f32) -> WindowSize {
     WindowSize {
@@ -115,28 +136,37 @@ fn window_with_column(column_width: f32) -> WindowSize {
     }
 }
 
-fn line_edges(session: &TestSession) -> (f32, f32) {
-    let page = session.view().page.unwrap();
-    let words = || page.lines.iter().flat_map(|line| &line.words);
+fn edges_of<'a>(words: impl Iterator<Item = &'a pages::Word> + Clone) -> (f32, f32) {
     (
-        words().map(|word| word.left.0).fold(f32::MAX, f32::min),
-        words()
+        words
+            .clone()
+            .map(|word| word.left.0)
+            .fold(f32::MAX, f32::min),
+        words
             .map(|word| (word.left + word.width).0)
             .fold(0.0, f32::max),
     )
 }
 
 #[test]
-fn page_lines_fill_shrunk_column() {
+fn page_lines_take_shrunk_column() {
     let column_width = 400.0;
     let mut session = TestSession::open_book("css-short-list");
     session.send(Event::Resized(window_with_column(column_width)));
-    let (leftmost, rightmost) = line_edges(&session);
+    let page = session.view().page.unwrap();
+    let (leftmost, _) = edges_of(page.lines.iter().flat_map(|line| &line.words));
     assert_eq!(leftmost, SHRUNK_COLUMN_SIDE_MARGIN);
-    let end_gap = SHRUNK_COLUMN_SIDE_MARGIN + column_width - rightmost;
+    let centred_line = session
+        .lines()
+        .iter()
+        .position(|line| line == CENTRED_LINE)
+        .unwrap();
+    let (centred_left, centred_right) = edges_of(page.lines[centred_line].words.iter());
+    let gap_before = centred_left - SHRUNK_COLUMN_SIDE_MARGIN;
+    let gap_after = SHRUNK_COLUMN_SIDE_MARGIN + column_width - centred_right;
     assert!(
-        end_gap.abs() <= FULL_LINE_LARGEST_ROUNDING,
-        "the lines end {end_gap} before the column of {column_width}"
+        (gap_before - gap_after).abs() <= LARGEST_ROUNDING,
+        "the centred line has {gap_before} before it and {gap_after} after it in the column of {column_width}"
     );
 }
 
@@ -148,11 +178,11 @@ fn new_text_size_keeps_place() {
     let lines_before = session.lines().len();
     session.press("++++");
     assert_eq!(session.place(), place);
-    assert!(session.view().page.unwrap().start <= place.distance_from_chapter_start);
+    assert!(session.view().page.unwrap().start() <= place.distance_from_chapter_start);
     assert!(session.lines().len() < lines_before);
     session.press("----");
     assert_eq!(
-        session.view().page.unwrap().start,
+        session.view().page.unwrap().start(),
         place.distance_from_chapter_start
     );
 }

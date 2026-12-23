@@ -1,14 +1,18 @@
 use content::LanguageTag;
 use hypher::Lang;
+use unicode_linebreak::{BreakClass, break_property};
 
 const ISO_CODE_LENGTH: usize = 2;
 const SOFT_HYPHEN: char = '\u{ad}';
-const CHARACTERS_THAT_END_COMPOUND_PART: [char; 5] = ['-', '\u{2010}', '\u{2013}', '\u{2014}', '/'];
+const SLASH: char = '/';
+const CHARACTERS_THAT_END_COMPOUND_PART: [char; 5] =
+    ['-', '\u{2010}', '\u{2013}', '\u{2014}', SLASH];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HyphenAtBreak {
     Added,
     AlreadyThere,
+    Absent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +29,7 @@ pub(crate) struct Hyphenator {
 impl Hyphenator {
     pub(crate) fn for_language(tag: Option<&LanguageTag>) -> Hyphenator {
         Hyphenator {
-            language: tag.and_then(|tag| language_of(&tag.0)),
+            language: tag.and_then(known_language_of),
         }
     }
 
@@ -42,15 +46,18 @@ impl Hyphenator {
                 self.add_breaks_between_syllables(&word[start..offset], start, &mut opportunities);
             }
             let offset_after = offset + character.len_utf8();
-            if offset == 0 || offset_after >= word.len() {
+            let next = word
+                .get(offset_after..)
+                .and_then(|rest| rest.chars().next());
+            let Some(next) = next.filter(|_| offset > 0) else {
                 continue;
-            }
+            };
             if character == SOFT_HYPHEN {
                 opportunities.push(BreakOpportunity {
                     offset_in_word: offset_after,
                     hyphen: HyphenAtBreak::Added,
                 });
-            } else if CHARACTERS_THAT_END_COMPOUND_PART.contains(&character) {
+            } else if ends_compound_part(character, next) {
                 opportunities.push(BreakOpportunity {
                     offset_in_word: offset_after,
                     hyphen: HyphenAtBreak::AlreadyThere,
@@ -83,9 +90,27 @@ impl Hyphenator {
     }
 }
 
-fn language_of(tag: &str) -> Option<Lang> {
-    let primary = tag.split(['-', '_']).next()?.to_ascii_lowercase();
-    let iso_code: [u8; ISO_CODE_LENGTH] = primary.as_bytes().try_into().ok()?;
+pub(crate) fn first_compound_part_end(word: &str) -> Option<usize> {
+    let characters = word.char_indices();
+    characters
+        .clone()
+        .zip(characters.skip(1))
+        .skip(1)
+        .find(|((_, character), (_, next))| ends_compound_part(*character, *next))
+        .map(|(_, (end, _))| end)
+}
+
+fn ends_compound_part(character: char, next: char) -> bool {
+    let is_kept_before_next = character == SLASH && (next == SLASH || is_digit(next));
+    CHARACTERS_THAT_END_COMPOUND_PART.contains(&character) && !is_kept_before_next
+}
+
+fn is_digit(character: char) -> bool {
+    break_property(u32::from(character)) == BreakClass::Numeric
+}
+
+fn known_language_of(tag: &LanguageTag) -> Option<Lang> {
+    let iso_code: [u8; ISO_CODE_LENGTH] = tag.language().as_bytes().try_into().ok()?;
     Lang::from_iso(iso_code)
 }
 

@@ -1,3 +1,4 @@
+mod findings;
 mod letters;
 
 use std::path::{Path, PathBuf};
@@ -5,15 +6,17 @@ use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use book::Book;
+use book::{Book, TableOfContents};
 use content::ChapterIndex;
 use layout::{CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, pages};
 
+use findings::{Finding, Part};
 use letters::Letters;
 
 const CORPUS_FOLDER_IN_HOME: &str = ".local/share/lege-corpus";
 const FOLDER_WITH_NO_BOOK: &str = "spike";
 const BOOK_EXTENSION: &str = "epub";
+const NO_FILE_FOR_TABLE_OF_CONTENTS: &str = "the book names no file for it";
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const DIMENSIONS: pages::Dimensions = pages::Dimensions {
@@ -26,7 +29,7 @@ const DIMENSIONS: pages::Dimensions = pages::Dimensions {
 #[derive(Default)]
 struct Report {
     chapter_count: usize,
-    empty_chapters: Vec<String>,
+    findings: Vec<Finding>,
     failures: Vec<String>,
 }
 
@@ -61,30 +64,38 @@ fn main() -> ExitCode {
                     let book_report = report_of(path, &corpus_folder);
                     if let Ok(mut report) = report.lock() {
                         report.chapter_count += book_report.chapter_count;
-                        report.empty_chapters.extend(book_report.empty_chapters);
+                        report.findings.extend(book_report.findings);
                         report.failures.extend(book_report.failures);
                     }
                 }
             });
         }
     });
-    let mut report = report.into_inner().unwrap_or_default();
-    report.empty_chapters.sort();
-    report.failures.sort();
-    for chapter in &report.empty_chapters {
-        println!("{chapter} is empty");
+    let report = report.into_inner().unwrap_or_default();
+    let judgement = findings::judge(report.findings, findings::EXPECTED);
+    let mut failures = report.failures;
+    failures.extend(judgement.unexpected.iter().map(Finding::to_string));
+    failures.extend(
+        judgement
+            .unmet
+            .iter()
+            .map(|expectation| expectation.to_string()),
+    );
+    failures.sort();
+    for finding in &judgement.as_expected {
+        println!("{}", finding.as_expected());
     }
-    for failure in &report.failures {
+    for failure in &failures {
         println!("{failure}");
     }
     println!(
-        "{} books, {} chapters: {} empty, {} failures",
+        "{} books, {} chapters: {} findings as expected, {} failures",
         books.len(),
         report.chapter_count,
-        report.empty_chapters.len(),
-        report.failures.len()
+        judgement.as_expected.len(),
+        failures.len()
     );
-    if report.failures.is_empty() {
+    if failures.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -126,6 +137,25 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
             return report;
         }
     };
+    let table_of_contents =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| book.table_of_contents()));
+    let table_of_contents_finding = |reason: String| Finding {
+        book: name.clone(),
+        part: Part::TableOfContentsWithNoEntry,
+        reason: Some(reason),
+    };
+    match table_of_contents {
+        Ok(TableOfContents::Entries(_)) => {}
+        Ok(TableOfContents::Damaged { reason }) => {
+            report.findings.push(table_of_contents_finding(reason));
+        }
+        Ok(TableOfContents::Absent) => report.findings.push(table_of_contents_finding(
+            NO_FILE_FOR_TABLE_OF_CONTENTS.to_string(),
+        )),
+        Err(_) => report
+            .failures
+            .push(format!("{name}: the table of contents crashes")),
+    }
     let column = pages::window_column(
         DIMENSIONS.window_width,
         TEXT_SIZE,
@@ -160,12 +190,16 @@ fn report_of(path: &Path, corpus_folder: &Path) -> Report {
         }));
         match outcome {
             Ok(Outcome::ShowsSomething) => chapters_that_show_something += 1,
-            Ok(Outcome::Empty) => report
-                .empty_chapters
-                .push(format!("{name}: chapter {index}")),
-            Ok(Outcome::CannotBeRead { reason }) => report
-                .failures
-                .push(format!("{name}: chapter {index} cannot be read: {reason}")),
+            Ok(Outcome::Empty) => report.findings.push(Finding {
+                book: name.clone(),
+                part: Part::EmptyChapter(ChapterIndex(index)),
+                reason: None,
+            }),
+            Ok(Outcome::CannotBeRead { reason }) => report.findings.push(Finding {
+                book: name.clone(),
+                part: Part::UnreadableChapter(ChapterIndex(index)),
+                reason: Some(reason),
+            }),
             Ok(Outcome::PagesHoldOtherLetters { difference }) => report.failures.push(format!(
                 "{name}: chapter {index}: the pages hold other letters than the content, \
                  as counts on the pages/in the content: {difference}"

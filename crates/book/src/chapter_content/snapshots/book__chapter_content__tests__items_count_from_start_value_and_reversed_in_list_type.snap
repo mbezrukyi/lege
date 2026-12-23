@@ -1,0 +1,47 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<ol type=\\\"a\\\"><li>Anchor</li><li>Buoy</li></ol>\\\n         <ol start=\\\"501\\\"><li>Bay</li><li value=\\\"9\\\">Cape</li><li>Dune</li></ol>\\\n         <ol reversed=\\\"reversed\\\"><li>Three</li><li>Two</li><li><ul><li>Inner</li></ul></li></ol>\\\n         <ol reversed=\\\"reversed\\\" start=\\\" +10x\\\"><li>Ten</li><li>Nine</li></ol>\\\n         <ol style=\\\"list-style-type: upper-roman\\\" start=\\\"3998\\\"><li>Late</li><li>Last</li><li>Past</li></ol>\\\n         <ol style=\\\"list-style-type: lower-alpha\\\" start=\\\"-1\\\"><li>Below</li><li>Zero</li><li>First</li></ol>\\\n         <ul style=\\\"list-style: none\\\"><li>Plain</li></ul>\")"
+---
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «a. » (Left)
+    lines (Left): Anchor
+  item «b. » (Left)
+    lines (Left): Buoy
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «501. » (Left)
+    lines (Left): Bay
+  item «9. » (Left)
+    lines (Left): Cape
+  item «10. » (Left)
+    lines (Left): Dune
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «3. » (Left)
+    lines (Left): Three
+  item «2. » (Left)
+    lines (Left): Two
+  item «1. » (Left)
+    block (padding 0 0 0 40px, Left)
+      item «◦ » (Left)
+        lines (Left): Inner
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «10. » (Left)
+    lines (Left): Ten
+  item «9. » (Left)
+    lines (Left): Nine
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «MMMCMXCVIII. » (Left)
+    lines (Left): Late
+  item «MMMCMXCIX. » (Left)
+    lines (Left): Last
+  item «4000. » (Left)
+    lines (Left): Past
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «-1. » (Left)
+    lines (Left): Below
+  item «0. » (Left)
+    lines (Left): Zero
+  item «a. » (Left)
+    lines (Left): First
+block (margin 1em 0 1em 0, padding 0 0 0 40px)
+  item «none» (Left)
+    lines (Left): Plain

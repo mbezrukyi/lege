@@ -2,24 +2,65 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use content::{BlockText, ChapterIndex, CharacterCount, Place};
+use content::{BlockText, ChapterIndex, CharacterCount, Place, TextPiece};
 
 use super::{BookSearch, Match, Matches, SearchedText};
 use crate::ChapterCount;
 
 const TIME_FOR_WAIT_TO_END: Duration = Duration::from_millis(20);
 
-fn starts_of(searched: &str, text: &str) -> Vec<usize> {
-    let texts = [BlockText {
-        start: CharacterCount(0),
-        text: text.to_string(),
-    }];
+fn letters(start: usize, text: &str) -> BlockText {
+    BlockText {
+        start: CharacterCount(start),
+        pieces: vec![TextPiece::Letters(text.to_string())],
+    }
+}
+
+fn starts_in(searched: &str, texts: &[BlockText]) -> Vec<usize> {
     SearchedText::of(searched)
         .unwrap()
-        .matches_in(ChapterIndex(0), &texts)
+        .matches_in(ChapterIndex(0), texts)
         .iter()
         .map(|found| found.characters.start.0)
         .collect()
+}
+
+fn starts_of(searched: &str, text: &str) -> Vec<usize> {
+    starts_in(searched, &[letters(0, text)])
+}
+
+#[test]
+fn no_match_runs_across_picture() {
+    let formula = BlockText {
+        start: CharacterCount(0),
+        pieces: vec![
+            TextPiece::Letters("a".to_string()),
+            TextPiece::Picture {
+                description: String::new(),
+            },
+            TextPiece::Letters("b".to_string()),
+        ],
+    };
+    assert_eq!(
+        starts_in("ab", std::slice::from_ref(&formula)),
+        Vec::<usize>::new()
+    );
+    assert_eq!(starts_in("b", &[formula]), [2]);
+}
+
+#[test]
+fn search_never_finds_picture_description() {
+    let sentence = BlockText {
+        start: CharacterCount(0),
+        pieces: vec![
+            TextPiece::Letters("through ".to_string()),
+            TextPiece::Picture {
+                description: "terra over terror".to_string(),
+            },
+            TextPiece::Letters(", a terror".to_string()),
+        ],
+    };
+    assert_eq!(starts_in("terror", &[sentence]), [13]);
 }
 
 #[test]
@@ -47,10 +88,7 @@ fn match_counts_characters_and_not_bytes() {
 
 #[test]
 fn match_ends_where_text_ends() {
-    let texts = [BlockText {
-        start: CharacterCount(100),
-        text: "the quay".to_string(),
-    }];
+    let texts = [letters(100, "the quay")];
     let matches = SearchedText::of("quay")
         .unwrap()
         .matches_in(ChapterIndex(2), &texts);
@@ -64,16 +102,7 @@ fn match_ends_where_text_ends() {
 
 #[test]
 fn no_match_runs_from_one_block_into_next() {
-    let texts = [
-        BlockText {
-            start: CharacterCount(0),
-            text: "the quay".to_string(),
-        },
-        BlockText {
-            start: CharacterCount(8),
-            text: "side".to_string(),
-        },
-    ];
+    let texts = [letters(0, "the quay"), letters(8, "side")];
     let matches = SearchedText::of("quayside")
         .unwrap()
         .matches_in(ChapterIndex(0), &texts);

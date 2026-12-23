@@ -8,7 +8,10 @@ use layout::{CharacterWidths, LineHeights, Pixels, pages};
 
 use super::{HighlightedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
-use crate::test_session::{TestSession, WINDOW, one_thread_resources, test_book, test_folder};
+use crate::test_session::{
+    BOOK_WITH_REPEATED_HEADS, BOOK_WITH_SPANNING_CELLS, BOOK_WITH_TEXT_DIRECTION, TestSession,
+    WINDOW, one_thread_resources, test_book, test_folder,
+};
 use crate::{Event, HeldKey, Key, Start, WheelDirection, WindowSize};
 
 const TEXT_WITH_MATCH_IN_FIRST_TWO_CHAPTERS: &str = "Paragraph 14 of the";
@@ -144,7 +147,7 @@ fn step_highlights_matches_again_after_highlights_are_removed() {
     assert_eq!(search.highlighted_on(&page), HighlightedMatches::default());
     search.step(forward(1), Origin::ShownPage(&page));
     let highlighted = search.highlighted_on(&page);
-    assert_eq!(highlighted.current, highlighted.on_page.last());
+    assert_eq!(highlighted.current, highlighted.on_page.last().copied());
 }
 
 #[test]
@@ -181,6 +184,19 @@ fn search_goes_to_first_match_from_place_and_counts_matches() {
 }
 
 #[test]
+fn search_finds_hebrew_words_in_reading_order() {
+    let mut session = TestSession::open_book(BOOK_WITH_TEXT_DIRECTION);
+    session.search("נמל ים");
+    assert_eq!(session.command_box(), "/נמל ים, match 1 of 4");
+    assert_eq!(
+        session.highlighted_matches(),
+        ["נמל ים, current", "נמל ים.", "נמל ים."]
+    );
+    session.search("ים נמל");
+    assert!(session.command_box().contains("error"));
+}
+
+#[test]
 fn typed_search_shows_in_command_box_with_no_completion() {
     let mut session = TestSession::open();
     session.press("/qu");
@@ -207,9 +223,10 @@ fn lowercase_search_finds_any_case_and_search_with_capital_only_that_case() {
 #[test]
 fn search_finds_words_across_hyphen_and_line_break_that_layout_added() {
     let mut session = TestSession::open();
+    session.press("jj");
     assert!(
         session.lines().contains(
-            &"Paragraph 3 of the harbour. The wind came round to the west be-".to_string()
+            &"Paragraph 13 of the harbour. The wind came round to the west be-".to_string()
         )
     );
     session.search("west before noon");
@@ -388,7 +405,7 @@ fn right_characters_are_highlighted_after_column_change() {
     session.search("pilot");
     assert_eq!(session.highlighted_matches(), ["pilot, current"]);
     session.send(Event::Resized(WindowSize {
-        width: Pixels(300.0),
+        width: Pixels(270.0),
         height: WINDOW.height,
     }));
     assert!(
@@ -399,6 +416,74 @@ fn right_characters_are_highlighted_after_column_change() {
     );
     assert_eq!(session.highlighted_matches(), ["pi- lot, current"]);
     assert_eq!(session.command_box(), "/pilot, match 1 of 1");
+}
+
+const BOOK_WITH_TABLE_ROWS: &str = "table-rows";
+const LINE_ABOVE_CUT_ROW: &str = "Two keepers wrote side by side.";
+
+#[test]
+fn match_in_cut_row_second_cell_opens_page_that_shows_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_TABLE_ROWS);
+    session.search("Night 2. A");
+    assert_eq!(session.highlighted_matches(), ["Night 2. A, current"]);
+    assert_eq!(session.first_line(), LINE_ABOVE_CUT_ROW);
+    let page_with_match = session.lines();
+    session.press("j");
+    assert_ne!(session.lines(), page_with_match);
+    assert!(session.highlighted_matches().is_empty());
+    session.press("k");
+    assert_eq!(session.lines(), page_with_match);
+}
+
+#[test]
+fn n_and_capital_n_turn_cut_row_pages_to_each_match_in_text_order() {
+    let mut session = TestSession::open_book(BOOK_WITH_TABLE_ROWS);
+    let in_first_cell_on_last_page = ["whale., current", "whale."];
+    let in_second_cell_on_first_page = ["whale., current"];
+    let in_second_cell_on_last_page = ["whale.", "whale., current"];
+    session.search("whale");
+    assert_eq!(session.highlighted_matches(), in_first_cell_on_last_page);
+    session.press("n");
+    assert_eq!(session.highlighted_matches(), in_second_cell_on_first_page);
+    assert_eq!(session.first_line(), LINE_ABOVE_CUT_ROW);
+    session.press("n");
+    assert_eq!(session.highlighted_matches(), in_second_cell_on_last_page);
+    assert_eq!(session.command_box(), "/whale, match 3 of 3");
+    session.press("N");
+    assert_eq!(session.highlighted_matches(), in_second_cell_on_first_page);
+    session.press("N");
+    assert_eq!(session.highlighted_matches(), in_first_cell_on_last_page);
+}
+
+#[test]
+fn n_meets_text_in_cut_spanning_cell_once_and_before_that_beside_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_SPANNING_CELLS);
+    session.search("whale");
+    assert_eq!(session.command_box(), "/whale, match 1 of 3");
+    assert_eq!(session.highlighted_matches(), ["whale., current", "whale"]);
+    session.press("n");
+    assert_eq!(session.highlighted_matches(), ["whale., current"]);
+    assert_eq!(session.first_line(), "The keeper wrote down every night.");
+    session.press("n");
+    assert_eq!(session.command_box(), "/whale, match 3 of 3");
+    assert_eq!(session.highlighted_matches(), ["whale.", "whale, current"]);
+}
+
+#[test]
+fn search_finds_head_and_foot_once_and_highlights_no_repeat() {
+    let mut session = TestSession::open_book(BOOK_WITH_REPEATED_HEADS);
+    session.search("sky");
+    assert_eq!(session.command_box(), "/sky, match 1 of 1");
+    assert_eq!(session.highlighted_matches(), ["sky, current"]);
+    session.press("j");
+    assert_eq!(
+        session.whole_words_beside("sky"),
+        "Hour Water Keeper\u{2019}s sky"
+    );
+    assert_eq!(session.highlighted_matches(), [""; 0]);
+    session.search("measured");
+    assert_eq!(session.command_box(), "/measured, match 1 of 1");
+    assert_eq!(session.lines().last().unwrap(), "Nobody read it.");
 }
 
 #[test]

@@ -1,18 +1,22 @@
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use book::{Book, ContentsEntry, ContentsLevel, open_error};
-use content::{ChapterIndex, CharacterCount, Place};
-use laid_out_book::{BookPage, EveryChapterIsEmpty, LaidOutBook};
+use book::{Book, TableOfContents, open_error};
+use content::{CharacterCount, Name, Place};
+use laid_out_book::{BookPage, EveryChapterIsEmpty, LaidOutBook, SharedPage};
 use layout::pages::Page;
+use layout::wide_tables::{Positions, Scroll};
 
-use crate::book_strip::Pieces;
+use crate::book_edge::{EntryPlace, Pieces};
 use crate::chapter_lengths::ChapterLengths;
 use crate::jump_list::JumpList;
 use crate::mark::Marks;
 use crate::moving::AskedPage;
 use crate::saved_state::{CurrentBook, SavedBook, SavedState};
 use crate::search::{HighlightedMatches, Search};
+use crate::shown_text::ShownText;
 use crate::visual_mode::VisualMode;
 use crate::{Session, WindowRequests};
 
@@ -29,10 +33,11 @@ const ROW_AFTER_LAST_BOOK: usize = 1;
 pub(crate) struct OpenBook {
     pub(crate) book: Arc<Book>,
     pub(crate) laid_out_book: LaidOutBook,
-    pub(crate) title: String,
-    pub(crate) contents: Vec<ContentsEntry>,
-    pub(crate) pieces: Pieces,
+    pub(crate) title: Name,
+    pub(crate) table_of_contents: TableOfContents,
+    pieces: OnceCell<Pieces>,
     pub(crate) shown: Option<BookPage>,
+    wide_table_positions: Positions,
     pub(crate) place: Place,
     pub(crate) jump_list: JumpList,
     pub(crate) search: Option<Search>,
@@ -79,35 +84,23 @@ impl OpenBook {
             }
         };
         let title = book.title().unwrap_or_else(|| {
-            real_path
-                .file_name()
-                .unwrap_or(real_path.as_os_str())
-                .to_string_lossy()
-                .into_owned()
+            let file_name = real_path.file_name().unwrap_or(real_path.as_os_str());
+            Name::new(file_name.to_string_lossy().into_owned(), None)
         });
         let saved_book = match moved_book {
             Some(moved_book) => moved_book.found_at(&real_path, book.fingerprint(), &title),
             None => saved_state.book(&real_path, book.fingerprint(), &title),
         };
-        let contents = book.table_of_contents();
-        let top_level_chapters: Vec<ChapterIndex> = contents
-            .iter()
-            .filter(|entry| entry.level == ContentsLevel::TOP)
-            .map(|entry| entry.target.chapter)
-            .collect();
-        let pieces = if top_level_chapters.is_empty() {
-            Pieces::one_for_each_chapter(book.chapter_count())
-        } else {
-            Pieces::starting_at(&top_level_chapters, book.chapter_count())
-        };
+        let table_of_contents = book.table_of_contents();
         let book = Arc::new(book);
         Opening::Book(Box::new(OpenBook {
             title,
-            contents,
-            pieces,
+            table_of_contents,
+            pieces: OnceCell::new(),
             laid_out_book: LaidOutBook::of(book.clone(), laid_out_book_resources),
             book,
             shown: None,
+            wide_table_positions: Positions::default(),
             place: saved_book.place,
             jump_list: JumpList::default(),
             search: None,
@@ -132,17 +125,91 @@ impl OpenBook {
         ChapterLengths(self.laid_out_book.chapter_lengths())
     }
 
+    pub(crate) fn pieces(&self) -> &Pieces {
+        self.pieces.get_or_init(|| {
+            let entry_places: Vec<EntryPlace> = self
+                .table_of_contents
+                .entries()
+                .iter()
+                .map(|entry| EntryPlace {
+                    level: entry.level,
+                    place: entry
+                        .target
+                        .as_ref()
+                        .map(|target| self.contents_target_place(target)),
+                })
+                .collect();
+            Pieces::of(&entry_places, &self.chapter_lengths())
+        })
+    }
+
     pub(crate) fn shown_chapter_pages(&self) -> Option<Arc<[Page]>> {
         self.laid_out_book
             .pages_of(self.shown.as_ref()?.chapter)
             .ok()
     }
 
+    pub(crate) fn shown_text(&self) -> Option<ShownText> {
+        let laid_out_pages = self.shown_chapter_pages()?;
+        let shown_pages: Vec<Cow<'_, Page>> = laid_out_pages
+            .iter()
+            .map(|page| {
+                self.wide_table_positions
+                    .scrolled(page)
+                    .map_or(Cow::Borrowed(page), Cow::Owned)
+            })
+            .collect();
+        Some(ShownText::of(shown_pages.iter().map(Cow::as_ref)))
+    }
+
+    pub(crate) fn show(&mut self, laid_out: BookPage) {
+        let is_in_shown_chapter = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.chapter == laid_out.chapter);
+        if is_in_shown_chapter {
+            self.wide_table_positions.keep_those_on(&laid_out.page);
+        } else {
+            self.wide_table_positions = Positions::default();
+        }
+        self.shown = Some(match self.wide_table_positions.scrolled(&laid_out.page) {
+            Some(scrolled) => BookPage {
+                page: SharedPage::from(scrolled),
+                ..laid_out
+            },
+            None => laid_out,
+        });
+    }
+
+    pub(crate) fn scroll_wide_tables(&mut self, scroll: &Scroll) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        let Ok(laid_out) = self.laid_out_book.page_holding(shown.start()) else {
+            return;
+        };
+        let positions_before = self.wide_table_positions.clone();
+        self.wide_table_positions.scroll(&laid_out.page, scroll);
+        if self.wide_table_positions != positions_before {
+            self.show(laid_out);
+        }
+    }
+
+    pub(crate) fn scroll_wide_table_to_cursor_of(&mut self, visual_mode: &VisualMode) {
+        let cursor = self
+            .shown
+            .as_ref()
+            .and_then(|shown| visual_mode.shown_cursor(shown.chapter));
+        if let Some(cursor) = cursor {
+            self.scroll_wide_tables(&Scroll::ToShow(cursor));
+        }
+    }
+
     pub(crate) fn show_page_starting_at(&mut self, start: CharacterCount) {
         let Some(shown) = self
             .shown
             .as_ref()
-            .filter(|shown| shown.characters.start != start)
+            .filter(|shown| shown.page.start() != start)
         else {
             return;
         };
@@ -151,16 +218,16 @@ impl OpenBook {
             distance_from_chapter_start: start,
         };
         if let Ok(page) = self.laid_out_book.page_holding(page_start) {
-            self.shown = Some(page);
+            self.show(page);
             self.rest_on_shown_page();
         }
     }
 
     pub(crate) fn rest_cursor_of(&mut self, visual_mode: &mut VisualMode) {
-        let (Some(shown), Some(pages)) = (&self.shown, self.shown_chapter_pages()) else {
+        let (Some(shown), Some(text)) = (&self.shown, self.shown_text()) else {
             return;
         };
-        if let Some(page_start) = visual_mode.rest_on(shown, &pages) {
+        if let Some(page_start) = visual_mode.rest_on(shown, &text) {
             self.show_page_starting_at(page_start);
         }
     }
@@ -180,17 +247,22 @@ impl OpenBook {
     }
 
     pub(crate) fn shown_page_end(&self) -> Place {
-        let Some(shown) = self.shown.as_ref().filter(|shown| {
-            shown.chapter == self.place.chapter
-                && shown
-                    .characters
-                    .contains(&self.place.distance_from_chapter_start)
-        }) else {
-            return self.place;
-        };
-        Place {
-            chapter: shown.chapter,
-            distance_from_chapter_start: shown.characters.end,
+        match self.shown.as_ref().filter(|shown| shown.holds(self.place)) {
+            Some(shown) => Place {
+                chapter: shown.chapter,
+                distance_from_chapter_start: shown.next_page_start,
+            },
+            None => self.place,
+        }
+    }
+
+    pub(crate) fn page_end_at(&self, place: Place) -> Place {
+        match self.laid_out_book.page_holding(place) {
+            Ok(page) => Place {
+                chapter: page.chapter,
+                distance_from_chapter_start: page.next_page_start,
+            },
+            Err(EveryChapterIsEmpty) => place,
         }
     }
 

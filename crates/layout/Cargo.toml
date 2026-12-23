@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 content.workspace = true
 hypher.workspace = true
+unicode-bidi.workspace = true
+unicode-linebreak.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

@@ -1,0 +1,9 @@
+p { margin: 0 }
+table { margin: 1em 0 }
+.ruled { border-collapse: collapse }
+.ruled th, .ruled td { border: 1px solid; padding: 0.2em 0.6em }
+.ruled thead th { border-bottom: 3px solid }
+.ruled tfoot td { border-top: 3px solid }
+.shaded { background-color: #ffe9c4 }
+.titles { display: table-header-group }
+.tall { font-size: 2em }

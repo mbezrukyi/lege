@@ -1,0 +1,9 @@
+---
+source: crates/layout/src/pages/tests/table_cells.rs
+expression: "drawn_in_tall_window(vec![row(vec![vec![picture(60, 50), plain(\"Board\")],\nvec![plain(\"Beside\")],])])"
+---
+page 0, from character 0
+  top    20 high   50 from     0 to     0  
+  top    70 high   20 from   135 to   160  Board
+  top    45 high   20 from   205 to   235  Beside
+  top    20 from   135 to   195  picture 50 high, pictures/60x50.png

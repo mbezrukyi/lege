@@ -2,8 +2,12 @@ use content::{ChapterIndex, CharacterCount, LinkTarget, WebAddress};
 use layout::links::Link;
 
 use super::{AfterLetter, LinkLabels};
-use crate::test_session::{NARROW_WINDOW, TestSession, test_folder};
+use crate::test_session::{
+    BOOK_WITH_FLOATED_PICTURES, BOOK_WITH_REPEATED_HEADS, NARROW_WINDOW, TestSession, test_folder,
+};
 use crate::{Event, Key, Start};
+
+const KEEPERS_FIRST_LINE: &str = "Three keepers shared the lamp.";
 
 fn links(count: usize) -> Vec<Link> {
     (0..count)
@@ -274,4 +278,101 @@ fn link_labels_go_away_when_page_is_laid_out_again() {
     session.press("f");
     session.send(Event::Resized(NARROW_WINDOW));
     assert_eq!(session.link_labels(), None);
+}
+
+const BOOK_WITH_LINKED_PICTURES: &str = "pictures-that-are-links";
+const HARBOUR_BOARD_CHAPTER: usize = 1;
+const CAPTION_CHAPTER: usize = 1;
+const HARBOUR_BOARD_PICTURE: usize = 0;
+const SIGN_PICTURE: usize = 1;
+const TRUST_LINK_LABELS: [&str; 3] = ["d", "e", "f"];
+
+fn web_address(address: &str) -> Option<WebAddress> {
+    Some(WebAddress(address.to_string()))
+}
+
+#[test]
+fn f_gives_every_picture_in_link_its_own_link_label() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKED_PICTURES);
+    session.press("f");
+    assert_eq!(
+        session.link_labels().unwrap(),
+        [
+            "a [harbour-board.png]",
+            "b [sign.png]",
+            "c the [beacon.png] keeper",
+            "d 12 Quay Street",
+            "e [lighthouse-trust.png]",
+            "f [harbour-board.png]",
+            "g the lost chart",
+            "h [beacon.png]",
+        ]
+    );
+}
+
+#[test]
+fn link_label_on_link_with_only_picture_follows_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKED_PICTURES);
+    session.follow("a");
+    assert_eq!(session.chapter(), HARBOUR_BOARD_CHAPTER);
+    assert_eq!(session.first_line(), "The Harbour Board");
+}
+
+#[test]
+fn link_label_on_floated_picture_in_link_follows_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_FLOATED_PICTURES);
+    session.press("]]]]]]f");
+    assert_eq!(session.link_labels().unwrap(), ["a [keeper.png]"]);
+    session.press("a");
+    assert_eq!(session.chapter(), CAPTION_CHAPTER);
+}
+
+#[test]
+fn links_with_one_target_that_touch_keep_link_label_each_that_follows_it() {
+    for label in TRUST_LINK_LABELS {
+        let mut session = TestSession::open_book(BOOK_WITH_LINKED_PICTURES);
+        assert_eq!(
+            session.follow(label).web_address_to_open,
+            web_address("https://example.org/trust")
+        );
+    }
+}
+
+#[test]
+fn click_anywhere_on_picture_in_link_follows_it() {
+    let mut session = TestSession::open_book(BOOK_WITH_LINKED_PICTURES);
+    assert_eq!(
+        session.click_on_picture(SIGN_PICTURE).web_address_to_open,
+        web_address("https://example.org/sign")
+    );
+    session.click_on_picture(HARBOUR_BOARD_PICTURE);
+    assert_eq!(session.chapter(), HARBOUR_BOARD_CHAPTER);
+}
+
+#[test]
+fn link_in_repeated_head_or_foot_is_followed_by_its_link_label_or_click() {
+    let next_page = || {
+        let mut session = TestSession::open_book(BOOK_WITH_REPEATED_HEADS);
+        session.press("j");
+        assert!(session.first_line().starts_with("Hour"));
+        session
+    };
+    let mut session = next_page();
+    let first_line = session.first_line();
+    session.press("f");
+    assert_eq!(
+        session.link_labels().unwrap(),
+        ["a Keeper\u{2019}s sky", "b by hand"]
+    );
+    session.press("a");
+    assert_eq!(session.first_line(), KEEPERS_FIRST_LINE);
+    session.press_control('o');
+    assert_eq!(session.first_line(), first_line);
+    session.follow("b");
+    assert_eq!(session.first_line(), KEEPERS_FIRST_LINE);
+    for word_in_link in ["sky", "hand"] {
+        let mut session = next_page();
+        session.click_on_word(word_in_link);
+        assert_eq!(session.first_line(), KEEPERS_FIRST_LINE);
+    }
 }

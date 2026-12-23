@@ -1,4 +1,4 @@
-use crate::Element;
+use crate::{Child, Element};
 
 pub(crate) const ASKED_ELEMENT_ATTRIBUTE: &str = "ask";
 
@@ -6,8 +6,12 @@ struct TestNode {
     name: String,
     attributes: Vec<(String, String)>,
     parent: Option<usize>,
-    children: Vec<usize>,
-    has_text: bool,
+    children: Vec<TestChild>,
+}
+
+enum TestChild {
+    Element(usize),
+    Text(String),
 }
 
 pub(crate) struct TestTree {
@@ -26,10 +30,13 @@ impl TestTree {
         let mut open: Option<usize> = None;
         let mut rest = markup;
         while let Some(tag_start) = rest.find('<') {
+            let text = &rest[..tag_start];
             if let Some(parent) = open
-                && !rest[..tag_start].trim().is_empty()
+                && !text.trim().is_empty()
             {
-                tree.nodes[parent].has_text = true;
+                tree.nodes[parent]
+                    .children
+                    .push(TestChild::Text(text.to_string()));
             }
             let tag_end = rest[tag_start..].find('>').unwrap() + tag_start;
             let tag = &rest[tag_start + 1..tag_end];
@@ -47,10 +54,9 @@ impl TestTree {
                 attributes: attributes_of(attributes),
                 parent: open,
                 children: Vec::new(),
-                has_text: false,
             });
             if let Some(parent) = open {
-                tree.nodes[parent].children.push(index);
+                tree.nodes[parent].children.push(TestChild::Element(index));
             }
             if !is_closed_at_once {
                 open = Some(index);
@@ -98,13 +104,27 @@ impl<'a> TestElement<'a> {
     }
 
     fn sibling_at(&self, steps: isize) -> Option<Self> {
-        let siblings = &self.tree.nodes[self.node().parent?].children;
-        let position = siblings.iter().position(|sibling| *sibling == self.index)?;
-        let index = *siblings.get(position.checked_add_signed(steps)?)?;
-        Some(TestElement {
+        let siblings: Vec<TestElement> = self
+            .parent()?
+            .node()
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                TestChild::Element(index) => Some(self.at(*index)),
+                TestChild::Text(_) => None,
+            })
+            .collect();
+        let position = siblings
+            .iter()
+            .position(|sibling| sibling.index == self.index)?;
+        siblings.get(position.checked_add_signed(steps)?).copied()
+    }
+
+    fn at(&self, index: usize) -> TestElement<'a> {
+        TestElement {
             tree: self.tree,
             index,
-        })
+        }
     }
 }
 
@@ -122,10 +142,7 @@ impl Element for TestElement<'_> {
     }
 
     fn parent(&self) -> Option<Self> {
-        Some(TestElement {
-            tree: self.tree,
-            index: self.node().parent?,
-        })
+        Some(self.at(self.node().parent?))
     }
 
     fn previous_sibling(&self) -> Option<Self> {
@@ -136,7 +153,10 @@ impl Element for TestElement<'_> {
         self.sibling_at(1)
     }
 
-    fn is_empty(&self) -> bool {
-        self.node().children.is_empty() && !self.node().has_text
+    fn children(&self) -> impl Iterator<Item = Child<'_, Self>> {
+        self.node().children.iter().map(|child| match child {
+            TestChild::Element(index) => Child::Element(self.at(*index)),
+            TestChild::Text(text) => Child::Text(text),
+        })
     }
 }

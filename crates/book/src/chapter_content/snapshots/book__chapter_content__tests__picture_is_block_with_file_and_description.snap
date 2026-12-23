@@ -1,9 +1,0 @@
----
-source: crates/book/src/chapter_content/tests.rs
-expression: "outline_of(\"<p>Before <img src=\\\"lighthouse.png\\\" alt=\\\"A  lighthouse\\n at dusk\\\"/> after.</p>\\\n         <svg><image xlink:href=\\\"lighthouse.png\\\"/></svg>\\\n         <img src=\\\"missing.png\\\" alt=\\\"A harbour\\\"/>\\\n         <img src=\\\"missing.png\\\" alt=\\\"\\\"/><img src=\\\"missing.png\\\"/>\")"
----
-paragraph Start: Before
-picture Some(("lighthouse.png", 240, 160)), described as Some("A lighthouse at dusk")
-paragraph Start: after.
-picture Some(("lighthouse.png", 240, 160)), described as None
-picture None, described as Some("A harbour")

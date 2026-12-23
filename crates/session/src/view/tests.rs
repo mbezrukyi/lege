@@ -7,16 +7,17 @@ fn view_holds_picture_bytes_for_its_page() {
     let book_path = test_book::zipped("code-tables-pictures");
     session.run(&format!("open {}", book_path.display()));
     let view = session.view();
-    let href = &view.page.unwrap().pictures[0].href;
-    let bytes = view.pictures.unwrap().bytes_of(href);
+    let page = view.page.unwrap();
+    let href = page.pictures().next().unwrap().href().unwrap();
+    let bytes = view.book.unwrap().0.picture(href);
     assert!(bytes.is_some_and(|bytes| bytes.starts_with(b"\x89PNG")));
 }
 
 #[test]
-fn view_with_no_page_holds_no_pictures() {
+fn view_with_no_page_holds_no_book() {
     let session = TestSession::start_with_no_window("code-tables-pictures");
     assert!(session.view().page.is_none());
-    assert!(session.view().pictures.is_none());
+    assert!(session.view().book.is_none());
 }
 
 fn session_on_first_page() -> TestSession {

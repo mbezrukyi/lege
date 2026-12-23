@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:a4d587e6-89f3-480e-a13f-7af18b2a51d9</dc:identifier>
+    <dc:title>Table Cells</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-21T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="blocks" href="text/blocks.xhtml" media-type="application/xhtml+xml"/>
+    <item id="pictures" href="text/pictures.xhtml" media-type="application/xhtml+xml"/>
+    <item id="slashes" href="text/slashes.xhtml" media-type="application/xhtml+xml"/>
+    <item id="log" href="text/log.xhtml" media-type="application/xhtml+xml"/>
+    <item id="style" href="css/table-cells.css" media-type="text/css"/>
+    <item id="sign" href="pictures/sign.png" media-type="image/png"/>
+    <item id="coast" href="pictures/coast.png" media-type="image/png"/>
+    <item id="harbour-board" href="pictures/harbour-board.png" media-type="image/png"/>
+  </manifest>
+  <spine>
+    <itemref idref="blocks"/>
+    <itemref idref="pictures"/>
+    <itemref idref="slashes"/>
+    <itemref idref="log"/>
+  </spine>
+</package>

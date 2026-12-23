@@ -1,3 +1,6 @@
+mod text_direction;
+mod wide_tables;
+
 use std::time::Duration;
 
 use layout::Pixels;
@@ -195,12 +198,12 @@ fn jump_rests_where_its_page_starts() {
     let place_in_shown_chapter = session.place();
     assert_eq!(
         place_in_shown_chapter.distance_from_chapter_start,
-        session.view().page.unwrap().start
+        session.view().page.unwrap().start()
     );
     session.press("90%");
     assert_eq!(
         session.place().distance_from_chapter_start,
-        session.view().page.unwrap().start
+        session.view().page.unwrap().start()
     );
     session.press_control('o');
     assert_eq!(session.place(), place_in_shown_chapter);

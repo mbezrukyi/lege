@@ -1,5 +1,6 @@
 use content::ChapterIndex;
 use laid_out_book::{ChapterCount, Direction, PageCount};
+use layout::wide_tables::Scroll;
 
 use crate::command_box::Sign;
 use crate::jump_list::{JumpList, StepCount};
@@ -25,6 +26,7 @@ pub(crate) enum Command {
     NextChapter,
     NextMatch,
     NextPage,
+    NextTableColumn,
     Open(String),
     OpenContents,
     OpenFilePicker,
@@ -34,6 +36,7 @@ pub(crate) enum Command {
     PreviousChapter,
     PreviousMatch,
     PreviousPage,
+    PreviousTableColumn,
     Quit,
     Reload,
     Return,
@@ -60,7 +63,7 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 29] = [
+pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 31] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
@@ -118,6 +121,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 29] = [
         takes: Takes::NoArgument(Command::NextPage),
     },
     NamedCommand {
+        name: "next-table-column",
+        takes: Takes::NoArgument(Command::NextTableColumn),
+    },
+    NamedCommand {
         name: "open",
         takes: Takes::Argument(open),
     },
@@ -140,6 +147,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 29] = [
     NamedCommand {
         name: "previous-page",
         takes: Takes::NoArgument(Command::PreviousPage),
+    },
+    NamedCommand {
+        name: "previous-table-column",
+        takes: Takes::NoArgument(Command::PreviousTableColumn),
     },
     NamedCommand {
         name: "quit",
@@ -257,6 +268,8 @@ pub(crate) const BOOK_START_AND_END: ListedAs = listed(Group::Pages, "start, end
 pub(crate) const NEXT_AND_PREVIOUS_CHAPTER: ListedAs =
     listed(Group::Pages, "next, previous chapter");
 pub(crate) const BOOK_PERCENT: ListedAs = listed(Group::Pages, "percent of the book");
+const NEXT_AND_PREVIOUS_TABLE_COLUMN: ListedAs =
+    listed(Group::Pages, "next, previous table column");
 const SEARCH: ListedAs = listed(Group::Search, "search");
 const NEXT_AND_PREVIOUS_MATCH: ListedAs = listed(Group::Search, "next, previous match");
 const FOLLOW_LINK: ListedAs = listed(Group::Jumps, "follow a link");
@@ -286,7 +299,7 @@ const fn control(character: char) -> KeyPattern {
     KeyPattern::Exactly(Key::Control(character))
 }
 
-pub(crate) static NORMAL_MODE_BINDINGS: [Binding; 29] = [
+pub(crate) static NORMAL_MODE_BINDINGS: [Binding; 31] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
@@ -321,6 +334,16 @@ pub(crate) static NORMAL_MODE_BINDINGS: [Binding; 29] = [
         keys: &[character('%')],
         runs: Runs::PercentFromCount,
         listed_as: BOOK_PERCENT,
+    },
+    Binding {
+        keys: &[character('l')],
+        runs: Runs::Command(Command::NextTableColumn),
+        listed_as: NEXT_AND_PREVIOUS_TABLE_COLUMN,
+    },
+    Binding {
+        keys: &[character('h')],
+        runs: Runs::Command(Command::PreviousTableColumn),
+        listed_as: NEXT_AND_PREVIOUS_TABLE_COLUMN,
     },
     Binding {
         keys: &[character('/')],
@@ -564,6 +587,12 @@ impl Session {
         Ok(match command {
             Command::NextPage => self.turn(Direction::Forward, PageCount(repeats)),
             Command::PreviousPage => self.turn(Direction::Back, PageCount(repeats)),
+            Command::NextTableColumn => {
+                self.scroll_wide_tables(&Scroll::ToTableColumnAtRight { times: repeats })
+            }
+            Command::PreviousTableColumn => {
+                self.scroll_wide_tables(&Scroll::ToTableColumnAtLeft { times: repeats })
+            }
             Command::Start | Command::End if count.is_some() => WindowRequests::default(),
             Command::Start => self.jump_to_start_of(ChapterIndex(0)),
             Command::End => self.jump_to_book_end(),

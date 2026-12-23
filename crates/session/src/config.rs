@@ -41,6 +41,7 @@ const DEFAULT_DARK_THEME: ThemeColours = ThemeColours {
     ground: Colour::of(0x16181c),
     text: Colour::of(0xd6d3cc),
     grey_text: Colour::of(0x9197a1),
+    grey_ground: Colour::of(0x2d2e31),
     box_fill: Colour::of(0x1c1f25),
     grey_fill: Colour::of(0x3a3f4a),
     selected_row: Colour::of(0x262a32),
@@ -53,6 +54,7 @@ const DEFAULT_LIGHT_THEME: ThemeColours = ThemeColours {
     ground: Colour::of(0xd3ccbc),
     text: Colour::of(0x2b2722),
     grey_text: Colour::of(0x5e574b),
+    grey_ground: Colour::of(0xbfb8aa),
     box_fill: Colour::of(0xc7bfad),
     grey_fill: Colour::of(0xa39a86),
     selected_row: Colour::of(0xb8af9b),
@@ -71,10 +73,11 @@ const VERTICAL_MARGIN_KEY: &str = "vertical_margin";
 const THEMES_KEY: &str = "theme";
 const DARK_THEME_KEY: &str = "dark";
 const LIGHT_THEME_KEY: &str = "light";
-const THEME_COLOURS: [(&str, ColourField); 10] = [
+const THEME_COLOURS: [(&str, ColourField); 11] = [
     ("ground", |colours| &mut colours.ground),
     ("text", |colours| &mut colours.text),
     ("grey_text", |colours| &mut colours.grey_text),
+    ("grey_ground", |colours| &mut colours.grey_ground),
     ("box_fill", |colours| &mut colours.box_fill),
     ("grey_fill", |colours| &mut colours.grey_fill),
     ("selected_row", |colours| &mut colours.selected_row),
@@ -104,6 +107,7 @@ pub struct ThemeColours {
     pub ground: Colour,
     pub text: Colour,
     pub grey_text: Colour,
+    pub grey_ground: Colour,
     pub box_fill: Colour,
     pub grey_fill: Colour,
     pub selected_row: Colour,
@@ -159,7 +163,7 @@ struct Limits {
 }
 
 impl Colour {
-    const fn of(red_green_blue: u32) -> Colour {
+    pub const fn of(red_green_blue: u32) -> Colour {
         Colour {
             red: (red_green_blue >> 16) as u8,
             green: (red_green_blue >> 8) as u8,

@@ -2,13 +2,16 @@
 source: crates/lege/tests/window/page.rs
 expression: "format!(\"{page_with_svg_files_in_text}\\n\\\n         {page_with_only_svg_picture}\\n\\\n         {svg_chapter_page}\")"
 ---
-top   63 from  123 to  256  The Buoy
-top  141 from  145 to  777  The keeper drew the buoy at the harbour mouth with a compass and a
-top  167 from  123 to  172  ruler.
-top  376 from  145 to  523  Under it he copied the tide table of the week.
-top  225 from  330 to  570  picture 120 high, /EPUB/pictures/buoy.svg
-top  437 from  330 to  570  picture 60 high, /EPUB/pictures/tide-table.svg
+top   87 from  123 to  290  The Buoy
+top  163 from  123 to  766  The keeper drew the buoy at the harbour mouth with a compass and a ruler.
+top  207 from    0 to    0  
+top  351 from  123 to  502  Under it he copied the tide table of the week.
+top  395 from    0 to    0  
+top  207 from  123 to  363  picture 120 high, /EPUB/pictures/buoy.svg
+top  395 from  123 to  363  picture 60 high, /EPUB/pictures/tide-table.svg
 
-top   68 from  330 to  570  picture 120 high, /EPUB/pictures/buoy.svg
+top   63 from    0 to    0  
+top   63 from  123 to  363  picture 120 high, /EPUB/pictures/buoy.svg
 
-top   70 from  250 to  650  picture 300 high, /EPUB/pictures/signal-flag.svg
+top   63 from    0 to    0  
+top   63 from  250 to  650  picture 300 high, /EPUB/pictures/signal-flag.svg

@@ -10,7 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use content::{CharacterCount, Place};
 use laid_out_book::ThreadCount;
-use layout::{FixedWidthMeasurer, Pixels};
+use layout::pages::{Line, Page, Word};
+use layout::{FixedWidthMeasurer, Pixels, TextDirection};
 
 use crate::saved_state::{SavedBook, SavedState};
 use crate::{
@@ -20,6 +21,9 @@ use crate::{
 
 const SYSTEM_FONT_FAMILY: &str = "A Font Of The System";
 const NO_WORKER: ThreadCount = ThreadCount(0);
+const FRAME: &str = "frame";
+const WORD_MIDDLE: f32 = 0.5;
+const CHARACTER_MIDDLE: f32 = 0.5;
 pub(crate) const WINDOW: WindowSize = WindowSize {
     width: Pixels(900.0),
     height: Pixels(700.0),
@@ -29,6 +33,13 @@ pub(crate) const NARROW_WINDOW: WindowSize = WindowSize {
     height: Pixels(700.0),
 };
 pub(crate) const BOOK_WITH_EMPTY_CHAPTERS: &str = "empty-chapters";
+pub(crate) const BOOK_WITH_WIDE_TABLES: &str = "wide-tables";
+pub(crate) const BOOK_WITH_SPANNING_CELLS: &str = "spanning-cells";
+pub(crate) const BOOK_WITH_REPEATED_HEADS: &str = "repeated-heads";
+pub(crate) const BOOK_WITH_TEXT_DIRECTION: &str = "text-direction";
+pub(crate) const BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT: &str = "names-from-right-to-left";
+pub(crate) const BOOK_WITH_FLOATED_PICTURES: &str = "floated-pictures";
+pub(crate) const BOOK_WITH_FLOATED_TEXT: &str = "floated-text";
 pub(crate) const HARBOUR_AFTER_EMPTY_CHAPTER: usize = 1;
 pub(crate) const MORE_TURNS_THAN_ANY_TEST_BOOK_HAS_PAGES: usize = 60;
 
@@ -49,7 +60,7 @@ pub(crate) fn test_time() -> Time {
 
 pub(crate) fn one_thread_resources() -> laid_out_book::Resources {
     laid_out_book::Resources {
-        measurer_maker: Arc::new(|_| Box::new(FixedWidthMeasurer)),
+        measurer_maker: Arc::new(|_, _| Box::new(FixedWidthMeasurer)),
         threads: NO_WORKER,
     }
 }
@@ -62,6 +73,31 @@ pub(crate) fn write_config_file(data_folder: &Path, text: &str) {
     let config_folder = config_folder_of(data_folder);
     std::fs::create_dir_all(&config_folder).unwrap();
     std::fs::write(config_folder.join("config.toml"), text).unwrap();
+}
+
+fn line_and_word<'a>(page: &'a Page, text: &str) -> (&'a Line, &'a Word) {
+    page.drawn_lines()
+        .find_map(|line| {
+            let word = line.words.iter().find(|word| word.text == text)?;
+            Some((line, word))
+        })
+        .unwrap_or_else(|| panic!("no word {text} on the page"))
+}
+
+fn words_in_reading_order(page: &Page) -> Vec<(Range<CharacterCount>, &Word)> {
+    let mut words: Vec<(Range<CharacterCount>, &Word)> = page
+        .lines
+        .iter()
+        .flat_map(|line| &line.words)
+        .filter_map(|word| Some((word.characters_in_chapter.clone()?, word)))
+        .collect();
+    words.sort_by_key(|(characters, _)| characters.start);
+    words
+}
+
+fn shows_whole(line: &Line, word: &Word) -> bool {
+    let edges = (word.left, word.left + word.width);
+    line.cut().shown_part_of(edges) == Some(edges)
 }
 
 impl TestSession {
@@ -280,21 +316,41 @@ impl TestSession {
 
     fn words_holding_any_of(&self, characters: &Range<CharacterCount>) -> String {
         let page = self.view().page.unwrap();
-        let words: Vec<&str> = page
-            .lines
-            .iter()
-            .flat_map(|line| &line.words)
-            .filter(|word| {
-                word.characters_in_chapter
-                    .as_ref()
-                    .is_some_and(|word_characters| {
-                        word_characters.start < characters.end
-                            && characters.start < word_characters.end
-                    })
+        let words: Vec<&str> = words_in_reading_order(&page)
+            .into_iter()
+            .filter(|(word_characters, _)| {
+                word_characters.start < characters.end && characters.start < word_characters.end
             })
-            .map(|word| word.text.as_str())
+            .map(|(_, word)| word.text.as_str())
             .collect();
         words.join(" ")
+    }
+
+    fn words_and_pictures_holding_any_of(&self, characters: &Range<CharacterCount>) -> String {
+        let page = self.view().page.unwrap();
+        let mut shown: Vec<(CharacterCount, String)> = page
+            .drawn_lines()
+            .flat_map(|line| &line.words)
+            .filter_map(|word| {
+                let word_characters = word.characters_in_chapter.as_ref()?;
+                (word_characters.start < characters.end && characters.start < word_characters.end)
+                    .then(|| (word_characters.start, word.text.clone()))
+            })
+            .collect();
+        shown.extend(
+            page.pictures()
+                .filter(|picture| picture.is_among(characters))
+                .filter_map(|picture| {
+                    let name = picture
+                        .href()
+                        .and_then(|href| href.0.rsplit('/').next())
+                        .unwrap_or("frame");
+                    Some((picture.character_in_chapter?, format!("[{name}]")))
+                }),
+        );
+        shown.sort();
+        let shown: Vec<String> = shown.into_iter().map(|(_, text)| text).collect();
+        shown.join(" ")
     }
 
     pub(crate) fn highlighted_matches(&self) -> Vec<String> {
@@ -321,7 +377,7 @@ impl TestSession {
                     format!(
                         "{} {}",
                         label.letters,
-                        self.words_holding_any_of(&label.characters)
+                        self.words_and_pictures_holding_any_of(&label.characters)
                     )
                 })
                 .collect(),
@@ -329,17 +385,44 @@ impl TestSession {
     }
 
     pub(crate) fn point_on_word(&self, text: &str) -> WindowPoint {
+        self.point_in_word(text, WORD_MIDDLE)
+    }
+
+    pub(crate) fn point_on_character(&self, word_text: &str, index: usize) -> WindowPoint {
+        let character_count = word_text.chars().count() as f32;
+        self.point_in_word(
+            word_text,
+            (index as f32 + CHARACTER_MIDDLE) / character_count,
+        )
+    }
+
+    fn point_in_word(&self, text: &str, share_from_start: f32) -> WindowPoint {
         let page = self.view().page.unwrap();
-        page.lines
-            .iter()
-            .find_map(|line| {
-                let word = line.words.iter().find(|word| word.text == text)?;
-                Some(WindowPoint {
-                    left: word.left + word.width / 2.0,
-                    top: line.top + line.height / 2.0,
-                })
-            })
-            .unwrap()
+        let (line, word) = line_and_word(&page, text);
+        let share_from_left = match word.style.text_direction {
+            TextDirection::LeftToRight => share_from_start,
+            TextDirection::RightToLeft => 1.0 - share_from_start,
+        };
+        WindowPoint {
+            left: word.left + word.width * share_from_left,
+            top: line.top + line.height / 2.0,
+        }
+    }
+
+    pub(crate) fn left_of(&self, text: &str) -> Pixels {
+        line_and_word(&self.view().page.unwrap(), text).1.left
+    }
+
+    pub(crate) fn whole_words_beside(&self, text: &str) -> String {
+        let page = self.view().page.unwrap();
+        let top = line_and_word(&page, text).0.top;
+        let words: Vec<&str> = page
+            .drawn_lines()
+            .filter(|line| line.top == top)
+            .flat_map(|line| line.words.iter().filter(|word| shows_whole(line, word)))
+            .map(|word| word.text.as_str())
+            .collect();
+        words.join(" ")
     }
 
     pub(crate) fn click_on_word(&mut self, text: &str) -> Response {
@@ -351,8 +434,25 @@ impl TestSession {
         self.send(Event::MouseReleased(point))
     }
 
+    pub(crate) fn click_on_picture(&mut self, number_on_page: usize) -> Response {
+        let page = self.view().page.unwrap();
+        let picture = page.pictures().nth(number_on_page).unwrap();
+        let point = WindowPoint {
+            left: picture.left + picture.width / 2.0,
+            top: picture.top + picture.height / 2.0,
+        };
+        self.send(Event::MousePressed {
+            point,
+            press_count: PressCount(1),
+        });
+        self.send(Event::MouseReleased(point))
+    }
+
     pub(crate) fn double_click_on_word(&mut self, text: &str) {
-        let point = self.point_on_word(text);
+        self.double_click_at(self.point_on_word(text));
+    }
+
+    pub(crate) fn double_click_at(&mut self, point: WindowPoint) {
         for press_count in [1, 2] {
             self.send(Event::MousePressed {
                 point,
@@ -374,21 +474,20 @@ impl TestSession {
     }
 
     pub(crate) fn drag_from_word_to_word(&mut self, pressed: &str, released: &str) {
-        let press_point = self.point_on_word(pressed);
-        let release_point = self.point_on_word(released);
-        self.press_mouse_at(press_point);
-        self.move_pressed_mouse_to(release_point);
-        self.send(Event::MouseReleased(release_point));
+        self.drag(self.point_on_word(pressed), self.point_on_word(released));
+    }
+
+    pub(crate) fn drag(&mut self, press: WindowPoint, pointer: WindowPoint) {
+        self.press_mouse_at(press);
+        self.move_pressed_mouse_to(pointer);
+        self.send(Event::MouseReleased(pointer));
     }
 
     fn characters_shown_among(&self, characters: &Range<CharacterCount>) -> String {
         let page = self.view().page.unwrap();
-        let pieces: Vec<String> = page
-            .lines
-            .iter()
-            .flat_map(|line| &line.words)
-            .filter_map(|word| {
-                let word_characters = word.characters_in_chapter.as_ref()?;
+        let pieces: Vec<String> = words_in_reading_order(&page)
+            .into_iter()
+            .filter_map(|(word_characters, word)| {
                 let piece: String = word
                     .text
                     .chars()
@@ -417,6 +516,20 @@ impl TestSession {
                     .is_some_and(|word_characters| word_characters.contains(&cursor.start))
             })
             .map(|word| word.text.clone())
+    }
+
+    pub(crate) fn picture_under_cursor(&self) -> Option<String> {
+        let cursor = self.view().cursor?;
+        let page = self.view().page.unwrap();
+        page.pictures()
+            .find(|picture| picture.character_in_chapter == Some(cursor.start))
+            .map(|picture| {
+                picture
+                    .href()
+                    .and_then(|href| href.0.rsplit('/').next())
+                    .unwrap_or(FRAME)
+                    .to_string()
+            })
     }
 
     pub(crate) fn character_under_cursor(&self) -> Option<String> {

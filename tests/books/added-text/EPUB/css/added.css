@@ -1,0 +1,9 @@
+ul.signs { list-style: none }
+ul.signs > li::before { content: "\25AA  " }
+ol.contents, ol.contents ol { counter-reset: chapter; list-style: none }
+ol.contents li::before { counter-increment: chapter; content: counters(chapter, ".") ". " }
+.direction::before { content: "("; font-style: normal }
+.direction::after { content: ")"; font-style: normal }
+q { quotes: "\AB" "\BB" "\2039" "\203A" }
+.year::before { content: "(" }
+.year::after { content: ")" }

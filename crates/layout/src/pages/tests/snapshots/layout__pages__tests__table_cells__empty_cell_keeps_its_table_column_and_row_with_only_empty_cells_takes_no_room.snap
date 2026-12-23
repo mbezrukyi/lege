@@ -1,0 +1,7 @@
+---
+source: crates/layout/src/pages/tests/table_cells.rs
+expression: drawn_with_word_positions(blocks)
+---
+top    20  b@150
+top    40  a@135
+top    40  c@150

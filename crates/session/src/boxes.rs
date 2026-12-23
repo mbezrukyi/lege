@@ -8,9 +8,10 @@ use crate::box_mode::{self, Action};
 use crate::contents_box::{self, ContentsBox};
 use crate::file_picker::{self, FileKind, FilePicker};
 use crate::keys_box::{self, KeysBox, ListedBinding};
+use crate::mark_list::MarkList;
 use crate::open_book::OpenBook;
 use crate::pending_keys::{PendingKeys, Pressed};
-use crate::position_box::{self, StripMarks};
+use crate::position_box;
 use crate::recent_books::{self, RecentBooks};
 use crate::saved_state::SavedBook;
 
@@ -18,6 +19,7 @@ const WINDOW_SHARE_FOR_ROWS: f32 = 0.6;
 const ROW_HEIGHT: Pixels = Pixels(28.0);
 const FEWEST_ROWS: usize = 1;
 const OPEN_BOOK_STAYS: &str = "the open book stays in recent books";
+const CHAPTER_NOT_IN_BOOK: &str = "the chapter is not in the book";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum View {
@@ -184,7 +186,11 @@ impl Boxes {
         }
     }
 
-    pub(crate) fn view(&self, open_book: Option<&OpenBook>, marks: StripMarks) -> Option<View> {
+    pub(crate) fn view(
+        &self,
+        open_book: Option<&OpenBook>,
+        mark_list: Option<&MarkList>,
+    ) -> Option<View> {
         let rows_that_fit = self.rows_that_fit();
         Some(match self.stack.last() {
             Some(OpenBox::TableOfContents(contents_box)) => {
@@ -197,14 +203,14 @@ impl Boxes {
                 View::FilePicker(file_picker.view(rows_that_fit))
             }
             Some(OpenBox::Keys(keys_box)) => View::Keys(keys_box.view(rows_that_fit)),
-            None if self.is_position_box_shown || marks == StripMarks::Shown => {
-                View::Position(open_book?.position_box(marks))
+            None if self.is_position_box_shown || mark_list.is_some() => {
+                View::Position(open_book?.position_box(mark_list, rows_that_fit))
             }
             None => return None,
         })
     }
 
-    fn rows_that_fit(&self) -> usize {
+    pub(crate) fn rows_that_fit(&self) -> usize {
         self.rows_that_fit.unwrap_or(FEWEST_ROWS)
     }
 
@@ -214,9 +220,11 @@ impl Boxes {
             OpenBox::TableOfContents(contents_box) => match action {
                 Action::Move(motion) => contents_box.move_by(motion, count, rows_that_fit),
                 Action::ChooseSelectedRow => {
-                    let target = contents_box.selected_target();
+                    let Some(target) = contents_box.selected_target() else {
+                        return Some(Request::ShowError(CHAPTER_NOT_IN_BOOK));
+                    };
                     self.stack.pop();
-                    return target.map(Request::JumpToContentsTarget);
+                    return Some(Request::JumpToContentsTarget(target));
                 }
                 Action::RemoveSelectedRow | Action::GoUpFolder | Action::Narrow => {}
             },

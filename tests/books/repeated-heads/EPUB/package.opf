@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:5b0f6a0e-9a55-4c0c-8f0e-2f6f0c5d1b7a</dc:identifier>
+    <dc:title>Repeated Heads</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-22T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="tides" href="text/tides.xhtml" media-type="application/xhtml+xml"/>
+    <item id="boats" href="text/boats.xhtml" media-type="application/xhtml+xml"/>
+    <item id="winds" href="text/winds.xhtml" media-type="application/xhtml+xml"/>
+    <item id="keepers" href="text/keepers.xhtml" media-type="application/xhtml+xml"/>
+    <item id="style" href="css/repeated-heads.css" media-type="text/css"/>
+  </manifest>
+  <spine>
+    <itemref idref="tides"/>
+    <itemref idref="boats"/>
+    <itemref idref="winds"/>
+    <itemref idref="keepers"/>
+  </spine>
+</package>

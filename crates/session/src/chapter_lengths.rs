@@ -7,12 +7,14 @@ pub(crate) struct ChapterLengths(pub(crate) Vec<CharacterCount>);
 
 impl ChapterLengths {
     pub(crate) fn percent_at(&self, place: Place) -> Percent {
+        Percent::from_part(self.distance_from_book_start(place).0, self.book_length().0)
+    }
+
+    pub(crate) fn distance_from_book_start(&self, place: Place) -> CharacterCount {
         let earlier_chapters_length: CharacterCount =
             self.0.iter().take(place.chapter.0).copied().sum();
         let chapter_length = self.0.get(place.chapter.0).copied().unwrap_or_default();
-        let distance_from_book_start =
-            earlier_chapters_length + place.distance_from_chapter_start.min(chapter_length);
-        Percent::from_part(distance_from_book_start.0, self.book_length().0)
+        earlier_chapters_length + place.distance_from_chapter_start.min(chapter_length)
     }
 
     pub(crate) fn place_at(&self, percent: Percent) -> Place {
@@ -37,7 +39,7 @@ impl ChapterLengths {
         place
     }
 
-    fn book_length(&self) -> CharacterCount {
+    pub(crate) fn book_length(&self) -> CharacterCount {
         self.0.iter().copied().sum()
     }
 }

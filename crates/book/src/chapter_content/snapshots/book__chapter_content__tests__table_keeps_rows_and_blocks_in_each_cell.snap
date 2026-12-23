@@ -1,0 +1,26 @@
+---
+source: crates/book/src/chapter_content/tests.rs
+expression: "outline_of(\"<table><caption>Ships</caption><thead><tr><th>Ship</th><th>Day</th></tr></thead>\\\n         <tbody><tr><td><p>The <em>Arrow</em></p><p>of the north</p></td><td class=\\\"verse\\\">Thursday</td></tr>\\\n         <tr><td><ul><li>Gull</li><li>Tern</li></ul></td><td></td></tr></tbody></table><p>After.</p>\")"
+---
+lines (Centred): Ships
+table
+  row
+    cell
+      lines (Centred): Ship
+    cell
+      lines (Centred): Day
+  row
+    cell
+      lines (margin 1em 0 1em 0): The Arrow
+      lines (margin 1em 0 1em 0): of the north
+    cell
+      lines (Centred): Thursday
+  row
+    cell
+      block (margin 1em 0 1em 0, padding 0 0 0 40px)
+        item «• » (Left)
+          lines (Left): Gull
+        item «• » (Left)
+          lines (Left): Tern
+    cell
+lines (margin 1em 0 1em 0): After.

@@ -1,0 +1,18 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_with_word_positions(vec![plain(SENTENCE),\nbulleted(vec![vec![plain(\"Rope\")], vec![plain(SENTENCE)]]),\nnumbered(vec![vec![plain(\"Sails\"),\nbulleted(vec![vec![plain(\"Main\")], vec![plain(\"Jib\")]])],\nvec![plain(\"Oars\")],]), plain(SENTENCE),])"
+---
+top    20  The@125 gulls@145 walked@175 along@210 the@240
+top    40  harbour@125 wall@165 as@190 if@205 they@220 owned@245
+top    60  it.@125
+top    80  •@155 Rope@165
+top   100  •@155 The@165 gulls@185 walked@215 along@250
+top   120  the@165 harbour@185 wall@225 as@250 if@265
+top   140  they@165 owned@190 it.@220
+top   160  1.@150 Sails@165
+top   180  •@195 Main@205
+top   200  •@195 Jib@205
+top   220  2.@150 Oars@165
+top   240  The@125 gulls@145 walked@175 along@210 the@240
+top   260  harbour@125 wall@165 as@190 if@205 they@220 owned@245
+top   280  it.@125

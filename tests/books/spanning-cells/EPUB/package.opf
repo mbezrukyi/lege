@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:072d5b04-cdb3-476d-ade9-22d73eb3c7e5</dc:identifier>
+    <dc:title>Spanning Cells</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-22T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="winds" href="text/winds.xhtml" media-type="application/xhtml+xml"/>
+    <item id="nights" href="text/nights.xhtml" media-type="application/xhtml+xml"/>
+    <item id="boats" href="text/boats.xhtml" media-type="application/xhtml+xml"/>
+    <item id="style" href="css/spanning-cells.css" media-type="text/css"/>
+    <item id="arrow-up" href="pictures/arrow-up.png" media-type="image/png"/>
+    <item id="arrow-right" href="pictures/arrow-right.png" media-type="image/png"/>
+  </manifest>
+  <spine>
+    <itemref idref="winds"/>
+    <itemref idref="nights"/>
+    <itemref idref="boats"/>
+  </spine>
+</package>

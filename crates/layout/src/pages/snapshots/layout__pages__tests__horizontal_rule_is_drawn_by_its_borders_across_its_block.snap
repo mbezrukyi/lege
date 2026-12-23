@@ -1,0 +1,17 @@
+---
+source: crates/layout/src/pages/tests.rs
+expression: "drawn_in_tall_window(vec![paragraph(\"The first scene ends.\"),\nhorizontal_rule(), paragraph(\"The second scene begins.\"),\nquote(vec![paragraph(\"Quoted.\"), horizontal_rule(),\nparagraph(\"Quoted again.\"),]),])"
+---
+page 0, from character 0
+  top    30 high   20 from   125 to   230  The first scene ends.
+  top    72 high   20 from   125 to   245  The second scene begins.
+  top   102 high   20 from   165 to   200  Quoted.
+  top   144 high   20 from   165 to   230  Quoted again.
+  top    60 from   125 to   275  Solid border at Top, 1 high
+  top    61 from   125 to   275  Solid border at Bottom, 1 high
+  top    60 from   125 to   126  Solid border at Left, 2 high
+  top    60 from   274 to   275  Solid border at Right, 2 high
+  top   132 from   165 to   235  Solid border at Top, 1 high
+  top   133 from   165 to   235  Solid border at Bottom, 1 high
+  top   132 from   165 to   166  Solid border at Left, 2 high
+  top   132 from   234 to   235  Solid border at Right, 2 high
