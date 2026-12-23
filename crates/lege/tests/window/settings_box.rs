@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gpui::{px, size};
-use image::RgbaImage;
+use image::{Rgba, RgbaImage};
 use session::Start;
 
 use crate::reference_picture::assert_matches_reference;
@@ -14,6 +14,10 @@ const SPECIMEN_TOP: u32 = 440;
 const SPECIMEN_WIDTH: u32 = 1072;
 const SPECIMEN_HEIGHT: u32 = 432;
 const PAGE_ABOVE_BOX_HEIGHT: u32 = 400;
+const BOOK_WITH_PICTURES: &str = "code-tables-pictures";
+const FIRST_PICTURE: usize = 0;
+const LIGHTHOUSE_MIDDLE: Rgba<u8> = Rgba([217, 72, 59, 255]);
+const PAGE_TAB_SPECIMEN_MIDDLE: (u32, u32) = (900, 598);
 
 fn specimen_picture(window: &mut TestWindow) -> RgbaImage {
     let picture = window.picture();
@@ -117,7 +121,7 @@ fn page_tab_is_drawn_as_its_reference_picture_with_each_row_selected() {
     window.press("tab");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\nLetters [Page] \n> Width 64 65 [66] 67 68\n  Margin 0 1 [2] 3 4\n  Theme [dark] light\n"
+        "a page\nsettings box\nLetters [Page] \n> Width 64 65 [66] 67 68\n  Margin 0 1 [2] 3 4\n  Theme [dark] light\n  Pictures [dimmed] full\n"
     );
     assert_matches_reference("settings-box-page-tab", &window.picture());
     window.press("j");
@@ -165,4 +169,68 @@ fn low_window_shortens_specimen_first_and_then_shows_rows_around_selected_one() 
     window.press("tab");
     window.press("G");
     assert_matches_reference("settings-box-in-lowest-window", &window.picture());
+}
+
+fn select_pictures(window: &mut TestWindow) {
+    window.press("s");
+    window.press("tab");
+    window.press("G");
+}
+
+fn colour_in_specimen_middle(window: &mut TestWindow) -> Rgba<u8> {
+    let (left, top) = PAGE_TAB_SPECIMEN_MIDDLE;
+    *window.picture().get_pixel(left, top)
+}
+
+#[test]
+fn full_shows_picture_in_its_own_colours_on_page_and_in_specimen() {
+    let mut window = TestWindow::open(BOOK_WITH_PICTURES);
+    let dimmed = window.colour_in_picture_middle(FIRST_PICTURE);
+    assert_ne!(dimmed, LIGHTHOUSE_MIDDLE);
+    select_pictures(&mut window);
+    assert_eq!(colour_in_specimen_middle(&mut window), dimmed);
+    assert_matches_reference("settings-box-pictures-dimmed", &window.picture());
+    window.press("l");
+    assert_eq!(colour_in_specimen_middle(&mut window), LIGHTHOUSE_MIDDLE);
+    assert_matches_reference("settings-box-pictures-full", &window.picture());
+    window.press("escape");
+    assert_eq!(
+        window.colour_in_picture_middle(FIRST_PICTURE),
+        LIGHTHOUSE_MIDDLE
+    );
+}
+
+#[test]
+fn light_theme_dims_no_picture() {
+    let mut window = TestWindow::open(BOOK_WITH_PICTURES);
+    window.press("ctrl-r");
+    assert_eq!(
+        window.colour_in_picture_middle(FIRST_PICTURE),
+        LIGHTHOUSE_MIDDLE
+    );
+    select_pictures(&mut window);
+    for key in ["l", "h"] {
+        assert_eq!(colour_in_specimen_middle(&mut window), LIGHTHOUSE_MIDDLE);
+        window.press(key);
+    }
+}
+
+#[test]
+fn large_picture_from_another_page_shrinks_into_specimen() {
+    let mut window = TestWindow::open(BOOK_WITH_PICTURES);
+    window.type_keys("jj");
+    select_pictures(&mut window);
+    assert_matches_reference("settings-box-large-picture", &window.picture());
+}
+
+#[test]
+fn pictures_shows_text_of_book_with_no_picture() {
+    let mut window = TestWindow::open(BOOK);
+    window.press("s");
+    let words = window.specimen_words();
+    window.press("tab");
+    window.press("G");
+    assert!(!words.is_empty());
+    assert_eq!(window.specimen_words(), words);
+    assert_matches_reference("settings-box-pictures-with-no-picture", &window.picture());
 }

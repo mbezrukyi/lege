@@ -2,10 +2,11 @@ use laid_out_book::Direction;
 use layout::{CharacterWidths, LineHeights, Pixels};
 
 use crate::config::{
-    COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, Limits, Settings, TEXT_SIZE_KEY, TEXT_SIZE_LIMITS,
-    THEME_KEY, THEMES, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
+    COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, Limits, PICTURES_KEY, Settings, TEXT_SIZE_KEY,
+    TEXT_SIZE_LIMITS, THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
 };
 use crate::jump_list::StepCount;
+use crate::named_value::NamedValue;
 use crate::search::Step;
 
 const NUMBERS_IN_SIGHT: usize = 5;
@@ -28,6 +29,7 @@ pub(crate) enum Setting {
     ColumnWidth,
     VerticalMargin,
     Theme,
+    Pictures,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +50,7 @@ impl Setting {
             Setting::ColumnWidth => "Width",
             Setting::VerticalMargin => "Margin",
             Setting::Theme => "Theme",
+            Setting::Pictures => "Pictures",
         }
     }
 
@@ -57,6 +60,7 @@ impl Setting {
             Setting::ColumnWidth => COLUMN_WIDTH_KEY,
             Setting::VerticalMargin => VERTICAL_MARGIN_KEY,
             Setting::Theme => THEME_KEY,
+            Setting::Pictures => PICTURES_KEY,
         }
     }
 
@@ -65,13 +69,8 @@ impl Setting {
             Setting::TextSize => TEXT_SIZES.in_sight_around(settings.text_size.0),
             Setting::ColumnWidth => COLUMN_WIDTHS.in_sight_around(settings.column_width.0 as f32),
             Setting::VerticalMargin => VERTICAL_MARGINS.in_sight_around(settings.vertical_margin.0),
-            Setting::Theme => THEMES
-                .iter()
-                .map(|theme| Choice {
-                    name: theme.name().to_string(),
-                    is_chosen: *theme == settings.theme,
-                })
-                .collect(),
+            Setting::Theme => every_choice(settings.theme),
+            Setting::Pictures => every_choice(settings.pictures),
         }
     }
 
@@ -96,7 +95,8 @@ impl Setting {
                 let margin = VERTICAL_MARGINS.after_step(settings.vertical_margin.0, step);
                 settings.vertical_margin = LineHeights(margin);
             }
-            Setting::Theme => settings.theme = after_step(&THEMES, settings.theme, step),
+            Setting::Theme => settings.theme = after_step(settings.theme, step),
+            Setting::Pictures => settings.pictures = after_step(settings.pictures, step),
         }
     }
 
@@ -107,15 +107,27 @@ impl Setting {
             Setting::ColumnWidth => settings.column_width = default.column_width,
             Setting::VerticalMargin => settings.vertical_margin = default.vertical_margin,
             Setting::Theme => settings.theme = default.theme,
+            Setting::Pictures => settings.pictures = default.pictures,
         }
     }
 }
 
-fn after_step<Value: Copy + PartialEq>(values: &[Value], chosen: Value, step: Step) -> Value {
+fn every_choice<Value: NamedValue>(chosen: Value) -> Vec<Choice> {
+    Value::ALL
+        .iter()
+        .map(|value| Choice {
+            name: value.name().to_string(),
+            is_chosen: *value == chosen,
+        })
+        .collect()
+}
+
+fn after_step<Value: NamedValue>(chosen: Value, step: Step) -> Value {
     let Step {
         direction,
         count: StepCount(count),
     } = step;
+    let values = Value::ALL;
     let index = values
         .iter()
         .position(|value| *value == chosen)

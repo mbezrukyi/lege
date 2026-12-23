@@ -2,15 +2,16 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use content::{
-    Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, LanguageTag, Length, Span,
-    TextSizes,
+    Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, LanguageTag, Length,
+    PictureFile, Span, TextSizes,
 };
 use layout::pages::{self, Column, Page};
 use layout::painting::Area;
 use layout::{LineHeights, Measurer, Pixels};
 
+use crate::book_picture::BookPicture;
 use crate::thread_measurer::{MeasurerSource, ThreadMeasurer};
-use crate::{PageSetup, Resources, SharedPage};
+use crate::{BookPage, PageSetup, Resources, Shared, SharedPage};
 
 const LONGEST_TEXT: CharacterCount = CharacterCount(3000);
 const NO_VERTICAL_MARGIN: LineHeights = LineHeights(0.0);
@@ -30,27 +31,33 @@ const BUILT_IN_PARAGRAPHS: [&str; 3] = [
 
 pub struct Specimen {
     content: Chapter,
+    book_picture: Option<BookPicture>,
     measurer_source: MeasurerSource,
     calling_thread_measurer: Arc<Mutex<Option<ThreadMeasurer>>>,
 }
 
 impl Specimen {
-    pub(crate) fn of_chapter(
-        chapter: &Chapter,
-        start: CharacterCount,
-        measurer_source: MeasurerSource,
+    pub(crate) fn of_book(
+        shared: Arc<Shared>,
+        shown: &BookPage,
         calling_thread_measurer: Arc<Mutex<Option<ThreadMeasurer>>>,
-    ) -> Option<Specimen> {
-        Some(Specimen {
-            content: chapter.text_piece(start..start + LONGEST_TEXT)?,
-            measurer_source,
+    ) -> Specimen {
+        let start = shown.page.start();
+        let text_piece = shared
+            .read(shown.chapter)
+            .and_then(|chapter| chapter.text_piece(start..start + LONGEST_TEXT));
+        Specimen {
+            content: text_piece.unwrap_or_else(built_in_content),
+            measurer_source: shared.measurer_source.clone(),
             calling_thread_measurer,
-        })
+            book_picture: Some(BookPicture::nearest_to(shown, shared)),
+        }
     }
 
     pub fn built_in(resources: &Resources) -> Specimen {
         Specimen {
             content: built_in_content(),
+            book_picture: None,
             measurer_source: MeasurerSource {
                 maker: resources.measurer_maker.clone(),
                 book: None,
@@ -76,6 +83,10 @@ impl Specimen {
         self.measured(setup, |measurer| {
             pages::text_area(window_column(setup, measurer), &setup.dimensions)
         })
+    }
+
+    pub fn picture(&self) -> Option<&PictureFile> {
+        self.book_picture.as_ref()?.file()
     }
 
     fn page_from(

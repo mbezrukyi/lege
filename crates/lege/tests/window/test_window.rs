@@ -10,7 +10,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, Size,
     WindowHandle, point, px, size,
 };
-use image::RgbaImage;
+use image::{Rgba, RgbaImage};
 use laid_out_book::ThreadCount;
 use lege::Window;
 use session::file_picker::FileKind;
@@ -26,6 +26,7 @@ use crate::{test_book, test_folder};
 
 const WINDOW_WIDTH: Pixels = px(900.0);
 const WINDOW_HEIGHT: Pixels = px(700.0);
+const PIXELS_IN_PICTURE_PER_PIXEL: f32 = 2.0;
 const LINES_PER_WHEEL_NOTCH: f32 = 3.0;
 const FALLBACK_FONT_FAMILY: &str = "Literata";
 const CONFIG_FILE_NAME: &str = "config.toml";
@@ -207,9 +208,8 @@ impl TestWindow {
         ]);
     }
 
-    pub fn click_on_picture(&mut self, number_on_page: usize) {
-        let position = self
-            .cx
+    fn picture_middle(&mut self, number_on_page: usize) -> Point<Pixels> {
+        self.cx
             .read_window(&self.handle, |this, cx| {
                 let page = this.read(cx).view().page.unwrap();
                 let picture = page.pictures().nth(number_on_page).unwrap();
@@ -218,7 +218,17 @@ impl TestWindow {
                     px((picture.top + picture.height / 2.0).0),
                 )
             })
-            .unwrap();
+            .unwrap()
+    }
+
+    pub fn colour_in_picture_middle(&mut self, number_on_page: usize) -> Rgba<u8> {
+        let middle = self.picture_middle(number_on_page) * PIXELS_IN_PICTURE_PER_PIXEL;
+        let window_picture = self.picture();
+        *window_picture.get_pixel(f32::from(middle.x) as u32, f32::from(middle.y) as u32)
+    }
+
+    pub fn click_on_picture(&mut self, number_on_page: usize) {
+        let position = self.picture_middle(number_on_page);
         self.send_mouse_events(vec![
             mouse_down(position, FIRST_PRESS),
             mouse_up(position, FIRST_PRESS),
@@ -622,9 +632,10 @@ impl TestWindow {
                 else {
                     return String::new();
                 };
-                let words: Vec<&str> = settings_box
-                    .specimen
-                    .page()
+                let Some(page) = settings_box.specimen.page() else {
+                    return String::new();
+                };
+                let words: Vec<&str> = page
                     .lines
                     .iter()
                     .flat_map(|line| &line.words)

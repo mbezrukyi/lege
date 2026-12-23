@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use content::{ChapterIndex, CharacterCount, Place};
 use layout::pages::Page;
 use layout::{FixedWidthMeasurer, Pixels};
 
@@ -8,10 +9,11 @@ use super::{
     BookOnOneThread, LARGER_TEXT_SIZE, NO_WORKER, TEXT_SIZE, resources_with, setup_with, start_of,
     text_in, text_right,
 };
-use crate::{Resources, Specimen};
+use crate::{BookPage, Resources, SharedPage, Specimen};
 
 const BOOK: &str = "three-chapters";
 const WIDEST: Pixels = Pixels(200.0);
+const BUILT_IN_START: &str = "The keeper climbed";
 
 fn text_on(page: &Page) -> String {
     let lines: Vec<String> = page.lines.iter().map(text_in).collect();
@@ -28,10 +30,7 @@ fn assert_starts_at_top_left(page: &Page) {
 fn specimen_of_book_starts_at_its_place_and_stays_within_its_width() {
     let book = BookOnOneThread::laid_out_whole(BOOK);
     let second_page = book.page_holding(book.last_page_start_of(1));
-    let specimen = book
-        .laid_out_book
-        .specimen_from(second_page.start())
-        .unwrap();
+    let specimen = book.laid_out_book.specimen_from(&second_page);
     for text_size in [TEXT_SIZE, LARGER_TEXT_SIZE] {
         let page = specimen.laid_out_for(&setup_with(text_size), WIDEST);
         assert_starts_at_top_left(&page);
@@ -47,11 +46,119 @@ fn specimen_of_book_starts_at_its_place_and_stays_within_its_width() {
 }
 
 #[test]
-fn chapter_with_no_text_gives_no_specimen() {
+fn chapter_with_no_text_shows_built_in_text() {
     let book = BookOnOneThread::open("svg-pictures");
-    assert!(book.laid_out_book.specimen_from(start_of(0)).is_some());
-    assert!(book.laid_out_book.specimen_from(start_of(2)).is_none());
-    assert!(book.laid_out_book.specimen_from(start_of(99)).is_none());
+    let text_from = |chapter| {
+        let specimen = book
+            .laid_out_book
+            .specimen_from(&page_starting_at(start_of(chapter)));
+        text_on(&specimen.laid_out_for(&setup_with(TEXT_SIZE), WIDEST))
+    };
+    assert!(!text_from(0).starts_with(BUILT_IN_START));
+    assert!(text_from(2).starts_with(BUILT_IN_START));
+    assert!(text_from(99).starts_with(BUILT_IN_START));
+}
+
+fn page_starting_at(place: Place) -> BookPage {
+    let characters = place.distance_from_chapter_start..CharacterCount(usize::MAX);
+    BookPage {
+        chapter: place.chapter,
+        next_page_start: characters.end,
+        page: SharedPage::from(Page {
+            characters: vec![characters],
+            ..Page::default()
+        }),
+    }
+}
+
+fn picture_near(book: &BookOnOneThread, place: Place) -> Option<String> {
+    let specimen = book.laid_out_book.specimen_from(&page_starting_at(place));
+    let file = specimen.picture()?;
+    file.href.0.rsplit('/').next().map(str::to_string)
+}
+
+fn picture_place(book: &BookOnOneThread, chapter: usize, number_in_chapter: usize) -> Place {
+    let content = book.laid_out_book.shared.read(ChapterIndex(chapter));
+    Place {
+        chapter: ChapterIndex(chapter),
+        distance_from_chapter_start: content.unwrap().pictures()[number_in_chapter]
+            .distance_from_chapter_start,
+    }
+}
+
+fn after(place: Place) -> Place {
+    Place {
+        distance_from_chapter_start: place.distance_from_chapter_start + CharacterCount(1),
+        ..place
+    }
+}
+
+#[test]
+fn picture_is_next_one_from_place_and_else_last_one_before_it() {
+    let book = BookOnOneThread::open("code-tables-pictures");
+    let near = |place| picture_near(&book, place).unwrap();
+    let lighthouse = picture_place(&book, 0, 0);
+    let harbour = picture_place(&book, 0, 1);
+    assert_eq!(near(start_of(0)), "lighthouse.png");
+    assert_eq!(near(lighthouse), "lighthouse.png");
+    assert_eq!(near(after(lighthouse)), "harbour.jpg");
+    assert_eq!(near(after(harbour)), "harbour.jpg");
+    assert_eq!(near(start_of(2)), "harbour.jpg");
+    assert_eq!(near(start_of(99)), "harbour.jpg");
+}
+
+#[test]
+fn picture_in_later_chapter_comes_before_one_in_earlier_chapter() {
+    let book = BookOnOneThread::open("svg-pictures");
+    let tide_table = picture_place(&book, 0, 1);
+    assert_eq!(
+        picture_near(&book, after(tide_table)),
+        Some("buoy.svg".to_string())
+    );
+    assert_eq!(
+        picture_near(&book, start_of(2)),
+        Some("signal-flag.svg".to_string())
+    );
+}
+
+#[test]
+fn picture_on_page_comes_first_even_when_its_place_is_before_page_start() {
+    let book = BookOnOneThread::laid_out_whole("code-tables-pictures");
+    let lighthouse = picture_place(&book, 0, 0);
+    let after_lighthouse = page_starting_at(after(lighthouse));
+    let page_with_lighthouse = book.page_holding(lighthouse).page;
+    let shown = BookPage {
+        page: SharedPage::from(Page {
+            characters: after_lighthouse.page.characters.clone(),
+            ..Page::clone(&page_with_lighthouse)
+        }),
+        ..after_lighthouse
+    };
+    let specimen = book.laid_out_book.specimen_from(&shown);
+    let first_on_page = page_with_lighthouse.pictures().next().unwrap();
+    assert_eq!(
+        specimen.picture().map(|file| &file.href),
+        first_on_page.href()
+    );
+}
+
+#[test]
+fn small_sign_is_picture_only_when_book_has_no_large_one() {
+    let book = BookOnOneThread::open("pictures-in-text");
+    assert_eq!(
+        picture_near(&book, start_of(0)),
+        Some("harbour.png".to_string())
+    );
+    let book = BookOnOneThread::open("spanning-cells");
+    assert!(picture_near(&book, start_of(0)).is_some());
+}
+
+#[test]
+fn book_with_no_picture_and_built_in_specimen_have_none() {
+    let book = BookOnOneThread::open(BOOK);
+    assert_eq!(picture_near(&book, start_of(0)), None);
+    let built_in = Specimen::built_in(&resources_with(FixedWidthMeasurer, NO_WORKER));
+    assert_eq!(built_in.picture(), None);
 }
 
 #[test]
@@ -59,7 +166,7 @@ fn built_in_specimen_needs_no_book() {
     let specimen = Specimen::built_in(&resources_with(FixedWidthMeasurer, NO_WORKER));
     let page = specimen.laid_out_for(&setup_with(TEXT_SIZE), WIDEST);
     assert_starts_at_top_left(&page);
-    assert!(text_on(&page).starts_with("The keeper climbed"));
+    assert!(text_on(&page).starts_with(BUILT_IN_START));
 }
 
 #[test]

@@ -1,6 +1,7 @@
 mod fonts;
 mod name;
 mod painted_pictures;
+mod pictures;
 mod pixels;
 mod text_piece;
 mod text_sizes;
@@ -21,6 +22,7 @@ pub use painted_pictures::{
     BoxArea, Offset, PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize, Repeat,
     Repeats,
 };
+pub use pictures::PictureInChapter;
 pub use pixels::Pixels;
 pub use text_sizes::TextSizes;
 

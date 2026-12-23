@@ -5,7 +5,8 @@ use std::time::Duration;
 use layout::{CharacterWidths, LineHeights, Pixels};
 
 use super::{
-    Colour, Config, FontFamily, ReadConfig, Settings, SystemFontFamilies, default_config_file, read,
+    Colour, Config, FontFamily, PictureBrightness, ReadConfig, Settings, SystemFontFamilies,
+    default_config_file, read,
 };
 use crate::test_session::{
     TestSession, WINDOW, config_file_text, config_folder_of, test_book, test_folder, test_time,
@@ -24,6 +25,7 @@ code_font = "JetBrains Mono"
 line_spacing = 1.45
 column_width = 66
 vertical_margin = 2
+pictures = "dimmed"
 interface_font = "Inter"
 interface_text_size = 14
 
@@ -83,6 +85,7 @@ fn default_config_file_reads_back_as_defaults() {
 fn every_line_in_default_config_file_is_read() {
     let changed = default_config_file()
         .replace("theme = \"dark\"", "theme = \"light\"")
+        .replace("\"dimmed\"", "\"full\"")
         .replace(
             "interface_font = \"Inter\"",
             "interface_font = \"JetBrains Mono\"",
@@ -105,6 +108,7 @@ fn every_line_in_default_config_file_is_read() {
     let settings = settings_of(&changed);
     let defaults = Settings::default();
     assert_eq!(settings.theme, Theme::Light);
+    assert_eq!(settings.pictures, PictureBrightness::Full);
     assert_eq!(settings.reading_font, FontFamily("Inter".to_string()));
     assert_eq!(
         settings.interface_font,
@@ -247,6 +251,25 @@ fn theme_is_dark_or_light() {
         assert_eq!(
             first_mistake_of(wrong),
             "config.toml line 1: theme must be dark or light"
+        );
+    }
+}
+
+#[test]
+fn pictures_are_dimmed_or_full() {
+    let pictures_of = |text| settings_of(text).pictures;
+    assert_eq!(
+        pictures_of("pictures = \"full\"\n"),
+        PictureBrightness::Full
+    );
+    assert_eq!(
+        pictures_of("pictures = \"dimmed\"\n"),
+        PictureBrightness::Dimmed
+    );
+    for wrong in ["pictures = \"bright\"\n", "pictures = true\n"] {
+        assert_eq!(
+            first_mistake_of(wrong),
+            "config.toml line 1: pictures must be dimmed or full"
         );
     }
 }

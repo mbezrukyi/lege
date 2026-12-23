@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+use content::PictureFile;
 use laid_out_book::{PageSetup, SharedPage, Specimen};
 use layout::Pixels;
 
@@ -39,6 +40,7 @@ pub enum SpecimenView {
         mark: Mark,
         label: String,
     },
+    Picture(PictureFile),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +59,7 @@ pub struct Row {
 enum LaidOutSpecimen {
     Text(SharedPage),
     SmallWindow { page: SharedPage, mark: Mark },
+    Picture(PictureFile),
 }
 
 pub(crate) struct SettingsBox {
@@ -85,6 +88,7 @@ impl Tab {
                 Setting::ColumnWidth,
                 Setting::VerticalMargin,
                 Setting::Theme,
+                Setting::Pictures,
             ],
         }
     }
@@ -105,9 +109,10 @@ impl Tab {
 }
 
 impl SpecimenView {
-    pub fn page(&self) -> &SharedPage {
+    pub fn page(&self) -> Option<&SharedPage> {
         match self {
-            SpecimenView::Text(page) | SpecimenView::SmallWindow { page, .. } => page,
+            SpecimenView::Text(page) | SpecimenView::SmallWindow { page, .. } => Some(page),
+            SpecimenView::Picture(_) => None,
         }
     }
 }
@@ -124,7 +129,7 @@ fn mark_of(setting: Setting, specimen: &Specimen, page_setup: &PageSetup) -> Opt
         Setting::VerticalMargin => Some(Mark::MarginsAround(
             specimen.text_area_for(page_setup)?.heights,
         )),
-        Setting::TextSize | Setting::Theme => None,
+        Setting::TextSize | Setting::Theme | Setting::Pictures => None,
     }
 }
 
@@ -141,6 +146,11 @@ fn laid_out(
                 .unwrap_or_else(|| specimen.window_page_for(page_setup)),
             mark,
         };
+    }
+    if selected_setting == Setting::Pictures
+        && let Some(picture) = specimen.picture()
+    {
+        return LaidOutSpecimen::Picture(picture.clone());
     }
     let box_width = width_in_window(page_setup.dimensions.window_width);
     let widest_text = (box_width - ROOM_BESIDE_SPECIMEN_TEXT).max(NARROWEST_SPECIMEN_TEXT);
@@ -220,6 +230,7 @@ impl SettingsBox {
                     mark: mark.clone(),
                     label: self.selected_setting().chosen_name(settings),
                 },
+                LaidOutSpecimen::Picture(picture) => SpecimenView::Picture(picture.clone()),
             },
             rows: self
                 .open_tab
@@ -245,7 +256,7 @@ impl Session {
             .as_ref()
             .and_then(|open_book| Some((open_book, open_book.shown.as_ref()?)));
         let specimen = shown
-            .and_then(|(open_book, shown)| open_book.laid_out_book.specimen_from(shown.start()))
+            .map(|(open_book, shown)| open_book.laid_out_book.specimen_from(shown))
             .unwrap_or_else(|| Specimen::built_in(&self.laid_out_book_resources));
         let shown_page = shown.map(|(_, shown)| shown.page.clone());
         self.boxes

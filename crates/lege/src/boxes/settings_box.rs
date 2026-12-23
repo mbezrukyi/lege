@@ -1,8 +1,9 @@
 use std::ops::Range;
 
+use content::{PictureFile, PictureSize};
 use gpui::{
-    Canvas, ContentMask, Div, Hsla, ParentElement, Pixels, SharedString, Size, Styled, canvas, div,
-    px, size,
+    Bounds, Canvas, ContentMask, Div, Hsla, ParentElement, Pixels, SharedString, Size, Styled,
+    canvas, div, px, size,
 };
 use laid_out_book::SharedPage;
 use layout::pages::Page;
@@ -34,7 +35,8 @@ const OPEN_TAB_OPACITY: f32 = 0.5;
 const GAP_ABOVE_SPECIMEN: Pixels = px(10.0);
 const LEAST_SPECIMEN_HEIGHT: Pixels = px(24.0);
 const SPECIMEN_PADDING: Pixels = px(22.0);
-const SMALL_WINDOW_GAP: Size<Pixels> = size(px(44.0), px(14.0));
+const GAP_AROUND_DRAWING: Size<Pixels> = size(px(44.0), px(14.0));
+const OWN_SIZE_SHARE: f32 = 1.0;
 const EDGE_WIDTH: Pixels = px(1.0);
 const MARK_OPACITY: f32 = 0.14;
 const LABEL_HEIGHT: Pixels = px(20.0);
@@ -181,6 +183,7 @@ fn drawn_specimen(
             mark,
             label,
         } => drawn_small_window(page, *window_size, mark, label, specimen_size, page_look),
+        SpecimenView::Picture(file) => drawn_picture(file, specimen_size, page_look),
     };
     div()
         .flex_none()
@@ -222,6 +225,52 @@ fn whole(length: Pixels) -> layout::Pixels {
     layout::Pixels(f32::from(length).round())
 }
 
+fn share_that_fits(drawing_size: Size<Pixels>, specimen_size: Size<Pixels>) -> f32 {
+    let share_of =
+        |room: Pixels, gap: Pixels, length: Pixels| (room - gap * 2.0).max(px(1.0)) / length;
+    let across = share_of(
+        specimen_size.width,
+        GAP_AROUND_DRAWING.width,
+        drawing_size.width,
+    );
+    let down = share_of(
+        specimen_size.height,
+        GAP_AROUND_DRAWING.height,
+        drawing_size.height,
+    );
+    across.min(down)
+}
+
+fn drawn_picture(file: &PictureFile, specimen_size: Size<Pixels>, page_look: &PageLook) -> Div {
+    let PictureSize { width, height } = file.size;
+    let own_size = size(px(width.max(1) as f32), px(height.max(1) as f32));
+    let share = share_that_fits(own_size, specimen_size).min(OWN_SIZE_SHARE);
+    let href = file.href.clone();
+    let page_look = page_look.clone();
+    let painted = canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let PageLook {
+                colours, pictures, ..
+            } = &page_look;
+            let bounds = Bounds::new(bounds.origin.map(|edge| edge.round()), bounds.size);
+            page::paint_file(
+                &href,
+                bounds,
+                colours.ground.into(),
+                pictures,
+                colours,
+                window,
+            );
+        },
+    );
+    div()
+        .flex_none()
+        .w((own_size.width * share).round().max(px(1.0)))
+        .h((own_size.height * share).round().max(px(1.0)))
+        .child(painted.size_full())
+}
+
 fn drawn_small_window(
     page: &SharedPage,
     window_size: WindowSize,
@@ -231,20 +280,10 @@ fn drawn_small_window(
     page_look: &PageLook,
 ) -> Div {
     let colours = &page_look.colours;
-    let share_of = |room: Pixels, gap: Pixels, length: layout::Pixels| {
-        f32::from(room - gap * 2.0).max(1.0) / length.0
-    };
-    let across = share_of(
-        specimen_size.width,
-        SMALL_WINDOW_GAP.width,
-        window_size.width,
+    let share = share_that_fits(
+        size(px(window_size.width.0), px(window_size.height.0)),
+        specimen_size,
     );
-    let down = share_of(
-        specimen_size.height,
-        SMALL_WINDOW_GAP.height,
-        window_size.height,
-    );
-    let share = across.min(down);
     let shrunk = |length: layout::Pixels| px((length.0 * share).round());
     let page = page.clone();
     let edge = div()

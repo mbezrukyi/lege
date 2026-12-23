@@ -4,6 +4,7 @@ use laid_out_book::SharedPage;
 use layout::{CharacterWidths, LineHeights, Pixels};
 
 use super::{Mark, SpecimenView, Tab, View};
+use crate::config::PictureBrightness;
 use crate::test_session::{
     TestSession, WINDOW, config_file_text, test_book, test_folder, write_config_file,
 };
@@ -66,12 +67,17 @@ fn small_window(session: &TestSession) -> (SharedPage, Mark, String) {
             assert_eq!(window_size, WINDOW);
             (page, mark, label)
         }
-        SpecimenView::Text(_) => panic!("the specimen shows text"),
+        SpecimenView::Text(_) | SpecimenView::Picture(_) => panic!("there is no small window"),
     }
 }
 
+fn specimen_page(session: &TestSession) -> SharedPage {
+    let specimen = settings_box(session).unwrap().specimen;
+    specimen.page().unwrap().clone()
+}
+
 fn specimen_words(session: &TestSession) -> String {
-    let specimen = settings_box(session).unwrap().specimen.page().clone();
+    let specimen = specimen_page(session);
     let words: Vec<&str> = specimen
         .lines
         .iter()
@@ -82,7 +88,7 @@ fn specimen_words(session: &TestSession) -> String {
 }
 
 fn specimen_text_size(session: &TestSession) -> Pixels {
-    let specimen = settings_box(session).unwrap().specimen.page().clone();
+    let specimen = specimen_page(session);
     let last_line = specimen.lines.last().unwrap();
     last_line.words[0].style.size
 }
@@ -128,10 +134,10 @@ fn specimen_and_page_follow_each_key_and_change_stays_after_escape() {
     let mut session = TestSession::open();
     session.press("s");
     let page_before = session.view().page;
-    let specimen_before = settings_box(&session).unwrap().specimen.page().clone();
+    let specimen_before = specimen_page(&session);
     session.press("l");
     assert_eq!(specimen_text_size(&session), Pixels(20.0));
-    assert!(settings_box(&session).unwrap().specimen.page() != &specimen_before);
+    assert!(specimen_page(&session) != specimen_before);
     assert!(session.view().page != page_before);
     session.press_key(Key::Escape);
     assert_eq!(session.view().settings.text_size, Pixels(20.0));
@@ -163,7 +169,7 @@ fn specimen_starts_at_its_top_left_corner_in_every_place() {
         let mut session = TestSession::open_book(book);
         for _ in 0..4 {
             session.press("s");
-            let specimen = settings_box(&session).unwrap().specimen.page().clone();
+            let specimen = specimen_page(&session);
             let top = specimen
                 .lines
                 .iter()
@@ -208,7 +214,7 @@ fn box_and_specimen_get_narrower_with_window() {
     let mut session = TestSession::open();
     session.press("s");
     let specimen_right = |session: &TestSession| {
-        let specimen = settings_box(session).unwrap().specimen.page().clone();
+        let specimen = specimen_page(session);
         let words = specimen.lines.iter().flat_map(|line| &line.words);
         words.fold(0.0, |right: f32, word| {
             right.max((word.left + word.width).0)
@@ -328,7 +334,10 @@ fn tab_opens_next_tab_and_goes_round_with_count() {
     assert_eq!(row_names(&session), ["Size"]);
     session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Page);
-    assert_eq!(row_names(&session), ["Width", "Margin", "Theme"]);
+    assert_eq!(
+        row_names(&session),
+        ["Width", "Margin", "Theme", "Pictures"]
+    );
     assert_eq!(shown_row(&session), "Width: 64 65 [66] 67 68");
     session.press("j");
     session.press_key(Key::Tab);
@@ -350,13 +359,13 @@ fn keys_of_lists_go_between_rows_with_counts() {
     session.press_key(Key::Tab);
     assert_eq!(selected_after(&mut session, "j"), "Margin");
     assert_eq!(selected_after(&mut session, "k"), "Width");
-    assert_eq!(selected_after(&mut session, "2j"), "Theme");
-    assert_eq!(selected_after(&mut session, "j"), "Theme");
+    assert_eq!(selected_after(&mut session, "3j"), "Pictures");
+    assert_eq!(selected_after(&mut session, "j"), "Pictures");
     assert_eq!(selected_after(&mut session, "9k"), "Width");
-    assert_eq!(selected_after(&mut session, "G"), "Theme");
+    assert_eq!(selected_after(&mut session, "G"), "Pictures");
     assert_eq!(selected_after(&mut session, "gg"), "Width");
     session.press_key(Key::Control('d'));
-    assert_eq!(selected_after(&mut session, ""), "Margin");
+    assert_eq!(selected_after(&mut session, ""), "Theme");
     session.press_key(Key::Control('u'));
     assert_eq!(selected_after(&mut session, ""), "Width");
 }
@@ -513,4 +522,76 @@ fn small_window_follows_new_window_size() {
     };
     assert_eq!(window_size, narrower);
     assert!(session.view().page.unwrap() == page);
+}
+
+fn shown_picture(session: &TestSession) -> Option<String> {
+    match settings_box(session).unwrap().specimen {
+        SpecimenView::Picture(file) => file.href.0.rsplit('/').next().map(str::to_string),
+        SpecimenView::Text(_) | SpecimenView::SmallWindow { .. } => None,
+    }
+}
+
+#[test]
+fn pictures_are_dimmed_or_full_and_saved() {
+    let mut session = TestSession::open_book("code-tables-pictures");
+    session.press("s");
+    session.press_key(Key::Tab);
+    session.press("G");
+    assert_eq!(shown_row(&session), "Pictures: [dimmed] full");
+    session.press("ll");
+    assert_eq!(shown_row(&session), "Pictures: dimmed [full]");
+    session.wait_for_saving();
+    assert_eq!(
+        config_file_text(&session.data_folder).unwrap(),
+        "pictures = \"full\"\n"
+    );
+    let settings = session.start_again().view().settings;
+    assert_eq!(settings.pictures, PictureBrightness::Full);
+    session.press("dd");
+    assert_eq!(shown_row(&session), "Pictures: [dimmed] full");
+    session.wait_for_saving();
+    assert_eq!(config_file_text(&session.data_folder).unwrap(), "");
+}
+
+#[test]
+fn specimen_shows_picture_of_book_only_while_pictures_is_selected() {
+    let mut session = TestSession::open_book("code-tables-pictures");
+    session.press("s");
+    session.press_key(Key::Tab);
+    session.press("G");
+    assert_eq!(shown_picture(&session), Some("lighthouse.png".to_string()));
+    session.send(Event::Resized(WindowSize {
+        width: Pixels(500.0),
+        ..WINDOW
+    }));
+    assert_eq!(shown_picture(&session), Some("lighthouse.png".to_string()));
+    session.press("k");
+    assert_eq!(shown_picture(&session), None);
+    assert!(specimen_words(&session).starts_with("The Harbour in Pictures"));
+}
+
+#[test]
+fn pictures_shows_picture_on_page_with_no_text() {
+    let mut session = TestSession::open_book("svg-pictures");
+    session.press("G");
+    session.press("s");
+    session.press_key(Key::Tab);
+    session.press("G");
+    assert_eq!(shown_picture(&session), Some("signal-flag.svg".to_string()));
+}
+
+#[test]
+fn pictures_shows_text_when_book_has_no_picture_or_window_is_empty() {
+    let mut with_book = TestSession::open();
+    with_book.press("s");
+    let words = specimen_words(&with_book);
+    let mut empty = empty_window();
+    empty.press("s");
+    let built_in_words = specimen_words(&empty);
+    for (mut session, words) in [(with_book, words), (empty, built_in_words)] {
+        session.press_key(Key::Tab);
+        session.press("G");
+        assert_eq!(shown_row(&session), "Pictures: [dimmed] full");
+        assert_eq!(specimen_words(&session), words);
+    }
 }

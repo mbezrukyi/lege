@@ -7,6 +7,7 @@ use gpui::{AppContext, Context, Image, ImageFormat, RenderImage, Rgba, SvgRender
 use image::{ColorType, DynamicImage, Frame, ImageDecoder, ImageReader, ImageResult, RgbaImage};
 use layout::pages::Page;
 use layout::painting::PictureCopies;
+use session::settings_box::SpecimenView;
 use session::view::ShownBook;
 use session::{View, boxes};
 
@@ -76,15 +77,17 @@ impl PagePictures {
     ) {
         let is_same_book = self.book == view.book;
         self.book = view.book.clone();
-        let specimen = match &view.shown_box {
-            Some(boxes::View::Settings(settings_box)) => Some(settings_box.specimen.page()),
-            _ => None,
+        let in_specimen = match &view.shown_box {
+            Some(boxes::View::Settings(settings_box)) => {
+                pictures_in_specimen(&settings_box.specimen)
+            }
+            _ => Vec::new(),
         };
         let shown: Vec<PictureInUse> = view
             .page
             .iter()
-            .chain(specimen)
             .flat_map(|page| pictures_in_use(page))
+            .chain(in_specimen)
             .collect();
         let to_drop: Vec<PictureInUse> = self
             .loaded
@@ -224,6 +227,13 @@ fn pictures_in_use(page: &Page) -> Vec<PictureInUse> {
         .flat_map(|(ground, _)| ground.picture_copies())
         .map(|copies| PictureInUse::painted(&copies));
     in_lines.chain(painted).collect()
+}
+
+fn pictures_in_specimen(specimen: &SpecimenView) -> Vec<PictureInUse> {
+    match specimen {
+        SpecimenView::Text(page) | SpecimenView::SmallWindow { page, .. } => pictures_in_use(page),
+        SpecimenView::Picture(file) => vec![PictureInUse::once(&file.href)],
+    }
 }
 
 pub(crate) fn unread_grey() -> Rgba {

@@ -16,6 +16,7 @@ mod mark;
 pub mod mark_list;
 pub mod mouse;
 mod moving;
+mod named_value;
 pub mod narrowed_rows;
 mod open_book;
 mod pending_keys;

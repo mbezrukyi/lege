@@ -9,12 +9,14 @@ use std::path::{Path, PathBuf};
 use layout::{CharacterWidths, LineHeights, Pixels};
 use toml::de::{DeTable, DeValue};
 
+use crate::named_value::NamedValue;
 use crate::setting::Setting;
 use crate::{Session, Theme, WindowRequests};
 use saving::{Entry, NotSaved, entries_of, save_entries};
 
 const FILE_NAME: &str = "config.toml";
 const DEFAULT_THEME: Theme = Theme::Dark;
+const DEFAULT_PICTURES: PictureBrightness = PictureBrightness::Dimmed;
 const DEFAULT_READING_FONT: &str = "Literata";
 const DEFAULT_INTERFACE_FONT: &str = "Inter";
 const DEFAULT_CODE_FONT: &str = "JetBrains Mono";
@@ -83,8 +85,8 @@ const INTERFACE_TEXT_SIZE_KEY: &str = "interface_text_size";
 const LINE_SPACING_KEY: &str = "line_spacing";
 pub(crate) const COLUMN_WIDTH_KEY: &str = "column_width";
 pub(crate) const VERTICAL_MARGIN_KEY: &str = "vertical_margin";
+pub(crate) const PICTURES_KEY: &str = "pictures";
 const COLOURS_KEY: &str = "colours";
-pub(crate) const THEMES: [Theme; 2] = [Theme::Dark, Theme::Light];
 const THEME_COLOURS: [(&str, ColourField); 11] = [
     ("ground", |colours| &mut colours.ground),
     ("text", |colours| &mut colours.text),
@@ -136,6 +138,12 @@ pub struct FontFamily(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SystemFontFamilies(pub Vec<String>);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureBrightness {
+    Dimmed,
+    Full,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub theme: Theme,
@@ -147,6 +155,7 @@ pub struct Settings {
     pub line_spacing: f32,
     pub column_width: CharacterWidths,
     pub vertical_margin: LineHeights,
+    pub pictures: PictureBrightness,
     pub dark_theme: ThemeColours,
     pub light_theme: ThemeColours,
 }
@@ -223,16 +232,25 @@ impl SystemFontFamilies {
     }
 }
 
-impl Theme {
-    pub(crate) fn name(self) -> &'static str {
+impl NamedValue for Theme {
+    const ALL: &'static [Theme] = &[Theme::Dark, Theme::Light];
+
+    fn name(self) -> &'static str {
         match self {
             Theme::Dark => "dark",
             Theme::Light => "light",
         }
     }
+}
 
-    fn named(name: &str) -> Option<Theme> {
-        THEMES.into_iter().find(|theme| theme.name() == name)
+impl NamedValue for PictureBrightness {
+    const ALL: &'static [PictureBrightness] = &[PictureBrightness::Dimmed, PictureBrightness::Full];
+
+    fn name(self) -> &'static str {
+        match self {
+            PictureBrightness::Dimmed => "dimmed",
+            PictureBrightness::Full => "full",
+        }
     }
 }
 
@@ -248,6 +266,7 @@ impl Default for Settings {
             line_spacing: DEFAULT_LINE_SPACING,
             column_width: DEFAULT_COLUMN_WIDTH,
             vertical_margin: DEFAULT_VERTICAL_MARGIN,
+            pictures: DEFAULT_PICTURES,
             dark_theme: DEFAULT_DARK_THEME,
             light_theme: DEFAULT_LIGHT_THEME,
         }
@@ -440,8 +459,8 @@ pub fn default_config_file() -> String {
     let mut lines: Vec<String> = entries_of(&settings)
         .map(|entry| entry.to_string())
         .collect();
-    for theme in THEMES {
-        let mut colours = *settings.colours_of(theme);
+    for theme in Theme::ALL {
+        let mut colours = *settings.colours_of(*theme);
         lines.push(String::new());
         lines.push(format!("[{COLOURS_KEY}.{}]", theme.name()));
         for (name, colour_of) in THEME_COLOURS {
@@ -485,34 +504,36 @@ fn read_into(
         let name = spanned_name.get_ref().as_ref();
         let value = spanned_value.get_ref();
         let line = LineNumber::holding(spanned_name.span().start, text);
-        let read =
-            match name {
-                THEME_KEY => theme(name, value).map(|theme| settings.theme = theme),
-                TEXT_SIZE_KEY => number_within(&TEXT_SIZE_LIMITS, name, value)
-                    .map(|size| settings.text_size = Pixels(size)),
-                READING_FONT_KEY => font_family(name, value, font_families)
-                    .map(|family| settings.reading_font = family),
-                INTERFACE_FONT_KEY => font_family(name, value, font_families)
-                    .map(|family| settings.interface_font = family),
-                CODE_FONT_KEY => font_family(name, value, font_families)
-                    .map(|family| settings.code_font = family),
-                INTERFACE_TEXT_SIZE_KEY => number_within(&INTERFACE_TEXT_SIZE_LIMITS, name, value)
-                    .map(|size| settings.interface_text_size = Pixels(size)),
-                LINE_SPACING_KEY => number_within(&LINE_SPACING_LIMITS, name, value)
-                    .map(|line_spacing| settings.line_spacing = line_spacing),
-                COLUMN_WIDTH_KEY => whole_number_within(&COLUMN_WIDTH_LIMITS, name, value)
-                    .map(|width| settings.column_width = CharacterWidths(width)),
-                VERTICAL_MARGIN_KEY => number_within(&VERTICAL_MARGIN_LIMITS, name, value)
-                    .map(|margin| settings.vertical_margin = LineHeights(margin)),
-                COLOURS_KEY => match value {
-                    DeValue::Table(themes) => {
-                        mistakes.extend(read_colours(themes, settings, text));
-                        Ok(())
-                    }
-                    _ => Err(format!("{name} must be a table")),
-                },
-                _ => Err(format!("unknown setting {name}")),
-            };
+        let read = match name {
+            THEME_KEY => named_value(name, value).map(|theme| settings.theme = theme),
+            TEXT_SIZE_KEY => number_within(&TEXT_SIZE_LIMITS, name, value)
+                .map(|size| settings.text_size = Pixels(size)),
+            READING_FONT_KEY => {
+                font_family(name, value, font_families).map(|family| settings.reading_font = family)
+            }
+            INTERFACE_FONT_KEY => font_family(name, value, font_families)
+                .map(|family| settings.interface_font = family),
+            CODE_FONT_KEY => {
+                font_family(name, value, font_families).map(|family| settings.code_font = family)
+            }
+            INTERFACE_TEXT_SIZE_KEY => number_within(&INTERFACE_TEXT_SIZE_LIMITS, name, value)
+                .map(|size| settings.interface_text_size = Pixels(size)),
+            LINE_SPACING_KEY => number_within(&LINE_SPACING_LIMITS, name, value)
+                .map(|line_spacing| settings.line_spacing = line_spacing),
+            COLUMN_WIDTH_KEY => whole_number_within(&COLUMN_WIDTH_LIMITS, name, value)
+                .map(|width| settings.column_width = CharacterWidths(width)),
+            VERTICAL_MARGIN_KEY => number_within(&VERTICAL_MARGIN_LIMITS, name, value)
+                .map(|margin| settings.vertical_margin = LineHeights(margin)),
+            PICTURES_KEY => named_value(name, value).map(|pictures| settings.pictures = pictures),
+            COLOURS_KEY => match value {
+                DeValue::Table(themes) => {
+                    mistakes.extend(read_colours(themes, settings, text));
+                    Ok(())
+                }
+                _ => Err(format!("{name} must be a table")),
+            },
+            _ => Err(format!("unknown setting {name}")),
+        };
         if let Err(what_is_wrong) = read {
             mistakes.push(Mistake {
                 line: Some(line),
@@ -572,11 +593,11 @@ fn what_is_wrong_with_colour(name: &str) -> String {
     format!("{name} must be a colour written as #rrggbb")
 }
 
-fn theme(name: &str, value: &DeValue<'_>) -> Result<Theme, String> {
-    value
-        .as_str()
-        .and_then(Theme::named)
-        .ok_or_else(|| format!("{name} must be {}", THEMES.map(Theme::name).join(" or ")))
+fn named_value<Value: NamedValue>(name: &str, value: &DeValue<'_>) -> Result<Value, String> {
+    value.as_str().and_then(Value::named).ok_or_else(|| {
+        let names: Vec<&str> = Value::ALL.iter().map(|value| value.name()).collect();
+        format!("{name} must be {}", names.join(" or "))
+    })
 }
 
 fn font_family(

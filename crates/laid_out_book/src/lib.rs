@@ -1,3 +1,4 @@
+mod book_picture;
 mod chapters;
 pub mod search;
 mod specimen;
@@ -406,11 +407,10 @@ impl LaidOutBook {
         text_between(places, &contents)
     }
 
-    pub fn specimen_from(&self, place: Place) -> Option<Specimen> {
-        Specimen::of_chapter(
-            &*self.shared.read(place.chapter)?,
-            place.distance_from_chapter_start,
-            self.shared.measurer_source.clone(),
+    pub fn specimen_from(&self, shown: &BookPage) -> Specimen {
+        Specimen::of_book(
+            self.shared.clone(),
+            shown,
             self.calling_thread_measurer.clone(),
         )
     }

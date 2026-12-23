@@ -7,9 +7,10 @@ use toml::{Spanned, Value};
 
 use super::{
     CODE_FONT_KEY, COLUMN_WIDTH_KEY, FILE_NAME, INTERFACE_FONT_KEY, INTERFACE_TEXT_SIZE_KEY,
-    LINE_SPACING_KEY, LineNumber, Mistake, READING_FONT_KEY, Settings, TEXT_SIZE_KEY, THEME_KEY,
-    VERTICAL_MARGIN_KEY, WORDS_FOR_UNREADABLE_FILE,
+    LINE_SPACING_KEY, LineNumber, Mistake, PICTURES_KEY, READING_FONT_KEY, Settings, TEXT_SIZE_KEY,
+    THEME_KEY, VERTICAL_MARGIN_KEY, WORDS_FOR_UNREADABLE_FILE,
 };
+use crate::named_value::NamedValue;
 use crate::replaced_file::replace_in_one_step;
 
 const WORDS_FOR_UNWRITABLE_FILE: &str = "cannot be written";
@@ -18,7 +19,7 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
 
 type ValueInSettings = fn(&Settings) -> Value;
 
-const ENTRIES: [(&str, ValueInSettings); 9] = [
+const ENTRIES: [(&str, ValueInSettings); 10] = [
     (THEME_KEY, |settings| Value::from(settings.theme.name())),
     (TEXT_SIZE_KEY, |settings| number(settings.text_size.0)),
     (READING_FONT_KEY, |settings| {
@@ -33,6 +34,9 @@ const ENTRIES: [(&str, ValueInSettings); 9] = [
     }),
     (VERTICAL_MARGIN_KEY, |settings| {
         number(settings.vertical_margin.0)
+    }),
+    (PICTURES_KEY, |settings| {
+        Value::from(settings.pictures.name())
     }),
     (INTERFACE_FONT_KEY, |settings| {
         Value::from(settings.interface_font.0.as_str())
