@@ -284,6 +284,11 @@ The box in which the user sees the settings and changes them.
 
 _Avoid_: Preferences, options, settings screen
 
+**Tab**:
+One of the groups of settings in the settings box, such as Letters or Page. One is open at a time.
+
+_Avoid_: Section, category, panel
+
 **Specimen**:
 The piece of the open book inside the settings box, which shows each change of a setting at once.
 
