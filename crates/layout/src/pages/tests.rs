@@ -15,6 +15,7 @@ use crate::{
     CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, TextSizes, TextStyle, Tone, Typeface,
 };
 
+const MOST_BYTES_IN_WORD: usize = 72;
 const COLUMN: Column = Column {
     width: Pixels(150.0),
     text_size: Pixels(10.0),
@@ -1422,3 +1423,16 @@ mod table_look;
 mod table_repeats;
 mod table_rows;
 mod text_direction;
+
+#[test]
+fn words_take_little_memory() {
+    assert!(size_of::<Word>() <= MOST_BYTES_IN_WORD);
+    let chapter = Chapter {
+        blocks: vec![paragraph(SENTENCE)],
+        ..Chapter::default()
+    };
+    let pages = lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer);
+    for line in pages.iter().flat_map(|page| &page.lines) {
+        assert_eq!(line.words.capacity(), line.words.len());
+    }
+}

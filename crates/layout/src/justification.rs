@@ -109,7 +109,11 @@ pub(crate) fn position_words(
     let runs_by_place = order.iter().map(|index| parts[*index].decorated_run());
     let runs_on_line = RunsOnLine::of(runs_by_place, &run_edges);
     let mut open_parts: Vec<OpenPart> = Vec::new();
-    let mut positioned = PositionedLine::default();
+    let word_count = parts.iter().filter(|part| part.is_word()).count();
+    let mut positioned = PositionedLine {
+        words: Vec::with_capacity(word_count),
+        ..PositionedLine::default()
+    };
     for (place, index) in order.into_iter().enumerate() {
         let part = &parts[index];
         if !runs_on_line.is_empty() {
@@ -214,6 +218,10 @@ impl<'a> LineParts<'a> {
 }
 
 impl LinePart<'_> {
+    fn is_word(&self) -> bool {
+        matches!(self, LinePart::Piece(piece) if piece.picture.is_none())
+    }
+
     fn decorated_run(&self) -> Option<&Arc<MeasuredRun>> {
         match self {
             LinePart::Gap { decorated_run, .. } => decorated_run.as_ref(),
