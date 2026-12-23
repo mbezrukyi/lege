@@ -34,6 +34,7 @@ zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2
 hypher = "0.1.8"
 unicode-linebreak = "0.1.5"
 unicode-bidi = "0.3.18"
+unicode-properties = { version = "0.1.3", default-features = false, features = ["general-category"] }
 imagesize = "0.15.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 insta = "1"

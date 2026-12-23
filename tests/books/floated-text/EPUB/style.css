@@ -1,0 +1,11 @@
+p { margin: 0; }
+.opening::first-letter { float: left; font-size: 3em; line-height: 0.8; margin-right: 0.1em; }
+.note { margin-left: 2em; }
+.number { float: left; width: 2em; margin-left: -2em; }
+.side-note { float: right; clear: right; width: 25%; margin: 0 0 9px 18px; font-size: 0.5em; line-height: 2; }
+.title { margin: 0; font-size: 1em; }
+.below { clear: both; }
+.title .number-of-chapter { float: left; }
+.title .name-of-chapter { float: right; font-size: 2em; }
+.term { float: left; margin-right: 9px; }
+.icon { float: left; width: 3em; height: 2em; margin-right: 1em; }

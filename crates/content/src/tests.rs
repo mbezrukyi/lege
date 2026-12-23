@@ -1,7 +1,7 @@
 use crate::{
-    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside, Length,
-    Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels, Place, RowGroup, Size,
-    Span, Table, TableCell, TableRow, TextSide,
+    Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Inline, Inside,
+    LanguageTag, Length, Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels,
+    Place, RowGroup, Size, Span, Table, TableCell, TableRow, TextSide,
 };
 
 const SIGN_SIZE: PictureSize = PictureSize {
@@ -406,4 +406,44 @@ fn blocks_floated_in_paragraph_keep_their_own_texts() {
         whole_copy(&chapter),
         ["Before ", "A gull", "Figure 1", "after"]
     );
+}
+
+#[test]
+fn letter_floated_in_paragraph_belongs_to_its_text() {
+    let letter = floated(Inside::Lines(vec![text("C")]));
+    let chapter = Chapter {
+        blocks: vec![lines(vec![letter, text("all me Ishmael.")])],
+        ..Chapter::default()
+    };
+    assert_eq!(chapter.length(), CharacterCount(16));
+    assert_eq!(whole_copy(&chapter), ["Call me Ishmael."]);
+    assert_eq!(chapter.block_texts()[0].searched(), "Call me Ishmael.");
+}
+
+#[test]
+fn box_with_no_words_floated_in_paragraph_leaves_its_text_whole() {
+    let icon = floated(Inside::Blocks(Vec::new()));
+    let chapter = Chapter {
+        blocks: vec![lines(vec![text("Watch "), icon, text("the sea")])],
+        ..Chapter::default()
+    };
+    assert_eq!(whole_copy(&chapter), ["Watch the sea"]);
+}
+
+#[test]
+fn space_between_floated_blocks_is_no_text() {
+    let note = |words: &str| floated(Inside::Blocks(vec![lines(vec![text(words)])]));
+    let chapter = Chapter {
+        blocks: vec![lines(vec![note("Lamp"), text(" "), note("Sea")])],
+        ..Chapter::default()
+    };
+    assert_eq!(whole_copy(&chapter), ["Lamp", "Sea"]);
+}
+
+#[test]
+fn language_is_first_tag_part_in_lower_case() {
+    let language_of = |tag: &str| LanguageTag(tag.to_string()).language();
+    assert_eq!(language_of("nl-BE"), "nl");
+    assert_eq!(language_of("EN_us"), "en");
+    assert_eq!(language_of("de"), "de");
 }

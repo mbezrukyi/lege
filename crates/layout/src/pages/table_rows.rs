@@ -397,7 +397,7 @@ impl TallPicture {
 }
 
 impl Item {
-    fn is_solid(&self) -> bool {
+    pub(super) fn is_solid(&self) -> bool {
         match self {
             Item::Line(_) | Item::BlockPicture(_) | Item::Uncut(_) | Item::Rule { .. } => true,
             Item::Table(rows) => rows.is_solid(),
@@ -456,7 +456,7 @@ impl Stack {
         })
     }
 
-    fn room_for_first_line(&self, kept_below: Option<Pixels>) -> Option<Pixels> {
+    pub(super) fn room_for_first_line(&self, kept_below: Option<Pixels>) -> Option<Pixels> {
         let kept_below_item = kept_below_each_of(&self.items, kept_below);
         self.items_before_page_break()
             .enumerate()

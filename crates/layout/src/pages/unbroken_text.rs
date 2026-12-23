@@ -92,16 +92,22 @@ impl UnbrokenText {
         self.floated.pop_front().map(|floated| floated.block)
     }
 
-    pub(super) fn floated_before_line(&self) -> Option<&FloatedBlock> {
+    pub(super) fn floated_before_line(&self) -> impl Iterator<Item = &FloatedBlock> {
         self.floated
-            .front()
-            .filter(|floated| floated.point == PointAmongWords::TEXT_START)
+            .iter()
+            .take_while(|floated| floated.point == PointAmongWords::TEXT_START)
             .map(|floated| &floated.block)
     }
 
     pub(super) fn take_floated_before_line(&mut self) -> Option<FloatedBlock> {
-        self.floated_before_line()?;
+        self.floated_before_line().next()?;
         self.take_floated()
+    }
+
+    pub(super) fn has_first_letter_waiting(&self, plan: &LinePlan) -> bool {
+        self.floated_before_line()
+            .zip(&plan.spots)
+            .any(|(block, spot)| spot.is_none() && block.is_one_line())
     }
 
     pub(super) fn plan_line(
@@ -112,10 +118,8 @@ impl UnbrokenText {
     ) -> LinePlan {
         let mut areas = areas.clone();
         let spots_before_line: Vec<Option<Spot>> = self
-            .floated
-            .iter()
-            .take_while(|floated| floated.point == PointAmongWords::TEXT_START)
-            .map(|floated| areas.place(&floated.block, top))
+            .floated_before_line()
+            .map(|block| areas.place(block, top))
             .collect();
         let mut height = self.least_line_height();
         loop {
@@ -158,12 +162,18 @@ impl UnbrokenText {
         };
         let mut areas = areas_before_line.clone();
         let mut spots = spots_before_line.to_vec();
+        let mut word_for_next_line: Option<usize> = None;
         let (mut top, mut room) = areas.beside(top, height, self.containing, does_first_word_fit);
         loop {
-            let mut end = line_end_in(&room);
+            let widest_end = line_end_in(&room);
+            let end = match word_for_next_line {
+                Some(word) if word <= widest_end.whole_words => LineEnd::after(word),
+                _ => widest_end,
+            };
             let floated_in_line = self.floated.get(spots.len()).filter(|floated| {
                 let width_before = self.width_before(floated.point);
                 floated.point.whole_words_before <= end.whole_words
+                    && !word_for_next_line.is_some_and(|word| floated.point.is_inside(word))
                     && fits(
                         width_before + floated.block.width,
                         room.frame.width - indent,
@@ -175,29 +185,28 @@ impl UnbrokenText {
                 let spot = areas_with_floated.place(&floated.block, top);
                 let room_beside = areas_with_floated.room_at(&heights, self.containing);
                 let words_before = floated.point.whole_words_before;
-                if floated.point.is_inside_later_word()
-                    && line_end_in(&room_beside).whole_words <= words_before
-                {
-                    end = LineEnd::after(words_before);
-                } else if spot.is_none_or(|spot| fits(spot.top, top)) {
-                    let next_top = match does_first_word_fit(&room_beside) {
-                        true => None,
-                        false => {
-                            areas_before_line.next_top_with_more_room(&heights, self.containing)
-                        }
-                    };
-                    match next_top {
-                        Some(next_top) => {
-                            areas = areas_before_line.clone();
-                            spots.truncate(spots_before_line.len());
-                            top = next_top;
-                        }
-                        None => {
-                            areas = areas_with_floated;
-                            spots.push(spot);
-                        }
+                let is_word_too_wide = floated.point.is_inside_later_word()
+                    && line_end_in(&room_beside).whole_words <= words_before;
+                let is_at_line_top = spot.is_none_or(|spot| fits(spot.top, top));
+                let next_top = match is_word_too_wide || does_first_word_fit(&room_beside) {
+                    true => None,
+                    false => areas_before_line.next_top_with_more_room(&heights, self.containing),
+                };
+                if is_word_too_wide || is_at_line_top {
+                    if is_word_too_wide || next_top.is_some() {
+                        areas = areas_before_line.clone();
+                        spots.truncate(spots_before_line.len());
+                        word_for_next_line = is_word_too_wide.then_some(words_before);
+                    } else {
+                        areas = areas_with_floated;
+                        spots.push(spot);
                     }
-                    (top, room) = areas.beside(top, height, self.containing, does_first_word_fit);
+                    (top, room) = areas.beside(
+                        next_top.unwrap_or(top),
+                        height,
+                        self.containing,
+                        does_first_word_fit,
+                    );
                     continue;
                 }
             }

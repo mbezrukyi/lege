@@ -10,7 +10,7 @@ use super::{
 use crate::pages::{Lane, Line, Page, lay_out};
 use crate::{FixedWidthMeasurer, Pixels};
 
-fn floating(side: TextSide) -> BlockStyle {
+pub(super) fn floating(side: TextSide) -> BlockStyle {
     BlockStyle {
         floated_at: Some(side),
         ..BlockStyle::default()
@@ -35,11 +35,11 @@ fn floated_block(side: TextSide, width: u32, height: u32) -> Block {
     }
 }
 
-fn lines(inlines: Vec<Inline>) -> Block {
+pub(super) fn lines(inlines: Vec<Inline>) -> Block {
     lines_with(BlockStyle::default(), inlines)
 }
 
-fn clearing(clear: Clear, margin_top: Length, text_in_block: &str) -> Block {
+pub(super) fn clearing(clear: Clear, margin_top: Length, text_in_block: &str) -> Block {
     let style = BlockStyle {
         clear,
         margin: Sides {
@@ -60,7 +60,7 @@ fn in_tenths(pixels: f32) -> f32 {
     (pixels * 10.0).round() / 10.0
 }
 
-fn shown_on(page: &Page) -> Vec<String> {
+pub(super) fn shown_on(page: &Page) -> Vec<String> {
     let spot_text = |left: Pixels, top: Pixels| {
         format!(
             "{},{}",
@@ -95,13 +95,13 @@ fn shown_on(page: &Page) -> Vec<String> {
     shown
 }
 
-fn shown(blocks: Vec<Block>) -> Vec<String> {
+pub(super) fn shown(blocks: Vec<Block>) -> Vec<String> {
     let pages = pages_in_tall_window(blocks);
     assert_eq!(pages.len(), 1);
     shown_on(&pages[0])
 }
 
-fn shown_on_pages(blocks: Vec<Block>) -> Vec<Vec<String>> {
+pub(super) fn shown_on_pages(blocks: Vec<Block>) -> Vec<Vec<String>> {
     lay_out(&english(blocks), COLUMN, &DIMENSIONS, &FixedWidthMeasurer)
         .iter()
         .map(shown_on)
@@ -587,13 +587,13 @@ fn table_and_block_picture_lanes_beside_picture_end_at_picture_and_column_edge()
     );
 }
 
-fn paragraphs_before_picture(count: usize) -> Vec<Block> {
+pub(super) fn paragraphs_above(count: usize) -> Vec<Block> {
     (0..count).map(|_| plain("Row")).collect()
 }
 
 #[test]
 fn text_goes_on_at_page_end_and_picture_that_does_not_fit_starts_next_page() {
-    let mut blocks = paragraphs_before_picture(6);
+    let mut blocks = paragraphs_above(6);
     blocks.push(floated_block(Left, 60, 60));
     blocks.push(plain(SENTENCE));
     blocks.push(plain(SENTENCE));
@@ -623,7 +623,7 @@ fn text_goes_on_at_page_end_and_picture_that_does_not_fit_starts_next_page() {
 
 #[test]
 fn pictures_that_wait_for_next_page_keep_their_order() {
-    let mut blocks = paragraphs_before_picture(6);
+    let mut blocks = paragraphs_above(6);
     blocks.push(floated_block(Left, 60, 60));
     blocks.push(floated_block(Right, 20, 20));
     blocks.push(plain(SENTENCE));
@@ -637,7 +637,7 @@ fn pictures_that_wait_for_next_page_keep_their_order() {
 
 #[test]
 fn block_that_clears_waiting_picture_goes_below_it_on_next_page() {
-    let mut blocks = paragraphs_before_picture(6);
+    let mut blocks = paragraphs_above(6);
     blocks.push(floated_block(Left, 60, 60));
     blocks.push(clearing(Clear::Both, Length::ZERO, "Sea"));
     let pages = shown_on_pages(blocks);
@@ -647,7 +647,7 @@ fn block_that_clears_waiting_picture_goes_below_it_on_next_page() {
 
 #[test]
 fn picture_that_fits_stays_at_page_end_and_its_text_goes_on_beside_nothing() {
-    let mut blocks = paragraphs_before_picture(6);
+    let mut blocks = paragraphs_above(6);
     blocks.push(floated_block(Left, 60, 40));
     blocks.push(plain(SENTENCE));
     let pages = shown_on_pages(blocks);
@@ -690,7 +690,7 @@ fn floated_block_padding_has_to_fit_at_page_end_and_margin_below_last_block_in_i
     for (padding_bottom, caption_margin_bottom, page) in
         [(0.0, 5.0, 0), (0.0, -5.0, 0), (5.0, 0.0, 1), (5.0, -5.0, 0)]
     {
-        let mut blocks = paragraphs_before_picture(6);
+        let mut blocks = paragraphs_above(6);
         blocks.push(photo(padding_bottom, caption_margin_bottom));
         blocks.push(plain("Sea"));
         let pages = shown_on_pages(blocks);
@@ -705,7 +705,7 @@ fn floated_block_padding_has_to_fit_at_page_end_and_margin_below_last_block_in_i
 
 #[test]
 fn picture_stays_at_page_end_when_its_line_has_to_go_below_it() {
-    let mut blocks = paragraphs_before_picture(6);
+    let mut blocks = paragraphs_above(6);
     blocks.push(lines(vec![
         floated(Left, 130, 30),
         text("Lighthouses stand."),

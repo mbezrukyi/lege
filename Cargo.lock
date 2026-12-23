@@ -650,6 +650,7 @@ dependencies = [
  "percent-encoding",
  "quick-xml 0.42.0",
  "rbook",
+ "unicode-properties",
  "zip",
 ]
 

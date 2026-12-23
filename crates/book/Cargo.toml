@@ -12,6 +12,7 @@ imagesize.workspace = true
 percent-encoding.workspace = true
 quick-xml.workspace = true
 rbook.workspace = true
+unicode-properties.workspace = true
 zip.workspace = true
 
 [dev-dependencies]

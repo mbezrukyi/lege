@@ -258,7 +258,13 @@ fn tree_pseudo_classes_hold_by_element_position() {
 #[test]
 fn mouse_pseudo_class_and_pseudo_element_never_hold() {
     let markup = "<p><a href=\"#note\" ask></a></p>";
-    for selector in ["a:hover", "a::before", "a:first-letter", "a:lang(en)"] {
+    for selector in [
+        "a:hover",
+        "a::before",
+        "a:first-letter",
+        "a:first-line",
+        "a:lang(en)",
+    ] {
         assert!(!is_italic(
             &format!("{selector} {{ font-style: italic }}"),
             markup
@@ -1719,6 +1725,35 @@ fn pseudo_element_inherits_from_its_element() {
         style("p::before { content: 'a'; font-weight: bold }").is_some_and(|style| style.is_bold())
     );
     assert!(!style_of("p::before { content: 'a'; font-weight: bold }", markup).is_bold());
+}
+
+#[test]
+fn first_letter_takes_its_font_space_and_side_with_no_content() {
+    let markup = "<p ask></p>";
+    let style = |css_text: &str| pseudo_element_style(css_text, markup, PseudoElement::FirstLetter);
+    for selector in ["p::first-letter", "p:first-letter"] {
+        let css_text = format!(
+            "p {{ font-size: 2em }} {selector} {{ float: left; font: bold 3em/0.8 serif; \
+             margin: -2px 4px 0 0; padding-inline-start: 1px }}"
+        );
+        let letter = style(&css_text).unwrap();
+        assert_eq!(letter.float, Float::Left);
+        assert_eq!(letter.font_size, Size::TextSizes(6.0));
+        assert_eq!(letter.line_height, LineHeight::Factor(0.8));
+        assert!(letter.is_bold());
+        assert_eq!(letter.margin.top, Length::Pixels(-2.0));
+        assert_eq!(letter.margin.right, Length::Pixels(4.0));
+        assert_eq!(letter.padding.left, Length::Pixels(1.0));
+    }
+    assert_eq!(style("p::first-line { font-size: 2em }"), None);
+}
+
+#[test]
+fn first_letter_leaves_out_properties_that_css_does_not_give_it() {
+    let css_text = "p::first-letter { visibility: hidden; display: none; width: 50px; \
+        height: 60px; clear: left; text-indent: 1em; page-break-before: always }";
+    let letter = pseudo_element_style(css_text, "<p ask></p>", PseudoElement::FirstLetter).unwrap();
+    assert_eq!(letter, Style::default());
 }
 
 #[test]

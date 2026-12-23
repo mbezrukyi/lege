@@ -3,6 +3,7 @@ mod contents_file;
 mod encryption;
 mod file_lookup;
 mod fingerprint;
+mod first_letter;
 pub mod open_error;
 mod package_file;
 mod svg_size;

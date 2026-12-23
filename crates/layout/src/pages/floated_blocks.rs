@@ -3,7 +3,7 @@ use std::ops::Range;
 use content::{CharacterCount, Clear, Inside, TextSide};
 
 use super::filling::fits;
-use super::{Frame, Lane, LineKind, Stack, first_line};
+use super::{Frame, Item, Lane, LineKind, Stack, first_line};
 use crate::Pixels;
 
 const ROUNDING_ERROR: Pixels = Pixels(0.01);
@@ -58,14 +58,32 @@ pub(super) struct FloatedAreas {
 }
 
 impl FloatedBlock {
-    pub(super) fn height_on_page(&self) -> Pixels {
+    fn height_on_page(&self) -> Pixels {
         let content_height = self.stack.content_height();
         let height = self.stack.height.min(content_height);
         content_height.max(height + self.margin_below)
     }
 
+    pub(super) fn least_height_on_page(&self) -> Pixels {
+        let least_height = match self.stack.holds_picture() {
+            true => None,
+            false => self.stack.room_for_first_line(None),
+        };
+        least_height.unwrap_or_else(|| self.height_on_page())
+    }
+
+    pub(super) fn is_one_line(&self) -> bool {
+        let mut solid_items = self.stack.items.iter().filter(|item| item.is_solid());
+        let is_line = |item: &Item| matches!(item, Item::Line(line) if line.pictures.is_empty());
+        solid_items.next().is_some_and(is_line) && solid_items.next().is_none()
+    }
+
+    fn height(&self) -> Pixels {
+        self.stack.height + self.margin_below
+    }
+
     pub(super) fn is_cleared_by(&self, clear: Clear) -> bool {
-        clear.clears(self.side) && self.stack.height + self.margin_below > Pixels::ZERO
+        clear.clears(self.side) && self.height() > Pixels::ZERO
     }
 
     pub(super) fn edges_at(&self, spot: Spot) -> Range<Pixels> {
@@ -142,11 +160,11 @@ impl RoomBeside {
                 TextSide::Left => {
                     let right = self.frame.right();
                     self.frame.left = area.edges.end;
-                    self.frame.width = right - area.edges.end;
+                    self.frame.width = (right - area.edges.end).max(Pixels::ZERO);
                     self.is_narrowed_at_left = true;
                 }
                 TextSide::Right => {
-                    self.frame.width = area.edges.start - self.frame.left;
+                    self.frame.width = (area.edges.start - self.frame.left).max(Pixels::ZERO);
                     self.is_narrowed_at_right = true;
                 }
             }
@@ -156,14 +174,17 @@ impl RoomBeside {
 
 impl Area {
     fn narrows(&self, frame: Frame) -> bool {
-        match self.side {
-            TextSide::Left => self.edges.end > frame.left,
-            TextSide::Right => self.edges.start < frame.right(),
-        }
+        let takes_room = self.edges.start < self.edges.end;
+        takes_room
+            && match self.side {
+                TextSide::Left => self.edges.end > frame.left,
+                TextSide::Right => self.edges.start < frame.right(),
+            }
     }
 
     fn is_beside(&self, heights: &Range<Pixels>) -> bool {
-        self.heights.end - heights.start > ROUNDING_ERROR
+        self.heights.start < self.heights.end
+            && self.heights.end - heights.start > ROUNDING_ERROR
             && heights.end - self.heights.start > ROUNDING_ERROR
     }
 }
@@ -259,7 +280,7 @@ impl FloatedAreas {
             fits(block.width, room.frame.width)
         });
         let is_at_page_top = top <= self.room.top + ROUNDING_ERROR;
-        if !is_at_page_top && !fits(block.height_on_page(), self.room.bottom - top) {
+        if !is_at_page_top && !fits(block.least_height_on_page(), self.room.bottom - top) {
             self.is_page_full = true;
             return None;
         }
@@ -275,7 +296,7 @@ impl FloatedAreas {
             page: self.page,
             side: block.side,
             edges: block.edges_at(spot),
-            heights: top..top + block.stack.height + block.margin_below,
+            heights: top..top + block.height().max(Pixels::ZERO),
         });
         Some(spot)
     }

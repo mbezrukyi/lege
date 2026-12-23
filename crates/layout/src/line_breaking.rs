@@ -159,6 +159,10 @@ impl PointAmongWords {
         self.whole_words_before > 0 && self.word_pieces_before > 0
     }
 
+    pub(crate) fn is_inside(self, word: usize) -> bool {
+        self.whole_words_before == word && self.word_pieces_before > 0
+    }
+
     pub(crate) fn after_line_with(self, whole_words: usize) -> PointAmongWords {
         match self.whole_words_before.checked_sub(whole_words) {
             Some(whole_words_before) => PointAmongWords {

@@ -24,11 +24,11 @@ fn picture_floated_between_blocks_stands_among_them() {
         outline_of(&format!(
             "<div>\n{LEFT}\n<p style=\"margin: 0\">Fog</p></div>"
         )),
-        format!("block\n  {PICTURE_AT_LEFT}\n  lines: Fog\n")
+        format!("block\n  lines: [{PICTURE_AT_LEFT}]\n  lines: Fog\n")
     );
     assert_eq!(
         outline_of(&format!("<p>{LEFT}</p>")),
-        format!("block (margin 1em 0 1em 0)\n  {PICTURE_AT_LEFT}\n")
+        format!("lines (margin 1em 0 1em 0): [{PICTURE_AT_LEFT}]\n")
     );
 }
 
@@ -42,8 +42,8 @@ fn element_that_floats_with_its_picture_is_one_block_with_its_own_size() {
              <p style=\"margin: 0\">Fog</p>"
         )),
         format!(
-            "block (margin 0 0 0 18px, width 55%, largest width 20em, floated at right)\n  \
-             {PICTURE}\n  lines: Figure 1\nlines: Fog\n"
+            "lines: [block (margin 0 0 0 18px, width 55%, largest width 20em, floated at right) \
+             /   {PICTURE} /   lines: Figure 1]\nlines: Fog\n"
         )
     );
 }
@@ -61,24 +61,23 @@ fn inline_element_that_floats_holds_its_own_lines() {
 }
 
 #[test]
-fn floated_text_and_align_attribute_leave_lines_as_they_are() {
+fn align_attribute_leaves_picture_in_its_line() {
     assert_eq!(
         outline_of(
-            "<p style=\"margin: 0\"><span style=\"float: left\">W</span>hen \
-             <img src=\"lighthouse.png\" align=\"left\" alt=\"\"/></p>"
+            "<p style=\"margin: 0\">When <img src=\"lighthouse.png\" align=\"left\" alt=\"\"/></p>"
         ),
         "lines: When [picture Some(\"lighthouse.png\")]\n"
     );
 }
 
 #[test]
-fn hidden_picture_floats_nothing() {
+fn hidden_picture_does_not_float() {
     assert_eq!(
-        outline_of(
-            "<p style=\"margin: 0\"><span style=\"float: left\">W<img src=\"lighthouse.png\" \
-             style=\"display: none\"/></span>hen</p>"
-        ),
-        "lines: When\n"
+        outline_of(&format!(
+            "<p style=\"margin: 0\">{}hen</p>",
+            LEFT.replace("float: left", "float: left; display: none")
+        )),
+        "lines: hen\n"
     );
 }
 

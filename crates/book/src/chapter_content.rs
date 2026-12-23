@@ -19,6 +19,7 @@ use css::counter_style::CounterStyle;
 use css::directionality::attribute_text_direction;
 use css::{Element, Stylesheet, stylesheet};
 
+use crate::first_letter::first_letter_in;
 use crate::tree::{NodeId, NodeKind, Tree};
 use crate::tree_element::{TreeElement, text_direction_from};
 use crate::with_single_spaces;
@@ -126,11 +127,13 @@ struct OpenBlock {
     open_runs: Vec<DirectedRun>,
     runs_started_in_lines: usize,
     drops_first_line_break: bool,
+    starts_after_space: bool,
     inline_block_width: Length,
 }
 
 struct ContentBuilder<'a> {
     tree: &'a Tree,
+    language: Option<LanguageTag>,
     files: &'a dyn BookFiles,
     styles: Styles,
     element_styles: HashMap<NodeId, Rc<Style>>,
@@ -142,6 +145,7 @@ struct ContentBuilder<'a> {
     characters: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
+    elements_waiting_for_first_letter: Vec<NodeId>,
     counters: Vec<Counter>,
     quote_depth: usize,
 }
@@ -156,6 +160,7 @@ pub(crate) fn read_chapter(
     add_stylesheets(tree, tree.root(), &mut styles, files);
     let mut builder = ContentBuilder {
         tree,
+        language: chapter_language(tree).or(book_language),
         files,
         styles,
         element_styles: HashMap::new(),
@@ -167,6 +172,7 @@ pub(crate) fn read_chapter(
         characters: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
+        elements_waiting_for_first_letter: Vec::new(),
         counters: Vec::new(),
         quote_depth: 0,
     };
@@ -174,7 +180,7 @@ pub(crate) fn read_chapter(
     let chapter_block = builder.closed_open_block();
     builder.add_waiting_anchors_at(builder.characters);
     Chapter {
-        language: chapter_language(tree).or(book_language),
+        language: builder.language,
         blocks: chapter_block.into_blocks(),
         anchors: builder.anchors,
         links: builder.links,
@@ -287,11 +293,16 @@ impl OpenBlock {
             open_runs: Vec::new(),
             runs_started_in_lines: 0,
             drops_first_line_break: false,
+            starts_after_space: true,
             inline_block_width: Length::Auto,
         }
     }
 
     fn push(&mut self, inline: Inline) {
+        if matches!(inline, Inline::Floated(_)) {
+            self.inlines.push(inline);
+            return;
+        }
         let starting = &self.open_runs[self.runs_started_in_lines..];
         self.inlines
             .extend(starting.iter().copied().map(Inline::RunStart));
@@ -304,18 +315,21 @@ impl OpenBlock {
         }
     }
 
-    fn push_floated(&mut self, block: Block) {
-        self.inlines.push(Inline::Floated(Box::new(block)));
+    fn push_floated(&mut self, block: Block, style: &Style, side: TextSide) {
+        self.push(floated(block, style, side, self.inline_block_width));
     }
 
-    fn move_floated_from_empty_lines(&mut self) {
-        if self.inlines.iter().all(takes_no_room_in_line) {
-            let floated = self.inlines.drain(..).filter_map(|inline| match inline {
-                Inline::Floated(block) => Some(*block),
-                _ => None,
-            });
-            self.blocks.extend(floated);
-        }
+    fn does_text_end_with_space(&self) -> bool {
+        let last = self.inlines.iter().rev().find_map(|inline| match inline {
+            Inline::Text(span) | Inline::AddedText(span) => {
+                Some(span.text.ends_with([SPACE, LINE_BREAK]))
+            }
+            Inline::Picture(_) => Some(false),
+            Inline::Marker(_) | Inline::LineBreak => Some(true),
+            Inline::Floated(block) => does_end_with_text(block).then_some(false),
+            Inline::RunStart(_) | Inline::RunEnd(_) => None,
+        });
+        last.unwrap_or(self.starts_after_space)
     }
 
     fn end_runs_down_to(&mut self, remaining: usize) {
@@ -365,8 +379,10 @@ impl ContentBuilder<'_> {
                 }
                 let counters_outside = self.enter_counter_scope(id, &style);
                 let link_outside = self.open_link_of(id, name);
-                match self.picture_side_of(id, name) {
-                    Some(side) => self.visit_floated(id, &style, name, side),
+                match floated_side_of(&style, name) {
+                    Some(side) => self.visit_apart(|builder| {
+                        builder.visit_floated(id, &style, name, side);
+                    }),
                     None => self.visit_in_flow(id, &style, name),
                 }
                 self.counters.truncate(counters_outside);
@@ -395,38 +411,17 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn picture_side_of(&mut self, id: NodeId, name: &str) -> Option<TextSide> {
-        let style = self.style_of(id);
-        let side = text_side_from(style.float)?;
-        let can_float = style.display != Display::Contents
-            && name != LINE_BREAK_ELEMENT
-            && !ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&name);
-        (can_float && self.shows_picture(id)).then_some(side)
-    }
-
-    fn shows_picture(&mut self, id: NodeId) -> bool {
-        let tree = self.tree;
-        let mut waiting = vec![id];
-        while let Some(id) = waiting.pop() {
-            let Some(name) = tree.name(id) else {
-                continue;
-            };
-            if ELEMENTS_WITH_NO_CONTENT.contains(&name) {
-                continue;
-            }
-            let style = self.style_of(id);
-            if !style.is_displayed {
-                continue;
-            }
-            if PICTURE_ELEMENTS.contains(&name) && style.is_visible {
-                return true;
-            }
-            waiting.extend(tree.node(id).children.iter().copied());
-        }
-        false
+    fn visit_apart(&mut self, visit: impl FnOnce(&mut Self)) {
+        let elements_outside = std::mem::take(&mut self.elements_waiting_for_first_letter);
+        visit(self);
+        self.elements_waiting_for_first_letter = elements_outside;
     }
 
     fn visit_floated(&mut self, id: NodeId, style: &Style, name: &str, side: TextSide) {
+        let is_in_line = matches!(style.display, Display::Inline | Display::InlineBlock);
+        if is_in_line && !PICTURE_ELEMENTS.contains(&name) {
+            return self.visit_floated_in_line(id, style, name, side);
+        }
         let mut block_level = style.clone();
         if style.display != Display::ListItem {
             block_level.display = Display::Block;
@@ -438,14 +433,45 @@ impl ContentBuilder<'_> {
         });
         self.visit_in_flow(id, &block_level, name);
         for mut block in self.closed_open_block().into_blocks() {
-            if !matches!(block.inside, Inside::Picture(_)) {
-                block.style.width = width_from(style.width, width_around);
+            if matches!(block.inside, Inside::Lines(_)) {
+                block.inside = Inside::Blocks(vec![Block {
+                    style: lines_style_of(style),
+                    inside: block.inside,
+                }]);
             }
-            block.style.floated_at = Some(side);
-            block.style.break_before = Break::Auto;
-            block.style.break_after = Break::Auto;
-            self.open_block().push_floated(block);
+            self.open_block().push_floated(block, style, side);
         }
+    }
+
+    fn visit_floated_in_line(&mut self, id: NodeId, style: &Style, name: &str, side: TextSide) {
+        let starts_after_space = self.open_block().does_text_end_with_space();
+        let open = OpenBlock {
+            starts_after_space,
+            ..self.new_block(style, name)
+        };
+        self.open_blocks.push(open);
+        self.visit_in_box(id, style);
+        let characters_with_spaces = self.characters;
+        let visited = self.closed_open_block();
+        let block = Block {
+            style: visited.style,
+            inside: visited.into_inside(),
+        };
+        let has_space_after_text =
+            self.characters < characters_with_spaces && does_end_with_text(&block);
+        self.open_block().push_floated(block, style, side);
+        if has_space_after_text && starts_after_space {
+            let style = self.text_style(id);
+            self.push_collapsed_text(&SPACE.to_string(), &style);
+        }
+    }
+
+    fn visit_in_box(&mut self, id: NodeId, style: &Style) {
+        let elements_outside = self.elements_waiting_for_first_letter.len();
+        self.elements_waiting_for_first_letter.push(id);
+        self.visit_inside(id, style);
+        self.elements_waiting_for_first_letter
+            .truncate(elements_outside);
     }
 
     fn style_of(&mut self, id: NodeId) -> Rc<Style> {
@@ -529,10 +555,11 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_inline_block(&mut self, id: NodeId, style: &Style) {
+        self.elements_waiting_for_first_letter.clear();
         let open = self.open_block();
         let width_outside = open.inline_block_width;
         open.inline_block_width = block_width_from(style.width, width_outside);
-        self.visit_in_runs(style, |builder| builder.visit_inside(id, style));
+        self.visit_in_runs(style, |builder| builder.visit_in_box(id, style));
         self.open_block().inline_block_width = width_outside;
     }
 
@@ -549,20 +576,21 @@ impl ContentBuilder<'_> {
         };
         self.apply_counter_changes(id, &added_style);
         let text = self.added_text_of(id, &added_style);
+        if let Some(side) = floated_side_of(&added_style, PSEUDO_ELEMENT_NAME) {
+            self.visit_apart(|builder| {
+                let block = builder.added_block(&text, &added_style);
+                builder.open_block().push_floated(block, &added_style, side);
+            });
+            return;
+        }
         match added_style.display {
             Display::Block
             | Display::ListItem
             | Display::TableHeaderGroup
             | Display::TableFooterGroup => {
                 self.close_lines();
-                let open = self.new_block(&added_style, PSEUDO_ELEMENT_NAME);
-                self.open_blocks.push(open);
-                self.add_added_text(&text, &added_style);
-                let visited = self.closed_open_block();
-                self.add_block(Block {
-                    style: visited.style,
-                    inside: visited.into_inside(),
-                });
+                let block = self.added_block(&text, &added_style);
+                self.add_block(block);
             }
             Display::Inline | Display::InlineBlock => {
                 self.visit_in_runs(&added_style, |builder| {
@@ -570,6 +598,17 @@ impl ContentBuilder<'_> {
                 });
             }
             Display::Contents => self.add_added_text(&text, &added_style),
+        }
+    }
+
+    fn added_block(&mut self, text: &str, style: &Style) -> Block {
+        let open = self.new_block(style, PSEUDO_ELEMENT_NAME);
+        self.open_blocks.push(open);
+        self.add_added_text(text, style);
+        let visited = self.closed_open_block();
+        Block {
+            style: visited.style,
+            inside: visited.into_inside(),
         }
     }
 
@@ -661,8 +700,7 @@ impl ContentBuilder<'_> {
         if text.is_empty() {
             return;
         }
-        let span = span_in(style, text.to_string(), None);
-        self.open_block().push(Inline::AddedText(span));
+        self.push_letters(text, style, None, Inline::AddedText);
     }
 
     fn enter_counter_scope(&mut self, id: NodeId, style: &Style) -> usize {
@@ -770,9 +808,7 @@ impl ContentBuilder<'_> {
     fn trimmed_open_inlines(&mut self) -> Vec<Inline> {
         self.open_block().end_runs_down_to(0);
         self.trim_spaces_at_end();
-        let open = self.open_block();
-        open.move_floated_from_empty_lines();
-        std::mem::take(&mut open.inlines)
+        std::mem::take(&mut self.open_block().inlines)
     }
 
     fn trim_spaces_at_end(&mut self) {
@@ -801,7 +837,7 @@ impl ContentBuilder<'_> {
         let mut open = self.new_block(style, name);
         open.drops_first_line_break = ELEMENTS_THAT_DROP_FIRST_LINE_BREAK.contains(&name);
         self.open_blocks.push(open);
-        self.visit_inside(id, style);
+        self.visit_in_box(id, style);
         self.closed_open_block()
     }
 
@@ -824,6 +860,7 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_line_break(&mut self) {
+        self.elements_waiting_for_first_letter.clear();
         self.trim_spaces_at_end();
         self.open_block().push(Inline::LineBreak);
     }
@@ -844,7 +881,7 @@ impl ContentBuilder<'_> {
                 builder.open_block().push(Inline::Marker(marker))
             });
         }
-        self.visit_inside(id, style);
+        self.visit_in_box(id, style);
         let visited = self.closed_open_block();
         let block = Block {
             style: visited.style,
@@ -966,6 +1003,7 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_table(&mut self, id: NodeId, style: &Style, name: &str) {
+        self.elements_waiting_for_first_letter.clear();
         self.close_lines();
         self.add_waiting_anchors_at(self.characters);
         let table_start = self.characters;
@@ -1164,6 +1202,7 @@ impl ContentBuilder<'_> {
         if !style.is_visible {
             return;
         }
+        self.elements_waiting_for_first_letter.clear();
         let file = self
             .tree
             .attribute(id, attribute_with_href)
@@ -1260,14 +1299,7 @@ impl ContentBuilder<'_> {
     }
 
     fn collapsed(&mut self, text: &str) -> String {
-        let mut inlines = self.open_block().inlines.iter().rev();
-        let mut follows_space = match inlines.find(|inline| !takes_no_room_in_line(inline)) {
-            Some(Inline::Text(span) | Inline::AddedText(span)) => {
-                span.text.ends_with([SPACE, LINE_BREAK])
-            }
-            Some(Inline::Picture(_)) => false,
-            _ => true,
-        };
+        let mut follows_space = self.open_block().does_text_end_with_space();
         let mut collapsed = String::with_capacity(text.len());
         for character in text.chars() {
             if character.is_ascii_whitespace() {
@@ -1293,8 +1325,71 @@ impl ContentBuilder<'_> {
             self.add_waiting_anchors_at(distance);
         }
         self.characters += CharacterCount(text.chars().count());
-        let span = span_in(style, text.to_string(), self.open_link);
-        self.open_block().push(Inline::Text(span));
+        self.push_letters(text, style, self.open_link, Inline::Text);
+    }
+
+    fn push_letters(
+        &mut self,
+        text: &str,
+        style: &Style,
+        link: Option<LinkIndex>,
+        inline_with: fn(Span) -> Inline,
+    ) {
+        let push_plain = |builder: &mut Self, text: &str| {
+            if !text.is_empty() {
+                let span = span_in(style, text.to_string(), link);
+                builder.open_block().push(inline_with(span));
+            }
+        };
+        let Some((letter, letter_styles)) = self.take_first_letter(text, style) else {
+            return push_plain(self, text);
+        };
+        push_plain(self, &text[..letter.start]);
+        let letter_style = letter_styles.last().unwrap_or(style);
+        let span = span_in(letter_style, text[letter.clone()].to_string(), link);
+        self.push_first_letter(inline_with(span), &letter_styles);
+        push_plain(self, &text[letter.end..]);
+    }
+
+    fn take_first_letter(
+        &mut self,
+        text: &str,
+        text_style: &Style,
+    ) -> Option<(Range<usize>, Vec<Style>)> {
+        if self.elements_waiting_for_first_letter.is_empty() {
+            return None;
+        }
+        let letter = first_letter_in(text, self.language.as_ref())?;
+        let mut styles: Vec<Style> = Vec::new();
+        for id in std::mem::take(&mut self.elements_waiting_for_first_letter) {
+            let element = TreeElement {
+                tree: self.tree,
+                id,
+            };
+            let style = self.styles.pseudo_element_style_of(
+                &element,
+                PseudoElement::FirstLetter,
+                styles.last().unwrap_or(text_style),
+            );
+            styles.extend(style);
+        }
+        (!styles.is_empty()).then_some((letter, styles))
+    }
+
+    fn push_first_letter(&mut self, letter: Inline, styles: &[Style]) {
+        let width_around = self.open_block().inline_block_width;
+        let floated_sides = styles
+            .iter()
+            .rev()
+            .filter_map(|style| Some((style, text_side_from(style.float)?)));
+        let letter = floated_sides.fold(letter, |letter, (style, side)| {
+            let block = Block {
+                style: block_style_of(style, PSEUDO_ELEMENT_NAME, width_around),
+                inside: Inside::Lines(vec![letter]),
+            };
+            floated(block, style, side, width_around)
+        });
+        self.open_block().push(letter);
     }
 }
 
@@ -1306,12 +1401,29 @@ fn looks_same(span: &Span, other: &Span) -> bool {
         && span.link == other.link
 }
 
-fn is_run_edge(inline: &Inline) -> bool {
-    matches!(inline, Inline::RunStart(_) | Inline::RunEnd(_))
+fn does_end_with_text(block: &Block) -> bool {
+    let Inside::Lines(inlines) = &block.inside else {
+        return false;
+    };
+    match inlines.iter().rev().find(|inline| !is_run_edge(inline)) {
+        Some(Inline::Text(_)) => true,
+        Some(Inline::Floated(block)) => does_end_with_text(block),
+        _ => false,
+    }
 }
 
-fn takes_no_room_in_line(inline: &Inline) -> bool {
-    is_run_edge(inline) || matches!(inline, Inline::Floated(_))
+fn floated(mut block: Block, style: &Style, side: TextSide, width_around: Length) -> Inline {
+    if !matches!(block.inside, Inside::Picture(_)) {
+        block.style.width = width_from(style.width, width_around);
+    }
+    block.style.floated_at = Some(side);
+    block.style.break_before = Break::Auto;
+    block.style.break_after = Break::Auto;
+    Inline::Floated(Box::new(block))
+}
+
+fn is_run_edge(inline: &Inline) -> bool {
+    matches!(inline, Inline::RunStart(_) | Inline::RunEnd(_))
 }
 
 fn trim_spaces_at_end_of(inlines: &mut Vec<Inline>) -> CharacterCount {
@@ -1607,6 +1719,16 @@ fn length_from(length: cascade::Length) -> Length {
         cascade::Length::TextSizes(text_sizes) => Length::TextSizes(TextSizes(text_sizes)),
         cascade::Length::Percent(percent) => Length::Percent(percent / PERCENT),
         cascade::Length::Auto => Length::Auto,
+    }
+}
+
+fn floated_side_of(style: &Style, element_name: &str) -> Option<TextSide> {
+    let can_float = style.display != Display::Contents
+        && element_name != LINE_BREAK_ELEMENT
+        && !ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&element_name);
+    match can_float {
+        true => text_side_from(style.float),
+        false => None,
     }
 }
 

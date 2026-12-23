@@ -1,13 +1,10 @@
-use std::ops::Range;
-use std::sync::Arc;
-
 use content::ChapterIndex;
 use layout::pages::{Drawing, Line, Page, Picture};
 use layout::{Pixels, Tone};
 
 use super::{
     BookOnOneThread, LARGER_TEXT_SIZE, TEXT_SIZE, assert_near, column, column_left, column_right,
-    setup_with,
+    line_with, lines_beside, setup_with, text_left, text_right,
 };
 
 const BOOK: &str = "floated-pictures";
@@ -19,7 +16,6 @@ const LITTLE_ROOM: ChapterIndex = ChapterIndex(4);
 const TABLES: ChapterIndex = ChapterIndex(5);
 const PAGE_END: ChapterIndex = ChapterIndex(6);
 const MISSING: ChapterIndex = ChapterIndex(7);
-const TALL_WINDOW: Pixels = Pixels(3000.0);
 const LETTER_WIDTH: Pixels = Pixels(60.0);
 const LETTER_HEIGHT: Pixels = Pixels(54.0);
 const BUOY_WIDTH: Pixels = Pixels(40.0);
@@ -27,49 +23,8 @@ const PHOTO_WIDTH: f32 = 0.4;
 const PHOTO_MARGIN: Pixels = Pixels(18.0);
 const MARGIN_BESIDE_LIST: Pixels = Pixels(27.0);
 
-fn pages_in(window_height: Pixels, text_size: Pixels, chapter: ChapterIndex) -> Arc<[Page]> {
-    let mut setup = setup_with(text_size);
-    setup.dimensions.window_height = window_height;
-    let book = BookOnOneThread::open(BOOK);
-    book.lay_out_whole_for(setup);
-    book.laid_out_book.pages_of(chapter).unwrap()
-}
-
 fn only_page(chapter: ChapterIndex) -> Page {
-    let pages = pages_in(TALL_WINDOW, TEXT_SIZE, chapter);
-    assert_eq!(pages.len(), 1);
-    pages[0].clone()
-}
-
-fn text_in(line: &Line) -> String {
-    let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
-    words.join(" ")
-}
-
-fn line_with<'a>(page: &'a Page, text: &str) -> &'a Line {
-    page.lines
-        .iter()
-        .find(|line| text_in(line).contains(text))
-        .unwrap_or_else(|| panic!("no line holds {text}"))
-}
-
-fn lines_beside<'a>(page: &'a Page, heights: &Range<Pixels>) -> Vec<&'a Line> {
-    page.lines
-        .iter()
-        .filter(|line| !line.words.is_empty())
-        .filter(|line| line.top < heights.end && heights.start < line.top + line.height)
-        .collect()
-}
-
-fn text_left(line: &Line) -> Pixels {
-    line.words[0].left
-}
-
-fn text_right(line: &Line) -> Pixels {
-    line.words
-        .last()
-        .map(|word| word.left + word.width)
-        .unwrap_or_default()
+    BookOnOneThread::open(BOOK).only_page_in_tall_window(TEXT_SIZE, chapter)
 }
 
 fn pictures_on(page: &Page) -> Vec<&Picture> {
@@ -103,8 +58,9 @@ fn drawn_first_letter_stands_beside_first_lines_and_touches_its_word() {
 
 #[test]
 fn drawn_first_letter_in_pixels_keeps_its_size_at_larger_text_size() {
-    let pages = pages_in(TALL_WINDOW, LARGER_TEXT_SIZE, DRAWN_FIRST_LETTER);
-    let letter = pictures_on(&pages[0])[0];
+    let page =
+        BookOnOneThread::open(BOOK).only_page_in_tall_window(LARGER_TEXT_SIZE, DRAWN_FIRST_LETTER);
+    let letter = pictures_on(&page)[0];
     assert_eq!((letter.width, letter.height), (LETTER_WIDTH, LETTER_HEIGHT));
 }
 
@@ -200,7 +156,10 @@ fn table_goes_below_picture_only_when_it_does_not_fit_beside_it() {
 #[test]
 fn picture_that_does_not_fit_at_page_end_stands_beside_text_at_next_page_top() {
     let window_height = setup_with(TEXT_SIZE).dimensions.window_height;
-    let pages = pages_in(window_height, TEXT_SIZE, PAGE_END);
+    let pages = BookOnOneThread::laid_out_whole(BOOK)
+        .laid_out_book
+        .pages_of(PAGE_END)
+        .unwrap();
     let page_with_text_before = &pages[0];
     let page_with_keeper = &pages[1];
     assert_eq!(pictures_on(page_with_text_before).len(), 0);

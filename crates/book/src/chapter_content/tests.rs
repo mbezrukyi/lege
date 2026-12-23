@@ -14,6 +14,7 @@ use super::{BookFiles, read_chapter};
 use crate::tree::Tree;
 
 mod floated_pictures;
+mod floated_text;
 mod text_direction;
 
 struct TestFiles;

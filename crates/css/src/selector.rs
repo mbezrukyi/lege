@@ -30,10 +30,11 @@ const COMPARISON_OPERATORS: [(&str, Comparison); 6] = [
 const PSEUDO_CLASSES_THAT_NEVER_HOLD: [&str; 8] = [
     "visited", "hover", "active", "focus", "target", "checked", "enabled", "disabled",
 ];
-const PSEUDO_ELEMENTS_WITH_ONE_COLON: [&str; 2] = ["first-line", "first-letter"];
-const GENERATED_PSEUDO_ELEMENTS: [(&str, PseudoElement); 2] = [
+const FIRST_LINE: &str = "first-line";
+const PSEUDO_ELEMENTS: [(&str, PseudoElement); 3] = [
     ("before", PseudoElement::Before),
     ("after", PseudoElement::After),
+    ("first-letter", PseudoElement::FirstLetter),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -293,11 +294,11 @@ fn parse_pseudo(scanner: &mut Scanner<'_>) -> Option<Pseudo> {
     } else {
         None
     };
-    let generated = GENERATED_PSEUDO_ELEMENTS
+    let known = PSEUDO_ELEMENTS
         .iter()
         .find(|(known, _)| *known == name)
         .map(|(_, pseudo_element)| *pseudo_element);
-    if let (Some(pseudo_element), None) = (generated, argument) {
+    if let (Some(pseudo_element), None) = (known, argument) {
         return Some(Pseudo::Element(pseudo_element));
     }
     if is_pseudo_element {
@@ -335,12 +336,8 @@ fn parse_pseudo_class(name: &str, argument: Option<&str>) -> Option<Part> {
             "rtl" => Part::Direction(Direction::RightToLeft),
             _ => Part::Never,
         },
-        (name, None)
-            if PSEUDO_CLASSES_THAT_NEVER_HOLD.contains(&name)
-                || PSEUDO_ELEMENTS_WITH_ONE_COLON.contains(&name) =>
-        {
-            Part::Never
-        }
+        (FIRST_LINE, None) => Part::Never,
+        (name, None) if PSEUDO_CLASSES_THAT_NEVER_HOLD.contains(&name) => Part::Never,
         _ => return None,
     })
 }

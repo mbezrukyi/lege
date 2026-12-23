@@ -29,7 +29,7 @@ pub(crate) struct Hyphenator {
 impl Hyphenator {
     pub(crate) fn for_language(tag: Option<&LanguageTag>) -> Hyphenator {
         Hyphenator {
-            language: tag.and_then(|tag| language_of(&tag.0)),
+            language: tag.and_then(known_language_of),
         }
     }
 
@@ -109,9 +109,8 @@ fn is_digit(character: char) -> bool {
     break_property(u32::from(character)) == BreakClass::Numeric
 }
 
-fn language_of(tag: &str) -> Option<Lang> {
-    let primary = tag.split(['-', '_']).next()?.to_ascii_lowercase();
-    let iso_code: [u8; ISO_CODE_LENGTH] = primary.as_bytes().try_into().ok()?;
+fn known_language_of(tag: &LanguageTag) -> Option<Lang> {
+    let iso_code: [u8; ISO_CODE_LENGTH] = tag.language().as_bytes().try_into().ok()?;
     Lang::from_iso(iso_code)
 }
 

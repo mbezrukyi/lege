@@ -62,7 +62,7 @@ impl FlowOnPages<'_> {
 
     fn place_or_wait(&mut self, block: FloatedBlock, spot: Option<Spot>) {
         match spot {
-            Some(spot) => self.put_floated(block, spot),
+            Some(spot) => self.put_floated(block, spot, self.position.page),
             None => self.waiting.push_back(WaitingBlock {
                 block,
                 page_after: self.position.page,
@@ -70,35 +70,31 @@ impl FlowOnPages<'_> {
         }
     }
 
-    fn put_floated(&mut self, block: FloatedBlock, spot: Spot) {
+    fn put_floated(&mut self, block: FloatedBlock, spot: Spot, page_after: usize) {
         let page = self.position.page;
+        let character_after = block.characters.end;
+        let run_count_before = self.pages.runs.len();
         let (side, edges, margin_below) = (block.side, block.edges_at(spot), block.margin_below);
         let stack = block.stack_at(spot);
         self.position.is_on_page = true;
         self.pages.add_pages_up_to(page);
         if fits(stack.content_height(), self.room_below(spot.top)) {
             let top = self.pages.geometry.first_row_top + spot.top;
-            return self.pages.put_items(stack.items, page, top);
+            self.pages.put_items(stack.items, page, top);
+        } else {
+            let start = Position {
+                page,
+                used: spot.top,
+                ..Position::CHAPTER_START
+            };
+            let end = self.pages.place(stack.items, start, None);
+            self.areas
+                .go_on(side, &edges, end.page, end.next_top() + margin_below);
         }
-        let start = Position {
-            page,
-            used: spot.top,
-            ..Position::CHAPTER_START
-        };
-        let end = self.pages.place(stack.items, start, None);
-        self.areas
-            .go_on(side, &edges, end.page, end.next_top() + margin_below);
-    }
-
-    fn put_waiting(&mut self, waiting: WaitingBlock, spot: Spot) {
-        let WaitingBlock { block, page_after } = waiting;
-        let end = block.characters.end;
-        let run_count_before = self.pages.runs.len();
-        self.put_floated(block, spot);
         for run in &mut self.pages.runs[run_count_before..] {
-            run.is_carried_over = true;
+            run.is_carried_over = run.page > page_after;
         }
-        self.pages.start_run(end, page_after);
+        self.pages.start_run(character_after, page_after);
     }
 
     fn keep_space_that_fits_above(&mut self, height: Pixels) {
@@ -164,7 +160,7 @@ impl Placer for FlowOnPages<'_> {
         self.position.is_on_page |= self.areas.holds_any();
         while let Some(waiting) = self.waiting.pop_front() {
             match self.areas.place(&waiting.block, self.pages.room.top) {
-                Some(spot) => self.put_waiting(waiting, spot),
+                Some(spot) => self.put_floated(waiting.block, spot, waiting.page_after),
                 None => return self.waiting.push_front(waiting),
             }
         }
@@ -172,12 +168,16 @@ impl Placer for FlowOnPages<'_> {
 
     fn place_next_line(&mut self, text: &mut UnbrokenText) {
         loop {
-            if let Some(block) = text.floated_before_line() {
-                self.keep_space_that_fits_above(block.height_on_page());
+            let floated_height = text
+                .floated_before_line()
+                .next()
+                .map(FloatedBlock::least_height_on_page);
+            if let Some(height) = floated_height {
+                self.keep_space_that_fits_above(height);
             }
             let top = self.position.next_top();
             let is_page_empty = !self.position.is_on_page;
-            let has_floated_before = text.floated_before_line().is_some();
+            let has_floated_before = floated_height.is_some();
             let is_page_full =
                 !is_page_empty && !fits(text.least_line_height(), self.room_below(top));
             if is_page_full && !has_floated_before {
@@ -185,6 +185,10 @@ impl Placer for FlowOnPages<'_> {
                 continue;
             }
             let plan = text.plan_line(top, &self.areas, &self.line_breaker);
+            if !is_page_empty && text.has_first_letter_waiting(&plan) {
+                self.break_page();
+                continue;
+            }
             let (line_top, height) = (plan.line.top, plan.line.height());
             if fits(height, self.room_below(line_top)) {
                 return self.put_next_line(text, plan);
@@ -227,7 +231,7 @@ impl Placer for FlowOnPages<'_> {
     }
 
     fn place_floated(&mut self, block: FloatedBlock) {
-        self.keep_space_that_fits_above(block.height_on_page());
+        self.keep_space_that_fits_above(block.least_height_on_page());
         let spot = self.areas.place(&block, self.position.next_top());
         self.place_or_wait(block, spot);
     }

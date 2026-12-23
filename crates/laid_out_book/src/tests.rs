@@ -4,6 +4,7 @@ mod test_book;
 mod added_text;
 mod block_styles;
 mod floated_pictures;
+mod floated_text;
 mod inline_pictures;
 mod list_markers;
 mod picture_sizes;
@@ -14,6 +15,7 @@ mod table_cells;
 mod table_rows;
 mod text_direction;
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
@@ -21,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
-use layout::pages::{Column, WordPoint, window_column};
+use layout::pages::{Column, Line, Page, WordPoint, window_column};
 use layout::{
     CharacterWidths, FixedWidthMeasurer, FontMetrics, LineHeights, Measurer, Pixels, TextStyle,
     pages,
@@ -38,6 +40,7 @@ use crate::{
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
 const LARGER_TEXT_SIZE: Pixels = Pixels(30.0);
+const TALL_WINDOW_HEIGHT: Pixels = Pixels(3000.0);
 const ONE_PAGE: PageCount = PageCount(1);
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const ONE_WORKER: ThreadCount = ThreadCount(1);
@@ -91,6 +94,37 @@ fn assert_near(one: Pixels, other: Pixels) {
     );
 }
 
+fn text_in(line: &Line) -> String {
+    let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
+    words.join(" ")
+}
+
+fn line_with<'a>(page: &'a Page, text: &str) -> &'a Line {
+    page.lines
+        .iter()
+        .find(|line| text_in(line).contains(text))
+        .unwrap_or_else(|| panic!("no line holds {text}"))
+}
+
+fn lines_beside<'a>(page: &'a Page, heights: &Range<Pixels>) -> Vec<&'a Line> {
+    page.lines
+        .iter()
+        .filter(|line| !line.words.is_empty())
+        .filter(|line| line.top < heights.end && heights.start < line.top + line.height)
+        .collect()
+}
+
+fn text_left(line: &Line) -> Pixels {
+    line.words[0].left
+}
+
+fn text_right(line: &Line) -> Pixels {
+    line.words
+        .last()
+        .map(|word| word.left + word.width)
+        .unwrap_or_default()
+}
+
 fn start_of(chapter: usize) -> Place {
     Place {
         chapter: ChapterIndex(chapter),
@@ -132,6 +166,15 @@ impl BookOnOneThread {
         for chapter in 0..self.chapter_count {
             self.page_count_of(chapter);
         }
+    }
+
+    fn only_page_in_tall_window(&self, text_size: Pixels, chapter: ChapterIndex) -> Page {
+        let mut setup = setup_with(text_size);
+        setup.dimensions.window_height = TALL_WINDOW_HEIGHT;
+        self.laid_out_book.lay_out_for(setup);
+        let pages = self.laid_out_book.pages_of(chapter).unwrap();
+        assert_eq!(pages.len(), 1);
+        pages[0].clone()
     }
 
     fn page_holding(&self, place: Place) -> BookPage {

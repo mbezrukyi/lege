@@ -643,6 +643,13 @@ impl Inline {
     }
 }
 
+impl LanguageTag {
+    pub fn language(&self) -> String {
+        let end = self.0.find(['-', '_']).unwrap_or(self.0.len());
+        self.0[..end].to_ascii_lowercase()
+    }
+}
+
 impl Description {
     pub fn words(&self) -> Option<&str> {
         match self {
@@ -706,6 +713,13 @@ impl BlockText {
             start,
             pieces: Vec::new(),
         }
+    }
+
+    fn is_blank(&self) -> bool {
+        self.pieces.iter().all(|piece| match piece {
+            TextPiece::Letters(letters) => letters.trim().is_empty(),
+            TextPiece::Picture { .. } => false,
+        })
     }
 
     pub fn searched(&self) -> String {
@@ -794,7 +808,9 @@ fn add_block_texts(blocks: &[Block], characters: &mut CharacterCount, texts: &mu
             Inside::Lines(inlines) => {
                 let mut text = BlockText::starting_at(*characters);
                 add_inlines_text(inlines, characters, &mut text, texts);
-                texts.push(text);
+                if !text.pieces.is_empty() {
+                    texts.push(text);
+                }
             }
             Inside::ListItem(item) => add_block_texts(&item.blocks, characters, texts),
             Inside::Table(table) => {
@@ -852,10 +868,16 @@ fn add_floated_text(
             *characters += picture.length();
         }
         Inside::Blocks(_) | Inside::ListItem(_) | Inside::Table(_) => {
+            let mut own_texts = Vec::new();
+            add_block_texts(slice::from_ref(block), characters, &mut own_texts);
+            if own_texts.is_empty() {
+                return;
+            }
             let text_before = std::mem::replace(text, BlockText::starting_at(*characters));
-            texts.push(text_before);
-            add_block_texts(slice::from_ref(block), characters, texts);
-            text.start = *characters;
+            if !text_before.is_blank() {
+                texts.push(text_before);
+            }
+            texts.extend(own_texts);
         }
     }
 }

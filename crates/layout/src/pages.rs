@@ -721,15 +721,26 @@ impl Stack {
     }
 
     fn add_space_below(&mut self, space: Pixels) {
-        if space > Pixels::ZERO {
+        if space != Pixels::ZERO {
             self.items.push(Item::Space(space));
             self.height += space;
-            self.margin_below = Pixels::ZERO;
+            self.margin_below = (self.margin_below + space).min(Pixels::ZERO);
         }
     }
 
     fn content_height(&self) -> Pixels {
         self.height - self.margin_below
+    }
+
+    fn holds_picture(&self) -> bool {
+        self.items.iter().any(|item| match item {
+            Item::Line(line) | Item::BlockPicture(line) | Item::Beside(line) => {
+                !line.pictures.is_empty()
+            }
+            Item::Uncut(stack) | Item::Floated { stack, .. } => stack.holds_picture(),
+            Item::Table(rows) => rows.cells().any(|cell| cell.stack.holds_picture()),
+            Item::Space(_) | Item::PageBreak | Item::Rule { .. } => false,
+        })
     }
 
     fn move_right(&mut self, distance: Pixels, room: Lane) {
@@ -1093,6 +1104,12 @@ impl<'a> Flow<'a> {
                 flow.add_inside(block, &insets, frame, containing);
             }
         });
+        let is_table = matches!(block.inside, Inside::Table(_));
+        if let Some(height) = self.given_height(style, containing.width)
+            && !is_table
+        {
+            stack.add_space_below(height - stack.height);
+        }
         stack.add_space_above(margin.top + border.top + padding.top);
         stack.add_space_below(padding.bottom + border.bottom);
         let end = std::mem::replace(&mut self.characters, characters_around);

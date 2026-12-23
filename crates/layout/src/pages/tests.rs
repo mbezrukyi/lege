@@ -1357,6 +1357,7 @@ fn line_with_picture_taller_than_text_grows_to_hold_it_on_baseline() {
 }
 
 mod floated_pictures;
+mod floated_text;
 mod table_cells;
 mod table_look;
 mod table_repeats;

@@ -219,6 +219,7 @@ pub enum ListStylePosition {
 pub enum PseudoElement {
     Before,
     After,
+    FirstLetter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -651,6 +652,14 @@ impl Winners {
         }
     }
 
+    fn keep_only(&mut self, properties: &[Property]) {
+        for (index, winner) in self.by_property.iter_mut().enumerate() {
+            if !properties.iter().any(|property| property.index() == index) {
+                *winner = None;
+            }
+        }
+    }
+
     fn of(&self, property: Property) -> Option<Specified> {
         self.by_property[property.index()]
             .as_ref()
@@ -838,7 +847,7 @@ impl Styles {
         &self,
         element: &E,
         pseudo_element: PseudoElement,
-        element_style: &Style,
+        parent: &Style,
     ) -> Option<Style> {
         let candidates = || {
             self.default_rules()
@@ -860,8 +869,17 @@ impl Styles {
         }
         let mut winners = Winners::default();
         offer_matching_rules(&mut winners, element, Some(pseudo_element), candidates());
-        let style = computed_style(&winners, element_style, false);
-        (style.is_displayed && style.content.is_some()).then_some(style)
+        if pseudo_element == PseudoElement::FirstLetter {
+            winners.keep_only(&properties::FIRST_LETTER_PROPERTIES);
+        }
+        let style = computed_style(&winners, parent, false);
+        let is_shown = match pseudo_element {
+            PseudoElement::Before | PseudoElement::After => {
+                style.is_displayed && style.content.is_some()
+            }
+            PseudoElement::FirstLetter => true,
+        };
+        is_shown.then_some(style)
     }
 
     fn default_rules(&self) -> &'static RuleList {
