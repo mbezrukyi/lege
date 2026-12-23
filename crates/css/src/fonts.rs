@@ -35,12 +35,11 @@ const HEXADECIMAL: u32 = 16;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FontFamilies {
     pub names: Arc<[String]>,
-    pub generic: GenericFamily,
+    pub generic: Option<GenericFamily>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenericFamily {
-    #[default]
     Proportional,
     Monospace,
 }
@@ -97,14 +96,14 @@ impl FontFamilies {
                 WrittenFamily::Generic(generic) => {
                     return Some(FontFamilies {
                         names: names.into(),
-                        generic,
+                        generic: Some(generic),
                     });
                 }
             }
         }
         Some(FontFamilies {
             names: names.into(),
-            generic: GenericFamily::Proportional,
+            generic: None,
         })
     }
 }

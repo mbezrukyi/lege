@@ -10,6 +10,7 @@ use crate::stylesheet::{Imports, NoImports};
 use crate::test_tree::{TestElement, TestTree};
 use crate::{Element, Stylesheet};
 
+mod code;
 mod direction;
 mod painted_pictures;
 
@@ -62,7 +63,7 @@ impl Letters for Style {
     }
 
     fn is_monospace(&self) -> bool {
-        self.font_families.generic == GenericFamily::Monospace
+        self.font_families.generic == Some(GenericFamily::Monospace)
     }
 }
 
