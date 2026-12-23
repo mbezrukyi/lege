@@ -76,6 +76,11 @@ Text that the book sets at the left or the right side of the other text, so that
 
 _Avoid_: Float, drop cap, sidebar
 
+**Painted picture**:
+A picture that the book draws behind the words of a box as a part of its look, such as a bullet, a pattern or a sign. It is no part of the text: no cursor stands on it, and no copy holds it.
+
+_Avoid_: Background image, background picture, decoration
+
 **Own size**:
 The width and height that the file of a picture brings, before the book or the page changes them.
 
