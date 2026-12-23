@@ -960,6 +960,7 @@ impl Styles {
         let winners = self.winners_on(element);
         computed_style(&winners, parent, element.parent().is_none())
             .with_code_ground(element.name())
+            .with_code_font()
             .with_title_or_cell(element.name())
     }
 

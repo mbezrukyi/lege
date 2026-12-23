@@ -1034,6 +1034,15 @@ fn code_is_monospace_and_keeps_its_white_space() {
         .is_monospace()
     );
     assert!(!style_of("pre { font-family: Georgia, serif }", "<pre ask></pre>").is_monospace());
+    let own_font = "pre, code, span { font-family: Consolas }";
+    for code in [
+        "<pre ask></pre>",
+        "<p><code ask></code></p>",
+        "<pre><span ask></span></pre>",
+    ] {
+        assert!(style_of(own_font, code).is_monospace(), "{code}");
+    }
+    assert!(!style_of(own_font, "<p><span ask></span></p>").is_monospace());
     assert_eq!(
         style_of("p { white-space: pre-line }", "<p ask></p>").white_space,
         WhiteSpace::LineBreaksKept
