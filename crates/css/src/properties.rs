@@ -1291,36 +1291,32 @@ fn quotes(value: &Value) -> Option<Specified> {
 }
 
 pub(crate) fn words_of<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
-    let mut words = Vec::new();
-    let mut start = None;
+    let mut starts = Vec::new();
     let mut depth = 0_usize;
-    let mut is_after_function = false;
+    let mut before = ' ';
     for (index, character) in value.written.char_indices() {
-        let is_next_word = is_after_function && (character.is_alphanumeric() || character == '#');
-        if let (Some(word_start), true) = (start, is_next_word) {
-            words.push(word_start..index);
-            start = Some(index);
+        let is_after_space = before.is_ascii_whitespace() && !character.is_ascii_whitespace();
+        let is_after_function = before == ')' && (character.is_alphanumeric() || character == '#');
+        if depth == 0 && (is_after_space || is_after_function) {
+            starts.push(index);
         }
         match character {
             '(' => depth += 1,
-            URL_END => depth = depth.saturating_sub(1),
+            ')' => depth = depth.saturating_sub(1),
             _ => {}
         }
-        is_after_function = character == URL_END && depth == 0;
-        let is_space = character.is_ascii_whitespace() && depth == 0;
-        match (start, is_space) {
-            (None, false) => start = Some(index),
-            (Some(word_start), true) => {
-                words.push(word_start..index);
-                start = None;
-            }
-            _ => {}
-        }
+        before = character;
     }
-    if let Some(word_start) = start {
-        words.push(word_start..value.written.len());
-    }
-    words.into_iter().map(|range| value.part(range)).collect()
+    let next_starts = starts.iter().skip(1).copied();
+    let ends = next_starts.chain([value.written.len()]);
+    starts
+        .iter()
+        .zip(ends)
+        .map(|(start, end)| {
+            let word = value.written[*start..end].trim_ascii_end();
+            value.part(*start..*start + word.len())
+        })
+        .collect()
 }
 
 pub(crate) fn url_of(value: &Value) -> Option<Url> {
