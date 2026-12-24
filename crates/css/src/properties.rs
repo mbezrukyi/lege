@@ -253,6 +253,18 @@ const SET_BY_BACKGROUND: [Property; 7] = [
     Property::BackgroundOrigin,
     Property::BackgroundClip,
 ];
+const SET_BY_FONT: [Property; 5] = [
+    Property::FontStyle,
+    Property::FontWeight,
+    Property::FontSize,
+    Property::LineHeight,
+    Property::FontFamily,
+];
+const SET_BY_LIST_STYLE: [Property; 3] = [
+    Property::ListStyleType,
+    Property::ListStylePosition,
+    Property::ListStyleImage,
+];
 
 const NAMES_ON_SHORT_LIST: [&str; 98] = [
     "font-style",
@@ -759,17 +771,17 @@ fn specified_by(name: &str, value: &Value) -> Option<Vec<(Property, Specified)>>
         ),
         "background-origin" => one(Property::BackgroundOrigin, backgrounds::box_areas(value)),
         "background-clip" => one(Property::BackgroundClip, backgrounds::box_areas(value)),
-        "background" => every_side_takes_keyword(&SET_BY_BACKGROUND, lowercase)
-            .or_else(|| backgrounds::shorthand(value)),
-        "all" => PROPERTIES_ALL_SETS
-            .into_iter()
-            .map(|property| Some((property, global_keyword(property, lowercase)?)))
-            .collect(),
-        "font" => font_shorthand(value),
+        "background" => {
+            global_keywords(&SET_BY_BACKGROUND, lowercase).or_else(|| backgrounds::shorthand(value))
+        }
+        "all" => global_keywords(&PROPERTIES_ALL_SETS, lowercase),
+        "font" => global_keywords(&SET_BY_FONT, lowercase).or_else(|| font_shorthand(value)),
         "list-style-type" => one(Property::ListStyleType, list_style_type(lowercase)),
         "list-style-position" => one(Property::ListStylePosition, list_style_position(lowercase)),
         "list-style-image" => one(Property::ListStyleImage, list_style_image(value)),
-        "list-style" => list_style_shorthand(value),
+        "list-style" => {
+            global_keywords(&SET_BY_LIST_STYLE, lowercase).or_else(|| list_style_shorthand(value))
+        }
         "content" => one(Property::Content, content(value)),
         "counter-reset" => one(Property::CounterReset, counter_changes(value, 0)),
         "counter-increment" => one(Property::CounterIncrement, counter_changes(value, 1)),
@@ -787,17 +799,11 @@ fn global_keyword(property: Property, value: &str) -> Option<Specified> {
     }
 }
 
-fn every_side_takes_keyword(
-    properties: &[Property],
-    value: &str,
-) -> Option<Vec<(Property, Specified)>> {
-    let first = *properties.first()?;
-    global_keyword(first, value).map(|keyword| {
-        properties
-            .iter()
-            .map(|property| (*property, keyword.clone()))
-            .collect()
-    })
+fn global_keywords(properties: &[Property], value: &str) -> Option<Vec<(Property, Specified)>> {
+    properties
+        .iter()
+        .map(|property| Some((*property, global_keyword(*property, value)?)))
+        .collect()
 }
 
 fn two_sides(
@@ -805,7 +811,7 @@ fn two_sides(
     value: &str,
     read: fn(&str) -> Option<Specified>,
 ) -> Option<Vec<(Property, Specified)>> {
-    if let Some(keywords) = every_side_takes_keyword(&[start, end], value) {
+    if let Some(keywords) = global_keywords(&[start, end], value) {
         return Some(keywords);
     }
     let values: Option<Vec<Specified>> = value.split_whitespace().map(read).collect();
@@ -821,7 +827,7 @@ fn four_sides(
     value: &str,
     read: fn(&str) -> Option<Specified>,
 ) -> Option<Vec<(Property, Specified)>> {
-    if let Some(keywords) = every_side_takes_keyword(&sides.each(), value) {
+    if let Some(keywords) = global_keywords(&sides.each(), value) {
         return Some(keywords);
     }
     let values: Option<Vec<Specified>> = value.split_whitespace().map(read).collect();
@@ -937,7 +943,7 @@ fn border_of(
     styles: &[Property],
     value: &str,
 ) -> Option<Vec<(Property, Specified)>> {
-    if let Some(keywords) = every_side_takes_keyword(&[widths, styles].concat(), value) {
+    if let Some(keywords) = global_keywords(&[widths, styles].concat(), value) {
         return Some(keywords);
     }
     let mut width = Specified::Dimension(Dimension::Pixels(MEDIUM_BORDER));
@@ -1194,14 +1200,6 @@ fn list_style_image(value: &Value) -> Option<Specified> {
 }
 
 fn list_style_shorthand(value: &Value) -> Option<Vec<(Property, Specified)>> {
-    const SET_BY_LIST_STYLE: [Property; 3] = [
-        Property::ListStyleType,
-        Property::ListStylePosition,
-        Property::ListStyleImage,
-    ];
-    if let Some(keywords) = every_side_takes_keyword(&SET_BY_LIST_STYLE, value.lowercase) {
-        return Some(keywords);
-    }
     let mut counter_style = None;
     let mut position = None;
     let mut image = None;
@@ -1516,16 +1514,6 @@ fn line_count(value: &str) -> Option<Specified> {
 
 fn font_shorthand(written_value: &Value) -> Option<Vec<(Property, Specified)>> {
     let value = written_value.lowercase;
-    const SET_BY_FONT: [Property; 5] = [
-        Property::FontStyle,
-        Property::FontWeight,
-        Property::FontSize,
-        Property::LineHeight,
-        Property::FontFamily,
-    ];
-    if let Some(keywords) = every_side_takes_keyword(&SET_BY_FONT, value) {
-        return Some(keywords);
-    }
     let mut style = Specified::Italic(false);
     let mut weight = Specified::Weight(NORMAL_WEIGHT);
     if SYSTEM_FONTS.contains(&value) {
