@@ -682,7 +682,7 @@ impl Computing<'_> {
     fn line_count(&self, property: Property, inherited: usize) -> usize {
         match self.winners.of(property) {
             Some(Specified::LineCount(count)) => count,
-            Some(Specified::Initial) => LEAST_LINES_AT_PAGE_END,
+            Some(Specified::Initial | Specified::Unset) => LEAST_LINES_AT_PAGE_END,
             _ => inherited,
         }
     }

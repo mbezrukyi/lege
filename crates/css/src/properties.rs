@@ -302,6 +302,7 @@ pub(crate) enum SideValue<T> {
 pub(crate) enum Specified {
     Inherit,
     Initial,
+    Unset,
     Italic(bool),
     Weight(u16),
     Bolder,
@@ -446,28 +447,6 @@ impl Property {
     pub(crate) fn index(self) -> usize {
         self as usize
     }
-
-    pub(crate) fn is_inherited(self) -> bool {
-        matches!(
-            self,
-            Property::Direction
-                | Property::FontStyle
-                | Property::FontWeight
-                | Property::TextAlign
-                | Property::Visibility
-                | Property::FontSize
-                | Property::LineHeight
-                | Property::FontFamily
-                | Property::WhiteSpace
-                | Property::TextIndent
-                | Property::BorderSpacing
-                | Property::BorderCollapse
-                | Property::ListStyleType
-                | Property::ListStylePosition
-                | Property::ListStyleImage
-                | Property::Quotes
-        )
-    }
 }
 
 impl Sides {
@@ -575,7 +554,7 @@ pub(crate) struct Value<'a> {
 fn specified_by(name: &str, value: &Value) -> Option<Vec<(Property, Specified)>> {
     let lowercase = value.lowercase;
     let one = |property: Property, specified: Option<Specified>| {
-        let specified = global_keyword(property, lowercase).or(specified)?;
+        let specified = global_keyword(lowercase).or(specified)?;
         Some(vec![(property, specified)])
     };
     match name {
@@ -695,20 +674,21 @@ fn specified_by(name: &str, value: &Value) -> Option<Vec<(Property, Specified)>>
     }
 }
 
-fn global_keyword(property: Property, value: &str) -> Option<Specified> {
+fn global_keyword(value: &str) -> Option<Specified> {
     match value {
         "inherit" => Some(Specified::Inherit),
-        "unset" if property.is_inherited() => Some(Specified::Inherit),
-        "initial" | "revert" | "unset" => Some(Specified::Initial),
+        "initial" | "revert" => Some(Specified::Initial),
+        "unset" => Some(Specified::Unset),
         _ => None,
     }
 }
 
 fn global_keywords(properties: &[Property], value: &str) -> Option<Vec<(Property, Specified)>> {
-    properties
+    let keyword = global_keyword(value)?;
+    let same = properties
         .iter()
-        .map(|property| Some((*property, global_keyword(*property, value)?)))
-        .collect()
+        .map(|property| (*property, keyword.clone()));
+    Some(same.collect())
 }
 
 fn two_sides(
