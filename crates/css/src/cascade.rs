@@ -4,6 +4,7 @@ mod paragraph;
 use std::ops::Mul;
 use std::sync::{Arc, LazyLock};
 
+pub use content::TextDirection as Direction;
 use content::{BorderStyle, BoxArea, Clear, Sides};
 
 use crate::backgrounds::{Backgrounds, PaintedPicture};
@@ -156,13 +157,6 @@ fn nested_list_rules() -> String {
         lists_in_list(1),
         lists_in_list(2)
     )
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Direction {
-    #[default]
-    LeftToRight,
-    RightToLeft,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -468,18 +462,9 @@ impl Size {
     pub const ZERO: Size = Size::Pixels(0.0);
 }
 
-impl Direction {
-    fn turned<T>(self, [first, second]: [T; 2]) -> [T; 2] {
-        match self {
-            Direction::LeftToRight => [first, second],
-            Direction::RightToLeft => [second, first],
-        }
-    }
-}
-
 impl TextAlign {
     fn matching_parent(parent: &Style) -> TextAlign {
-        let [start, end] = parent.direction.turned([TextAlign::Left, TextAlign::Right]);
+        let [start, end] = turned(parent.direction, [TextAlign::Left, TextAlign::Right]);
         match parent.text_align {
             TextAlign::Start => start,
             TextAlign::End => end,
@@ -645,7 +630,7 @@ struct Computing<'a> {
 
 impl Computing<'_> {
     fn at_side<T>(&self, value: SideValue<T>, left_and_right: [T; 2]) -> T {
-        let [start, end] = self.parent_direction.turned(left_and_right);
+        let [start, end] = turned(self.parent_direction, left_and_right);
         match value {
             SideValue::Physical(value) => value,
             SideValue::InlineStart => start,
@@ -732,14 +717,14 @@ impl Computing<'_> {
         inherited: Sides<T>,
         value_of: impl Fn(Property, T) -> T,
     ) -> Sides<T> {
-        let [logical_left, logical_right] = self
-            .direction
-            .turned([properties.inline_start, properties.inline_end]);
-        let inherited_start_and_end = self
-            .parent_direction
-            .turned([inherited.left, inherited.right]);
+        let [logical_left, logical_right] = turned(
+            self.direction,
+            [properties.inline_start, properties.inline_end],
+        );
+        let inherited_start_and_end =
+            turned(self.parent_direction, [inherited.left, inherited.right]);
         let [inherited_logical_left, inherited_logical_right] =
-            self.direction.turned(inherited_start_and_end);
+            turned(self.direction, inherited_start_and_end);
         let stronger = |physical: (Property, T), logical: (Property, T)| {
             let is_logical_stronger =
                 self.winners.precedence_of(logical.0) > self.winners.precedence_of(physical.0);
@@ -990,6 +975,13 @@ fn offer_matching_rules<'a, E: Element>(
             continue;
         };
         winners.offer(origin, Strength::Selector(specificity), &rule.declarations);
+    }
+}
+
+fn turned<T>(direction: Direction, [first, second]: [T; 2]) -> [T; 2] {
+    match direction {
+        Direction::LeftToRight => [first, second],
+        Direction::RightToLeft => [second, first],
     }
 }
 

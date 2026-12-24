@@ -17,8 +17,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use css::cascade::{
-    self, ContentItem, DefaultStyle, Direction, Display, Float, ListStylePosition, PageBreak,
-    PseudoElement, QuotePair, Referrer, Style, Styles, TextAlign, UnicodeBidi, Url,
+    self, ContentItem, DefaultStyle, Display, Float, ListStylePosition, PageBreak, PseudoElement,
+    QuotePair, Referrer, Style, Styles, TextAlign, UnicodeBidi, Url,
 };
 use css::counter_style::CounterStyle;
 use css::directionality::attribute_text_direction;
@@ -27,7 +27,7 @@ use css::{Element, Stylesheet, stylesheet};
 
 use crate::first_letter::first_letter_in;
 use crate::tree::{NodeId, NodeKind, Tree};
-use crate::tree_element::{TreeElement, text_direction_from};
+use crate::tree_element::TreeElement;
 use crate::with_single_spaces;
 use code_lines::{LettersByTypeface, set_code_apart_from_paragraphs};
 
@@ -663,7 +663,7 @@ impl ContentBuilder<'_> {
         let open = self.open_block();
         let block = EmptyBlock {
             style: PictureStyle {
-                text_direction: text_direction_from(style.direction),
+                text_direction: style.direction,
                 ..picture_style_of(style, font, decoration, open.inline_block_width)
             },
             spaces,
@@ -1179,7 +1179,7 @@ impl ContentBuilder<'_> {
         let open = self.new_block(style, name);
         self.open_blocks.push(open);
         if let Some(marker) = inside_marker {
-            let run = DirectedRun::Isolated(text_direction_from(style.direction));
+            let run = DirectedRun::Isolated(style.direction);
             self.visit_in(vec![run], |builder| {
                 builder.open_block().push(Inline::Marker(marker))
             });
@@ -1538,7 +1538,7 @@ impl ContentBuilder<'_> {
             file,
             description,
             style: PictureStyle {
-                text_direction: text_direction_from(direction),
+                text_direction: direction,
                 ..picture_style_of(
                     style,
                     font,
@@ -1800,8 +1800,7 @@ fn remove_empty_runs_at(inlines: &mut Vec<Inline>, mut position: usize) {
     }
 }
 
-fn inline_runs(style: &Style, direction: Direction) -> Vec<DirectedRun> {
-    let text_direction = text_direction_from(direction);
+fn inline_runs(style: &Style, text_direction: TextDirection) -> Vec<DirectedRun> {
     let isolated = DirectedRun::Isolated(text_direction);
     let overridden = DirectedRun::Overridden(text_direction);
     let is_box = style.display == Display::InlineBlock;
@@ -1818,9 +1817,7 @@ fn inline_runs(style: &Style, direction: Direction) -> Vec<DirectedRun> {
 fn block_line_runs(style: &Style) -> Vec<DirectedRun> {
     match style.unicode_bidi {
         UnicodeBidi::BidiOverride | UnicodeBidi::IsolateOverride => {
-            vec![DirectedRun::Overridden(text_direction_from(
-                style.direction,
-            ))]
+            vec![DirectedRun::Overridden(style.direction)]
         }
         UnicodeBidi::Normal
         | UnicodeBidi::Embed
@@ -1849,7 +1846,7 @@ fn decorated_run_of(
         decoration,
         margin: style.margin.map(length_from),
         padding: style.padding.map(length_from),
-        text_direction: text_direction_from(style.direction),
+        text_direction: style.direction,
         font,
         outer,
     };
@@ -1866,7 +1863,7 @@ fn decorated_run_of(
 fn representation_in(
     counter_style: Option<CounterStyle>,
     value: i64,
-    direction: Direction,
+    direction: TextDirection,
 ) -> String {
     counter_style
         .map(|counter_style| counter_style.representation(value, direction))
@@ -1999,7 +1996,7 @@ fn break_inside_from(page_break: PageBreak) -> BreakInside {
 
 fn lines_style_of(style: &Style, font: Font) -> BlockStyle {
     BlockStyle {
-        text_direction: text_direction_from(style.direction),
+        text_direction: style.direction,
         text_direction_source: match style.unicode_bidi {
             UnicodeBidi::Plaintext => TextDirectionSource::FirstLetter,
             _ => TextDirectionSource::Block,

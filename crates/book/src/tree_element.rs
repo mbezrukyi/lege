@@ -1,5 +1,4 @@
 use content::TextDirection;
-use css::cascade::Direction;
 use css::directionality::directionality_of;
 use css::{Child, Element};
 
@@ -53,13 +52,6 @@ impl<'a> TreeElement<'a> {
     }
 
     pub(crate) fn text_direction(&self) -> TextDirection {
-        text_direction_from(directionality_of(self))
-    }
-}
-
-pub(crate) fn text_direction_from(direction: Direction) -> TextDirection {
-    match direction {
-        Direction::LeftToRight => TextDirection::LeftToRight,
-        Direction::RightToLeft => TextDirection::RightToLeft,
+        directionality_of(self)
     }
 }
