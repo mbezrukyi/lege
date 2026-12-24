@@ -4,9 +4,6 @@ use crate::cascade::Direction;
 
 const SYMBOL_SUFFIX: &str = " ";
 const NUMBER_SUFFIX: &str = ". ";
-const NEGATIVE_SIGN: char = '-';
-const LEADING_ZERO_WIDTH: usize = 2;
-const LEADING_ZERO: char = '0';
 const ROMAN_RANGE: RangeInclusive<i64> = 1..=3999;
 const ARMENIAN_RANGE: RangeInclusive<i64> = 1..=9999;
 const GEORGIAN_RANGE: RangeInclusive<i64> = 1..=19999;
@@ -199,21 +196,11 @@ impl CounterStyle {
                 alphabetic(number, &LOWER_LATIN).map(|shown| shown.to_uppercase())
             }
             CounterStyle::LowerGreek => alphabetic(number, &LOWER_GREEK),
-            CounterStyle::DecimalLeadingZero => Some(decimal(number, LEADING_ZERO_WIDTH)),
+            CounterStyle::DecimalLeadingZero if number < 0 => Some(format!("{number:03}")),
+            CounterStyle::DecimalLeadingZero => Some(format!("{number:02}")),
             _ => None,
         };
-        shown.unwrap_or_else(|| decimal(number, 0))
-    }
-}
-
-fn decimal(number: i64, width: usize) -> String {
-    let mut digits = number.unsigned_abs().to_string();
-    while digits.len() < width {
-        digits.insert(0, LEADING_ZERO);
-    }
-    match number < 0 {
-        true => format!("{NEGATIVE_SIGN}{digits}"),
-        false => digits,
+        shown.unwrap_or_else(|| number.to_string())
     }
 }
 
