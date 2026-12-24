@@ -45,10 +45,9 @@ pub(crate) struct OpenBook {
     pub(crate) saved_book: SavedBook,
 }
 
-enum Opening {
+enum Opened {
     Book(Box<OpenBook>),
-    Folder(PathBuf),
-    Failure(&'static str),
+    Folder,
 }
 
 impl OpenBook {
@@ -57,32 +56,29 @@ impl OpenBook {
         saved_state: &SavedState,
         moved_book: Option<SavedBook>,
         laid_out_book_resources: &laid_out_book::Resources,
-    ) -> Opening {
+    ) -> Result<Opened, &'static str> {
         match std::fs::metadata(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 eprintln!("lege: no such file: {}", path.display());
-                return Opening::Failure(WORDS_FOR_NO_SUCH_FILE);
+                return Err(WORDS_FOR_NO_SUCH_FILE);
             }
             Err(error) => {
                 eprintln!("lege: {}: {error}", path.display());
-                return Opening::Failure(WORDS_FOR_UNREADABLE_FILE);
+                return Err(WORDS_FOR_UNREADABLE_FILE);
             }
-            Ok(metadata) if metadata.is_dir() => return Opening::Folder(path.to_path_buf()),
+            Ok(metadata) if metadata.is_dir() => return Ok(Opened::Folder),
             Ok(_) => {}
         }
         let real_path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let book = match Book::open(&real_path) {
-            Ok(book) => book,
-            Err(error) => {
-                eprintln!("lege: {}: {error}", path.display());
-                return Opening::Failure(match error.failure {
-                    open_error::Failure::NotEpub => WORDS_FOR_NOT_EPUB,
-                    open_error::Failure::Damaged => WORDS_FOR_DAMAGED_BOOK,
-                    open_error::Failure::LockedByDrm => WORDS_FOR_BOOK_LOCKED_BY_DRM,
-                    open_error::Failure::FileCannotBeRead => WORDS_FOR_UNREADABLE_FILE,
-                });
+        let book = Book::open(&real_path).map_err(|error| {
+            eprintln!("lege: {}: {error}", path.display());
+            match error.failure {
+                open_error::Failure::NotEpub => WORDS_FOR_NOT_EPUB,
+                open_error::Failure::Damaged => WORDS_FOR_DAMAGED_BOOK,
+                open_error::Failure::LockedByDrm => WORDS_FOR_BOOK_LOCKED_BY_DRM,
+                open_error::Failure::FileCannotBeRead => WORDS_FOR_UNREADABLE_FILE,
             }
-        };
+        })?;
         let title = book.title().unwrap_or_else(|| {
             let file_name = real_path.file_name().unwrap_or(real_path.as_os_str());
             Name::new(file_name.to_string_lossy().into_owned(), None)
@@ -93,7 +89,7 @@ impl OpenBook {
         };
         let table_of_contents = book.table_of_contents();
         let book = Arc::new(book);
-        Opening::Book(Box::new(OpenBook {
+        Ok(Opened::Book(Box::new(OpenBook {
             title,
             table_of_contents,
             pieces: OnceCell::new(),
@@ -106,7 +102,7 @@ impl OpenBook {
             search: None,
             marks: saved_book.marks.clone(),
             saved_book,
-        }))
+        })))
     }
 
     pub(crate) fn page_holding(&self, place: Place) -> Result<BookPage, &'static str> {
@@ -284,9 +280,9 @@ impl OpenBook {
 impl Session {
     pub(crate) fn start_with(&mut self, path: &Path) {
         match OpenBook::open(path, &self.saved_state, None, &self.laid_out_book_resources) {
-            Opening::Book(open_book) => self.open_book = Some(*open_book),
-            Opening::Folder(folder) => self.boxes.open_file_picker(&folder),
-            Opening::Failure(reason) => self.command_box.show_error(reason, None),
+            Ok(Opened::Book(open_book)) => self.open_book = Some(*open_book),
+            Ok(Opened::Folder) => self.boxes.open_file_picker(path),
+            Err(reason) => self.command_box.show_error(reason, None),
         }
     }
 
@@ -301,13 +297,13 @@ impl Session {
                 None,
                 &self.laid_out_book_resources,
             ) {
-                Opening::Book(open_book) => {
+                Ok(Opened::Book(open_book)) => {
                     self.open_book = Some(*open_book);
                     self.is_last_book_awaiting_page = true;
                     return;
                 }
-                Opening::Folder(_) => self.command_box.show_error(WORDS_FOR_NOT_EPUB, None),
-                Opening::Failure(reason) => self.command_box.show_error(reason, None),
+                Ok(Opened::Folder) => self.command_box.show_error(WORDS_FOR_NOT_EPUB, None),
+                Err(reason) => self.command_box.show_error(reason, None),
             }
         }
         self.start_on_recent_books();
@@ -335,10 +331,9 @@ impl Session {
         path: &Path,
         moved_book: Option<SavedBook>,
     ) -> Result<(), &'static str> {
-        match self.open(path, moved_book) {
-            Opening::Book(new_book) => self.replace_open_book(*new_book),
-            Opening::Folder(_) => Err(WORDS_FOR_NOT_EPUB),
-            Opening::Failure(reason) => Err(reason),
+        match self.open(path, moved_book)? {
+            Opened::Book(new_book) => self.replace_open_book(*new_book),
+            Opened::Folder => Err(WORDS_FOR_NOT_EPUB),
         }
     }
 
@@ -350,15 +345,14 @@ impl Session {
                 }),
             None => PathBuf::from(typed_path),
         };
-        match self.open(&path, None) {
-            Opening::Book(new_book) => self.replace_open_book(*new_book)?,
-            Opening::Folder(folder) => self.boxes.open_file_picker(&folder),
-            Opening::Failure(reason) => return Err(reason),
+        match self.open(&path, None)? {
+            Opened::Book(new_book) => self.replace_open_book(*new_book)?,
+            Opened::Folder => self.boxes.open_file_picker(&path),
         }
         Ok(())
     }
 
-    fn open(&mut self, path: &Path, moved_book: Option<SavedBook>) -> Opening {
+    fn open(&mut self, path: &Path, moved_book: Option<SavedBook>) -> Result<Opened, &'static str> {
         self.write_saved_state();
         OpenBook::open(
             path,
