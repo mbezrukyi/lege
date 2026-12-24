@@ -1731,9 +1731,7 @@ impl<'a> Flow<'a> {
         let head_rows = 0..grid.body_rows.start;
         let foot_rows = grid.body_rows.end..grid.row_count;
         let start = self.characters;
-        let length_of =
-            |group: &Option<RowGroup>| group.as_ref().map_or(CharacterCount(0), RowGroup::length);
-        let bodies_start = start + length_of(&table.head);
+        let bodies_start = start + table.head.iter().map(RowGroup::length).sum();
         let foot_start = bodies_start + table.bodies.iter().map(RowGroup::length).sum();
         let page_height = table_in_frame.frame.height;
         let mut repeats = Repeats {
@@ -1753,7 +1751,7 @@ impl<'a> Flow<'a> {
             table_in_frame,
             &repeats,
         );
-        self.characters = foot_start + length_of(&table.foot);
+        self.characters = start + table.length();
         (
             head.into_iter().chain(bodies).chain(foot).collect(),
             repeats,
