@@ -576,13 +576,6 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
 }
 
 fn drawn_narrowing(narrowing: &Narrowing, colours: &Colours) -> Div {
-    let text = div()
-        .flex_1()
-        .min_w_0()
-        .overflow_hidden()
-        .flex()
-        .justify_end()
-        .child(narrowing_text(narrowing, colours).flex_none().mr_auto());
     div()
         .flex()
         .items_center()
@@ -592,7 +585,7 @@ fn drawn_narrowing(narrowing: &Narrowing, colours: &Colours) -> Div {
             Icon::Search,
             icon_colours(colours.grey_text, colours),
         ))
-        .child(text)
+        .child(narrowing_text(narrowing, colours))
 }
 
 fn drawn_name(choice: &Choice) -> Div {

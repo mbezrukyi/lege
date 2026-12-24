@@ -415,3 +415,11 @@ fn book_opened_after_moved_last_book_was_removed_is_last_book_at_next_start() {
     assert_eq!(started_once_more.words(), "a page\n");
     assert_eq!(started_once_more.title(), title);
 }
+
+#[test]
+fn long_narrowing_text_shows_its_end_while_typed() {
+    let mut window = TestWindow::open("three-chapters");
+    window.type_keys("b/");
+    window.type_text(&"The Collected Works of Somebody ".repeat(4));
+    assert_matches_reference("recent-books-with-long-narrowing-text", &window.picture());
+}

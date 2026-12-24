@@ -112,11 +112,21 @@ fn narrowing_line(narrowing: &Narrowing, colours: &Colours) -> Div {
 
 fn narrowing_text(narrowing: &Narrowing, colours: &Colours) -> Div {
     let text_cursor_while_typing = narrowing.is_being_typed.then(|| text_cursor(colours));
-    div()
+    let text = div()
         .flex()
+        .flex_none()
         .items_center()
+        .mr_auto()
+        .whitespace_nowrap()
         .child(SharedString::new(&narrowing.typed))
-        .children(text_cursor_while_typing)
+        .children(text_cursor_while_typing);
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .justify_end()
+        .child(text)
 }
 
 fn icon_colours(drawing: impl Into<Hsla>, colours: &Colours) -> icons::Colours {
