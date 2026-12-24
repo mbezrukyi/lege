@@ -38,8 +38,6 @@ const NORMAL: &str = "normal";
 const CSS_WIDE_KEYWORDS: [&str; 5] = ["inherit", "initial", "unset", "revert", "default"];
 const FUNCTION_END: char = ')';
 const ARGUMENT_SEPARATOR: char = ',';
-const RESET_VALUE: i64 = 0;
-const INCREMENT_VALUE: i64 = 1;
 
 pub(crate) const PROPERTY_COUNT: usize = Property::Clear as usize + 1;
 
@@ -656,137 +654,129 @@ pub(crate) struct Value<'a> {
     pub(crate) referrer: &'a Referrer,
 }
 
-fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)> {
-    let value = written_value.lowercase;
-    let one = |property: Property, read: fn(&str) -> Option<Specified>| {
-        global_keyword(property, value)
-            .or_else(|| read(value))
-            .map(|specified| (property, specified))
-            .into_iter()
-            .collect()
-    };
-    let one_as_written = |property: Property, read: fn(&Value) -> Option<Specified>| {
-        global_keyword(property, value)
-            .or_else(|| read(written_value))
-            .map(|specified| (property, specified))
-            .into_iter()
-            .collect()
+fn specified_by(name: &str, value: &Value) -> Vec<(Property, Specified)> {
+    let lowercase = value.lowercase;
+    let one = |property: Property, specified: Option<Specified>| {
+        global_keyword(property, lowercase)
+            .or(specified)
+            .map(|specified| vec![(property, specified)])
+            .unwrap_or_default()
     };
     match name {
-        "font-style" => one(Property::FontStyle, font_style),
-        "font-weight" => one(Property::FontWeight, font_weight),
-        "font-size" => one(Property::FontSize, font_size),
-        "font-family" => one_as_written(Property::FontFamily, |value| font_family(value.written)),
-        "line-height" => one(Property::LineHeight, line_height),
-        "direction" => one(Property::Direction, direction),
-        "unicode-bidi" => one(Property::UnicodeBidi, unicode_bidi),
-        "text-align" => one(Property::TextAlign, text_align),
-        "text-indent" => one(Property::TextIndent, |value| {
-            dimension(value, Signs::Any, AutoValue::Refused).map(Specified::Dimension)
-        }),
-        "white-space" => one(Property::WhiteSpace, white_space),
-        "display" => one(Property::Display, display),
-        "float" => one(Property::Float, float),
-        "clear" => one(Property::Clear, clear),
-        "visibility" => one(Property::Visibility, visibility),
-        "page-break-before" => one(Property::BreakBefore, page_break),
-        "break-before" => one(Property::BreakBefore, fragment_break),
-        "page-break-after" => one(Property::BreakAfter, page_break),
-        "break-after" => one(Property::BreakAfter, fragment_break),
-        "page-break-inside" => one(Property::BreakInside, page_break_inside),
-        "break-inside" => one(Property::BreakInside, fragment_break_inside),
-        "orphans" => one(Property::Orphans, line_count),
-        "widows" => one(Property::Widows, line_count),
-        "height" | "block-size" => one(Property::Height, size),
-        "width" | "inline-size" => one(Property::Width, size),
-        "min-width" | "min-inline-size" => one(Property::MinWidth, size),
-        "min-height" | "min-block-size" => one(Property::MinHeight, size),
-        "max-width" | "max-inline-size" => one(Property::MaxWidth, maximum_size),
-        "max-height" | "max-block-size" => one(Property::MaxHeight, maximum_size),
-        "vertical-align" => one(Property::VerticalAlign, vertical_align),
-        "margin" => four_sides(MARGINS, value, margin),
-        "margin-top" => side(MARGINS.top, value, margin),
-        "margin-right" => side(MARGINS.right, value, margin),
-        "margin-bottom" => side(MARGINS.bottom, value, margin),
-        "margin-left" => side(MARGINS.left, value, margin),
-        "margin-block" => two_sides(MARGINS.block(), value, margin),
-        "margin-block-start" => side(MARGINS.top, value, margin),
-        "margin-block-end" => side(MARGINS.bottom, value, margin),
-        "margin-inline" => two_sides(MARGINS.inline(), value, margin),
-        "margin-inline-start" => side(MARGINS.inline_start, value, margin),
-        "margin-inline-end" => side(MARGINS.inline_end, value, margin),
-        "padding" => four_sides(PADDINGS, value, padding),
-        "padding-top" => side(PADDINGS.top, value, padding),
-        "padding-right" => side(PADDINGS.right, value, padding),
-        "padding-bottom" => side(PADDINGS.bottom, value, padding),
-        "padding-left" => side(PADDINGS.left, value, padding),
-        "padding-block" => two_sides(PADDINGS.block(), value, padding),
-        "padding-block-start" => side(PADDINGS.top, value, padding),
-        "padding-block-end" => side(PADDINGS.bottom, value, padding),
-        "padding-inline" => two_sides(PADDINGS.inline(), value, padding),
-        "padding-inline-start" => side(PADDINGS.inline_start, value, padding),
-        "padding-inline-end" => side(PADDINGS.inline_end, value, padding),
-        "border-width" => four_sides(BORDER_WIDTHS, value, border_width),
-        "border-style" => four_sides(BORDER_STYLES, value, border_style),
-        "border-top-width" => side(BORDER_WIDTHS.top, value, border_width),
-        "border-right-width" => side(BORDER_WIDTHS.right, value, border_width),
-        "border-bottom-width" => side(BORDER_WIDTHS.bottom, value, border_width),
-        "border-left-width" => side(BORDER_WIDTHS.left, value, border_width),
-        "border-top-style" => side(BORDER_STYLES.top, value, border_style),
-        "border-right-style" => side(BORDER_STYLES.right, value, border_style),
-        "border-bottom-style" => side(BORDER_STYLES.bottom, value, border_style),
-        "border-left-style" => side(BORDER_STYLES.left, value, border_style),
-        "border" => border_of(&BORDER_WIDTHS.each(), &BORDER_STYLES.each(), value),
+        "font-style" => one(Property::FontStyle, font_style(lowercase)),
+        "font-weight" => one(Property::FontWeight, font_weight(lowercase)),
+        "font-size" => one(Property::FontSize, font_size(lowercase)),
+        "font-family" => one(Property::FontFamily, font_family(value.written)),
+        "line-height" => one(Property::LineHeight, line_height(lowercase)),
+        "direction" => one(Property::Direction, direction(lowercase)),
+        "unicode-bidi" => one(Property::UnicodeBidi, unicode_bidi(lowercase)),
+        "text-align" => one(Property::TextAlign, text_align(lowercase)),
+        "text-indent" => one(
+            Property::TextIndent,
+            dimension(lowercase, Signs::Any, AutoValue::Refused).map(Specified::Dimension),
+        ),
+        "white-space" => one(Property::WhiteSpace, white_space(lowercase)),
+        "display" => one(Property::Display, display(lowercase)),
+        "float" => one(Property::Float, float(lowercase)),
+        "clear" => one(Property::Clear, clear(lowercase)),
+        "visibility" => one(Property::Visibility, visibility(lowercase)),
+        "page-break-before" => one(Property::BreakBefore, page_break(lowercase)),
+        "break-before" => one(Property::BreakBefore, fragment_break(lowercase)),
+        "page-break-after" => one(Property::BreakAfter, page_break(lowercase)),
+        "break-after" => one(Property::BreakAfter, fragment_break(lowercase)),
+        "page-break-inside" => one(Property::BreakInside, page_break_inside(lowercase)),
+        "break-inside" => one(Property::BreakInside, fragment_break_inside(lowercase)),
+        "orphans" => one(Property::Orphans, line_count(lowercase)),
+        "widows" => one(Property::Widows, line_count(lowercase)),
+        "height" | "block-size" => one(Property::Height, size(lowercase)),
+        "width" | "inline-size" => one(Property::Width, size(lowercase)),
+        "min-width" | "min-inline-size" => one(Property::MinWidth, size(lowercase)),
+        "min-height" | "min-block-size" => one(Property::MinHeight, size(lowercase)),
+        "max-width" | "max-inline-size" => one(Property::MaxWidth, maximum_size(lowercase)),
+        "max-height" | "max-block-size" => one(Property::MaxHeight, maximum_size(lowercase)),
+        "vertical-align" => one(Property::VerticalAlign, vertical_align(lowercase)),
+        "margin" => four_sides(MARGINS, lowercase, margin),
+        "margin-top" => one(MARGINS.top, margin(lowercase)),
+        "margin-right" => one(MARGINS.right, margin(lowercase)),
+        "margin-bottom" => one(MARGINS.bottom, margin(lowercase)),
+        "margin-left" => one(MARGINS.left, margin(lowercase)),
+        "margin-block" => two_sides(MARGINS.block(), lowercase, margin),
+        "margin-block-start" => one(MARGINS.top, margin(lowercase)),
+        "margin-block-end" => one(MARGINS.bottom, margin(lowercase)),
+        "margin-inline" => two_sides(MARGINS.inline(), lowercase, margin),
+        "margin-inline-start" => one(MARGINS.inline_start, margin(lowercase)),
+        "margin-inline-end" => one(MARGINS.inline_end, margin(lowercase)),
+        "padding" => four_sides(PADDINGS, lowercase, padding),
+        "padding-top" => one(PADDINGS.top, padding(lowercase)),
+        "padding-right" => one(PADDINGS.right, padding(lowercase)),
+        "padding-bottom" => one(PADDINGS.bottom, padding(lowercase)),
+        "padding-left" => one(PADDINGS.left, padding(lowercase)),
+        "padding-block" => two_sides(PADDINGS.block(), lowercase, padding),
+        "padding-block-start" => one(PADDINGS.top, padding(lowercase)),
+        "padding-block-end" => one(PADDINGS.bottom, padding(lowercase)),
+        "padding-inline" => two_sides(PADDINGS.inline(), lowercase, padding),
+        "padding-inline-start" => one(PADDINGS.inline_start, padding(lowercase)),
+        "padding-inline-end" => one(PADDINGS.inline_end, padding(lowercase)),
+        "border-width" => four_sides(BORDER_WIDTHS, lowercase, border_width),
+        "border-style" => four_sides(BORDER_STYLES, lowercase, border_style),
+        "border-top-width" => one(BORDER_WIDTHS.top, border_width(lowercase)),
+        "border-right-width" => one(BORDER_WIDTHS.right, border_width(lowercase)),
+        "border-bottom-width" => one(BORDER_WIDTHS.bottom, border_width(lowercase)),
+        "border-left-width" => one(BORDER_WIDTHS.left, border_width(lowercase)),
+        "border-top-style" => one(BORDER_STYLES.top, border_style(lowercase)),
+        "border-right-style" => one(BORDER_STYLES.right, border_style(lowercase)),
+        "border-bottom-style" => one(BORDER_STYLES.bottom, border_style(lowercase)),
+        "border-left-style" => one(BORDER_STYLES.left, border_style(lowercase)),
+        "border" => border_of(&BORDER_WIDTHS.each(), &BORDER_STYLES.each(), lowercase),
         "border-top" | "border-block-start" => {
-            border_of(&[BORDER_WIDTHS.top], &[BORDER_STYLES.top], value)
+            border_of(&[BORDER_WIDTHS.top], &[BORDER_STYLES.top], lowercase)
         }
-        "border-right" => border_of(&[BORDER_WIDTHS.right], &[BORDER_STYLES.right], value),
+        "border-right" => border_of(&[BORDER_WIDTHS.right], &[BORDER_STYLES.right], lowercase),
         "border-bottom" | "border-block-end" => {
-            border_of(&[BORDER_WIDTHS.bottom], &[BORDER_STYLES.bottom], value)
+            border_of(&[BORDER_WIDTHS.bottom], &[BORDER_STYLES.bottom], lowercase)
         }
-        "border-left" => border_of(&[BORDER_WIDTHS.left], &[BORDER_STYLES.left], value),
-        "border-block" => border_of(&BORDER_WIDTHS.block(), &BORDER_STYLES.block(), value),
-        "border-inline" => border_of(&BORDER_WIDTHS.inline(), &BORDER_STYLES.inline(), value),
+        "border-left" => border_of(&[BORDER_WIDTHS.left], &[BORDER_STYLES.left], lowercase),
+        "border-block" => border_of(&BORDER_WIDTHS.block(), &BORDER_STYLES.block(), lowercase),
+        "border-inline" => border_of(&BORDER_WIDTHS.inline(), &BORDER_STYLES.inline(), lowercase),
         "border-inline-start" => border_of(
             &[BORDER_WIDTHS.inline_start],
             &[BORDER_STYLES.inline_start],
-            value,
+            lowercase,
         ),
         "border-inline-end" => border_of(
             &[BORDER_WIDTHS.inline_end],
             &[BORDER_STYLES.inline_end],
-            value,
+            lowercase,
         ),
-        "border-spacing" => one(Property::BorderSpacing, border_spacing),
-        "border-collapse" => one(Property::BorderCollapse, border_collapse),
-        "background-color" => one(Property::BackgroundColour, background_colour),
-        "background-image" => one_as_written(Property::BackgroundImage, backgrounds::images),
-        "background-position" => {
-            one_as_written(Property::BackgroundPosition, backgrounds::positions)
-        }
-        "background-size" => one_as_written(Property::BackgroundSize, backgrounds::sizes),
-        "background-repeat" => {
-            one_as_written(Property::BackgroundRepeat, backgrounds::repeats_by_layer)
-        }
-        "background-origin" => one_as_written(Property::BackgroundOrigin, backgrounds::box_areas),
-        "background-clip" => one_as_written(Property::BackgroundClip, backgrounds::box_areas),
-        "background" => every_side_takes_keyword(&SET_BY_BACKGROUND, value)
-            .unwrap_or_else(|| backgrounds::shorthand(written_value)),
+        "border-spacing" => one(Property::BorderSpacing, border_spacing(lowercase)),
+        "border-collapse" => one(Property::BorderCollapse, border_collapse(lowercase)),
+        "background-color" => one(Property::BackgroundColour, background_colour(lowercase)),
+        "background-image" => one(Property::BackgroundImage, backgrounds::images(value)),
+        "background-position" => one(Property::BackgroundPosition, backgrounds::positions(value)),
+        "background-size" => one(Property::BackgroundSize, backgrounds::sizes(value)),
+        "background-repeat" => one(
+            Property::BackgroundRepeat,
+            backgrounds::repeats_by_layer(value),
+        ),
+        "background-origin" => one(Property::BackgroundOrigin, backgrounds::box_areas(value)),
+        "background-clip" => one(Property::BackgroundClip, backgrounds::box_areas(value)),
+        "background" => every_side_takes_keyword(&SET_BY_BACKGROUND, lowercase)
+            .unwrap_or_else(|| backgrounds::shorthand(value)),
         "all" => PROPERTIES_ALL_SETS
             .into_iter()
             .filter_map(|property| {
-                global_keyword(property, value).map(|specified| (property, specified))
+                global_keyword(property, lowercase).map(|specified| (property, specified))
             })
             .collect(),
-        "font" => font_shorthand(written_value),
-        "list-style-type" => one(Property::ListStyleType, list_style_type),
-        "list-style-position" => one(Property::ListStylePosition, list_style_position),
-        "list-style-image" => one_as_written(Property::ListStyleImage, list_style_image),
-        "list-style" => list_style_shorthand(written_value),
-        "content" => one_as_written(Property::Content, content),
-        "counter-reset" => one_as_written(Property::CounterReset, counter_reset),
-        "counter-increment" => one_as_written(Property::CounterIncrement, counter_increment),
-        "quotes" => one_as_written(Property::Quotes, quotes),
+        "font" => font_shorthand(value),
+        "list-style-type" => one(Property::ListStyleType, list_style_type(lowercase)),
+        "list-style-position" => one(Property::ListStylePosition, list_style_position(lowercase)),
+        "list-style-image" => one(Property::ListStyleImage, list_style_image(value)),
+        "list-style" => list_style_shorthand(value),
+        "content" => one(Property::Content, content(value)),
+        "counter-reset" => one(Property::CounterReset, counter_changes(value, 0)),
+        "counter-increment" => one(Property::CounterIncrement, counter_changes(value, 1)),
+        "quotes" => one(Property::Quotes, quotes(value)),
         _ => Vec::new(),
     }
 }
@@ -811,18 +801,6 @@ fn every_side_takes_keyword(
             .map(|property| (*property, keyword.clone()))
             .collect()
     })
-}
-
-fn side(
-    property: Property,
-    value: &str,
-    read: fn(&str) -> Option<Specified>,
-) -> Vec<(Property, Specified)> {
-    global_keyword(property, value)
-        .or_else(|| read(value))
-        .map(|specified| (property, specified))
-        .into_iter()
-        .collect()
 }
 
 fn two_sides(
@@ -1376,14 +1354,6 @@ fn counter_style_named(name: &str) -> Option<Option<CounterStyle>> {
         lowercase if is_identifier(lowercase) => Some(Some(CounterStyle::named(lowercase))),
         _ => None,
     }
-}
-
-fn counter_reset(value: &Value) -> Option<Specified> {
-    counter_changes(value, RESET_VALUE)
-}
-
-fn counter_increment(value: &Value) -> Option<Specified> {
-    counter_changes(value, INCREMENT_VALUE)
 }
 
 fn counter_changes(value: &Value, value_without_number: i64) -> Option<Specified> {
