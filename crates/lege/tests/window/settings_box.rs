@@ -104,6 +104,26 @@ fn settings_box_fits_in_small_window() {
 }
 
 #[test]
+fn numbers_in_narrowest_box_stand_apart_in_every_interface_font() {
+    for (interface_font, name) in [
+        ("Inter", "settings-box-numbers-in-narrowest-box"),
+        (
+            "JetBrains Mono",
+            "settings-box-wide-numbers-in-narrowest-box",
+        ),
+    ] {
+        let mut window = TestWindow::open_in_window_with_config_file(
+            size(px(420.0), px(240.0)),
+            BOOK,
+            &format!("interface_font = \"{interface_font}\"\nline_spacing = 2.45\n"),
+        );
+        window.press("s");
+        window.press("tab");
+        assert_matches_reference(name, &window.picture());
+    }
+}
+
+#[test]
 fn new_start_keeps_text_size_that_box_changed() {
     let mut window = TestWindow::open(BOOK);
     window.type_keys("sj3l");

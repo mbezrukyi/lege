@@ -543,16 +543,17 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
             .bg(colours.ground)
             .children(choices)
     };
-    let choices = row.choices.iter().map(|choice| {
-        let name = match row.holds_fonts {
-            true => name_in_its_font(choice),
-            false => drawn_name(choice),
-        };
-        drawn_choice(choice, name, row, colours)
+    let choices = row.choices.iter().map(|choice| match row.holds_fonts {
+        true => drawn_choice(choice, name_in_its_font(choice), row, colours).min_w_0(),
+        false => drawn_choice(choice, drawn_name(choice), row, colours),
     });
+    let choices = choices_together(choices.collect()).flex_1();
+    let choices = match row.holds_fonts {
+        true => choices.min_w_0(),
+        false => choices,
+    };
     let book_choice = row.book_choice.as_ref().map(|choice| {
         choices_together(vec![drawn_choice(choice, drawn_name(choice), row, colours)])
-            .flex_none()
             .w(BOOK_CHOICE_WIDTH)
             .mr(BOOK_CHOICE_GAP)
     });
@@ -570,9 +571,9 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
         .flex_none()
         .items_center()
         .h(ROW_HEIGHT)
-        .child(name.flex_none().w(NAME_WIDTH).pl(NAME_PADDING))
+        .child(name.w(NAME_WIDTH).pl(NAME_PADDING))
         .children(book_choice)
-        .child(choices_together(choices.collect()).flex_1().min_w_0())
+        .child(choices)
 }
 
 fn drawn_narrowing(narrowing: &Narrowing, colours: &Colours) -> Div {
@@ -603,7 +604,6 @@ fn name_in_its_font(choice: &Choice) -> Div {
 fn drawn_choice(choice: &Choice, name: Div, row: &Row, colours: &Colours) -> Div {
     let drawn = div()
         .flex_1()
-        .min_w_0()
         .flex()
         .items_center()
         .justify_center()
