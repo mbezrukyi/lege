@@ -73,7 +73,7 @@ pub(crate) struct ShownText {
     lines: Vec<ShownLine>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Cursor {
     word: usize,
     character: CharacterCount,
@@ -449,7 +449,7 @@ impl ShownText {
             Motion::PreviousParagraph => {
                 let first_word = self.block_first_word(cursor.word);
                 let start = self.start_of(first_word);
-                if (cursor.word, cursor.character) != (start.word, start.character) {
+                if cursor != start {
                     return Some(start);
                 }
                 let previous_block_last_word = first_word.checked_sub(1)?;
