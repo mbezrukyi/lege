@@ -604,34 +604,35 @@ fn read_colours(themes: &DeTable<'_>, settings: &mut Settings, text: &str) -> Ve
         let theme_colours = settings.colours_to_change_of(theme);
         for (spanned_name, spanned_value) in colours {
             let name = spanned_name.get_ref().as_ref();
-            let colour_of = THEME_COLOURS
-                .iter()
-                .find(|(colour_name, _)| *colour_name == name)
-                .map(|(_, colour_of)| colour_of);
-            let what_is_wrong = match (colour_of, spanned_value.get_ref()) {
-                (None, _) => {
-                    format!("unknown setting {COLOURS_KEY}.{theme_name}.{name}")
-                }
-                (Some(colour_of), DeValue::String(written)) => match Colour::written_as(written) {
-                    Some(colour) => {
-                        *colour_of(theme_colours) = colour;
-                        continue;
-                    }
-                    None => what_is_wrong_with_colour(name),
-                },
-                (Some(_), _) => what_is_wrong_with_colour(name),
-            };
-            mistakes.push(Mistake {
-                line: Some(LineNumber::holding(spanned_name.span().start, text)),
-                what_is_wrong,
-            });
+            let read = read_colour(name, spanned_value.get_ref(), theme_name, theme_colours);
+            if let Err(what_is_wrong) = read {
+                mistakes.push(Mistake {
+                    line: Some(LineNumber::holding(spanned_name.span().start, text)),
+                    what_is_wrong,
+                });
+            }
         }
     }
     mistakes
 }
 
-fn what_is_wrong_with_colour(name: &str) -> String {
-    format!("{name} must be a colour written as #rrggbb")
+fn read_colour(
+    name: &str,
+    value: &DeValue<'_>,
+    theme_name: &str,
+    theme_colours: &mut ThemeColours,
+) -> Result<(), String> {
+    let (_, colour_of) = THEME_COLOURS
+        .iter()
+        .find(|(colour_name, _)| *colour_name == name)
+        .ok_or_else(|| format!("unknown setting {COLOURS_KEY}.{theme_name}.{name}"))?;
+    let colour = match value {
+        DeValue::String(written) => Colour::written_as(written),
+        _ => None,
+    };
+    *colour_of(theme_colours) =
+        colour.ok_or_else(|| format!("{name} must be a colour written as #rrggbb"))?;
+    Ok(())
 }
 
 fn named_value<Value: NamedValue>(name: &str, value: &DeValue<'_>) -> Result<Value, String> {
