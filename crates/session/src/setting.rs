@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use laid_out_book::Direction;
 use layout::{CharacterWidths, LineHeights, LineSpacing, ParagraphAlignment, Pixels};
 
@@ -6,8 +8,8 @@ use crate::book_look::BookLook;
 use crate::config::{
     ALIGNMENT_KEY, CODE_FONT_KEY, COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, DEFAULT_LINE_SPACING,
     INTERFACE_FONT_KEY, INTERFACE_SCALE_KEY, INTERFACE_SCALE_LIMITS, LINE_SPACING_KEY,
-    LINE_SPACING_LIMITS, LONG_WORDS_KEY, Limits, PICTURES_KEY, READING_FONT_KEY, Settings,
-    TEXT_SIZE_KEY, TEXT_SIZE_LIMITS, THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
+    LINE_SPACING_LIMITS, LONG_WORDS_KEY, PICTURES_KEY, READING_FONT_KEY, Settings, TEXT_SIZE_KEY,
+    TEXT_SIZE_LIMITS, THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
 };
 use crate::jump_list::StepCount;
 use crate::named_value::NamedValue;
@@ -36,14 +38,14 @@ const VERTICAL_MARGINS: Numbers = Numbers::Evenly {
 };
 
 const INTERFACE_SCALES: Numbers = Numbers::Listed(&[
-    INTERFACE_SCALE_LIMITS.least,
+    *INTERFACE_SCALE_LIMITS.start(),
     90.0,
     100.0,
     110.0,
     125.0,
     150.0,
     175.0,
-    INTERFACE_SCALE_LIMITS.most,
+    *INTERFACE_SCALE_LIMITS.end(),
 ]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +79,10 @@ pub(crate) struct Offer {
 }
 
 enum Numbers {
-    Evenly { limits: Limits, distance: f32 },
+    Evenly {
+        limits: RangeInclusive<f32>,
+        distance: f32,
+    },
     Listed(&'static [f32]),
 }
 
@@ -360,8 +365,8 @@ impl Numbers {
     fn at(&self, index: f32) -> f32 {
         match self {
             Numbers::Evenly { limits, distance } => {
-                rounded_to_hundredths(limits.least + index * distance)
-                    .clamp(limits.least, limits.most)
+                rounded_to_hundredths(limits.start() + index * distance)
+                    .clamp(*limits.start(), *limits.end())
             }
             Numbers::Listed(numbers) => numbers[(index as usize).min(numbers.len() - 1)],
         }
@@ -370,7 +375,7 @@ impl Numbers {
     fn index_of(&self, number: f32) -> f32 {
         match self {
             Numbers::Evenly { limits, distance } => {
-                rounded_to_hundredths((number - limits.least) / distance)
+                rounded_to_hundredths((number - limits.start()) / distance)
             }
             Numbers::Listed(numbers) => {
                 let place = numbers.partition_point(|listed| *listed < number);
@@ -384,7 +389,7 @@ impl Numbers {
 
     fn last_index(&self) -> usize {
         match self {
-            Numbers::Evenly { limits, .. } => self.index_of(limits.most) as usize,
+            Numbers::Evenly { limits, .. } => self.index_of(*limits.end()) as usize,
             Numbers::Listed(numbers) => numbers.len() - 1,
         }
     }

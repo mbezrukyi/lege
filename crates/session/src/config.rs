@@ -3,7 +3,7 @@ mod saving;
 use std::fmt;
 use std::fs;
 use std::io;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 
 use laid_out_book::{ChosenFont, FontFamilies};
@@ -36,26 +36,11 @@ pub(crate) const DEFAULT_LINE_SPACING: LineSpacing =
 const DEFAULT_LONG_WORDS: LongWords = LongWords::Split;
 const DEFAULT_COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const DEFAULT_VERTICAL_MARGIN: LineHeights = LineHeights(2.0);
-pub(crate) const TEXT_SIZE_LIMITS: Limits = Limits {
-    least: 10.0,
-    most: 40.0,
-};
-pub(crate) const INTERFACE_SCALE_LIMITS: Limits = Limits {
-    least: 80.0,
-    most: 200.0,
-};
-pub(crate) const LINE_SPACING_LIMITS: Limits = Limits {
-    least: 1.0,
-    most: 3.0,
-};
-pub(crate) const COLUMN_WIDTH_LIMITS: Limits = Limits {
-    least: 20.0,
-    most: 200.0,
-};
-pub(crate) const VERTICAL_MARGIN_LIMITS: Limits = Limits {
-    least: 0.0,
-    most: 10.0,
-};
+pub(crate) const TEXT_SIZE_LIMITS: RangeInclusive<f32> = 10.0..=40.0;
+pub(crate) const INTERFACE_SCALE_LIMITS: RangeInclusive<f32> = 80.0..=200.0;
+pub(crate) const LINE_SPACING_LIMITS: RangeInclusive<f32> = 1.0..=3.0;
+pub(crate) const COLUMN_WIDTH_LIMITS: RangeInclusive<f32> = 20.0..=200.0;
+pub(crate) const VERTICAL_MARGIN_LIMITS: RangeInclusive<f32> = 0.0..=10.0;
 const DEFAULT_DARK_THEME: ThemeColours = ThemeColours {
     ground: Colour::of(0x16181c),
     text: Colour::of(0xd6d3cc),
@@ -198,11 +183,6 @@ struct FailedSave {
     mistake: Mistake,
     is_told: bool,
     is_followed_by_change: bool,
-}
-
-pub(crate) struct Limits {
-    pub(crate) least: f32,
-    pub(crate) most: f32,
 }
 
 impl Colour {
@@ -717,7 +697,11 @@ fn line_spacing(name: &str, value: &DeValue<'_>) -> Result<LineSpacing, String> 
     }
 }
 
-fn number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Result<f32, String> {
+fn number_within(
+    limits: &RangeInclusive<f32>,
+    name: &str,
+    value: &DeValue<'_>,
+) -> Result<f32, String> {
     let number = match value {
         DeValue::Integer(integer) if integer.radix() == DECIMAL_BASE => {
             integer.as_str().parse::<f32>().ok()
@@ -728,17 +712,22 @@ fn number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Result<f32
     let number = number
         .filter(|number| number.is_finite())
         .ok_or_else(|| format!("{name} must be a number"))?;
-    if (limits.least..=limits.most).contains(&number) {
+    if limits.contains(&number) {
         Ok(number)
     } else {
         Err(format!(
             "{name} must be from {} to {}",
-            limits.least, limits.most
+            limits.start(),
+            limits.end()
         ))
     }
 }
 
-fn whole_number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Result<usize, String> {
+fn whole_number_within(
+    limits: &RangeInclusive<f32>,
+    name: &str,
+    value: &DeValue<'_>,
+) -> Result<usize, String> {
     match value {
         DeValue::Integer(_) => number_within(limits, name, value).map(|number| number as usize),
         DeValue::Float(_) => Err(format!("{name} must be a whole number")),
