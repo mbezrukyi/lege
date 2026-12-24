@@ -6,6 +6,7 @@ use gpui::{
 };
 
 const SIDE: Rems = rems(16.0);
+const TAB_PICTURE_SIDE: Rems = rems(20.0);
 const STATE_MARK_SIDE: Rems = rems(14.0);
 const GRID_SIDE: Steps = Steps(24.0);
 const GRID_CENTRE: Point<Steps> = grid_point(12.0, 12.0);
@@ -25,6 +26,34 @@ const BOOK_LINES: [[Point<Steps>; 2]; 4] = [
     [grid_point(4.0, 10.0), grid_point(15.0, 10.0)],
     [grid_point(4.0, 14.0), grid_point(20.0, 14.0)],
     [grid_point(4.0, 18.0), grid_point(12.0, 18.0)],
+];
+const TEXT_LINES: [[Point<Steps>; 2]; 3] = [
+    [grid_point(3.0, 6.5), grid_point(21.0, 6.5)],
+    [grid_point(3.0, 12.0), grid_point(21.0, 12.0)],
+    [grid_point(3.0, 17.5), grid_point(14.0, 17.5)],
+];
+const PAGE_EDGE: [Point<Steps>; 4] = [
+    grid_point(5.0, 3.0),
+    grid_point(19.0, 3.0),
+    grid_point(19.0, 21.0),
+    grid_point(5.0, 21.0),
+];
+const PAGE_LINES: [[Point<Steps>; 2]; 3] = [
+    [grid_point(8.5, 8.0), grid_point(15.5, 8.0)],
+    [grid_point(8.5, 12.0), grid_point(15.5, 12.0)],
+    [grid_point(8.5, 16.0), grid_point(12.5, 16.0)],
+];
+const WINDOW_EDGE: [Point<Steps>; 4] = [
+    grid_point(2.0, 4.5),
+    grid_point(22.0, 4.5),
+    grid_point(22.0, 19.5),
+    grid_point(2.0, 19.5),
+];
+const BOX_IN_WINDOW: [Point<Steps>; 4] = [
+    grid_point(7.0, 8.5),
+    grid_point(17.0, 8.5),
+    grid_point(17.0, 15.5),
+    grid_point(7.0, 15.5),
 ];
 const FOLDER_BODY: [Point<Steps>; 4] = [
     grid_point(3.0, 8.0),
@@ -49,6 +78,9 @@ pub(crate) enum Icon {
     Book,
     Folder,
     Search,
+    Lines,
+    Page,
+    Interface,
     EmptyRing,
     RingFilledTo { share: f32 },
     Check,
@@ -89,6 +121,13 @@ impl Grid {
         )
     }
 
+    fn all_at(self, positions: &[Point<Steps>]) -> Vec<Point<Pixels>> {
+        positions
+            .iter()
+            .map(|position| self.at(*position))
+            .collect()
+    }
+
     fn stroke(self, width: Steps) -> PathBuilder {
         PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
             line_width: f32::from(self.length(width)),
@@ -123,17 +162,25 @@ fn paint_line(
     window: &mut Window,
 ) {
     let mut builder = grid.stroke(width);
-    let mut window_points = points.iter().map(|position| grid.at(*position));
-    if let Some(first) = window_points.next() {
-        builder.move_to(first);
-    }
-    for window_point in window_points {
-        builder.line_to(window_point);
-    }
-    if matches!(end, LineEnd::Closed) {
-        builder.close();
-    }
+    builder.add_polygon(&grid.all_at(points), matches!(end, LineEnd::Closed));
     paint(builder, colour, window);
+}
+
+fn paint_text_lines(grid: Grid, lines: &[[Point<Steps>; 2]], colour: Hsla, window: &mut Window) {
+    for line in lines {
+        paint_line(grid, line, LineEnd::Open, DRAWING_STROKE, colour, window);
+    }
+}
+
+fn paint_edge(grid: Grid, corners: &[Point<Steps>], colour: Hsla, window: &mut Window) {
+    paint_line(
+        grid,
+        corners,
+        LineEnd::Closed,
+        DRAWING_STROKE,
+        colour,
+        window,
+    );
 }
 
 fn add_arc_clockwise_from_top(
@@ -185,20 +232,9 @@ fn paint_icon(icon: Icon, colours: Colours, bounds: Bounds<Pixels>, window: &mut
     };
     let open = LineEnd::Open;
     match icon {
-        Icon::Book => {
-            for line in &BOOK_LINES {
-                paint_line(grid, line, open, DRAWING_STROKE, colours.drawing, window);
-            }
-        }
+        Icon::Book => paint_text_lines(grid, &BOOK_LINES, colours.drawing, window),
         Icon::Folder => {
-            paint_line(
-                grid,
-                &FOLDER_BODY,
-                LineEnd::Closed,
-                DRAWING_STROKE,
-                colours.drawing,
-                window,
-            );
+            paint_edge(grid, &FOLDER_BODY, colours.drawing, window);
             paint_line(
                 grid,
                 &FOLDER_TAB,
@@ -226,6 +262,17 @@ fn paint_icon(icon: Icon, colours: Colours, bounds: Bounds<Pixels>, window: &mut
                 colours.drawing,
                 window,
             );
+        }
+        Icon::Lines => paint_text_lines(grid, &TEXT_LINES, colours.drawing, window),
+        Icon::Page => {
+            paint_edge(grid, &PAGE_EDGE, colours.drawing, window);
+            paint_text_lines(grid, &PAGE_LINES, colours.drawing, window);
+        }
+        Icon::Interface => {
+            paint_edge(grid, &WINDOW_EDGE, colours.drawing, window);
+            let mut filled_box = PathBuilder::fill();
+            filled_box.add_polygon(&grid.all_at(&BOX_IN_WINDOW), true);
+            paint(filled_box, colours.drawing, window);
         }
         Icon::EmptyRing => paint_ring(grid, WHOLE_CIRCLE, colours.unfilled_ring, window),
         Icon::RingFilledTo { share } => {
@@ -261,6 +308,7 @@ fn paint_icon(icon: Icon, colours: Colours, bounds: Bounds<Pixels>, window: &mut
 pub(crate) fn drawn(icon: Icon, colours: Colours) -> Canvas<()> {
     let side = match icon {
         Icon::Book | Icon::Folder | Icon::Search => SIDE,
+        Icon::Lines | Icon::Page | Icon::Interface => TAB_PICTURE_SIDE,
         Icon::EmptyRing | Icon::RingFilledTo { .. } | Icon::Check | Icon::DashedRing => {
             STATE_MARK_SIDE
         }

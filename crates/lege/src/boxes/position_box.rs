@@ -1,5 +1,5 @@
 use content::Name;
-use gpui::{Div, ParentElement, Pixels, Rems, SharedString, Size, Styled, div, rems, size};
+use gpui::{Div, ParentElement, Pixels, Rems, SharedString, Styled, div, rems, size};
 use session::Percent;
 use session::mark_list;
 use session::position_box::{Inside, View};
@@ -9,36 +9,39 @@ use super::{ICON_GAP, book_edge, row, row_name};
 use crate::theme::Colours;
 use crate::window::snapped;
 
-const SIZE: Size<Rems> = size(rems(420.0), rems(170.0));
+const WIDTH: Rems = rems(420.0);
+const HEIGHT: Rems = rems(170.0);
 const MARK_LIST_WIDTH: Rems = rems(552.0);
 const PERCENT_SIZE: Rems = rems(40.0);
 const PALE_ROW_OPACITY: f32 = 0.3;
 
+pub(super) fn widest(position_box: &View) -> Rems {
+    match position_box.inside {
+        Inside::Place { .. } => WIDTH,
+        Inside::Marks(_) => MARK_LIST_WIDTH,
+    }
+}
+
 pub(super) fn drawn(
     position_box: &View,
+    box_width: Pixels,
     colours: &Colours,
-    widest: Pixels,
     window: &gpui::Window,
 ) -> Div {
-    let (inside, box_size) = match &position_box.inside {
+    let (inside, height) = match &position_box.inside {
         Inside::Place {
             percent,
             chapter_name,
         } => (
             drawn_place(*percent, chapter_name, colours),
-            size(
-                snapped(SIZE.width, window).min(widest),
-                snapped(SIZE.height, window),
-            ),
+            snapped(HEIGHT, window),
         ),
         Inside::Marks(mark_list) => (
             drawn_mark_list(mark_list, colours),
-            size(
-                snapped(MARK_LIST_WIDTH, window).min(widest),
-                book_edge::height_around(mark_list.shown_rows.len(), window),
-            ),
+            book_edge::height_around(mark_list.shown_rows.len(), window),
         ),
     };
+    let box_size = size(box_width, height);
     book_edge::framed(inside, &position_box.book_edge, box_size, colours, window)
 }
 

@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use content::{PictureFile, PictureSize};
 use gpui::{
-    Bounds, Canvas, ContentMask, Div, Hsla, ParentElement, Pixels, Rems, SharedString, Size,
-    Styled, canvas, div, px, rems, size,
+    AnyElement, Bounds, Canvas, ContentMask, Div, Hsla, IntoElement, ParentElement, Pixels, Rems,
+    SharedString, Size, Styled, canvas, div, px, rems, size,
 };
 use laid_out_book::SharedPage;
 use layout::pages::Page;
@@ -14,6 +14,7 @@ use session::settings_box::{Choice, LineToMark, Mark, Row, SpecimenView, Tab, Vi
 
 use super::{
     VERTICAL_PADDING, icon_colours, keys_box as drawn_keys_box, narrowing_text, plain_box,
+    room_in_window,
 };
 use crate::icons::{self, Icon};
 use crate::page::{self, Highlights};
@@ -26,25 +27,11 @@ const CORNER_RADIUS: Rems = rems(6.0);
 const TAB_HEIGHT: Rems = rems(40.0);
 const TAB_GAP: Rems = rems(4.0);
 const TAB_PICTURE_GAP: Rems = rems(10.0);
-const TAB_FONT: &str = "Literata";
-const TAB_NAME_SIZE: Rems = rems(16.0);
 const TAB_LETTERS: &str = "Aa";
+const TAB_LETTERS_FONT: &str = "Literata";
 const TAB_LETTERS_SIZE: Rems = rems(19.0);
-const TAB_PAGE_SIZE: Size<Rems> = size(rems(15.0), rems(19.0));
-const TAB_PAGE_CORNER_RADIUS: Rems = rems(2.5);
-const TAB_PAGE_PADDING: Rems = rems(2.0);
-const TAB_PAGE_LINE_WIDTHS: [Rems; 3] = [rems(9.0), rems(9.0), rems(6.0)];
-const TAB_PAGE_LINE_HEIGHT: Rems = rems(1.0);
-const TAB_PAGE_LINE_GAP: Rems = rems(3.0);
-const TAB_LINE_WIDTHS: [Rems; 3] = [rems(19.0), rems(19.0), rems(12.0)];
-const TAB_LINE_HEIGHT: Rems = rems(1.0);
-const TAB_LINE_GAP: Rems = rems(5.0);
+const TAB_LETTERS_RISE: Rems = rems(1.5);
 const LEAST_TAB_WIDTH_WITH_PICTURE: Rems = rems(110.0);
-const TAB_PICTURE_EDGE: Rems = rems(1.0);
-const TAB_WINDOW_SIZE: Size<Rems> = size(rems(21.0), rems(16.0));
-const TAB_WINDOW_CORNER_RADIUS: Rems = rems(3.0);
-const TAB_BOX_SIZE: Size<Rems> = size(rems(11.0), rems(7.0));
-const TAB_BOX_CORNER_RADIUS: Rems = rems(1.0);
 const OPEN_TAB_OPACITY: f32 = 0.5;
 const GAP_ABOVE_SPECIMEN: Rems = rems(10.0);
 const LEAST_SPECIMEN_HEIGHT: Rems = rems(48.0);
@@ -79,13 +66,17 @@ struct Heights {
 }
 
 impl Heights {
-    fn within(highest: Pixels, rows: &[Row], window: &gpui::Window) -> Heights {
-        let settings_box = snapped(HEIGHT, window).min(highest);
-        let below_tabs =
-            settings_box - snapped(PADDING, window) * 2.0 - snapped(TAB_HEIGHT, window);
+    fn around(rows: &[Row], window: &gpui::Window) -> Heights {
+        let paddings_and_tabs = snapped(PADDING, window) * 2.0 + snapped(TAB_HEIGHT, window);
         let gap_above_rows = snapped(GAP_ABOVE_ROWS, window);
+        let row_height = snapped(ROW_HEIGHT, window);
         let row_gap = snapped(ROW_GAP, window);
-        let row_and_gap = snapped(ROW_HEIGHT, window) + row_gap;
+        let row_and_gap = row_height + row_gap;
+        let height_with_one_row = paddings_and_tabs + gap_above_rows + row_height;
+        let settings_box = snapped(HEIGHT, window)
+            .min(room_in_window(window.viewport_size().height))
+            .max(height_with_one_row);
+        let below_tabs = settings_box - paddings_and_tabs;
         let rows_that_fit = (below_tabs - gap_above_rows + row_gap) / row_and_gap;
         let shown_row_count = (rows_that_fit as usize).max(1).min(rows.len());
         let selected = rows.iter().position(|row| row.is_selected).unwrap_or(0);
@@ -103,23 +94,25 @@ impl Heights {
 
 pub(super) fn drawn(
     settings_box: &View,
+    box_width: Pixels,
+    cut_off_side: Pixels,
     page_look: &PageLook,
-    highest: Pixels,
     window: &gpui::Window,
 ) -> Div {
     let colours = &page_look.colours;
-    let width = px(settings_box.width.0);
-    let heights = Heights::within(highest, &settings_box.rows, window);
-    let inner_width = (width - snapped(PADDING, window) * 2.0).max(Pixels::ZERO);
+    let heights = Heights::around(&settings_box.rows, window);
+    let inner_width = box_width - snapped(PADDING, window) * 2.0;
     let specimen = heights.specimen.map(|height| {
         let specimen_size = size(inner_width, height);
         drawn_specimen(&settings_box.specimen, specimen_size, page_look, window)
             .mt(GAP_ABOVE_SPECIMEN)
     });
+    let narrowing_inset =
+        (cut_off_side - snapped(PADDING, window)).max(snapped(NAME_PADDING, window));
     let rows = settings_box.rows[heights.shown_rows]
         .iter()
-        .map(|row| drawn_row(row, colours));
-    plain_box(width, colours, window)
+        .map(|row| drawn_row(row, narrowing_inset, colours));
+    plain_box(box_width, colours, window)
         .h(heights.settings_box)
         .overflow_hidden()
         .p(PADDING)
@@ -157,17 +150,14 @@ fn drawn_tabs(open_tab: Tab, width: Pixels, colours: &Colours, window: &gpui::Wi
         .children(tabs)
 }
 
-fn drawn_tab(tab: Tab, picture: Option<Div>, is_open: bool, colours: &Colours) -> Div {
+fn drawn_tab(tab: Tab, picture: Option<AnyElement>, is_open: bool, colours: &Colours) -> Div {
     let drawn = div()
         .flex_1()
-        .min_w_0()
         .flex()
         .items_center()
         .justify_center()
         .gap(TAB_PICTURE_GAP)
         .rounded(CORNER_RADIUS)
-        .font_family(TAB_FONT)
-        .text_size(TAB_NAME_SIZE)
         .text_color(colours.grey_text)
         .children(picture);
     let name = div().child(tab.name());
@@ -179,54 +169,20 @@ fn drawn_tab(tab: Tab, picture: Option<Div>, is_open: bool, colours: &Colours) -
     }
 }
 
-fn tab_picture(tab: Tab, colours: &Colours) -> Div {
+fn tab_picture(tab: Tab, colours: &Colours) -> AnyElement {
+    let drawn_icon =
+        |icon| icons::drawn(icon, icon_colours(colours.grey_text, colours)).into_any_element();
     match tab {
-        Tab::Letters => div().text_size(TAB_LETTERS_SIZE).child(TAB_LETTERS),
-        Tab::Lines => {
-            let lines = TAB_LINE_WIDTHS
-                .map(|width| div().w(width).h(TAB_LINE_HEIGHT).bg(colours.grey_text));
-            div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap(TAB_LINE_GAP)
-                .children(lines)
-        }
-        Tab::Page => {
-            let lines = TAB_PAGE_LINE_WIDTHS
-                .map(|width| div().w(width).h(TAB_PAGE_LINE_HEIGHT).bg(colours.grey_text));
-            div()
-                .flex_none()
-                .w(TAB_PAGE_SIZE.width)
-                .h(TAB_PAGE_SIZE.height)
-                .flex()
-                .flex_col()
-                .justify_center()
-                .gap(TAB_PAGE_LINE_GAP)
-                .px(TAB_PAGE_PADDING)
-                .border(TAB_PICTURE_EDGE)
-                .border_color(colours.grey_text)
-                .rounded(TAB_PAGE_CORNER_RADIUS)
-                .children(lines)
-        }
-        Tab::Interface => {
-            let opened_box = div()
-                .w(TAB_BOX_SIZE.width)
-                .h(TAB_BOX_SIZE.height)
-                .rounded(TAB_BOX_CORNER_RADIUS)
-                .bg(colours.grey_text);
-            div()
-                .flex_none()
-                .w(TAB_WINDOW_SIZE.width)
-                .h(TAB_WINDOW_SIZE.height)
-                .flex()
-                .items_center()
-                .justify_center()
-                .border(TAB_PICTURE_EDGE)
-                .border_color(colours.grey_text)
-                .rounded(TAB_WINDOW_CORNER_RADIUS)
-                .child(opened_box)
-        }
+        Tab::Letters => div()
+            .relative()
+            .bottom(TAB_LETTERS_RISE)
+            .font_family(TAB_LETTERS_FONT)
+            .text_size(TAB_LETTERS_SIZE)
+            .child(TAB_LETTERS)
+            .into_any_element(),
+        Tab::Lines => drawn_icon(Icon::Lines),
+        Tab::Page => drawn_icon(Icon::Page),
+        Tab::Interface => drawn_icon(Icon::Interface),
     }
 }
 
@@ -237,8 +193,7 @@ fn drawn_specimen(
     window: &gpui::Window,
 ) -> Div {
     let padding = whole(snapped(SPECIMEN_PADDING, window));
-    let room_beside =
-        |gap: Rems, length: Pixels| (length - snapped(gap, window) * 2.0).max(px(1.0));
+    let room_beside = |gap: Rems, length: Pixels| length - snapped(gap, window) * 2.0;
     let room = size(
         room_beside(GAP_AROUND_DRAWING.width, specimen_size.width),
         room_beside(GAP_AROUND_DRAWING.height, specimen_size.height),
@@ -532,7 +487,7 @@ fn drawn_corner_label(label: &str, colours: &Colours) -> Div {
         .bottom(LABEL_BOTTOM)
 }
 
-fn drawn_row(row: &Row, colours: &Colours) -> Div {
+fn drawn_row(row: &Row, narrowing_inset: Pixels, colours: &Colours) -> Div {
     let choices_together = |choices: Vec<Div>| {
         div()
             .h_full()
@@ -543,22 +498,24 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
             .bg(colours.ground)
             .children(choices)
     };
-    let choices = row.choices.iter().map(|choice| {
-        let name = match row.holds_fonts {
-            true => name_in_its_font(choice),
-            false => drawn_name(choice),
-        };
-        drawn_choice(choice, name, row, colours)
+    let choices = row.choices.iter().map(|choice| match row.holds_fonts {
+        true => drawn_choice(choice, name_in_its_font(choice), row, colours).min_w_0(),
+        false => drawn_choice(choice, drawn_name(choice), row, colours),
     });
+    let choices = choices_together(choices.collect()).flex_1();
+    let choices = match row.holds_fonts {
+        true => choices.min_w_0(),
+        false => choices,
+    };
     let book_choice = row.book_choice.as_ref().map(|choice| {
         choices_together(vec![drawn_choice(choice, drawn_name(choice), row, colours)])
-            .flex_none()
             .w(BOOK_CHOICE_WIDTH)
             .mr(BOOK_CHOICE_GAP)
     });
     let name = match &row.narrowing {
-        Some(narrowing) => drawn_narrowing(narrowing, colours),
+        Some(narrowing) => drawn_narrowing(narrowing, colours).pl(narrowing_inset),
         None => div()
+            .pl(NAME_PADDING)
             .text_color(match row.is_selected {
                 true => colours.accent,
                 false => colours.text,
@@ -570,9 +527,9 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
         .flex_none()
         .items_center()
         .h(ROW_HEIGHT)
-        .child(name.flex_none().w(NAME_WIDTH).pl(NAME_PADDING))
+        .child(name.w(NAME_WIDTH))
         .children(book_choice)
-        .child(choices_together(choices.collect()).flex_1().min_w_0())
+        .child(choices)
 }
 
 fn drawn_narrowing(narrowing: &Narrowing, colours: &Colours) -> Div {
@@ -603,7 +560,6 @@ fn name_in_its_font(choice: &Choice) -> Div {
 fn drawn_choice(choice: &Choice, name: Div, row: &Row, colours: &Colours) -> Div {
     let drawn = div()
         .flex_1()
-        .min_w_0()
         .flex()
         .items_center()
         .justify_center()

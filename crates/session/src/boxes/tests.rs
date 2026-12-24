@@ -5,7 +5,7 @@ use crate::position_box::Inside;
 use crate::test_session::{
     BOOK_WITH_EMPTY_CHAPTERS, BOOK_WITH_NAMES_FROM_RIGHT_TO_LEFT, TestSession, WINDOW,
 };
-use crate::{Event, Key, Percent, WindowSize, boxes, contents_box};
+use crate::{Event, InterfaceScale, Key, Percent, WindowSize, boxes, contents_box};
 
 const EXCERPT: &str = "excerpt-contents";
 
@@ -391,4 +391,20 @@ fn entry_below_heading_at_same_place_is_followed_instead() {
     session.press_key(Key::Escape);
     session.press_control('g');
     assert_eq!(shown_place(&session).0, "The Harbour");
+}
+
+#[test]
+fn box_gets_narrower_with_window_only_down_to_narrowest_width() {
+    let width = |widest: f32, window_width: f32, scale: f32| {
+        let scale = InterfaceScale(scale);
+        boxes::width_in_window(Pixels(widest), Pixels(window_width), scale).0
+    };
+    assert_eq!(width(520.0, 900.0, 100.0), 520.0);
+    assert_eq!(width(520.0, 500.0, 100.0), 452.0);
+    assert_eq!(width(520.0, 420.0, 100.0), 372.0);
+    assert_eq!(width(520.0, 250.0, 100.0), 372.0);
+    assert_eq!(width(520.0, 10.0, 100.0), 372.0);
+    assert_eq!(width(520.0, 900.0, 200.0), 852.0);
+    assert_eq!(width(520.0, 640.0, 200.0), 744.0);
+    assert_eq!(width(420.0, 900.0, 200.0), 840.0);
 }

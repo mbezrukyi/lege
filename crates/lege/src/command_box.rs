@@ -1,12 +1,12 @@
 use gpui::{Div, ParentElement, Rems, SharedString, Styled, div, rems};
 use session::command_box::View;
 
+use crate::boxes::room_in_window;
 use crate::shadow;
 use crate::theme::Colours;
-use crate::window::{INTERFACE_TEXT_SIZE, ROW_HEIGHT};
+use crate::window::{INTERFACE_TEXT_SIZE, ROW_HEIGHT, snapped};
 
 pub(crate) const BOTTOM_GAP: Rems = rems(24.0);
-const LEAST_WINDOW_GAP: Rems = rems(24.0);
 const SIDE_PADDING: Rems = rems(12.0);
 const VERTICAL_PADDING: Rems = rems(2.0);
 const LEAST_WIDTH: Rems = rems(280.0);
@@ -14,6 +14,10 @@ const TYPED_TEXT_GAP: Rems = rems(24.0);
 const TEXT_CURSOR_WIDTH: Rems = rems(1.0);
 
 pub(crate) fn drawn(command_box: View, colours: &Colours, window: &gpui::Window) -> Div {
+    let window_size = window.viewport_size();
+    let widest = room_in_window(window_size.width);
+    let highest = window_size.height - snapped(BOTTOM_GAP, window);
+    let highest_words = highest - snapped(VERTICAL_PADDING, window) * 2.0;
     let words = match command_box {
         View::Command { typed, completion } => {
             let typed_and_completion = div()
@@ -65,7 +69,8 @@ pub(crate) fn drawn(command_box: View, colours: &Colours, window: &gpui::Window)
             .children(typed.map(|typed| shortened(typed_text(&typed, colours))))
             .child(
                 div()
-                    .min_w_0()
+                    .max_h(highest_words)
+                    .overflow_hidden()
                     .text_color(colours.error)
                     .child(SharedString::new(reason)),
             ),
@@ -77,14 +82,13 @@ pub(crate) fn drawn(command_box: View, colours: &Colours, window: &gpui::Window)
         .bottom(BOTTOM_GAP)
         .flex()
         .justify_center()
-        .px(LEAST_WINDOW_GAP)
         .child(
             div()
                 .flex()
                 .items_center()
                 .min_h(ROW_HEIGHT)
-                .min_w(LEAST_WIDTH)
-                .max_w_full()
+                .min_w(snapped(LEAST_WIDTH, window).min(widest))
+                .max_w(widest)
                 .px(SIDE_PADDING)
                 .py(VERTICAL_PADDING)
                 .bg(colours.box_fill)

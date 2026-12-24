@@ -1,4 +1,4 @@
-use gpui::{Div, ParentElement, Styled};
+use gpui::{Div, ParentElement, Pixels, Styled};
 use session::recent_books::{Row, StateMark, View};
 
 use super::directed_name::characters_of;
@@ -6,11 +6,11 @@ use super::{ICON_GAP, icon_colours, narrowing_line, row_name, selectable_row};
 use crate::icons::{self, Icon};
 use crate::theme::Colours;
 
-pub(super) fn parts(recent_books: &View, colours: &Colours) -> Vec<Div> {
+pub(super) fn parts(recent_books: &View, cut_off_side: Pixels, colours: &Colours) -> Vec<Div> {
     let mut parts: Vec<Div> = recent_books
         .narrowing
         .as_ref()
-        .map(|narrowing| narrowing_line(narrowing, colours))
+        .map(|narrowing| narrowing_line(narrowing, cut_off_side, colours))
         .into_iter()
         .collect();
     parts.extend(

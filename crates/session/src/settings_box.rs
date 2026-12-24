@@ -15,12 +15,11 @@ use crate::narrowed_rows::Narrowing;
 use crate::offered_fonts::OfferedFonts;
 use crate::setting::{Offer, Setting};
 use crate::system_fonts::{CHARACTERS_OF_CODE_AND_INTERFACE, LetterWidths, SystemFonts};
-use crate::{InterfaceScale, Key, Session, WindowSize};
+use crate::{InterfaceScale, Key, Session, WindowSize, boxes};
 
 pub use crate::setting::Choice;
 
 const WIDTH: Pixels = Pixels(560.0);
-const LEAST_WINDOW_GAP: Pixels = Pixels(24.0);
 const ROOM_BESIDE_SPECIMEN_TEXT: Pixels = Pixels(150.0);
 const TALLEST_SPECIMEN_WITH_FONT: Pixels = Pixels(218.0);
 const KEYS_OF_BOX: [(&[&[Key]], &str); 7] = [
@@ -50,7 +49,6 @@ const KEYS_OF_BOX: [(&[&[Key]], &str); 7] = [
     ),
     (&[&[Key::Escape]], "close the box"),
 ];
-const NARROWEST_SPECIMEN_TEXT: Pixels = Pixels(1.0);
 const FIRST_ROW: usize = 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,12 +180,6 @@ impl SpecimenView {
     }
 }
 
-fn width_in_window(window_width: Pixels, interface_scale: InterfaceScale) -> Pixels {
-    (WIDTH * interface_scale)
-        .min(window_width - LEAST_WINDOW_GAP * 2.0)
-        .max(Pixels::ZERO)
-}
-
 fn mark_of(setting: Setting, specimen: &Specimen, page_setup: &PageSetup) -> Option<Mark> {
     match setting {
         Setting::ColumnWidth => Some(Mark::Column(specimen.text_area_for(page_setup)?.sides)),
@@ -242,9 +234,10 @@ fn laid_out(
     {
         return LaidOutSpecimen::Picture(picture.clone());
     }
-    let box_width = width_in_window(page_setup.dimensions.window_width, interface_scale);
+    let box_width =
+        boxes::width_in_window(WIDTH, page_setup.dimensions.window_width, interface_scale);
     let room_beside_text = ROOM_BESIDE_SPECIMEN_TEXT * interface_scale;
-    let widest_text = (box_width - room_beside_text).max(NARROWEST_SPECIMEN_TEXT);
+    let widest_text = box_width - room_beside_text;
     match selected_setting {
         Setting::InterfaceFont | Setting::InterfaceScale => LaidOutSpecimen::Interface,
         Setting::CodeFont => LaidOutSpecimen::Code(specimen.code_laid_out_for(page_setup)),
@@ -467,7 +460,7 @@ impl SettingsBox {
     pub(crate) fn view(&self, settings: &Settings) -> View {
         let dimensions = &self.page_setup.dimensions;
         View {
-            width: width_in_window(dimensions.window_width, self.interface_scale),
+            width: boxes::width_in_window(WIDTH, dimensions.window_width, self.interface_scale),
             open_tab: self.open_tab,
             specimen: match &self.laid_out_specimen {
                 LaidOutSpecimen::Text(page) => SpecimenView::Text {
@@ -537,7 +530,7 @@ impl Session {
         self.boxes.open_settings_box(SettingsBox::with(
             specimen,
             page_setup,
-            self.shown_interface_scale(),
+            self.config.settings().interface_scale,
             shown_page,
             self.system_fonts.clone(),
         ));

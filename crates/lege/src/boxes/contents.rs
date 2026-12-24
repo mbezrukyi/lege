@@ -5,15 +5,14 @@ use session::contents_box::{Row, View};
 use super::directed_name::characters_of;
 use super::{book_edge, row_name, selectable_row};
 use crate::theme::Colours;
-use crate::window::snapped;
 
-const WIDTH: Rems = rems(552.0);
+pub(super) const WIDTH: Rems = rems(552.0);
 const LEVEL_INDENT: Rems = rems(16.0);
 
 pub(super) fn drawn(
     table_of_contents: &View,
+    box_width: Pixels,
     colours: &Colours,
-    widest: Pixels,
     window: &gpui::Window,
 ) -> Div {
     let rows = div().flex().flex_col().children(
@@ -23,7 +22,7 @@ pub(super) fn drawn(
             .map(|row| drawn_row(row, colours)),
     );
     let box_size: Size<Pixels> = size(
-        snapped(WIDTH, window).min(widest),
+        box_width,
         book_edge::height_around(table_of_contents.shown_rows.len(), window),
     );
     book_edge::framed(

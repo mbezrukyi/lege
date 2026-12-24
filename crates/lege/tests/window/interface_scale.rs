@@ -12,7 +12,6 @@ const BOOK_WITH_LINKS: &str = "links";
 const BOOK_WITH_LINKS_SIDE_BY_SIDE: &str = "links-side-by-side";
 const USUAL_WINDOW: Size<Pixels> = size(px(900.0), px(700.0));
 const SMALL_WINDOW: Size<Pixels> = size(px(640.0), px(400.0));
-const SMALLEST_WINDOW: Size<Pixels> = size(px(420.0), px(240.0));
 const WRITE_WAIT: Duration = Duration::from_secs(1);
 const LARGEST_SCALE: &str = "interface_scale = 200\n";
 const SMALLEST_SCALE: &str = "interface_scale = 80\n";
@@ -34,7 +33,7 @@ fn keys_box_at_200_percent_shows_whole_rows_inside_window() {
 }
 
 #[test]
-fn settings_box_at_200_percent_fits_in_window() {
+fn settings_box_at_200_percent_is_drawn_as_its_reference_picture() {
     for (window_size, name) in [
         (USUAL_WINDOW, "settings-box-at-200-percent"),
         (SMALL_WINDOW, "settings-box-at-200-percent-in-small-window"),
@@ -43,6 +42,13 @@ fn settings_box_at_200_percent_fits_in_window() {
         window.press("s");
         assert_matches_reference(name, &window.picture());
     }
+}
+
+#[test]
+fn tabs_with_their_pictures_at_200_percent_are_drawn_as_their_reference_picture() {
+    let mut window = at_largest_scale(size(px(1200.0), px(280.0)), BOOK);
+    window.press("s");
+    assert_matches_reference("settings-box-tabs-at-200-percent", &window.picture());
 }
 
 #[test]
@@ -77,13 +83,48 @@ fn specimen_with_no_room_for_line_is_left_out_at_200_percent() {
 }
 
 #[test]
-fn smallest_window_shows_same_box_at_100_and_200_percent() {
-    let mut at_largest_scale = at_largest_scale(SMALLEST_WINDOW, BOOK);
-    let mut at_whole_scale = TestWindow::open_in_window_of(SMALLEST_WINDOW, BOOK);
-    for window in [&mut at_largest_scale, &mut at_whole_scale] {
-        window.press("s");
-    }
-    assert!(at_largest_scale.picture() == at_whole_scale.picture());
+fn selected_row_stays_in_sight_in_lowest_window_at_200_percent() {
+    let mut window = at_largest_scale(size(px(900.0), px(180.0)), BOOK);
+    window.type_keys("s2");
+    window.press("tab");
+    window.press("G");
+    assert_matches_reference(
+        "settings-box-in-lowest-window-at-200-percent",
+        &window.picture(),
+    );
+}
+
+#[test]
+fn boxes_wider_than_window_lose_both_sides_alike() {
+    let mut window = at_largest_scale(SMALL_WINDOW, BOOK_WITH_NESTED_CONTENTS);
+    window.press("t");
+    assert_matches_reference(
+        "table-of-contents-at-200-percent-in-small-window",
+        &window.picture(),
+    );
+    window.press("escape");
+    window.press("ctrl-g");
+    assert_matches_reference(
+        "position-box-at-200-percent-in-small-window",
+        &window.picture(),
+    );
+}
+
+#[test]
+fn typed_text_stays_in_sight_when_box_is_cut_off() {
+    let mut window = at_largest_scale(SMALL_WINDOW, BOOK);
+    window.type_keys("b/thr");
+    assert_matches_reference(
+        "recent-books-at-200-percent-in-small-window",
+        &window.picture(),
+    );
+    window.press("escape");
+    window.press("escape");
+    window.type_keys("s/lit");
+    assert_matches_reference(
+        "settings-box-narrowed-fonts-at-200-percent-in-small-window",
+        &window.picture(),
+    );
 }
 
 #[test]
@@ -180,11 +221,19 @@ fn long_command_and_its_error_stay_inside_window_at_200_percent() {
 }
 
 #[test]
-fn long_error_goes_on_in_second_line() {
-    let mut window = TestWindow::open_in_window_with_config_file(
-        USUAL_WINDOW,
-        BOOK,
-        "interface_scale = 200\nreading_font = \"No Font Of The System Has This Name\"\n",
-    );
-    assert_matches_reference("long-error-at-200-percent", &window.picture());
+fn long_error_goes_on_in_next_lines_and_stays_inside_window() {
+    for (window_size, name) in [
+        (USUAL_WINDOW, "long-error-at-200-percent"),
+        (
+            size(px(420.0), px(200.0)),
+            "long-error-at-200-percent-in-small-window",
+        ),
+    ] {
+        let mut window = TestWindow::open_in_window_with_config_file(
+            window_size,
+            BOOK,
+            "interface_scale = 200\nreading_font = \"No Font Of The System Has This Name\"\n",
+        );
+        assert_matches_reference(name, &window.picture());
+    }
 }
