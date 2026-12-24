@@ -1,6 +1,6 @@
 use content::Pixels;
 
-use crate::properties::is_on_short_list;
+use crate::properties::is_supported;
 
 const POINT: Pixels = Pixels(96.0 / 72.0);
 const INCH: Pixels = Pixels(96.0);
@@ -139,5 +139,5 @@ fn in_parentheses_holds(inside: &str) -> bool {
     }
     inside
         .split_once(':')
-        .is_some_and(|(property_name, _)| is_on_short_list(property_name))
+        .is_some_and(|(property_name, _)| is_supported(property_name))
 }
