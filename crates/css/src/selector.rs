@@ -113,9 +113,8 @@ impl Specificity {
 impl Selector {
     pub(crate) fn parse(text: &str) -> Option<Selector> {
         let mut scanner = Scanner::new(text.trim());
-        let (first, mut pseudo_element) = parse_compound(&mut scanner)?;
-        let mut compounds = vec![first];
-        let mut combinators = Vec::new();
+        let (mut subject, mut pseudo_element) = parse_compound(&mut scanner)?;
+        let mut context = Vec::new();
         while !scanner.is_at_end() {
             if pseudo_element.is_some() {
                 return None;
@@ -132,20 +131,15 @@ impl Selector {
                 scanner.advance();
                 scanner.skip_space();
             }
-            combinators.push(combinator);
             let (compound, found) = parse_compound(&mut scanner)?;
-            compounds.push(compound);
+            context.push((combinator, std::mem::replace(&mut subject, compound)));
             pseudo_element = found;
         }
-        let subject = compounds.pop()?;
+        context.reverse();
         Some(Selector {
             subject,
             pseudo_element,
-            context_from_nearest: combinators
-                .into_iter()
-                .rev()
-                .zip(compounds.into_iter().rev())
-                .collect(),
+            context_from_nearest: context,
         })
     }
 
