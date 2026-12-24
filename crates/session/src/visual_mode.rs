@@ -331,20 +331,12 @@ impl VisualMode {
 
     fn selection_ends(&self) -> Option<Range<Place>> {
         let selection = self.selection.as_ref()?;
-        let (first, first_line, last, last_line) = if selection.other_end <= self.cursor {
-            (
-                selection.other_end,
-                &selection.other_end_line,
-                self.cursor,
-                &self.cursor_line,
-            )
+        let other_end = (selection.other_end, &selection.other_end_line);
+        let cursor = (self.cursor, &self.cursor_line);
+        let ((first, first_line), (last, last_line)) = if selection.other_end <= self.cursor {
+            (other_end, cursor)
         } else {
-            (
-                self.cursor,
-                &self.cursor_line,
-                selection.other_end,
-                &selection.other_end_line,
-            )
+            (cursor, other_end)
         };
         Some(match selection.kind {
             SelectionKind::ByCharacter => {
