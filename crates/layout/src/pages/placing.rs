@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use content::Clear;
+use content::{BreakInside, Clear};
 
 use super::decorated_block::DecoratedBlock;
 use super::floated_blocks::FloatedBlock;
@@ -53,6 +53,15 @@ pub(super) enum TopMargin {
 pub(super) enum PageEndsInside {
     Allowed,
     Avoided,
+}
+
+impl PageEndsInside {
+    pub(super) fn with(self, break_inside: BreakInside) -> PageEndsInside {
+        match break_inside {
+            BreakInside::Auto => self,
+            BreakInside::Avoid => PageEndsInside::Avoided,
+        }
+    }
 }
 
 #[derive(Clone)]

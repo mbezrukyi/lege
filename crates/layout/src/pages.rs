@@ -1168,8 +1168,8 @@ impl<'a> Flow<'a> {
         }
         self.add_break(style.break_before);
         let page_ends_around = self.page_ends_inside;
+        self.page_ends_inside = page_ends_around.with(style.break_inside);
         if style.break_inside == BreakInside::Avoid {
-            self.page_ends_inside = PageEndsInside::Avoided;
             self.items.push(FlowItem::KeptWholeStart);
         }
         let insets = self.insets_of(style, containing.width);
@@ -1210,8 +1210,8 @@ impl<'a> Flow<'a> {
         self.items.push(FlowItem::BlockEnd {
             margin_bottom: margin.bottom,
         });
+        self.page_ends_inside = page_ends_around;
         if style.break_inside == BreakInside::Avoid {
-            self.page_ends_inside = page_ends_around;
             self.items.push(FlowItem::KeptWholeEnd);
         }
         self.add_break(style.break_after);
@@ -1222,13 +1222,6 @@ impl<'a> Flow<'a> {
             Break::Auto => {}
             Break::Avoid => self.items.push(FlowItem::PageEndAvoided),
             Break::Page => self.items.push(FlowItem::PageBreak),
-        }
-    }
-
-    fn page_ends_in(&self, break_inside: BreakInside) -> PageEndsInside {
-        match break_inside {
-            BreakInside::Auto => self.page_ends_inside,
-            BreakInside::Avoid => PageEndsInside::Avoided,
         }
     }
 
@@ -1327,7 +1320,7 @@ impl<'a> Flow<'a> {
             TextSide::Right => Lane { left, ..self.lane },
         };
         let characters_around = std::mem::replace(&mut self.characters, start);
-        let page_ends_inside = self.page_ends_in(style.break_inside);
+        let page_ends_inside = self.page_ends_inside.with(style.break_inside);
         let mut stack = self.stack_apart(
             lane,
             self.wide_table_cell.clone(),
@@ -1789,11 +1782,10 @@ impl<'a> Flow<'a> {
                     .zip(grid.cells_starting_in(index))
                     .map(|(cell, grid_cell)| {
                         let height_beside = repeats.height_beside(&grid_cell.area.rows, grid);
-                        let page_ends_in_row = self.page_ends_in(row.break_inside);
-                        let page_ends_inside = match cell.break_inside {
-                            BreakInside::Auto => page_ends_in_row,
-                            BreakInside::Avoid => PageEndsInside::Avoided,
-                        };
+                        let page_ends_inside = self
+                            .page_ends_inside
+                            .with(row.break_inside)
+                            .with(cell.break_inside);
                         self.cell_in(
                             table_in_frame,
                             cell,
