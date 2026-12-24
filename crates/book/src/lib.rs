@@ -410,7 +410,7 @@ impl BookFiles for FilesBesideChapter<'_> {
         Some(FontHref(file.href().as_str().to_string()))
     }
 
-    fn index_of_font_list(&self, font_list: FontList) -> Option<FontListIndex> {
+    fn font_list_index(&self, font_list: FontList) -> Option<FontListIndex> {
         let mut font_lists = self
             .book
             .font_lists

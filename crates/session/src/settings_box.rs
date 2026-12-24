@@ -14,7 +14,7 @@ use crate::list_box::{ListBox, Motion, RowCounts};
 use crate::narrowed_rows::Narrowing;
 use crate::offered_fonts::OfferedFonts;
 use crate::setting::{Offer, Setting};
-use crate::system_fonts::{CHARACTERS_OF_CODE_AND_INTERFACE, LetterWidths, SystemFonts};
+use crate::system_fonts::{CODE_AND_INTERFACE_CHARACTERS, LetterWidths, SystemFonts};
 use crate::{InterfaceScale, Key, Session, WindowSize, boxes};
 
 pub use crate::setting::Choice;
@@ -22,7 +22,7 @@ pub use crate::setting::Choice;
 const WIDTH: Pixels = Pixels(560.0);
 const ROOM_BESIDE_SPECIMEN_TEXT: Pixels = Pixels(150.0);
 const TALLEST_SPECIMEN_WITH_FONT: Pixels = Pixels(218.0);
-const KEYS_OF_BOX: [(&[&[Key]], &str); 7] = [
+const BOX_KEYS: [(&[&[Key]], &str); 7] = [
     (&[&[Key::Tab]], "next tab"),
     (
         &[&[Key::Character('j')], &[Key::Character('k')]],
@@ -245,8 +245,8 @@ fn laid_out(
     }
 }
 
-fn rows_with_keys_of_box() -> Vec<keys_box::Row> {
-    KEYS_OF_BOX
+fn rows_with_box_keys() -> Vec<keys_box::Row> {
+    BOX_KEYS
         .into_iter()
         .map(|(bindings, effect)| keys_box::Row::Keys {
             keys: bindings
@@ -416,7 +416,7 @@ impl SettingsBox {
             Setting::ReadingFont => self
                 .laid_out_specimen
                 .letters_in_sight(self.interface_scale),
-            _ => CHARACTERS_OF_CODE_AND_INTERFACE.collect(),
+            _ => CODE_AND_INTERFACE_CHARACTERS.collect(),
         };
         let letter_widths = match setting {
             Setting::CodeFont => LetterWidths::Same,
@@ -490,7 +490,7 @@ impl SettingsBox {
                 },
                 LaidOutSpecimen::Picture(picture) => SpecimenView::Picture(picture.clone()),
                 LaidOutSpecimen::Interface => SpecimenView::Interface {
-                    rows: rows_with_keys_of_box(),
+                    rows: rows_with_box_keys(),
                     label: self.selected_setting().chosen_name(settings),
                 },
             },

@@ -191,7 +191,7 @@ fn piece_starts_at_first_letters_and_leaves_out_pictures_between_texts() {
 }
 
 #[test]
-fn page_breaks_of_book_are_no_part_of_piece() {
+fn piece_has_no_book_page_breaks() {
     let broken = Block {
         style: BlockStyle {
             break_before: Break::Page,
@@ -220,7 +220,7 @@ fn chapter_with_no_letters_in_wanted_characters_gives_no_piece() {
 }
 
 #[test]
-fn text_of_table_stands_cell_after_cell() {
+fn table_text_stands_cell_after_cell() {
     let blocks = vec![table(&["harbour", "lamp", "tide"]), paragraph("rope")];
     let cells = |words: &[&str]| Block {
         inside: Inside::Blocks(words.iter().map(|words| paragraph(words)).collect()),

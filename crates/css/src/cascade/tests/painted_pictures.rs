@@ -198,7 +198,7 @@ fn broken_shorthand_changes_nothing() {
 }
 
 #[test]
-fn layers_repeat_values_of_shorter_lists() {
+fn layers_repeat_values_in_shorter_lists() {
     let pictures = painted(
         "background-image: url(a.png), none, url(c.png), url(d.png);
          background-size: contain, cover",

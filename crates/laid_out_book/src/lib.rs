@@ -421,7 +421,7 @@ impl LaidOutBook {
     }
 
     pub fn specimen_from(&self, shown: &BookPage) -> Specimen {
-        Specimen::of_book(
+        Specimen::from_book(
             self.shared.clone(),
             shown,
             self.calling_thread_measurer.clone(),

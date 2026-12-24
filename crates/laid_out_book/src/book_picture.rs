@@ -4,7 +4,7 @@ use content::{ChapterIndex, CharacterCount, PictureFile, Place};
 
 use crate::{BookPage, Shared};
 
-const LEAST_SIDE_OF_LARGE_PICTURE: u32 = 64;
+const LARGE_PICTURE_LEAST_SIDE: u32 = 64;
 
 pub(crate) struct BookPicture {
     shared: Arc<Shared>,
@@ -81,5 +81,5 @@ impl BookPicture {
 }
 
 fn is_large(PictureFile { size, .. }: &PictureFile) -> bool {
-    size.width.min(size.height) >= LEAST_SIDE_OF_LARGE_PICTURE
+    size.width.min(size.height) >= LARGE_PICTURE_LEAST_SIDE
 }

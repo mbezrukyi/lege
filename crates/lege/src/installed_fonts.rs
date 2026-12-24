@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use fontdb::{Database, FaceInfo, Source, Style, Weight};
 use gpui::App;
 use session::config::{FontFamily, SystemFontFamilies};
-use session::system_fonts::{CHARACTERS_OF_CODE_AND_INTERFACE, LetterWidths, SystemFonts};
+use session::system_fonts::{CODE_AND_INTERFACE_CHARACTERS, LetterWidths, SystemFonts};
 use ttf_parser::{Face, GlyphId};
 
 use crate::fonts::FONT_FILES;
@@ -57,7 +57,7 @@ impl InstalledFonts {
     }
 
     pub(crate) fn warm(&self) {
-        let characters = CHARACTERS_OF_CODE_AND_INTERFACE.collect();
+        let characters = CODE_AND_INTERFACE_CHARACTERS.collect();
         for letter_widths in [LetterWidths::Same, LetterWidths::Any] {
             self.families_with(&characters, letter_widths);
         }

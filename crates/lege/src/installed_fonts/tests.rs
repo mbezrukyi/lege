@@ -54,7 +54,7 @@ fn each_family_is_one_that_text_system_shows_and_stands_once() {
 }
 
 #[test]
-fn font_with_letters_of_different_widths_is_not_offered_for_code() {
+fn font_with_different_letter_widths_is_not_offered_for_code() {
     let families = families_with("Wide,lines", LetterWidths::Same);
     let has = |name: &str| families.iter().any(|family| family == name);
     assert!(has("JetBrains Mono"));

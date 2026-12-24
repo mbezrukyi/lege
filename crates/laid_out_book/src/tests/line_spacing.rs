@@ -26,7 +26,7 @@ fn height_of(page: &Page, text: &str) -> Pixels {
 }
 
 #[test]
-fn line_heights_of_book_hold_until_user_picks_number() {
+fn book_line_heights_hold_until_user_picks_number() {
     let page = page_with(LineSpacing::WhereBookSetsNone(1.45));
     assert_near(height_of(&page, "Title"), TEXT_SIZE * TITLE_SIZE);
     assert_near(height_of(&page, "Pixels"), Pixels(24.0));
@@ -38,7 +38,7 @@ fn line_heights_of_book_hold_until_user_picks_number() {
 }
 
 #[test]
-fn picked_number_stands_in_place_of_line_height_of_every_block() {
+fn picked_number_replaces_line_height_in_every_block() {
     for spacing in [1.0, 1.45, 2.0] {
         let page = page_with(LineSpacing::InEveryBook(spacing));
         assert_near(height_of(&page, "Title"), TEXT_SIZE * TITLE_SIZE * spacing);
@@ -57,7 +57,7 @@ fn note_number_with_no_line_height_pushes_no_lines_apart() {
 }
 
 #[test]
-fn part_of_line_keeps_line_height_that_book_gives_it_alone() {
+fn line_part_keeps_line_height_that_book_gives_it_alone() {
     for line_spacing in [
         LineSpacing::WhereBookSetsNone(1.45),
         LineSpacing::InEveryBook(2.0),
@@ -72,7 +72,7 @@ fn part_of_line_keeps_line_height_that_book_gives_it_alone() {
 }
 
 #[test]
-fn part_of_line_with_no_line_height_takes_that_of_its_block() {
+fn line_part_with_no_line_height_takes_block_line_height() {
     let page = page_with(LineSpacing::WhereBookSetsNone(1.45));
     assert_near(height_of(&page, "Common"), TEXT_SIZE * BOOK_LINE_HEIGHT);
     let page = page_with(LineSpacing::InEveryBook(2.0));
@@ -80,7 +80,7 @@ fn part_of_line_with_no_line_height_takes_that_of_its_block() {
 }
 
 #[test]
-fn part_of_line_with_line_height_of_its_block_follows_picked_number() {
+fn line_part_with_block_line_height_follows_picked_number() {
     let page = page_with(LineSpacing::InEveryBook(2.0));
     assert_near(height_of(&page, "E"), TEXT_SIZE * PLAIN_LETTER_SIZE * 2.0);
 }

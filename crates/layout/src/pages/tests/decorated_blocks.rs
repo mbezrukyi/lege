@@ -513,7 +513,7 @@ fn moved_page_moves_its_words_pictures_grounds_and_borders_together() {
 }
 
 #[test]
-fn small_drawing_shrinks_lengths_and_places_of_everything_drawn() {
+fn small_drawing_shrinks_every_drawn_length_and_place() {
     let style = BlockStyle {
         decoration: Decoration {
             has_ground: true,

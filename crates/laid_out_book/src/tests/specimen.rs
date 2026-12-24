@@ -27,7 +27,7 @@ fn assert_starts_at_top_left(page: &Page) {
 }
 
 #[test]
-fn specimen_of_book_starts_at_its_place_and_stays_within_its_width() {
+fn book_specimen_starts_at_its_place_and_stays_within_its_width() {
     let book = BookOnOneThread::laid_out_whole(BOOK);
     let second_page = book.page_holding(book.last_page_start_of(1));
     let specimen = book.laid_out_book.specimen_from(&second_page);
@@ -46,7 +46,7 @@ fn specimen_of_book_starts_at_its_place_and_stays_within_its_width() {
 }
 
 #[test]
-fn lines_of_code_stay_whole_at_every_text_size() {
+fn code_lines_stay_whole_at_every_text_size() {
     let book = BookOnOneThread::laid_out_whole(BOOK);
     let specimen = book
         .laid_out_book
@@ -65,7 +65,7 @@ fn lines_of_code_stay_whole_at_every_text_size() {
     }
 }
 
-fn typeface_of_code_near(book: &BookOnOneThread, chapter: usize) -> Typeface {
+fn code_typeface_near(book: &BookOnOneThread, chapter: usize) -> Typeface {
     let specimen = book
         .laid_out_book
         .specimen_from(&page_starting_at(start_of(chapter)));
@@ -79,24 +79,24 @@ fn code_is_in_typeface_that_book_sets_for_code() {
     let content = book.laid_out_book.shared.read(ChapterIndex(0)).unwrap();
     let usual = content.usual_code_typeface.unwrap();
     assert!(matches!(usual, Typeface::Listed(_)));
-    assert_eq!(typeface_of_code_near(&book, 0), usual);
+    assert_eq!(code_typeface_near(&book, 0), usual);
 }
 
 #[test]
-fn code_is_in_typeface_of_nearest_chapter_with_code_among_those_read() {
+fn code_takes_typeface_from_nearest_read_chapter_with_code() {
     let book = BookOnOneThread::open("code-in-two-chapters");
     let read = |chapter| {
         let content = book.laid_out_book.shared.read(ChapterIndex(chapter));
         content.unwrap().usual_code_typeface
     };
     assert_eq!(read(0), None);
-    assert_eq!(typeface_of_code_near(&book, 0), Typeface::CODE);
+    assert_eq!(code_typeface_near(&book, 0), Typeface::CODE);
     let last = read(3).unwrap();
-    assert_eq!(typeface_of_code_near(&book, 0), last);
+    assert_eq!(code_typeface_near(&book, 0), last);
     let second = read(1).unwrap();
     assert_ne!(second, last);
-    assert_eq!(typeface_of_code_near(&book, 0), second);
-    assert_eq!(typeface_of_code_near(&book, 3), last);
+    assert_eq!(code_typeface_near(&book, 0), second);
+    assert_eq!(code_typeface_near(&book, 3), last);
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn specimen_is_empty_after_mistake_in_measurer_and_comes_back() {
 }
 
 #[test]
-fn window_page_fills_text_area_of_window() {
+fn window_page_fills_window_text_area() {
     let specimen = Specimen::built_in(&resources_with(FixedWidthMeasurer, NO_WORKER));
     let setup = setup_with(TEXT_SIZE);
     let page = specimen.window_page_for(&setup);

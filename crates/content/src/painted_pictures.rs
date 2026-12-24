@@ -28,7 +28,7 @@ pub struct PaintedPosition {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Offset {
-    pub share_of_free_room: f32,
+    pub free_room_share: f32,
     pub distance: Length,
 }
 

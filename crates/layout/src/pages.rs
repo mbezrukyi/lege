@@ -362,14 +362,15 @@ pub fn lay_out_notice(
 }
 
 pub fn rows_on_page(text_size: Pixels, dimensions: &Dimensions) -> usize {
-    let row_height = text_size * dimensions.line_spacing.of_rows();
+    let row_height = text_size * dimensions.line_spacing.row_factor();
     let margin = row_height * dimensions.vertical_margin;
     (((dimensions.window_height - margin * 2.0) / row_height).floor() as usize).max(1)
 }
 
 pub fn lines_on_page(text_size: Pixels, dimensions: &Dimensions) -> usize {
-    let page_height =
-        text_size * dimensions.line_spacing.of_rows() * rows_on_page(text_size, dimensions) as f32;
+    let page_height = text_size
+        * dimensions.line_spacing.row_factor()
+        * rows_on_page(text_size, dimensions) as f32;
     let line_height = text_size * dimensions.line_spacing;
     ((page_height / line_height + ROUNDING_ERROR).floor() as usize).max(1)
 }
@@ -717,7 +718,7 @@ fn distance_to(position: Pixels, start: Pixels, length: Pixels) -> f32 {
 
 impl Geometry {
     fn new(column: Column, dimensions: &Dimensions) -> Geometry {
-        let row_height = column.text_size * dimensions.line_spacing.of_rows();
+        let row_height = column.text_size * dimensions.line_spacing.row_factor();
         let page_height = row_height * rows_on_page(column.text_size, dimensions) as f32;
         Geometry {
             column: Frame {
@@ -1072,12 +1073,12 @@ impl<'a> Flow<'a> {
     fn frame_in_flow(&self, block: &Block, insets: &Insets, containing: Frame) -> Frame {
         let style = &block.style;
         let room = self.frame_inside(style, insets, containing);
-        let has_width_of_its_own = !matches!(block.inside, Inside::Table(_))
+        let has_own_width = !matches!(block.inside, Inside::Table(_))
             && self.look_of(style).is_visible()
             && (style.width != Length::Auto
                 || style.min_width != Length::ZERO
                 || style.max_width.is_some());
-        if !has_width_of_its_own {
+        if !has_own_width {
             return room;
         }
         let lengths = self.lengths_in(containing);
@@ -1383,7 +1384,7 @@ impl<'a> Flow<'a> {
     fn block_strut(&self, style: TextStyle, line_height: LineHeight) -> Strut {
         let line_spacing = self.line_breaker.line_spacing;
         self.line_breaker
-            .strut_of(style, line_spacing.line_height_of_block(line_height))
+            .strut_of(style, line_spacing.block_line_height(line_height))
     }
 
     fn add_lines(&mut self, inlines: &[Inline], style: &BlockStyle, frame: Frame) {

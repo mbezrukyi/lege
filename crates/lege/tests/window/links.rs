@@ -160,5 +160,5 @@ fn click_on_picture_in_link_follows_it() {
 fn picture_link_labels_are_drawn_as_their_reference_picture() {
     let mut window = TestWindow::open(BOOK_WITH_LINKED_PICTURES);
     window.press("f");
-    assert_matches_reference("link-labels-of-pictures", &window.picture());
+    assert_matches_reference("picture-link-labels", &window.picture());
 }

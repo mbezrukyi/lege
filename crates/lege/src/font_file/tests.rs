@@ -32,7 +32,7 @@ fn file_that_ends_early_is_no_font() {
 }
 
 #[test]
-fn first_font_of_collection_is_taken() {
+fn first_font_in_collection_is_taken() {
     let header = b"ttcf\0\x01\0\0\0\0\0\x01\0\0\0\x10";
     let mut tables = tables_in(FONT, 0).unwrap();
     tables.retain(|table| &table.tag != b"name");

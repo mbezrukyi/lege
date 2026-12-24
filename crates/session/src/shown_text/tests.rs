@@ -463,7 +463,7 @@ fn note_beside_floated_number(
 }
 
 #[test]
-fn floated_block_with_one_line_is_word_of_its_own_on_line_beside_it() {
+fn floated_block_with_one_line_is_separate_word_on_line_beside_it() {
     let text = note_beside_floated_number(Pixels::ZERO, Pixels::ZERO);
     assert_eq!(
         text.line_holding(NOTE_START),

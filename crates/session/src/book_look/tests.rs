@@ -40,7 +40,7 @@ fn line_spacing_on(lines: Vec<Line>) -> f32 {
 }
 
 #[test]
-fn line_spacing_is_that_of_most_letters() {
+fn line_spacing_is_that_which_most_letters_have() {
     let spacing = line_spacing_on(vec![
         line("Title", 30.0, 30.0),
         line("Two", 30.0, 30.0),

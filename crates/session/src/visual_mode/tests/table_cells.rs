@@ -60,7 +60,7 @@ fn line_keys_stay_in_cell_line() {
 }
 
 #[test]
-fn capital_v_then_j_takes_rest_of_row_too() {
+fn capital_v_then_j_takes_row_rest_too() {
     let mut session = session_on("Tuesday");
     session.press("Vj");
     assert_eq!(

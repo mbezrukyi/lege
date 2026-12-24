@@ -366,7 +366,7 @@ fn half_page_line_count(session: &mut TestSession) -> usize {
 }
 
 #[test]
-fn ctrl_d_and_ctrl_u_move_cursor_by_half_of_lines_that_fit() {
+fn ctrl_d_and_ctrl_u_move_cursor_by_half_as_many_lines_as_fit() {
     assert_ctrl_d_and_ctrl_u_go_as_far_as_lines(TestSession::open);
     assert_ctrl_d_and_ctrl_u_go_as_far_as_lines(|| {
         let mut session = TestSession::open();

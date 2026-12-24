@@ -31,7 +31,7 @@ const FONTS_WITH_LATIN_LETTERS: [&str; 5] = [
 ];
 const FONTS_FOR_CODE: [&str; 3] = ["JetBrains Mono", "Liberation Mono", "free mono"];
 const FONT_WITH_NO_LATIN_LETTERS: &str = "Noto Sans Runic";
-pub(crate) const FONT_OF_BOOK: &str = "Minion Pro";
+pub(crate) const BOOK_FONT: &str = "Minion Pro";
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const FRAME: &str = "frame";
 const WORD_MIDDLE: f32 = 0.5;
@@ -70,9 +70,9 @@ pub(crate) fn test_time() -> Time {
     }
 }
 
-struct FontsOfTests;
+struct TestFonts;
 
-impl SystemFonts for FontsOfTests {
+impl SystemFonts for TestFonts {
     fn families(&self) -> SystemFontFamilies {
         let families = FONTS_WITH_LATIN_LETTERS.into_iter();
         let families = families.chain(FONTS_FOR_CODE);
@@ -99,7 +99,7 @@ impl SystemFonts for FontsOfTests {
 
 struct MeasurerInOneFont {
     font_families: FontFamilies,
-    font_of_book: &'static str,
+    book_font: &'static str,
 }
 
 impl Measurer for MeasurerInOneFont {
@@ -113,20 +113,20 @@ impl Measurer for MeasurerInOneFont {
 
     fn font_name_of(&self, _: &str, _: TextStyle, setting: FontSetting) -> Option<String> {
         let picked = self.font_families.chosen_for(setting).picked.clone();
-        Some(picked.unwrap_or(self.font_of_book.to_string()))
+        Some(picked.unwrap_or(self.book_font.to_string()))
     }
 }
 
 pub(crate) fn one_thread_resources() -> laid_out_book::Resources {
-    resources_for_book_in(FONT_OF_BOOK)
+    resources_for_book_in(BOOK_FONT)
 }
 
-fn resources_for_book_in(font_of_book: &'static str) -> laid_out_book::Resources {
+fn resources_for_book_in(book_font: &'static str) -> laid_out_book::Resources {
     laid_out_book::Resources {
         measurer_maker: Arc::new(move |_, font_families| {
             Box::new(MeasurerInOneFont {
                 font_families: font_families.clone(),
-                font_of_book,
+                book_font,
             })
         }),
         threads: NO_WORKER,
@@ -207,9 +207,9 @@ impl TestSession {
         TestSession::start_with(one_thread_resources(), start, data_folder, now)
     }
 
-    pub(crate) fn open_book_in(font_of_book: &'static str) -> TestSession {
+    pub(crate) fn open_book_in(book_font: &'static str) -> TestSession {
         let mut session = TestSession::start_with(
-            resources_for_book_in(font_of_book),
+            resources_for_book_in(book_font),
             Start::Path(test_book::zipped("three-chapters")),
             &test_folder::empty(),
             test_time(),
@@ -229,13 +229,7 @@ impl TestSession {
             config: config_folder_of(data_folder),
         };
         TestSession {
-            session: Session::start(
-                start.clone(),
-                &folders,
-                Box::new(FontsOfTests),
-                resources,
-                now,
-            ),
+            session: Session::start(start.clone(), &folders, Box::new(TestFonts), resources, now),
             start,
             data_folder: data_folder.to_path_buf(),
             now,

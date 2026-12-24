@@ -111,7 +111,7 @@ fn text_takes_font_from_settings_when_book_has_too_many_font_lists() {
 }
 
 #[test]
-fn usual_code_typeface_is_that_of_most_letters_in_code() {
+fn usual_code_typeface_is_that_with_most_code_letters() {
     let usual =
         |body: &str| chapter_with_files(&TestFiles::default(), "", body).usual_code_typeface;
     assert_eq!(usual("<p>Gulls</p>"), None);

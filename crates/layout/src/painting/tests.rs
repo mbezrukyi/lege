@@ -21,9 +21,9 @@ const fn px(pixels: f32) -> Length {
     Length::Pixels(Pixels(pixels))
 }
 
-const fn at(share_of_free_room: f32, distance: Length) -> Offset {
+const fn at(free_room_share: f32, distance: Length) -> Offset {
     Offset {
-        share_of_free_room,
+        free_room_share,
         distance,
     }
 }
@@ -103,7 +103,7 @@ fn rounded_copies_fill_room_and_keep_shape_when_other_side_is_free() {
 }
 
 #[test]
-fn offset_is_share_of_free_room_and_distance() {
+fn offset_is_free_room_share_and_distance() {
     assert_eq!(row(at(0.0, px(6.0)), Repeat::Once), (11.0, None));
     assert_eq!(row(at(0.5, px(0.0)), Repeat::Once), (40.0, None));
     assert_eq!(row(at(1.0, px(-10.0)), Repeat::Once), (65.0, None));
@@ -125,7 +125,7 @@ fn spaced_copies_reach_both_ends_and_lone_one_keeps_its_offset() {
 }
 
 #[test]
-fn copies_cover_shown_part_on_both_sides_of_first() {
+fn copies_cover_shown_part_before_and_after_first() {
     assert_eq!(starts(12.0, Some(10.0), 0.0..30.0), [-8.0, 2.0, 12.0, 22.0]);
     assert_eq!(starts(0.0, Some(10.0), 10.0..30.0), [10.0, 20.0]);
     assert_eq!(starts(0.0, Some(15.0), 11.0..14.0), []);

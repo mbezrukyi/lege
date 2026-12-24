@@ -3,7 +3,7 @@ use std::ops::RangeInclusive;
 
 use crate::config::{FontFamily, SystemFontFamilies};
 
-pub const CHARACTERS_OF_CODE_AND_INTERFACE: RangeInclusive<char> = '!'..='~';
+pub const CODE_AND_INTERFACE_CHARACTERS: RangeInclusive<char> = '!'..='~';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LetterWidths {
