@@ -153,6 +153,11 @@ fn id_is_stronger_than_many_classes() {
 }
 
 #[test]
+fn first_rule_after_byte_order_mark_is_read() {
+    assert!(is_italic("\u{feff}p { font-style: italic }", "<p ask></p>"));
+}
+
+#[test]
 fn important_wins_over_stronger_selector_and_style_attribute() {
     let css_text = "p { font-style: italic !important } #first { font-style: normal }";
     assert!(is_italic(css_text, "<p id=\"first\" ask></p>"));
