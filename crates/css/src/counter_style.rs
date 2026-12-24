@@ -14,10 +14,6 @@ const LOWER_LATIN: [char; 26] = [
     'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's',
     't', 'u', 'v', 'w', 'x', 'y', 'z',
 ];
-const UPPER_LATIN: [char; 26] = [
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S',
-    'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-];
 const LOWER_GREEK: [char; 24] = [
     'α', 'β', 'γ', 'δ', 'ε', 'ζ', 'η', 'θ', 'ι', 'κ', 'λ', 'μ', 'ν', 'ξ', 'ο', 'π', 'ρ', 'σ', 'τ',
     'υ', 'φ', 'χ', 'ψ', 'ω',
@@ -36,21 +32,6 @@ const LOWER_ROMAN: [(i64, &str); 13] = [
     (5, "v"),
     (4, "iv"),
     (1, "i"),
-];
-const UPPER_ROMAN: [(i64, &str); 13] = [
-    (1000, "M"),
-    (900, "CM"),
-    (500, "D"),
-    (400, "CD"),
-    (100, "C"),
-    (90, "XC"),
-    (50, "L"),
-    (40, "XL"),
-    (10, "X"),
-    (9, "IX"),
-    (5, "V"),
-    (4, "IV"),
-    (1, "I"),
 ];
 const ARMENIAN: [(i64, &str); 36] = [
     (9000, "\u{554}"),
@@ -89,44 +70,6 @@ const ARMENIAN: [(i64, &str); 36] = [
     (3, "\u{533}"),
     (2, "\u{532}"),
     (1, "\u{531}"),
-];
-const LOWER_ARMENIAN: [(i64, &str); 36] = [
-    (9000, "\u{584}"),
-    (8000, "\u{583}"),
-    (7000, "\u{582}"),
-    (6000, "\u{581}"),
-    (5000, "\u{580}"),
-    (4000, "\u{57F}"),
-    (3000, "\u{57E}"),
-    (2000, "\u{57D}"),
-    (1000, "\u{57C}"),
-    (900, "\u{57B}"),
-    (800, "\u{57A}"),
-    (700, "\u{579}"),
-    (600, "\u{578}"),
-    (500, "\u{577}"),
-    (400, "\u{576}"),
-    (300, "\u{575}"),
-    (200, "\u{574}"),
-    (100, "\u{573}"),
-    (90, "\u{572}"),
-    (80, "\u{571}"),
-    (70, "\u{570}"),
-    (60, "\u{56F}"),
-    (50, "\u{56E}"),
-    (40, "\u{56D}"),
-    (30, "\u{56C}"),
-    (20, "\u{56B}"),
-    (10, "\u{56A}"),
-    (9, "\u{569}"),
-    (8, "\u{568}"),
-    (7, "\u{567}"),
-    (6, "\u{566}"),
-    (5, "\u{565}"),
-    (4, "\u{564}"),
-    (3, "\u{563}"),
-    (2, "\u{562}"),
-    (1, "\u{561}"),
 ];
 const GEORGIAN: [(i64, &str); 37] = [
     (10000, "\u{10F5}"),
@@ -243,12 +186,18 @@ impl CounterStyle {
         }
         let shown = match self {
             CounterStyle::LowerRoman => additive(number, &LOWER_ROMAN, ROMAN_RANGE),
-            CounterStyle::UpperRoman => additive(number, &UPPER_ROMAN, ROMAN_RANGE),
+            CounterStyle::UpperRoman => {
+                additive(number, &LOWER_ROMAN, ROMAN_RANGE).map(|shown| shown.to_uppercase())
+            }
             CounterStyle::Armenian => additive(number, &ARMENIAN, ARMENIAN_RANGE),
-            CounterStyle::LowerArmenian => additive(number, &LOWER_ARMENIAN, ARMENIAN_RANGE),
+            CounterStyle::LowerArmenian => {
+                additive(number, &ARMENIAN, ARMENIAN_RANGE).map(|shown| shown.to_lowercase())
+            }
             CounterStyle::Georgian => additive(number, &GEORGIAN, GEORGIAN_RANGE),
             CounterStyle::LowerLatin => alphabetic(number, &LOWER_LATIN),
-            CounterStyle::UpperLatin => alphabetic(number, &UPPER_LATIN),
+            CounterStyle::UpperLatin => {
+                alphabetic(number, &LOWER_LATIN).map(|shown| shown.to_uppercase())
+            }
             CounterStyle::LowerGreek => alphabetic(number, &LOWER_GREEK),
             CounterStyle::DecimalLeadingZero => Some(decimal(number, LEADING_ZERO_WIDTH)),
             _ => None,
