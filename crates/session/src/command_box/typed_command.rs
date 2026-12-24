@@ -96,10 +96,6 @@ impl TypedCommand {
         } else {
             self.tab_presses
         };
-        let name_count = names_starting_with(&self.typed).count();
-        if name_count == 0 {
-            return None;
-        }
-        names_starting_with(&self.typed).nth(names_to_pass % name_count)
+        names_starting_with(&self.typed).cycle().nth(names_to_pass)
     }
 }

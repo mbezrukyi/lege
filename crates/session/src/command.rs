@@ -544,7 +544,7 @@ pub(crate) fn listed_normal_mode_bindings() -> impl Iterator<Item = ListedBindin
     NORMAL_MODE_BINDINGS.iter().map(Binding::listed)
 }
 
-pub(crate) fn names_starting_with(typed_name: &str) -> impl Iterator<Item = &'static str> {
+pub(crate) fn names_starting_with(typed_name: &str) -> impl Iterator<Item = &'static str> + Clone {
     COMMANDS_IN_ALPHABETICAL_ORDER
         .iter()
         .map(|named| named.name)
