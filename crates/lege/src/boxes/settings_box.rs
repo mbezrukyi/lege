@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use content::{PictureFile, PictureSize};
 use gpui::{
-    Bounds, Canvas, ContentMask, Div, Hsla, ParentElement, Pixels, Rems, SharedString, Size,
-    Styled, canvas, div, px, rems, size,
+    AnyElement, Bounds, Canvas, ContentMask, Div, Hsla, IntoElement, ParentElement, Pixels, Rems,
+    SharedString, Size, Styled, canvas, div, px, rems, size,
 };
 use laid_out_book::SharedPage;
 use layout::pages::Page;
@@ -27,25 +27,11 @@ const CORNER_RADIUS: Rems = rems(6.0);
 const TAB_HEIGHT: Rems = rems(40.0);
 const TAB_GAP: Rems = rems(4.0);
 const TAB_PICTURE_GAP: Rems = rems(10.0);
-const TAB_FONT: &str = "Literata";
-const TAB_NAME_SIZE: Rems = rems(16.0);
 const TAB_LETTERS: &str = "Aa";
+const TAB_LETTERS_FONT: &str = "Literata";
 const TAB_LETTERS_SIZE: Rems = rems(19.0);
-const TAB_PAGE_SIZE: Size<Rems> = size(rems(15.0), rems(19.0));
-const TAB_PAGE_CORNER_RADIUS: Rems = rems(2.5);
-const TAB_PAGE_PADDING: Rems = rems(2.0);
-const TAB_PAGE_LINE_WIDTHS: [Rems; 3] = [rems(9.0), rems(9.0), rems(6.0)];
-const TAB_PAGE_LINE_HEIGHT: Rems = rems(1.0);
-const TAB_PAGE_LINE_GAP: Rems = rems(3.0);
-const TAB_LINE_WIDTHS: [Rems; 3] = [rems(19.0), rems(19.0), rems(12.0)];
-const TAB_LINE_HEIGHT: Rems = rems(1.0);
-const TAB_LINE_GAP: Rems = rems(5.0);
+const TAB_LETTERS_RISE: Rems = rems(1.5);
 const LEAST_TAB_WIDTH_WITH_PICTURE: Rems = rems(110.0);
-const TAB_PICTURE_EDGE: Rems = rems(1.0);
-const TAB_WINDOW_SIZE: Size<Rems> = size(rems(21.0), rems(16.0));
-const TAB_WINDOW_CORNER_RADIUS: Rems = rems(3.0);
-const TAB_BOX_SIZE: Size<Rems> = size(rems(11.0), rems(7.0));
-const TAB_BOX_CORNER_RADIUS: Rems = rems(1.0);
 const OPEN_TAB_OPACITY: f32 = 0.5;
 const GAP_ABOVE_SPECIMEN: Rems = rems(10.0);
 const LEAST_SPECIMEN_HEIGHT: Rems = rems(48.0);
@@ -164,7 +150,7 @@ fn drawn_tabs(open_tab: Tab, width: Pixels, colours: &Colours, window: &gpui::Wi
         .children(tabs)
 }
 
-fn drawn_tab(tab: Tab, picture: Option<Div>, is_open: bool, colours: &Colours) -> Div {
+fn drawn_tab(tab: Tab, picture: Option<AnyElement>, is_open: bool, colours: &Colours) -> Div {
     let drawn = div()
         .flex_1()
         .flex()
@@ -172,8 +158,6 @@ fn drawn_tab(tab: Tab, picture: Option<Div>, is_open: bool, colours: &Colours) -
         .justify_center()
         .gap(TAB_PICTURE_GAP)
         .rounded(CORNER_RADIUS)
-        .font_family(TAB_FONT)
-        .text_size(TAB_NAME_SIZE)
         .text_color(colours.grey_text)
         .children(picture);
     let name = div().child(tab.name());
@@ -185,54 +169,20 @@ fn drawn_tab(tab: Tab, picture: Option<Div>, is_open: bool, colours: &Colours) -
     }
 }
 
-fn tab_picture(tab: Tab, colours: &Colours) -> Div {
+fn tab_picture(tab: Tab, colours: &Colours) -> AnyElement {
+    let drawn_icon =
+        |icon| icons::drawn(icon, icon_colours(colours.grey_text, colours)).into_any_element();
     match tab {
-        Tab::Letters => div().text_size(TAB_LETTERS_SIZE).child(TAB_LETTERS),
-        Tab::Lines => {
-            let lines = TAB_LINE_WIDTHS
-                .map(|width| div().w(width).h(TAB_LINE_HEIGHT).bg(colours.grey_text));
-            div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .gap(TAB_LINE_GAP)
-                .children(lines)
-        }
-        Tab::Page => {
-            let lines = TAB_PAGE_LINE_WIDTHS
-                .map(|width| div().w(width).h(TAB_PAGE_LINE_HEIGHT).bg(colours.grey_text));
-            div()
-                .flex_none()
-                .w(TAB_PAGE_SIZE.width)
-                .h(TAB_PAGE_SIZE.height)
-                .flex()
-                .flex_col()
-                .justify_center()
-                .gap(TAB_PAGE_LINE_GAP)
-                .px(TAB_PAGE_PADDING)
-                .border(TAB_PICTURE_EDGE)
-                .border_color(colours.grey_text)
-                .rounded(TAB_PAGE_CORNER_RADIUS)
-                .children(lines)
-        }
-        Tab::Interface => {
-            let opened_box = div()
-                .w(TAB_BOX_SIZE.width)
-                .h(TAB_BOX_SIZE.height)
-                .rounded(TAB_BOX_CORNER_RADIUS)
-                .bg(colours.grey_text);
-            div()
-                .flex_none()
-                .w(TAB_WINDOW_SIZE.width)
-                .h(TAB_WINDOW_SIZE.height)
-                .flex()
-                .items_center()
-                .justify_center()
-                .border(TAB_PICTURE_EDGE)
-                .border_color(colours.grey_text)
-                .rounded(TAB_WINDOW_CORNER_RADIUS)
-                .child(opened_box)
-        }
+        Tab::Letters => div()
+            .relative()
+            .bottom(TAB_LETTERS_RISE)
+            .font_family(TAB_LETTERS_FONT)
+            .text_size(TAB_LETTERS_SIZE)
+            .child(TAB_LETTERS)
+            .into_any_element(),
+        Tab::Lines => drawn_icon(Icon::Lines),
+        Tab::Page => drawn_icon(Icon::Page),
+        Tab::Interface => drawn_icon(Icon::Interface),
     }
 }
 

@@ -45,6 +45,13 @@ fn settings_box_at_200_percent_is_drawn_as_its_reference_picture() {
 }
 
 #[test]
+fn tabs_with_their_pictures_at_200_percent_are_drawn_as_their_reference_picture() {
+    let mut window = at_largest_scale(size(px(1200.0), px(280.0)), BOOK);
+    window.press("s");
+    assert_matches_reference("settings-box-tabs-at-200-percent", &window.picture());
+}
+
+#[test]
 fn page_tab_at_200_percent_is_drawn_as_its_reference_picture() {
     let mut window = at_largest_scale(USUAL_WINDOW, BOOK);
     window.type_keys("s2");

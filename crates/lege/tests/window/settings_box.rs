@@ -13,6 +13,11 @@ const SPECIMEN_LEFT: u32 = 364;
 const SPECIMEN_TOP: u32 = 440;
 const SPECIMEN_WIDTH: u32 = 1072;
 const SPECIMEN_HEIGHT: u32 = 432;
+const LETTERS_TAB_LEFT: u32 = 368;
+const LETTERS_TAB_TOP: u32 = 318;
+const LETTERS_TAB_WIDTH: u32 = 254;
+const LETTERS_TAB_HEIGHT: u32 = 76;
+const AA_WIDTH: u32 = 48;
 const PAGE_ABOVE_BOX_HEIGHT: u32 = 400;
 const BOOK_WITH_PICTURES: &str = "code-tables-pictures";
 const BOOK_WITH_LINE_HEIGHTS: &str = "line-heights";
@@ -33,6 +38,32 @@ fn specimen_picture(window: &mut TestWindow) -> RgbaImage {
         SPECIMEN_HEIGHT,
     )
     .to_image()
+}
+
+fn closed_letters_tab_parts(window: &mut TestWindow) -> (RgbaImage, RgbaImage) {
+    let picture = window.picture();
+    let tab = image::imageops::crop_imm(
+        &picture,
+        LETTERS_TAB_LEFT,
+        LETTERS_TAB_TOP,
+        LETTERS_TAB_WIDTH,
+        LETTERS_TAB_HEIGHT,
+    )
+    .to_image();
+    let box_fill = tab.get_pixel(0, 0);
+    let (aa_left, _, _) = tab
+        .enumerate_pixels()
+        .filter(|(_, _, colour)| *colour != box_fill)
+        .min_by_key(|(left, _, _)| *left)
+        .unwrap();
+    let part = |left: u32, width: u32| {
+        image::imageops::crop_imm(&tab, left, 0, width, LETTERS_TAB_HEIGHT).to_image()
+    };
+    let name_left = aa_left + AA_WIDTH;
+    (
+        part(aa_left, AA_WIDTH),
+        part(name_left, LETTERS_TAB_WIDTH - name_left),
+    )
 }
 
 fn open_page_tab(window: &mut TestWindow) {
@@ -423,6 +454,20 @@ fn interface_font_changes_box_and_command_box_and_not_page() {
     let mut started_again = window.start_again();
     started_again.type_keys(":set");
     assert_matches_reference("command-box-in-other-font", &started_again.picture());
+}
+
+#[test]
+fn interface_font_changes_tab_names_and_not_aa() {
+    let mut window = TestWindow::open(BOOK);
+    window.type_keys("s3");
+    window.press("tab");
+    let (aa, name) = closed_letters_tab_parts(&mut window);
+    for key in ["l", "l"] {
+        window.press(key);
+        let (aa_after, name_after) = closed_letters_tab_parts(&mut window);
+        assert!(aa_after == aa);
+        assert!(name_after != name);
+    }
 }
 
 #[test]
