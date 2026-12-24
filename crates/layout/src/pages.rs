@@ -248,12 +248,6 @@ struct Insets {
     padding: Sides<Pixels>,
 }
 
-struct DecoratedInside {
-    block: Option<DecoratedBlock>,
-    space_above: Pixels,
-    space_below: Pixels,
-}
-
 struct TableInFrame<'a> {
     table: &'a Table,
     look: &'a TableLook,
@@ -1123,25 +1117,25 @@ impl<'a> Flow<'a> {
         })
     }
 
-    fn add_decorated(&mut self, around: DecoratedInside, add_inside: impl FnOnce(&mut Self)) {
-        let DecoratedInside {
-            block,
-            space_above,
-            space_below,
-        } = around;
+    fn add_decorated(
+        &mut self,
+        block: Option<DecoratedBlock>,
+        around: Sides<Pixels>,
+        add_inside: impl FnOnce(&mut Self),
+    ) {
         let is_decorated = block.is_some();
         self.items
             .extend(block.map(|block| FlowItem::DecorationStart(Box::new(block))));
-        if space_above > Pixels::ZERO {
-            self.items.push(FlowItem::Space(space_above));
+        if around.top > Pixels::ZERO {
+            self.items.push(FlowItem::Space(around.top));
         }
         add_inside(self);
         let ends_its_page = is_decorated && matches!(self.items.last(), Some(FlowItem::PageBreak));
         if ends_its_page {
             self.items.pop();
         }
-        if space_below > Pixels::ZERO {
-            self.items.push(FlowItem::Space(space_below));
+        if around.bottom > Pixels::ZERO {
+            self.items.push(FlowItem::Space(around.bottom));
         }
         if is_decorated {
             self.items.push(FlowItem::DecorationEnd);
@@ -1168,55 +1162,36 @@ impl<'a> Flow<'a> {
         let insets = self.insets_of(style, containing.width);
         let insets_outside = insets.outside(&block.inside);
         let Insets { margin, .. } = insets_outside;
-        let Sides {
-            top: space_above,
-            right: space_at_right,
-            bottom: space_below,
-            left: space_at_left,
-        } = insets_outside.inside_margin();
+        let around = insets_outside.inside_margin();
         self.items.push(FlowItem::BlockStart {
             margin_top: margin.top,
             clear: style.clear,
         });
         let frame = self.frame_in_flow(block, &insets_outside, containing);
-        let sides = frame.left - space_at_left..frame.right() + space_at_right;
+        let sides = frame.left - around.left..frame.right() + around.right;
         let decorated = match &block.inside {
             Inside::Table(_) | Inside::Picture(_) => None,
             _ => self.decorated_block(style, &insets, sides.clone()),
         };
-        let around = DecoratedInside {
-            block: decorated,
-            space_above,
-            space_below,
-        };
+        let is_empty = holds_nothing(&block.inside);
+        let height = self.given_height(style, containing.width);
         let has_border_across =
             insets.border.top > Pixels::ZERO || insets.border.bottom > Pixels::ZERO;
-        match (holds_nothing(&block.inside), around) {
-            (
-                true,
-                DecoratedInside {
-                    block: Some(decorated),
-                    ..
-                },
-            ) if has_border_across => {
-                let height = self.given_height(style, containing.width);
+        match decorated {
+            Some(decorated) if is_empty && has_border_across => {
                 let item = Item::EmptyBlock {
                     block: decorated,
-                    height: space_above + height.unwrap_or(Pixels::ZERO) + space_below,
+                    height: around.top + height.unwrap_or(Pixels::ZERO) + around.bottom,
                 };
                 let room = containing.inset_by(margin.left, margin.right);
                 self.push_piece(item, sides, style, &insets, room);
             }
-            (true, around) => {
-                let height = self.given_height(style, containing.width);
-                self.add_decorated(around, |flow| {
-                    if let Some(height) = height.filter(|height| *height > Pixels::ZERO) {
-                        flow.items.push(FlowItem::Space(height));
-                    }
-                });
-            }
-            (false, around) => self.add_decorated(around, |flow| {
-                flow.add_inside(block, &insets, frame, containing);
+            decorated => self.add_decorated(decorated, around, |flow| {
+                if !is_empty {
+                    flow.add_inside(block, &insets, frame, containing);
+                } else if let Some(height) = height.filter(|height| *height > Pixels::ZERO) {
+                    flow.items.push(FlowItem::Space(height));
+                }
             }),
         }
         self.items.push(FlowItem::BlockEnd {
@@ -1995,12 +1970,8 @@ impl<'a> Flow<'a> {
                 );
                 let sides = sides_around(described.width);
                 let left = sides.start + around.left;
-                let decorated = DecoratedInside {
-                    block: self.decorated_block(style, insets, sides),
-                    space_above: around.top,
-                    space_below: around.bottom,
-                };
-                self.add_decorated(decorated, |flow| {
+                let decorated = self.decorated_block(style, insets, sides);
+                self.add_decorated(decorated, around, |flow| {
                     flow.add_description_box(
                         described,
                         frame_inside,
@@ -2016,16 +1987,9 @@ impl<'a> Flow<'a> {
                     percent_base: frame.percent_base,
                 };
                 let given = picture_size::given_sides(&picture.style, lengths);
-                let decorated = DecoratedInside {
-                    block: self.decorated_block(
-                        style,
-                        insets,
-                        sides_around(given.width.unwrap_or(Pixels::ZERO)),
-                    ),
-                    space_above: around.top,
-                    space_below: around.bottom,
-                };
-                self.add_decorated(decorated, |flow| {
+                let sides = sides_around(given.width.unwrap_or(Pixels::ZERO));
+                let decorated = self.decorated_block(style, insets, sides);
+                self.add_decorated(decorated, around, |flow| {
                     if let Some(height) = given.height {
                         let height = height.min(frame_inside.height);
                         flow.items.push(FlowItem::Space(height));
