@@ -494,7 +494,7 @@ impl ContentBuilder<'_> {
         self.open_block().push_floated(block, style, side);
         if has_space_after_text && starts_after_space {
             let style = self.text_style(id);
-            self.push_collapsed_text(&SPACE.to_string(), &style);
+            self.push_counted_text(&SPACE.to_string(), &style);
         }
     }
 
@@ -944,40 +944,18 @@ impl ContentBuilder<'_> {
     }
 
     fn add_added_text(&mut self, text: &str, style: &Style) {
-        if !style.is_visible {
-            return;
-        }
-        match style.white_space {
-            cascade::WhiteSpace::Kept => {
-                let kept = text.replace(TAB, TAB_SPACES).replace(CARRIAGE_RETURN, "");
-                for (index, line) in kept.split(LINE_BREAK).enumerate() {
-                    if index > 0 {
-                        self.visit_line_break();
-                    }
-                    self.push_added_text(line, style);
-                }
-            }
-            cascade::WhiteSpace::Collapsed => {
-                let collapsed = self.collapsed(text);
-                self.push_added_text(&collapsed, style);
-            }
-            cascade::WhiteSpace::LineBreaksKept => {
-                for (index, line) in text.split(LINE_BREAK).enumerate() {
-                    if index > 0 {
-                        self.visit_line_break();
-                    }
-                    let collapsed = self.collapsed(line);
-                    self.push_added_text(&collapsed, style);
-                }
-            }
+        if style.is_visible {
+            self.push_with_white_space(text, style, Self::push_added_text);
         }
     }
 
     fn push_added_text(&mut self, text: &str, style: &Style) {
-        if text.is_empty() {
-            return;
+        for (index, line) in text.split(LINE_BREAK).enumerate() {
+            if index > 0 {
+                self.visit_line_break();
+            }
+            self.push_letters(line, style, None, Inline::AddedText);
         }
-        self.push_letters(text, style, None, Inline::AddedText);
     }
 
     fn enter_counter_scope(&mut self, id: NodeId, style: &Style) -> usize {
@@ -1570,14 +1548,23 @@ impl ContentBuilder<'_> {
             true => text.strip_prefix(LINE_BREAK).unwrap_or(text),
             false => text,
         };
+        self.push_with_white_space(text, &style, Self::push_counted_text);
+    }
+
+    fn push_with_white_space(
+        &mut self,
+        text: &str,
+        style: &Style,
+        push: fn(&mut Self, &str, &Style),
+    ) {
         match style.white_space {
             cascade::WhiteSpace::Kept => {
                 let kept = text.replace(TAB, TAB_SPACES).replace(CARRIAGE_RETURN, "");
-                self.push_collapsed_text(&kept, &style);
+                push(self, &kept, style);
             }
             cascade::WhiteSpace::Collapsed => {
                 let collapsed = self.collapsed(text);
-                self.push_collapsed_text(&collapsed, &style);
+                push(self, &collapsed, style);
             }
             cascade::WhiteSpace::LineBreaksKept => {
                 for (index, line) in text.split(LINE_BREAK).enumerate() {
@@ -1585,7 +1572,7 @@ impl ContentBuilder<'_> {
                         self.visit_line_break();
                     }
                     let collapsed = self.collapsed(line);
-                    self.push_collapsed_text(&collapsed, &style);
+                    push(self, &collapsed, style);
                 }
             }
         }
@@ -1608,7 +1595,7 @@ impl ContentBuilder<'_> {
         collapsed
     }
 
-    fn push_collapsed_text(&mut self, text: &str, style: &Style) {
+    fn push_counted_text(&mut self, text: &str, style: &Style) {
         if text.is_empty() {
             return;
         }
