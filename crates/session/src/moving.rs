@@ -135,6 +135,9 @@ impl Session {
     }
 
     pub(crate) fn jump_to_percent(&mut self, percent: Percent) {
+        if percent == Percent::WHOLE {
+            return self.jump_to_book_end();
+        }
         let Some(open_book) = &self.open_book else {
             return;
         };
