@@ -241,12 +241,14 @@ impl Shared {
             Some(chapter) => pages::lay_out(&chapter, column, &setup.dimensions, measurer),
             None => notice_pages(),
         }));
-        let did_layout_panic = laid_out.is_err();
-        let pages = laid_out.unwrap_or_else(|_| notice_pages());
-        if did_layout_panic {
-            *thread_measurer = None;
+        match laid_out {
+            Ok(pages) => pages,
+            Err(_) => {
+                let pages = notice_pages();
+                *thread_measurer = None;
+                pages
+            }
         }
-        pages
     }
 }
 
