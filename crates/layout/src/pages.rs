@@ -1269,21 +1269,18 @@ impl<'a> Flow<'a> {
     ) {
         let width = edges.end - edges.start;
         let width_beside_floated = match (&item, style.width) {
-            (Item::EmptyBlock { .. }, Length::Auto) => WidthBesideFloated::Narrowed,
+            (Item::EmptyBlock { .. }, Length::Auto) => WidthBesideFloated::Narrowed {
+                least: (insets.border.left + insets.border.right)
+                    .max(THINNEST_EMPTY_BLOCK)
+                    .min(width),
+            },
             _ => WidthBesideFloated::Kept,
-        };
-        let least_width = match width_beside_floated {
-            WidthBesideFloated::Narrowed => (insets.border.left + insets.border.right)
-                .max(THINNEST_EMPTY_BLOCK)
-                .min(width),
-            WidthBesideFloated::Kept => width,
         };
         self.items.push(FlowItem::Piece(Box::new(Piece {
             item,
             containing,
             left: edges.start,
             width,
-            least_width,
             margin: style.margin,
             margin_right: insets.margin.right.max(Pixels::ZERO),
             lane: self.lane,

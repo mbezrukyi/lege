@@ -34,7 +34,6 @@ pub(super) struct Piece {
     pub(super) containing: Frame,
     pub(super) left: Pixels,
     pub(super) width: Pixels,
-    pub(super) least_width: Pixels,
     pub(super) margin: Sides<Length>,
     pub(super) margin_right: Pixels,
     pub(super) lane: Lane,
@@ -42,10 +41,10 @@ pub(super) struct Piece {
     pub(super) width_beside_floated: WidthBesideFloated,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(super) enum WidthBesideFloated {
     Kept,
-    Narrowed,
+    Narrowed { least: Pixels },
 }
 
 pub(super) enum FirstLineHolder<'a> {
@@ -59,22 +58,23 @@ impl Piece {
     }
 
     pub(super) fn fits_in(&self, room: &RoomBeside) -> bool {
-        let width = match (self.width_beside_floated, room.is_narrowed_at_right) {
-            (WidthBesideFloated::Narrowed, _) => {
+        match (self.width_beside_floated, room.is_narrowed_at_right) {
+            (WidthBesideFloated::Narrowed { least }, _) => {
                 let right = room.frame.right().min(self.left + self.width);
-                right - room.frame.left.max(self.left)
+                fits(least, right - room.frame.left.max(self.left))
             }
-            (_, true) => room.frame.width,
-            (_, false) => room.frame.width + self.margin_right,
-        };
-        fits(self.least_width, width)
+            (WidthBesideFloated::Kept, true) => fits(self.width, room.frame.width),
+            (WidthBesideFloated::Kept, false) => {
+                fits(self.width, room.frame.width + self.margin_right)
+            }
+        }
     }
 
     pub(super) fn item_in(mut self, room: &RoomBeside) -> Item {
         if !room.is_narrowed() {
             return self.item;
         }
-        if self.width_beside_floated == WidthBesideFloated::Narrowed
+        if let WidthBesideFloated::Narrowed { .. } = self.width_beside_floated
             && let Item::EmptyBlock { block, .. } = &mut self.item
         {
             block.narrow_to(room.frame);
