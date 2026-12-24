@@ -20,15 +20,14 @@ pub struct Link {
 pub struct LinkEnd {
     pub last_part: LastPart,
     pub label_side: LabelSide,
+    pub baseline: Pixels,
+    pub text_size: Pixels,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LastPart {
     Letters(Highlight),
-    Picture {
-        picture: Highlight,
-        line_height: Pixels,
-    },
+    Picture(Highlight),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,20 +90,23 @@ pub fn end_of(
     characters: &Range<CharacterCount>,
     measurer: &dyn Measurer,
 ) -> Option<LinkEnd> {
-    let mut end: Option<(CharacterCount, LastPart, &Line)> = None;
+    let mut end: Option<(CharacterCount, LastPart, Pixels, &Line)> = None;
     for line in page.drawn_lines() {
         let last_letter = line
             .words
             .iter()
-            .flat_map(Word::chapter_characters)
-            .map(|(distance, _)| distance)
-            .filter(|distance| characters.contains(distance))
-            .max();
-        if let Some(last_letter) = last_letter
-            && end.is_none_or(|(last, _, _)| last < last_letter)
+            .flat_map(|word| {
+                word.chapter_characters()
+                    .map(|(distance, _)| (distance, word.style.size))
+            })
+            .filter(|(distance, _)| characters.contains(distance))
+            .max_by_key(|(distance, _)| *distance);
+        if let Some((last_letter, letter_size)) = last_letter
+            && end.is_none_or(|(last, ..)| last < last_letter)
             && let Some(highlight) = whole_letter_highlights_in(line, characters, measurer).pop()
         {
-            end = Some((last_letter, LastPart::Letters(highlight), line));
+            let text_size = line.text_size.max(letter_size);
+            end = Some((last_letter, LastPart::Letters(highlight), text_size, line));
         }
         let last_picture = line
             .pictures
@@ -113,26 +115,22 @@ pub fn end_of(
             .filter(|(character, _)| characters.contains(character))
             .max_by_key(|(character, _)| *character);
         if let Some((character, picture)) = last_picture
-            && end.is_none_or(|(last, _, _)| last < character)
+            && end.is_none_or(|(last, ..)| last < character)
         {
-            let picture_end = LastPart::Picture {
-                picture: Highlight::over(picture),
-                line_height: line.text_height,
-            };
-            end = Some((character, picture_end, line));
+            let last_part = LastPart::Picture(Highlight::over(picture));
+            end = Some((character, last_part, line.text_size, line));
         }
     }
-    end.map(|(_, last_part, line)| LinkEnd {
+    end.map(|(_, last_part, text_size, line)| LinkEnd {
         last_part,
         label_side: label_side_of(&last_part, line, page),
+        baseline: line.baseline,
+        text_size,
     })
 }
 
 fn label_side_of(last_part: &LastPart, line: &Line, page: &Page) -> LabelSide {
-    let (LastPart::Letters(highlight)
-    | LastPart::Picture {
-        picture: highlight, ..
-    }) = last_part;
+    let (LastPart::Letters(highlight) | LastPart::Picture(highlight)) = last_part;
     let right = highlight.right();
     if line.cut().is_at_left(right) {
         LabelSide::Left(past_signs_beside(line, page).left)

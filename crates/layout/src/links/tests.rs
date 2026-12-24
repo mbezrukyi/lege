@@ -1,7 +1,7 @@
 use content::{
     Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Font, Inline, Inside,
     LineHeight, LinkIndex, LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref,
-    PictureSize, PictureStyle, RowGroup, Span, Table, TableCell, TableRow, TextSide,
+    PictureSize, PictureStyle, RowGroup, Size, Span, Table, TableCell, TableRow, TextSide,
 };
 
 use super::{LabelSide, LastPart, LinkEnd, end_of, link_at, underlines_of};
@@ -112,6 +112,24 @@ fn word_middle(page: &Page, word_text: &str) -> (Pixels, Pixels) {
         })
         .unwrap();
     (word.left + word.width / 2.0, line.top + line.height / 2.0)
+}
+
+#[test]
+fn link_end_holds_larger_size_among_its_letters_and_text_around_it() {
+    for (letter_size, end_size) in [(5.0, 10.0), (10.0, 10.0), (30.0, 30.0)] {
+        let link = Span {
+            font: Font {
+                size: Size::Pixels(Pixels(letter_size)),
+                ..Font::default()
+            },
+            ..span("coast", Some(COAST_LINK))
+        };
+        let pages = pages_of(vec![paragraph(vec![span("See ", None), link])]);
+        let page = &pages[0];
+        let end = end_of(page, &page.links[0].characters, &FixedWidthMeasurer).unwrap();
+        assert_eq!(end.text_size, Pixels(end_size));
+        assert_eq!(end.baseline, page.lines[0].baseline);
+    }
 }
 
 #[test]
@@ -535,16 +553,15 @@ fn assert_picture_starting_page_is_link(block: Block) {
     assert_eq!(
         end_of(page, &page.links[0].characters, &FixedWidthMeasurer),
         Some(LinkEnd {
-            last_part: LastPart::Picture {
-                picture: Highlight {
-                    left: picture.left,
-                    top: picture.top,
-                    width: picture.width,
-                    height: picture.height,
-                },
-                line_height: Pixels(20.0),
-            },
+            last_part: LastPart::Picture(Highlight {
+                left: picture.left,
+                top: picture.top,
+                width: picture.width,
+                height: picture.height,
+            }),
             label_side: LabelSide::Right(right),
+            baseline: page.lines[0].baseline,
+            text_size: Pixels(10.0),
         })
     );
 }
@@ -570,10 +587,7 @@ fn picture_in_sentence_is_link_with_no_underline_and_words_beside_it_are_no_link
         Some(&TO_COAST)
     );
     assert_eq!(target_at(page, word_before_left, top), None);
-    assert!(matches!(
-        first_link_last_part(page),
-        LastPart::Picture { .. }
-    ));
+    assert!(matches!(first_link_last_part(page), LastPart::Picture(_)));
 }
 
 #[test]
@@ -668,13 +682,7 @@ fn block_picture_in_link_puts_link_on_page_that_shows_only_it() {
         ),
         Some(&TO_ISLAND)
     );
-    assert!(matches!(
-        first_link_last_part(page),
-        LastPart::Picture {
-            line_height: Pixels(20.0),
-            ..
-        }
-    ));
+    assert!(matches!(first_link_last_part(page), LastPart::Picture(_)));
 }
 
 #[test]

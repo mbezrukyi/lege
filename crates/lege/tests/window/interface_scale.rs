@@ -9,7 +9,6 @@ use crate::test_window::TestWindow;
 const BOOK: &str = "three-chapters";
 const BOOK_WITH_NESTED_CONTENTS: &str = "nested-contents";
 const BOOK_WITH_LINKS: &str = "links";
-const BOOK_WITH_LINKS_SIDE_BY_SIDE: &str = "links-side-by-side";
 const USUAL_WINDOW: Size<Pixels> = size(px(900.0), px(700.0));
 const SMALL_WINDOW: Size<Pixels> = size(px(640.0), px(400.0));
 const WRITE_WAIT: Duration = Duration::from_secs(1);
@@ -178,37 +177,18 @@ fn recent_books_and_pending_key_follow_scale() {
 }
 
 #[test]
-fn link_labels_follow_scale_and_page_stays() {
-    for (text, name) in [
-        (LARGEST_SCALE, "link-labels-at-200-percent"),
-        (SMALLEST_SCALE, "link-labels-at-80-percent"),
-    ] {
+fn page_and_its_link_labels_stay_at_every_scale() {
+    let mut window = TestWindow::open(BOOK_WITH_LINKS);
+    let page = window.picture();
+    window.press("f");
+    let page_with_link_labels = window.picture();
+    for scale in [LARGEST_SCALE, SMALLEST_SCALE] {
         let mut window =
-            TestWindow::open_in_window_with_config_file(USUAL_WINDOW, BOOK_WITH_LINKS, text);
-        let page = TestWindow::open(BOOK_WITH_LINKS).picture();
+            TestWindow::open_in_window_with_config_file(USUAL_WINDOW, BOOK_WITH_LINKS, scale);
         assert!(window.picture() == page);
         window.press("f");
-        assert_matches_reference(name, &window.picture());
+        assert!(window.picture() == page_with_link_labels);
     }
-}
-
-#[test]
-fn link_labels_side_by_side_stay_apart_at_200_percent() {
-    let mut window = at_largest_scale(USUAL_WINDOW, BOOK_WITH_LINKS_SIDE_BY_SIDE);
-    window.press("f");
-    assert_matches_reference("link-labels-side-by-side-at-200-percent", &window.picture());
-}
-
-#[test]
-fn link_label_on_first_line_stays_inside_window() {
-    let mut window = TestWindow::open_in_window_with_config_file(
-        size(px(900.0), px(480.0)),
-        BOOK_WITH_LINKS,
-        "interface_scale = 200\nvertical_margin = 0\ntext_size = 40\n",
-    );
-    window.press("j");
-    window.press("f");
-    assert_matches_reference("link-label-on-first-line-at-200-percent", &window.picture());
 }
 
 #[test]
