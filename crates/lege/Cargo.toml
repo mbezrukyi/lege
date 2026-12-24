@@ -23,7 +23,6 @@ unicode-properties.workspace = true
 wuff.workspace = true
 
 [dev-dependencies]
-cosmic-text.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 gpui_wgpu = { workspace = true, features = ["test-support"] }
