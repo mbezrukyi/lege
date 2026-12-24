@@ -105,7 +105,7 @@ impl Session {
 
     pub(crate) fn follow(&mut self, target: LinkTarget) {
         match target {
-            LinkTarget::Web(web_address) => self.requests.web_address_to_open = Some(web_address),
+            LinkTarget::Web(web_address) => self.response.web_address_to_open = Some(web_address),
             LinkTarget::InBook {
                 chapter,
                 anchor: None,

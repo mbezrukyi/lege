@@ -653,7 +653,7 @@ impl Session {
                 },
             ),
             Command::SwitchTheme => self.switch_theme(),
-            Command::ToggleFullscreen => self.requests.should_toggle_fullscreen = true,
+            Command::ToggleFullscreen => self.response.should_toggle_fullscreen = true,
             Command::Reload => self.reload_config_file(),
             Command::Visual => self.enter_visual_mode(),
             Command::OpenCommandBox => self.command_box.open(Sign::Command),
@@ -667,7 +667,7 @@ impl Session {
                 direction: Direction::Back,
                 count: StepCount(repeats),
             }),
-            Command::Quit => self.requests.should_quit = true,
+            Command::Quit => self.response.should_quit = true,
         }
         Ok(())
     }

@@ -149,6 +149,7 @@ pub enum Event {
     CloseRequested,
 }
 
+#[derive(Default)]
 pub struct Response {
     pub should_quit: bool,
     pub should_toggle_fullscreen: bool,
@@ -158,18 +159,9 @@ pub struct Response {
     pub view_change: view::Change,
 }
 
-#[derive(Default)]
-pub(crate) struct WindowRequests {
-    pub(crate) should_quit: bool,
-    pub(crate) should_toggle_fullscreen: bool,
-    pub(crate) wake_at: Option<Instant>,
-    pub(crate) web_address_to_open: Option<WebAddress>,
-    pub(crate) text_to_copy: Option<String>,
-}
-
 pub struct Session {
     now: Time,
-    requests: WindowRequests,
+    response: Response,
     open_book: Option<OpenBook>,
     is_last_book_awaiting_page: bool,
     boxes: Boxes,
@@ -199,7 +191,7 @@ impl Session {
         let (config, mistake) = Config::read_in(&folders.config, system_fonts.families());
         let mut session = Session {
             now,
-            requests: WindowRequests::default(),
+            response: Response::default(),
             open_book: None,
             is_last_book_awaiting_page: false,
             boxes: Boxes::default(),
@@ -229,19 +221,11 @@ impl Session {
     pub fn handle(&mut self, event: Event, now: Time) -> Response {
         let view_before = self.view();
         self.respond_to(event, now);
-        let requests = std::mem::take(&mut self.requests);
-        Response {
-            should_quit: requests.should_quit,
-            should_toggle_fullscreen: requests.should_toggle_fullscreen,
-            wake_at: requests.wake_at,
-            web_address_to_open: requests.web_address_to_open,
-            text_to_copy: requests.text_to_copy,
-            view_change: if self.view() == view_before {
-                view::Change::Unchanged
-            } else {
-                view::Change::Changed
-            },
+        let mut response = std::mem::take(&mut self.response);
+        if self.view() != view_before {
+            response.view_change = view::Change::Changed;
         }
+        response
     }
 
     fn respond_to(&mut self, event: Event, now: Time) {
@@ -269,17 +253,17 @@ impl Session {
                 held_key,
             } => self.turn_wheel(direction, notches, held_key),
             Event::WheelTurnedSideways { rightwards } => self.turn_wheel_sideways(rightwards),
-            Event::CloseRequested => self.requests.should_quit = true,
+            Event::CloseRequested => self.response.should_quit = true,
             Event::Resized(window_size) => self.resize(window_size),
             Event::Wake => {}
         }
-        if self.requests.should_quit {
+        if self.response.should_quit {
             self.write_saved_state();
             self.config.save();
             return;
         }
         let cause = if is_key { Cause::Key } else { Cause::Other };
-        self.requests.wake_at = self.save_after_event(cause);
+        self.response.wake_at = self.save_after_event(cause);
         self.tell_why_change_was_not_saved();
     }
 

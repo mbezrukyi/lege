@@ -53,9 +53,10 @@ pub struct View {
 #[derive(Clone)]
 pub struct ShownBook(pub Arc<Book>);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Change {
     Changed,
+    #[default]
     Unchanged,
 }
 

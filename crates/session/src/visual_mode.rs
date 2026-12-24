@@ -582,7 +582,7 @@ impl Session {
             return;
         };
         let text = open_book.laid_out_book.text_between(&selected);
-        self.requests.text_to_copy = Some(text).filter(|text| !text.is_empty());
+        self.response.text_to_copy = Some(text).filter(|text| !text.is_empty());
     }
 
     pub(crate) fn click_in_visual_mode(&mut self, point: WindowPoint) {
