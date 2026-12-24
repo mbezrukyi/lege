@@ -24,7 +24,7 @@ fn work_until_book_is_closed(shared: &Shared) {
         match work {
             Work::LayOut(to_lay_out) => shared.lay_out(to_lay_out, &mut thread_measurer),
             Work::Search(to_search) => shared.search_chapter(&to_search.search, to_search.chapter),
-            Work::Drop(outdated) => drop(outdated),
+            Work::Drop(outdated_pages) => drop(outdated_pages),
             Work::Read(chapter) => drop(shared.read(chapter)),
         }
     }

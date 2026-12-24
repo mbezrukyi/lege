@@ -66,7 +66,14 @@ impl Style {
         }
         self.code_around = Some(code);
         self.has_background_colour = true;
-        self.padding = self.padding.or(code.padding(self.font_size));
+        let code_padding = code.padding(self.font_size);
+        self.padding =
+            self.padding
+                .zip(code_padding)
+                .map(|(given, default)| match given.is_zero() {
+                    true => default,
+                    false => given,
+                });
         self
     }
 
@@ -76,20 +83,5 @@ impl Style {
             families.generic.get_or_insert(GenericFamily::Monospace);
         }
         self
-    }
-}
-
-impl Sides<Length> {
-    fn or(self, other: Sides<Length>) -> Sides<Length> {
-        let chosen = |length: Length, other: Length| match length.is_zero() {
-            true => other,
-            false => length,
-        };
-        Sides {
-            top: chosen(self.top, other.top),
-            right: chosen(self.right, other.right),
-            bottom: chosen(self.bottom, other.bottom),
-            left: chosen(self.left, other.left),
-        }
     }
 }

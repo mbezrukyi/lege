@@ -588,6 +588,15 @@ impl<T: Copy> Sides<T> {
             left: change(self.left),
         }
     }
+
+    pub fn zip<U: Copy>(self, other: Sides<U>) -> Sides<(T, U)> {
+        Sides {
+            top: (self.top, other.top),
+            right: (self.right, other.right),
+            bottom: (self.bottom, other.bottom),
+            left: (self.left, other.left),
+        }
+    }
 }
 
 impl Default for BlockStyle {

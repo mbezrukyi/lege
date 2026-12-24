@@ -1,16 +1,16 @@
 use std::collections::VecDeque;
 
-use content::{CharacterCount, LeastLines, LineHeight, WhiteSpace};
+use content::{Alignment, CharacterCount, LeastLines, LineHeight, WhiteSpace};
 
 use super::filling::fits;
 use super::floated_blocks::{FloatedAreas, FloatedBlock, RoomBeside, Spot};
 use super::{Frame, Lane, Line, LineKind, Picture, Word, lines_of};
 use crate::decoration::DecoratedPart;
-use crate::justification::{LineAlignment, LineFrame, LinePicture, PositionedLine, position_words};
+use crate::justification::{LineFrame, LinePicture, PositionedLine, position_words};
 use crate::line_box::{LineBox, PlacedPicture, Strut};
 use crate::line_breaking::{LineBreaker, LineEnd, PointAmongWords, UnbrokenWord, WaitingWords};
 use crate::painting::Area;
-use crate::{Pixels, TextDirection, TextStyle, Tone, wide_tables};
+use crate::{Pixels, TextDirection, TextStyle, wide_tables};
 
 #[derive(Clone)]
 pub(super) struct UnbrokenText {
@@ -57,7 +57,7 @@ pub(super) struct MarkerBeside {
 pub(super) struct TextLook {
     pub(super) strut: Strut,
     pub(super) text_size: Pixels,
-    pub(super) alignment: LineAlignment,
+    pub(super) alignment: Alignment,
     pub(super) white_space: WhiteSpace,
     pub(super) space_width: Pixels,
     pub(super) text_direction: TextDirection,
@@ -87,15 +87,6 @@ impl UnbrokenText {
         if let Some(first_line) = &mut self.first_line {
             first_line.markers.push(marker);
         }
-    }
-
-    pub(super) fn show_as_notice(&mut self) {
-        self.words.change_each(|word| {
-            for piece in &mut word.pieces {
-                piece.characters_in_chapter = None;
-                piece.style.tone = Tone::Grey;
-            }
-        });
     }
 
     pub(super) fn kept_below(&self, line: &PlannedLine) -> Pixels {
@@ -240,7 +231,7 @@ impl UnbrokenText {
         let mut spots = spots_before_line.to_vec();
         let mut word_for_next_line: Option<usize> = None;
         let (mut top, mut room) = areas.beside(top, height, self.containing, does_first_word_fit);
-        loop {
+        let end = loop {
             let widest_end = line_end_in(&room);
             let end = match word_for_next_line {
                 Some(word) if word <= widest_end.whole_words => LineEnd::after(word),
@@ -255,47 +246,46 @@ impl UnbrokenText {
                         room.frame.width - indent,
                     )
             });
-            if let Some(floated) = floated_in_line {
-                let heights = top..top + height;
-                let mut areas_with_floated = areas.clone();
-                let spot = areas_with_floated.place(&floated.block, top);
-                let room_beside = areas_with_floated.room_at(&heights, self.containing);
-                let words_before = floated.point.whole_words_before;
-                let is_word_too_wide = floated.point.is_inside_later_word()
-                    && line_end_in(&room_beside).whole_words <= words_before;
-                let is_at_line_top = spot.is_none_or(|spot| fits(spot.top, top));
-                let next_top = match is_word_too_wide || does_first_word_fit(&room_beside) {
-                    true => None,
-                    false => areas_before_line.next_top_with_more_room(&heights, self.containing),
-                };
-                if is_word_too_wide || is_at_line_top {
-                    if is_word_too_wide || next_top.is_some() {
-                        areas = areas_before_line.clone();
-                        spots.truncate(spots_before_line.len());
-                        word_for_next_line = is_word_too_wide.then_some(words_before);
-                    } else {
-                        areas = areas_with_floated;
-                        spots.push(spot);
-                    }
-                    (top, room) = areas.beside(
-                        next_top.unwrap_or(top),
-                        height,
-                        self.containing,
-                        does_first_word_fit,
-                    );
-                    continue;
-                }
-            }
-            return LinePlan {
-                areas,
-                spots,
-                line: PlannedLine {
-                    top,
-                    room,
-                    line_box: self.line_box_of(end.words_in(&self.words), line_breaker),
-                    end,
-                },
+            let Some(floated) = floated_in_line else {
+                break end;
             };
+            let heights = top..top + height;
+            let mut areas_with_floated = areas.clone();
+            let spot = areas_with_floated.place(&floated.block, top);
+            let room_beside = areas_with_floated.room_at(&heights, self.containing);
+            let words_before = floated.point.whole_words_before;
+            let is_word_too_wide = floated.point.is_inside_later_word()
+                && line_end_in(&room_beside).whole_words <= words_before;
+            let is_at_line_top = spot.is_none_or(|spot| fits(spot.top, top));
+            if is_word_too_wide {
+                areas = areas_before_line.clone();
+                spots.truncate(spots_before_line.len());
+                word_for_next_line = Some(words_before);
+            } else if !is_at_line_top {
+                break end;
+            } else if !does_first_word_fit(&room_beside)
+                && let Some(next_top) =
+                    areas_before_line.next_top_with_more_room(&heights, self.containing)
+            {
+                areas = areas_before_line.clone();
+                spots.truncate(spots_before_line.len());
+                word_for_next_line = None;
+                top = next_top;
+            } else {
+                areas = areas_with_floated;
+                spots.push(spot);
+            }
+            (top, room) = areas.beside(top, height, self.containing, does_first_word_fit);
+        };
+        LinePlan {
+            areas,
+            spots,
+            line: PlannedLine {
+                top,
+                room,
+                line_box: self.line_box_of(end.words_in(&self.words), line_breaker),
+                end,
+            },
         }
     }
 
@@ -391,14 +381,11 @@ impl UnbrokenText {
         let (mut line, lines_beside) = self.line_of(positioned, line_box, start, kind, &room);
         line.floated_line_starts = areas.take_line_starts_beside(&heights);
         for marker in first_line.into_iter().flat_map(|first| first.markers) {
-            line.hold_marker(match marker.text_direction {
-                TextDirection::LeftToRight => {
-                    marker.moved_right(room.frame.left - self.containing.left)
-                }
-                TextDirection::RightToLeft => {
-                    marker.moved_right(room.frame.right() - self.containing.right())
-                }
-            });
+            let distance = match marker.text_direction {
+                TextDirection::LeftToRight => room.frame.left - self.containing.left,
+                TextDirection::RightToLeft => room.frame.right() - self.containing.right(),
+            };
+            line.hold_marker(marker.moved_right(distance));
         }
         (line, lines_beside)
     }

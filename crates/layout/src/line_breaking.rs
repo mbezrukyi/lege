@@ -232,10 +232,6 @@ impl WaitingWords {
         self.len() == 0
     }
 
-    pub(crate) fn change_each(&mut self, change: impl FnMut(&mut UnbrokenWord)) {
-        Rc::make_mut(&mut self.all).iter_mut().for_each(change);
-    }
-
     pub(crate) fn pass_line(&mut self, end: LineEnd) {
         if end.whole_words > 0 {
             self.taken += end.whole_words;

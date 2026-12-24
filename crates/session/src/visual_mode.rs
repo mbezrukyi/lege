@@ -6,14 +6,11 @@ use laid_out_book::{BookPage, Direction, PageCount};
 use layout::pages::{self, Page, WordPoint};
 
 use crate::command::{self, Command};
-use crate::command_box::Sign;
-use crate::jump_list::StepCount;
 use crate::keys_box::{BindingKeys, Group, ListedAs, ListedBinding, name_of};
 use crate::pending_keys::{self, Pressed};
 use crate::percent::Percent;
-use crate::search;
 use crate::shown_text::{CursorToLandOn, Motion, Moved, PageCursor, ShownText};
-use crate::{Key, Session, WindowPoint, WindowRequests};
+use crate::{Key, Session, WindowPoint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SelectionKind {
@@ -45,11 +42,7 @@ enum Action {
     Select(SelectionKind),
     GoToOtherEnd,
     CopyAndLeave,
-    OpenSearchBox,
-    NextMatch,
-    PreviousMatch,
     Leave,
-    OpenKeysBox,
 }
 
 const fn listed(group: Group, effect: &'static str) -> Option<ListedAs> {
@@ -183,9 +176,21 @@ static BINDINGS: [Binding; 32] = [
         Action::GoToPercentFromCount,
         TO_BOOK_PERCENT,
     ),
-    binding(&[Key::Character('/')], Action::OpenSearchBox, SEARCH),
-    binding(&[Key::Character('n')], Action::NextMatch, SEARCH),
-    binding(&[Key::Character('N')], Action::PreviousMatch, SEARCH),
+    binding(
+        &[Key::Character('/')],
+        Action::Run(Command::OpenSearchBox),
+        SEARCH,
+    ),
+    binding(
+        &[Key::Character('n')],
+        Action::Run(Command::NextMatch),
+        SEARCH,
+    ),
+    binding(
+        &[Key::Character('N')],
+        Action::Run(Command::PreviousMatch),
+        SEARCH,
+    ),
     binding(
         &[Key::Character('v')],
         Action::Select(SelectionKind::ByCharacter),
@@ -224,7 +229,11 @@ static BINDINGS: [Binding; 32] = [
         Action::Run(Command::ToggleFullscreen),
         Some(command::FULLSCREEN),
     ),
-    binding(&[Key::Character('?')], Action::OpenKeysBox, NOT_LISTED),
+    binding(
+        &[Key::Character('?')],
+        Action::Run(Command::OpenKeysBox),
+        NOT_LISTED,
+    ),
 ];
 
 impl pending_keys::Binding for Binding {
@@ -285,6 +294,10 @@ impl VisualMode {
         self.cursor_to_land_on = None;
     }
 
+    pub(crate) fn land_on_first_shown_character(&mut self) {
+        self.cursor_to_land_on = Some(CursorToLandOn::FirstShownCharacter);
+    }
+
     pub(crate) fn stay_in_shown_chapter(&mut self) {
         self.cursor_to_land_on = None;
     }
@@ -318,20 +331,12 @@ impl VisualMode {
 
     fn selection_ends(&self) -> Option<Range<Place>> {
         let selection = self.selection.as_ref()?;
-        let (first, first_line, last, last_line) = if selection.other_end <= self.cursor {
-            (
-                selection.other_end,
-                &selection.other_end_line,
-                self.cursor,
-                &self.cursor_line,
-            )
+        let other_end = (selection.other_end, &selection.other_end_line);
+        let cursor = (self.cursor, &self.cursor_line);
+        let ((first, first_line), (last, last_line)) = if selection.other_end <= self.cursor {
+            (other_end, cursor)
         } else {
-            (
-                self.cursor,
-                &self.cursor_line,
-                selection.other_end,
-                &selection.other_end_line,
-            )
+            (cursor, other_end)
         };
         Some(match selection.kind {
             SelectionKind::ByCharacter => {
@@ -407,11 +412,6 @@ impl VisualMode {
     }
 }
 
-enum AfterMotion {
-    Stay,
-    Turn { from: Place, direction: Direction },
-}
-
 impl Session {
     pub(crate) fn enter_visual_mode(&mut self) {
         let Some(open_book) = &mut self.open_book else {
@@ -437,14 +437,14 @@ impl Session {
         self.link_labels = None;
     }
 
-    pub(crate) fn press_in_visual_mode(&mut self, key: Key) -> WindowRequests {
+    pub(crate) fn press_in_visual_mode(&mut self, key: Key) {
         let Pressed::Action {
             action,
             count,
             typed,
         } = self.pending_keys.press(key, &BINDINGS)
         else {
-            return WindowRequests::default();
+            return;
         };
         let repeats = count.unwrap_or(1);
         match action {
@@ -455,41 +455,22 @@ impl Session {
                     Direction::Back => Motion::PreviousLine,
                 };
                 let lines = self.half_page_line_count().saturating_mul(repeats);
-                self.move_cursor(motion, lines)
+                self.move_cursor(motion, lines);
             }
             Action::Run(command) => self.run_or_show_mistake(command, count, typed),
-            Action::GoToPercentFromCount => match count.and_then(Percent::of) {
-                Some(percent) => self.run_or_show_mistake(Command::Percent(percent), count, typed),
-                None => WindowRequests::default(),
-            },
+            Action::GoToPercentFromCount => {
+                if let Some(percent) = count.and_then(Percent::of) {
+                    self.jump_to_percent(percent);
+                }
+            }
             Action::Select(kind) => {
                 if let Some(visual_mode) = &mut self.visual_mode {
                     visual_mode.select(kind);
                 }
-                WindowRequests::default()
             }
             Action::GoToOtherEnd => self.go_to_other_end(),
             Action::CopyAndLeave => self.copy_selection_and_leave(),
-            Action::OpenSearchBox => {
-                self.command_box.open(Sign::Search);
-                WindowRequests::default()
-            }
-            Action::NextMatch => self.step_through_matches(search::Step {
-                direction: Direction::Forward,
-                count: StepCount(repeats),
-            }),
-            Action::PreviousMatch => self.step_through_matches(search::Step {
-                direction: Direction::Back,
-                count: StepCount(repeats),
-            }),
-            Action::Leave => {
-                self.visual_mode = None;
-                WindowRequests::default()
-            }
-            Action::OpenKeysBox => {
-                self.open_keys_box();
-                WindowRequests::default()
-            }
+            Action::Leave => self.visual_mode = None,
         }
     }
 
@@ -501,35 +482,17 @@ impl Session {
             .max(1)
     }
 
-    pub(crate) fn turn_and_put_cursor_on_new_page(
-        &mut self,
-        direction: Direction,
-        pages: PageCount,
-    ) -> WindowRequests {
-        let has_shown_page = self
-            .open_book
-            .as_ref()
-            .is_some_and(|open_book| open_book.shown.is_some());
-        if !has_shown_page {
-            return WindowRequests::default();
-        }
-        if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.cursor_to_land_on = Some(CursorToLandOn::FirstShownCharacter);
-        }
-        self.turn(direction, pages)
-    }
-
-    fn move_cursor(&mut self, motion: Motion, repeats: usize) -> WindowRequests {
+    fn move_cursor(&mut self, motion: Motion, repeats: usize) {
         let (Some(visual_mode), Some(open_book)) = (&mut self.visual_mode, &mut self.open_book)
         else {
-            return WindowRequests::default();
+            return;
         };
         let (Some(shown), Some(pages), Some(text)) = (
             &open_book.shown,
             open_book.shown_chapter_pages(),
             open_book.shown_text(),
         ) else {
-            return WindowRequests::default();
+            return;
         };
         let chapter = shown.chapter;
         let page_start = |page: Option<&Page>| Place {
@@ -539,72 +502,55 @@ impl Session {
         let first_page_start = page_start(pages.first());
         let last_page_start = page_start(pages.last());
         let from = visual_mode.cursor.distance_from_chapter_start;
-        let after_motion = match text.moved(from, motion, repeats) {
+        match text.moved(from, motion, repeats) {
             Moved::To(cursor) => {
                 visual_mode.put_cursor(chapter, &text, cursor);
                 open_book.show_page_starting_at(cursor.page_start);
                 open_book.scroll_wide_table_to_cursor_of(visual_mode);
-                AfterMotion::Stay
             }
             Moved::PastChapterEnd => {
                 visual_mode.cursor_to_land_on = Some(CursorToLandOn::FirstCharacter);
-                AfterMotion::Turn {
-                    from: last_page_start,
-                    direction: Direction::Forward,
-                }
+                self.turn_from(last_page_start, PageCount(1), Direction::Forward);
             }
             Moved::BeforeChapterStart => {
                 visual_mode.cursor_to_land_on =
                     Some(motion.cursor_to_land_on_in_previous_chapter());
-                AfterMotion::Turn {
-                    from: first_page_start,
-                    direction: Direction::Back,
-                }
+                self.turn_from(first_page_start, PageCount(1), Direction::Back);
             }
-        };
-        match after_motion {
-            AfterMotion::Stay => WindowRequests::default(),
-            AfterMotion::Turn { from, direction } => self.turn_from(from, PageCount(1), direction),
         }
     }
 
-    fn go_to_other_end(&mut self) -> WindowRequests {
+    fn go_to_other_end(&mut self) {
         let Some(visual_mode) = &mut self.visual_mode else {
-            return WindowRequests::default();
+            return;
         };
         let Some(selection) = &mut visual_mode.selection else {
-            return WindowRequests::default();
+            return;
         };
         std::mem::swap(&mut selection.other_end, &mut visual_mode.cursor);
         std::mem::swap(&mut selection.other_end_line, &mut visual_mode.cursor_line);
         visual_mode.cursor_to_land_on = None;
         let cursor = visual_mode.cursor;
-        self.go_to_place(cursor)
+        self.go_to_place(cursor);
     }
 
-    fn copy_selection_and_leave(&mut self) -> WindowRequests {
+    fn copy_selection_and_leave(&mut self) {
         let selected = self
             .visual_mode
             .take()
             .and_then(|visual_mode| visual_mode.selection_ends());
         let (Some(selected), Some(open_book)) = (selected, &self.open_book) else {
-            return WindowRequests::default();
+            return;
         };
         let text = open_book.laid_out_book.text_between(&selected);
-        WindowRequests {
-            text_to_copy: Some(text).filter(|text| !text.is_empty()),
-            ..WindowRequests::default()
-        }
+        self.response.text_to_copy = Some(text).filter(|text| !text.is_empty());
     }
 
     pub(crate) fn click_in_visual_mode(&mut self, point: WindowPoint) {
         let Some(visual_mode) = &self.visual_mode else {
             return;
         };
-        let shown = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref());
+        let shown = self.shown_page();
         let selected = shown.and_then(|shown| visual_mode.selected_in(shown.chapter));
         let clicked_characters = shown
             .and_then(|shown| shown.page.word_at(point.left, point.top))

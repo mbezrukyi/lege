@@ -22,12 +22,7 @@ impl MeasurerSource {
         font_families: &FontFamilies,
         thread_measurer: &'a mut Option<ThreadMeasurer>,
     ) -> &'a (dyn Measurer + Send) {
-        let has_same_font_families = thread_measurer
-            .as_ref()
-            .is_some_and(|measurer| measurer.font_families == *font_families);
-        if !has_same_font_families {
-            *thread_measurer = None;
-        }
+        thread_measurer.take_if(|measurer| measurer.font_families != *font_families);
         &*thread_measurer
             .get_or_insert_with(|| ThreadMeasurer {
                 font_families: font_families.clone(),

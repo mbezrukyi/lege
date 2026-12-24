@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use content::ChapterIndex;
 use laid_out_book::{ChapterCount, Direction, PageCount};
 use layout::wide_tables::Scroll;
@@ -5,10 +7,10 @@ use layout::wide_tables::Scroll;
 use crate::command_box::Sign;
 use crate::jump_list::{JumpList, StepCount};
 use crate::keys_box::{BindingKeys, Group, ListedAs, ListedBinding, name_of};
-use crate::mark::{MarkLetter, MarkLetters};
+use crate::mark::MarkLetter;
 use crate::percent::{Percent, WORDS_FOR_WRONG_PERCENT};
 use crate::setting::Setting;
-use crate::{Key, Session, Theme, WindowRequests, pending_keys, search};
+use crate::{Key, Session, Theme, pending_keys, search};
 
 const WORDS_FOR_WRONG_MARK: &str = "a mark is a letter from a to z";
 const WORDS_FOR_EMPTY_SEARCH: &str = "a search needs its text";
@@ -18,7 +20,7 @@ pub(crate) const KEY_BEFORE_MARK_TO_JUMP_TO: Key = Key::Character('\'');
 pub(crate) enum Command {
     Back,
     Clear,
-    DeleteMarks(MarkLetters),
+    DeleteMarks(BTreeSet<MarkLetter>),
     End,
     Forward,
     JumpToMark(MarkLetter),
@@ -232,17 +234,15 @@ fn jump_to_mark(argument: &str) -> Result<Command, &'static str> {
 }
 
 fn delete_marks(argument: &str) -> Result<Command, &'static str> {
-    let mut letters = MarkLetters::default();
-    for character in argument
+    let letters: Option<BTreeSet<MarkLetter>> = argument
         .chars()
         .filter(|character| !character.is_whitespace())
-    {
-        letters.insert(MarkLetter::of(character).ok_or(WORDS_FOR_WRONG_MARK)?);
-    }
-    if letters.is_empty() {
-        return Err(WORDS_FOR_WRONG_MARK);
-    }
-    Ok(Command::DeleteMarks(letters))
+        .map(MarkLetter::of)
+        .collect();
+    letters
+        .filter(|letters| !letters.is_empty())
+        .map(Command::DeleteMarks)
+        .ok_or(WORDS_FOR_WRONG_MARK)
 }
 
 #[derive(Clone, Copy)]
@@ -506,12 +506,7 @@ impl pending_keys::Binding for Binding {
     fn action(&self, keys: &[Key], count: Option<usize>) -> Option<Command> {
         match &self.runs {
             Runs::Command(command) => Some(command.clone()),
-            Runs::CommandWithLetter(command_with) => keys
-                .iter()
-                .zip(self.keys)
-                .find(|(_, pattern)| matches!(pattern, KeyPattern::AnyMarkLetter))
-                .and_then(|(key, _)| mark_letter(*key))
-                .map(command_with),
+            Runs::CommandWithLetter(command_with) => mark_letter(*keys.last()?).map(command_with),
             Runs::PercentFromCount => count.and_then(Percent::of).map(Command::Percent),
         }
     }
@@ -544,7 +539,7 @@ pub(crate) fn listed_normal_mode_bindings() -> impl Iterator<Item = ListedBindin
     NORMAL_MODE_BINDINGS.iter().map(Binding::listed)
 }
 
-pub(crate) fn names_starting_with(typed_name: &str) -> impl Iterator<Item = &'static str> {
+pub(crate) fn names_starting_with(typed_name: &str) -> impl Iterator<Item = &'static str> + Clone {
     COMMANDS_IN_ALPHABETICAL_ORDER
         .iter()
         .map(|named| named.name)
@@ -559,10 +554,9 @@ pub(crate) fn command_named(name: &str) -> Option<&'static Takes> {
 }
 
 impl Session {
-    pub(crate) fn press_in_command_mode(&mut self, key: Key) -> WindowRequests {
-        match self.command_box.press(key) {
-            Some((command, typed)) => self.run_or_show_mistake(command, None, typed),
-            None => WindowRequests::default(),
+    pub(crate) fn press_in_command_mode(&mut self, key: Key) {
+        if let Some((command, typed)) = self.command_box.press(key) {
+            self.run_or_show_mistake(command, None, typed);
         }
     }
 
@@ -571,21 +565,15 @@ impl Session {
         command: Command,
         count: Option<usize>,
         typed: String,
-    ) -> WindowRequests {
-        let done = self.run(command, count, &typed);
-        self.requests_or_shown_mistake(done, typed)
+    ) {
+        if let Err(reason) = self.run(command, count, &typed) {
+            self.show_mistake(reason, typed);
+        }
     }
 
-    pub(crate) fn requests_or_shown_mistake(
-        &mut self,
-        done: Result<WindowRequests, &'static str>,
-        typed: String,
-    ) -> WindowRequests {
-        done.unwrap_or_else(|reason| {
-            self.command_box
-                .show_error(reason, Some(typed).filter(|typed| !typed.is_empty()));
-            WindowRequests::default()
-        })
+    pub(crate) fn show_mistake(&mut self, reason: &'static str, typed: String) {
+        self.command_box
+            .show_error(reason, Some(typed).filter(|typed| !typed.is_empty()));
     }
 
     fn run(
@@ -593,9 +581,9 @@ impl Session {
         command: Command,
         count: Option<usize>,
         typed: &str,
-    ) -> Result<WindowRequests, &'static str> {
+    ) -> Result<(), &'static str> {
         let repeats = count.unwrap_or(1);
-        Ok(match command {
+        match command {
             Command::NextPage => self.turn(Direction::Forward, PageCount(repeats)),
             Command::PreviousPage => self.turn(Direction::Back, PageCount(repeats)),
             Command::NextTableColumn => {
@@ -604,7 +592,7 @@ impl Session {
             Command::PreviousTableColumn => {
                 self.scroll_wide_tables(&Scroll::ToTableColumnAtLeft { times: repeats })
             }
-            Command::Start | Command::End if count.is_some() => WindowRequests::default(),
+            Command::Start | Command::End if count.is_some() => {}
             Command::Start => self.jump_to_start_of(ChapterIndex(0)),
             Command::End => self.jump_to_book_end(),
             Command::NextChapter => {
@@ -621,54 +609,30 @@ impl Session {
                 if let Some(open_book) = &mut self.open_book {
                     open_book.marks.insert(letter, open_book.place);
                 }
-                WindowRequests::default()
             }
             Command::JumpToMark(letter) => self.jump_to_mark(letter)?,
             Command::DeleteMarks(letters) => {
                 if let Some(open_book) = &mut self.open_book {
                     open_book
                         .marks
-                        .retain(|letter, _| !letters.contains(*letter));
+                        .retain(|letter, _| !letters.contains(letter));
                 }
-                WindowRequests::default()
             }
-            Command::OpenContents => {
-                self.open_contents_box();
-                WindowRequests::default()
-            }
-            Command::OpenRecentBooks => {
-                self.open_recent_books();
-                WindowRequests::default()
-            }
-            Command::OpenFilePicker => {
-                self.open_file_picker();
-                WindowRequests::default()
-            }
-            Command::OpenSettingsBox => {
-                self.open_settings_box();
-                WindowRequests::default()
-            }
-            Command::OpenKeysBox => {
-                self.open_keys_box();
-                WindowRequests::default()
-            }
+            Command::OpenContents => self.open_contents_box(),
+            Command::OpenRecentBooks => self.open_recent_books(),
+            Command::OpenFilePicker => self.open_file_picker(),
+            Command::OpenSettingsBox => self.open_settings_box(),
+            Command::OpenKeysBox => self.open_keys_box(),
             Command::Clear => {
                 if let Some(open_book) = &mut self.open_book
                     && let Some(search) = &mut open_book.search
                 {
                     search.remove_highlights();
                 }
-                WindowRequests::default()
             }
             Command::Open(typed_path) => self.open_typed_path(&typed_path)?,
-            Command::ShowLinkLabels => {
-                self.show_link_labels();
-                WindowRequests::default()
-            }
-            Command::ShowPosition => {
-                self.boxes.show_position_box();
-                WindowRequests::default()
-            }
+            Command::ShowLinkLabels => self.show_link_labels(),
+            Command::ShowPosition => self.boxes.show_position_box(),
             Command::Larger => self.step_setting(
                 Setting::TextSize,
                 search::Step {
@@ -684,23 +648,11 @@ impl Session {
                 },
             ),
             Command::SwitchTheme => self.switch_theme(),
-            Command::ToggleFullscreen => WindowRequests {
-                should_toggle_fullscreen: true,
-                ..WindowRequests::default()
-            },
+            Command::ToggleFullscreen => self.response.should_toggle_fullscreen = true,
             Command::Reload => self.reload_config_file(),
-            Command::Visual => {
-                self.enter_visual_mode();
-                WindowRequests::default()
-            }
-            Command::OpenCommandBox => {
-                self.command_box.open(Sign::Command);
-                WindowRequests::default()
-            }
-            Command::OpenSearchBox => {
-                self.command_box.open(Sign::Search);
-                WindowRequests::default()
-            }
+            Command::Visual => self.enter_visual_mode(),
+            Command::OpenCommandBox => self.command_box.open(Sign::Command),
+            Command::OpenSearchBox => self.command_box.open(Sign::Search),
             Command::Search(text) => self.start_search(&text, typed),
             Command::NextMatch => self.step_through_matches(search::Step {
                 direction: Direction::Forward,
@@ -710,21 +662,18 @@ impl Session {
                 direction: Direction::Back,
                 count: StepCount(repeats),
             }),
-            Command::Quit => WindowRequests {
-                should_quit: true,
-                ..WindowRequests::default()
-            },
-        })
+            Command::Quit => self.response.should_quit = true,
+        }
+        Ok(())
     }
 
-    fn switch_theme(&mut self) -> WindowRequests {
+    fn switch_theme(&mut self) {
         self.config.change(|settings| {
             settings.theme = match settings.theme {
                 Theme::Dark => Theme::Light,
                 Theme::Light => Theme::Dark,
             };
         });
-        WindowRequests::default()
     }
 }
 

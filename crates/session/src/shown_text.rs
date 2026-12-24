@@ -73,7 +73,7 @@ pub(crate) struct ShownText {
     lines: Vec<ShownLine>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Cursor {
     word: usize,
     character: CharacterCount,
@@ -401,9 +401,7 @@ impl ShownText {
                         ..cursor
                     });
                 }
-                self.words
-                    .get(cursor.word + 1)
-                    .map(|_| self.start_of(cursor.word + 1))
+                self.word_after(cursor.word).map(|next| self.start_of(next))
             }
             Motion::PreviousCharacter => {
                 if cursor.character > word.characters.start {
@@ -414,10 +412,9 @@ impl ShownText {
                 }
                 cursor.word.checked_sub(1).map(|word| self.end_of(word))
             }
-            Motion::NextWord => {
-                let next = self.last_piece_of(cursor.word) + 1;
-                self.words.get(next).map(|_| self.start_of(next))
-            }
+            Motion::NextWord => self
+                .word_after(self.last_piece_of(cursor.word))
+                .map(|next| self.start_of(next)),
             Motion::PreviousWord => {
                 let first_piece = self.first_piece_of(cursor.word);
                 if cursor.character > self.words[first_piece].characters.start {
@@ -431,9 +428,8 @@ impl ShownText {
                 if cursor.character < end.character {
                     return Some(end);
                 }
-                self.words
-                    .get(end.word + 1)
-                    .map(|_| self.end_of(self.last_piece_of(end.word + 1)))
+                self.word_after(end.word)
+                    .map(|next| self.end_of(self.last_piece_of(next)))
             }
             Motion::NextLine => {
                 let left = self.middle_of(cursor);
@@ -453,7 +449,7 @@ impl ShownText {
             Motion::PreviousParagraph => {
                 let first_word = self.block_first_word(cursor.word);
                 let start = self.start_of(first_word);
-                if (cursor.word, cursor.character) != (start.word, start.character) {
+                if cursor != start {
                     return Some(start);
                 }
                 let previous_block_last_word = first_word.checked_sub(1)?;
@@ -518,6 +514,10 @@ impl ShownText {
         self.words
             .iter()
             .position(|word| word.characters.contains(&character))
+    }
+
+    fn word_after(&self, word: usize) -> Option<usize> {
+        Some(word + 1).filter(|next| *next < self.words.len())
     }
 
     fn start_of(&self, word: usize) -> Cursor {

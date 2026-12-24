@@ -241,12 +241,14 @@ impl Shared {
             Some(chapter) => pages::lay_out(&chapter, column, &setup.dimensions, measurer),
             None => notice_pages(),
         }));
-        let did_layout_panic = laid_out.is_err();
-        let pages = laid_out.unwrap_or_else(|_| notice_pages());
-        if did_layout_panic {
-            *thread_measurer = None;
+        match laid_out {
+            Ok(pages) => pages,
+            Err(_) => {
+                let pages = notice_pages();
+                *thread_measurer = None;
+                pages
+            }
         }
-        pages
     }
 }
 
@@ -307,22 +309,20 @@ impl LaidOutBook {
     }
 
     pub fn page_holding(&self, place: Place) -> Result<BookPage, EveryChapterIsEmpty> {
-        self.answer(|chapters| {
-            let Some(page) = chapters.page_holding(place)? else {
-                return Ok(Err(EveryChapterIsEmpty));
-            };
-            let next_page_start = page
-                .pages
-                .get(page.index + 1)
-                .map_or(CharacterCount(usize::MAX), Page::start);
-            Ok(Ok(BookPage {
-                chapter: page.chapter,
-                next_page_start,
-                page: SharedPage {
-                    pages: page.pages,
-                    index: page.index,
-                },
-            }))
+        let page = self
+            .answer(|chapters| chapters.page_holding(place))
+            .ok_or(EveryChapterIsEmpty)?;
+        let next_page_start = page
+            .pages
+            .get(page.index + 1)
+            .map_or(CharacterCount(usize::MAX), Page::start);
+        Ok(BookPage {
+            chapter: page.chapter,
+            next_page_start,
+            page: SharedPage {
+                pages: page.pages,
+                index: page.index,
+            },
         })
     }
 
@@ -345,12 +345,10 @@ impl LaidOutBook {
     }
 
     pub fn pages_of(&self, chapter: ChapterIndex) -> Result<Arc<[Page]>, NoSuchChapter> {
-        self.answer(|chapters| {
-            if !chapters.has_chapter(chapter) {
-                return Ok(Err(NoSuchChapter));
-            }
-            chapters.pages_of(chapter).map(Ok)
-        })
+        if chapter.0 >= self.shared.book.chapter_count() {
+            return Err(NoSuchChapter);
+        }
+        Ok(self.answer(|chapters| chapters.pages_of(chapter)))
     }
 
     pub fn anchor_place(&self, chapter: ChapterIndex, name: &AnchorName) -> Option<Place> {

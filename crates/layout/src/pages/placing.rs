@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use content::Clear;
+use content::{BreakInside, Clear};
 
 use super::decorated_block::DecoratedBlock;
 use super::floated_blocks::FloatedBlock;
@@ -15,6 +15,8 @@ pub(super) trait Placer: Clone {
     fn page(&self) -> Option<usize>;
 
     fn choose_page_end(&mut self, page_end: EarlierPageEnd);
+
+    fn end_page_where_chosen(&mut self);
 
     fn line_breaker(&self) -> &LineBreaker<'_>;
 
@@ -53,6 +55,15 @@ pub(super) enum TopMargin {
 pub(super) enum PageEndsInside {
     Allowed,
     Avoided,
+}
+
+impl PageEndsInside {
+    pub(super) fn with(self, break_inside: BreakInside) -> PageEndsInside {
+        match break_inside {
+            BreakInside::Auto => self,
+            BreakInside::Avoid => PageEndsInside::Avoided,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -380,7 +391,12 @@ impl<P: Placer> Placing<P> {
         self.settled_count += 1;
         for (index, waiting) in waiting.into_iter().enumerate() {
             match waiting {
-                AtBlockTop::Floated(block) => self.placer.place_floated(*block),
+                AtBlockTop::Floated(block) => {
+                    if block.only_line().is_some() {
+                        self.placer.end_page_where_chosen();
+                    }
+                    self.placer.place_floated(*block);
+                }
                 AtBlockTop::Clear { clear, .. } => {
                     if first_to_clear == Some(index) {
                         self.add_space(space_taken_back);

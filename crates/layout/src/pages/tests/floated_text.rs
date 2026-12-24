@@ -489,3 +489,70 @@ fn text_below_decorated_block_with_float_alone_is_shown_where_both_go_to_next_pa
     assert_eq!(pages.len(), 2);
     assert_eq!(words, ["1,0 Note", "61,2 After", "0,22 Last"]);
 }
+
+#[test]
+fn text_beside_box_is_shown_when_note_below_box_waits_for_later_page() {
+    let below_box = BlockStyle {
+        clear: Clear::Left,
+        ..floating(Left)
+    };
+    let mut blocks = paragraphs_above(8);
+    blocks.push(lines(vec![
+        empty_box(px(40.0), px(160.0)),
+        floated_words(below_box, "Note"),
+    ]));
+    let rows: Vec<String> = (1..=10).map(|number| format!("Row {number}")).collect();
+    blocks.extend(rows.iter().map(|row| plain(row)));
+    let pages = shown_on_pages(blocks);
+    assert_eq!(pages.len(), 3);
+    let beside_box: Vec<String> = rows[..8]
+        .iter()
+        .enumerate()
+        .map(|(index, row)| format!("40,{} {row}", index * 20))
+        .collect();
+    assert_eq!(pages[1], beside_box);
+    assert_eq!(pages[2], ["0,0 Note", "20,0 Row 9", "0,20 Row 10"]);
+}
+
+#[test]
+fn number_goes_to_next_page_with_its_note() {
+    let number = BlockStyle {
+        width: px(40.0),
+        ..floating(Left)
+    };
+    let parts = vec![holding(number, vec![plain("12")]), plain(SENTENCE)];
+    let in_block = vec![holding(BlockStyle::default(), parts.clone())];
+    for note in [in_block, parts] {
+        let pages = shown_on_pages([paragraphs_above(7), note].concat());
+        assert_eq!(pages[0].len(), 7);
+        assert_eq!(
+            pages[1],
+            [
+                "0,0 12",
+                "40,0 The gulls walked along",
+                "0,20 the harbour wall as if they",
+                "0,40 owned it.",
+            ]
+        );
+    }
+}
+
+#[test]
+fn note_at_text_end_stays_on_its_text_page() {
+    let note = BlockStyle {
+        width: px(60.0),
+        ..floating(Right)
+    };
+    let mut blocks = paragraphs_above(6);
+    blocks.push(lines(vec![
+        text("The gulls walked along the"),
+        floated_words(note, "Note"),
+    ]));
+    blocks.push(plain(SENTENCE));
+    let pages = shown_on_pages(blocks);
+    assert_eq!(
+        pages[0][6..],
+        ["0,120 The gulls walked along the", "90,140 Note"]
+    );
+    assert_eq!(pages[1][0], "0,0 The gulls walked along the");
+}

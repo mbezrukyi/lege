@@ -23,6 +23,7 @@ use content::{
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
+use css::stylesheet::Imports;
 use imagesize::ImageType;
 use percent_encoding::percent_decode_str;
 use rbook::Epub;
@@ -61,14 +62,9 @@ enum ChapterSource {
     },
 }
 
-struct Chapters<'a> {
-    epub: &'a Epub,
-}
-
 struct FilesBesideChapter<'a> {
-    chapters: Chapters<'a>,
+    book: &'a Book,
     chapter_href: String,
-    font_lists: &'a Mutex<Vec<Arc<FontList>>>,
 }
 
 pub struct Book {
@@ -147,8 +143,7 @@ impl Book {
     }
 
     fn chapter_locked_by_drm(&self, encrypted_files: &[EncryptedFile]) -> Option<String> {
-        self.chapters()
-            .files()
+        self.chapter_files()
             .map(|(_, file)| file)
             .find(|file| {
                 hrefs_encrypted_by(Method::Drm, encrypted_files)
@@ -187,8 +182,18 @@ impl Book {
         self.epub.spine().len()
     }
 
-    fn chapters(&self) -> Chapters<'_> {
-        Chapters { epub: &self.epub }
+    fn chapter_files(&self) -> impl Iterator<Item = (ChapterIndex, EpubManifestEntry<'_>)> {
+        self.epub
+            .spine()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| Some((ChapterIndex(index), entry.manifest_entry()?)))
+    }
+
+    fn chapter_with(&self, href: &str) -> Option<ChapterIndex> {
+        self.chapter_files()
+            .find(|(_, file)| file.href().as_str() == href)
+            .map(|(chapter, _)| chapter)
     }
 
     pub fn table_of_contents(&self) -> TableOfContents {
@@ -227,7 +232,7 @@ impl Book {
         format: contents_file::Format,
     ) -> Vec<ContentsEntry> {
         let mut chapters_by_href: HashMap<String, ChapterIndex> = HashMap::new();
-        for (chapter, file) in self.chapters().files() {
+        for (chapter, file) in self.chapter_files() {
             chapters_by_href
                 .entry(file.href().as_str().to_string())
                 .or_insert(chapter);
@@ -316,9 +321,8 @@ impl Book {
                 ),
             })?;
         let files = FilesBesideChapter {
-            chapters: self.chapters(),
+            book: self,
             chapter_href: entry.href().as_str().to_string(),
-            font_lists: &self.font_lists,
         };
         let is_picture = entry.media_type().starts_with(PICTURE_MEDIA_TYPE_START);
         if is_picture && let Some(file) = files.picture(&files.chapter_href, &files.chapter_href) {
@@ -372,22 +376,24 @@ impl TableOfContents {
     }
 }
 
-impl BookFiles for FilesBesideChapter<'_> {
-    fn chapter_href(&self) -> &str {
-        &self.chapter_href
-    }
-
-    fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet> {
-        let file = file_lookup::find(self.epub(), referrer_href, url)?;
+impl Imports for FilesBesideChapter<'_> {
+    fn stylesheet(&self, importer_href: &str, url: &str) -> Option<Stylesheet> {
+        let file = file_lookup::find(&self.book.epub, importer_href, url)?;
         Some(Stylesheet {
             href: file.href().as_str().to_string(),
             css_text: file.read_str().ok()?,
             media: String::new(),
         })
     }
+}
+
+impl BookFiles for FilesBesideChapter<'_> {
+    fn chapter_href(&self) -> &str {
+        &self.chapter_href
+    }
 
     fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile> {
-        let file = file_lookup::find(self.epub(), referrer_href, href)?;
+        let file = file_lookup::find(&self.book.epub, referrer_href, href)?;
         let bytes = file.read_bytes().ok()?;
         let size = match imagesize::image_type(&bytes) {
             Ok(picture_type) => pixel_picture_size(picture_type, &bytes),
@@ -400,12 +406,13 @@ impl BookFiles for FilesBesideChapter<'_> {
     }
 
     fn font(&self, referrer_href: &str, href: &str) -> Option<FontHref> {
-        let file = file_lookup::find(self.epub(), referrer_href, href)?;
+        let file = file_lookup::find(&self.book.epub, referrer_href, href)?;
         Some(FontHref(file.href().as_str().to_string()))
     }
 
     fn index_of_font_list(&self, font_list: FontList) -> Option<FontListIndex> {
         let mut font_lists = self
+            .book
             .font_lists
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
@@ -429,8 +436,8 @@ impl BookFiles for FilesBesideChapter<'_> {
                 LinkTarget::Missing
             };
         }
-        let chapter = file_lookup::find_link_target(self.epub(), &self.chapter_href, href)
-            .and_then(|file| self.chapters.index_of(file.href().as_str()));
+        let chapter = file_lookup::find_link_target(&self.book.epub, &self.chapter_href, href)
+            .and_then(|file| self.book.chapter_with(file.href().as_str()));
         match chapter {
             Some(chapter) => LinkTarget::InBook {
                 chapter,
@@ -438,28 +445,6 @@ impl BookFiles for FilesBesideChapter<'_> {
             },
             None => LinkTarget::Missing,
         }
-    }
-}
-
-impl FilesBesideChapter<'_> {
-    fn epub(&self) -> &Epub {
-        self.chapters.epub
-    }
-}
-
-impl<'a> Chapters<'a> {
-    fn files(&self) -> impl Iterator<Item = (ChapterIndex, EpubManifestEntry<'a>)> {
-        self.epub
-            .spine()
-            .iter()
-            .enumerate()
-            .filter_map(|(index, entry)| Some((ChapterIndex(index), entry.manifest_entry()?)))
-    }
-
-    fn index_of(&self, href: &str) -> Option<ChapterIndex> {
-        self.files()
-            .find(|(_, file)| file.href().as_str() == href)
-            .map(|(chapter, _)| chapter)
     }
 }
 

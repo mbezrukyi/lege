@@ -1,3 +1,5 @@
+use std::iter::successors;
+
 use crate::Element;
 use crate::cascade::{Direction, PseudoElement};
 use crate::directionality::directionality_of;
@@ -113,9 +115,8 @@ impl Specificity {
 impl Selector {
     pub(crate) fn parse(text: &str) -> Option<Selector> {
         let mut scanner = Scanner::new(text.trim());
-        let (first, mut pseudo_element) = parse_compound(&mut scanner)?;
-        let mut compounds = vec![first];
-        let mut combinators = Vec::new();
+        let (mut subject, mut pseudo_element) = parse_compound(&mut scanner)?;
+        let mut context = Vec::new();
         while !scanner.is_at_end() {
             if pseudo_element.is_some() {
                 return None;
@@ -132,20 +133,15 @@ impl Selector {
                 scanner.advance();
                 scanner.skip_space();
             }
-            combinators.push(combinator);
             let (compound, found) = parse_compound(&mut scanner)?;
-            compounds.push(compound);
+            context.push((combinator, std::mem::replace(&mut subject, compound)));
             pseudo_element = found;
         }
-        let subject = compounds.pop()?;
+        context.reverse();
         Some(Selector {
             subject,
             pseudo_element,
-            context_from_nearest: combinators
-                .into_iter()
-                .rev()
-                .zip(compounds.into_iter().rev())
-                .collect(),
+            context_from_nearest: context,
         })
     }
 
@@ -260,10 +256,7 @@ fn parse_attribute(scanner: &mut Scanner<'_>) -> Option<Part> {
         comparison = *found;
         scanner.skip_space();
         value = match scanner.peek()? {
-            quote @ ('"' | '\'') => {
-                scanner.advance();
-                scanner.string(quote).ok()?
-            }
+            '"' | '\'' => scanner.string()?,
             _ => scanner.name()?,
         };
         scanner.skip_space();
@@ -397,12 +390,8 @@ fn part_matches<E: Element>(element: &E, part: &Part) -> bool {
         Part::FirstOfType => !has_sibling_with_same_name(element, E::previous_sibling),
         Part::LastOfType => !has_sibling_with_same_name(element, E::next_sibling),
         Part::NthChild { step, offset } => {
-            let mut position = 1;
-            let mut sibling = element.previous_sibling();
-            while let Some(before) = sibling {
-                position += 1;
-                sibling = before.previous_sibling();
-            }
+            let siblings_before = successors(element.previous_sibling(), E::previous_sibling);
+            let position = siblings_before.count() as i32 + 1;
             let distance = position - offset;
             if *step == 0 {
                 distance == 0
@@ -439,14 +428,7 @@ fn attribute_matches(own: &str, comparison: Comparison, wanted: &str) -> bool {
 }
 
 fn has_sibling_with_same_name<E: Element>(element: &E, step: fn(&E) -> Option<E>) -> bool {
-    let mut sibling = step(element);
-    while let Some(other) = sibling {
-        if other.name() == element.name() {
-            return true;
-        }
-        sibling = step(&other);
-    }
-    false
+    successors(step(element), step).any(|sibling| sibling.name() == element.name())
 }
 
 fn context_matches<E: Element>(element: &E, context: &[(Combinator, Compound)]) -> bool {

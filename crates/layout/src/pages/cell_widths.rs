@@ -5,7 +5,6 @@ use super::table_repeats::Repeats;
 use super::{Flow, Frame, Insets};
 use crate::content_width::ContentWidth;
 use crate::line_breaking::{LineWidths, Words, segments_of};
-use crate::picture_size::Lengths;
 use crate::table::{Widths, column_widths, widen_to_hold};
 use crate::{Pixels, TextStyle};
 
@@ -112,10 +111,7 @@ impl Flow<'_> {
         containing: Frame,
     ) -> Widths {
         let style = &block.style;
-        let lengths = Lengths {
-            text_size: self.geometry.text_size,
-            percent_base: containing.percent_base,
-        };
+        let lengths = self.lengths_in(containing);
         let widths = match lengths.width(style.width) {
             Some(width) => Widths::between(width, width),
             None => self.widths_inside(block, insets, frame, containing),

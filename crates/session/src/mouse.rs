@@ -1,6 +1,6 @@
 use layout::links;
 
-use crate::{Session, WindowPoint, WindowRequests};
+use crate::{Session, WindowPoint};
 
 const CLICK: PressCount = PressCount(1);
 const DOUBLE_CLICK: PressCount = PressCount(2);
@@ -56,48 +56,44 @@ impl Mouse {
 }
 
 impl Session {
-    pub(crate) fn press_mouse(&mut self, point: WindowPoint, count: PressCount) -> WindowRequests {
+    pub(crate) fn press_mouse(&mut self, point: WindowPoint, count: PressCount) {
         self.pending_keys.drop();
         self.command_box.clear();
         let gesture = self.mouse.press(point, count);
-        self.respond_to_gesture(gesture)
+        self.respond_to_gesture(gesture);
     }
 
-    pub(crate) fn release_mouse(&mut self, point: WindowPoint) -> WindowRequests {
+    pub(crate) fn release_mouse(&mut self, point: WindowPoint) {
         let gesture = self.mouse.release(point);
-        let requests = self.respond_to_gesture(gesture);
+        self.respond_to_gesture(gesture);
         if let (Some(open_book), Some(visual_mode)) = (&mut self.open_book, &self.visual_mode) {
             open_book.scroll_wide_table_to_cursor_of(visual_mode);
         }
-        requests
     }
 
-    pub(crate) fn respond_to_gesture(&mut self, gesture: Option<Gesture>) -> WindowRequests {
+    pub(crate) fn respond_to_gesture(&mut self, gesture: Option<Gesture>) {
         match gesture.filter(|_| !self.is_page_covered()) {
-            Some(Gesture::Click(point)) => return self.click(point),
+            Some(Gesture::Click(point)) => self.click(point),
             Some(Gesture::DoubleClick(point)) => self.select_word_at(point),
             Some(Gesture::Drag { press, pointer }) => self.select_between(press, pointer),
             None => {}
         }
-        WindowRequests::default()
     }
 
-    fn click(&mut self, point: WindowPoint) -> WindowRequests {
+    fn click(&mut self, point: WindowPoint) {
         if self.visual_mode.is_some() {
             self.click_in_visual_mode(point);
-            return WindowRequests::default();
+            return;
         }
         let target = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref())
+            .shown_page()
             .and_then(|shown| links::link_at(&shown.page, point.left, point.top))
             .map(|link| link.target.clone());
         let Some(target) = target else {
-            return WindowRequests::default();
+            return;
         };
         self.leave_what_mouse_interrupts();
-        self.follow(target)
+        self.follow(target);
     }
 }
 

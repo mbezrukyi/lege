@@ -202,10 +202,7 @@ fn url_and_media(prelude: &str) -> Option<(String, String)> {
     let is_in_function = scanner.eat("url(");
     scanner.skip_space();
     let url = match scanner.peek() {
-        Some(quote @ ('"' | '\'')) => {
-            scanner.advance();
-            scanner.string(quote).ok()?
-        }
+        Some('"' | '\'') => scanner.string()?,
         _ => scanner.until(&[')', ' ']).to_string(),
     };
     scanner.skip_space();

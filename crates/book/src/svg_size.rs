@@ -8,14 +8,6 @@ const PIXEL_UNIT: &str = "px";
 const POINT_UNIT: &str = "pt";
 const PERCENT_SIGN: char = '%';
 const POINT: Pixels = Pixels(4.0 / 3.0);
-const VIEW_BOX_NUMBER_COUNT: usize = 4;
-const VIEW_BOX_WIDTH_INDEX: usize = 2;
-const VIEW_BOX_HEIGHT_INDEX: usize = 3;
-
-enum Length {
-    Fixed(Pixels),
-    ViewBoxShare,
-}
 
 struct ViewBoxSize {
     width: Pixels,
@@ -56,23 +48,15 @@ fn attribute_of(root: &BytesStart<'_>, name: &str) -> Option<String> {
 }
 
 fn side_of(written: Option<String>, view_box_side: Option<Pixels>) -> Option<u32> {
-    let length = match written {
-        Some(written) => length_of(&written)?,
-        None => Length::ViewBoxShare,
-    };
-    let Pixels(side) = match length {
-        Length::Fixed(side) => side,
-        Length::ViewBoxShare => view_box_side?,
+    let Pixels(side) = match written.as_deref().map(str::trim) {
+        Some(written) if !written.ends_with(PERCENT_SIGN) => length_of(written)?,
+        _ => view_box_side?,
     };
     let side = side.round();
     (side >= 1.0 && side <= u32::MAX as f32).then_some(side as u32)
 }
 
-fn length_of(written: &str) -> Option<Length> {
-    let written = written.trim();
-    if written.ends_with(PERCENT_SIGN) {
-        return Some(Length::ViewBoxShare);
-    }
+fn length_of(written: &str) -> Option<Pixels> {
     let (number, unit) = if let Some(number) = written.strip_suffix(POINT_UNIT) {
         (number, POINT)
     } else {
@@ -82,7 +66,7 @@ fn length_of(written: &str) -> Option<Length> {
         )
     };
     let number: f32 = number.trim_end().parse().ok()?;
-    Some(Length::Fixed(unit * number))
+    Some(unit * number)
 }
 
 fn view_box_size(numbers: &str) -> Option<ViewBoxSize> {
@@ -91,9 +75,12 @@ fn view_box_size(numbers: &str) -> Option<ViewBoxSize> {
         .filter(|number| !number.is_empty())
         .map(|number| number.parse().ok())
         .collect::<Option<_>>()?;
-    (numbers.len() == VIEW_BOX_NUMBER_COUNT).then(|| ViewBoxSize {
-        width: Pixels(numbers[VIEW_BOX_WIDTH_INDEX]),
-        height: Pixels(numbers[VIEW_BOX_HEIGHT_INDEX]),
+    let [_, _, width, height] = numbers[..] else {
+        return None;
+    };
+    Some(ViewBoxSize {
+        width: Pixels(width),
+        height: Pixels(height),
     })
 }
 

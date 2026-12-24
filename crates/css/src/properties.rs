@@ -1,9 +1,12 @@
+use std::ops::Range;
 use std::sync::Arc;
 
-use crate::backgrounds::{self, BoxArea, PaintedPosition, PaintedSize, Repeats};
+use content::{BorderStyle, BoxArea, Clear, Repeats};
+
+use crate::backgrounds::{self, PaintedPosition, PaintedSize};
 use crate::cascade::{
-    BorderStyle, Clear, ContentItem, CounterChange, Direction, Display, Float, ListStylePosition,
-    PageBreak, QuotePair, Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
+    ContentItem, CounterChange, Direction, Display, Float, ListStylePosition, PageBreak, QuotePair,
+    Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
 };
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
@@ -17,7 +20,6 @@ const HEAVIEST_WEIGHT: f32 = 1000.0;
 const IMPORTANT_SIGN: char = '!';
 const IMPORTANT_WORD: &str = "important";
 const PERCENT_UNIT: &str = "%";
-const DECIMAL_POINT: char = '.';
 const HTML_WHITE_SPACE: [char; 5] = [' ', '\t', '\n', '\u{c}', '\r'];
 const PIXELS_PER_INCH: f32 = 96.0;
 const POINTS_PER_INCH: f32 = 72.0;
@@ -32,14 +34,11 @@ const THICK_BORDER: f32 = 5.0;
 const LINE_HEIGHT_SIGN: char = '/';
 const URL_START: &str = "url(";
 const URL_END: char = ')';
-const QUOTES: [char; 2] = ['"', '\''];
 pub(crate) const NONE: &str = "none";
 const NORMAL: &str = "normal";
 const CSS_WIDE_KEYWORDS: [&str; 5] = ["inherit", "initial", "unset", "revert", "default"];
 const FUNCTION_END: char = ')';
 const ARGUMENT_SEPARATOR: char = ',';
-const RESET_VALUE: i64 = 0;
-const INCREMENT_VALUE: i64 = 1;
 
 pub(crate) const PROPERTY_COUNT: usize = Property::Clear as usize + 1;
 
@@ -255,106 +254,17 @@ const SET_BY_BACKGROUND: [Property; 7] = [
     Property::BackgroundOrigin,
     Property::BackgroundClip,
 ];
-
-const NAMES_ON_SHORT_LIST: [&str; 98] = [
-    "font-style",
-    "font-weight",
-    "font-size",
-    "font-family",
-    "line-height",
-    "font",
-    "direction",
-    "unicode-bidi",
-    "text-align",
-    "text-indent",
-    "white-space",
-    "display",
-    "float",
-    "clear",
-    "visibility",
-    "page-break-before",
-    "break-before",
-    "page-break-after",
-    "break-after",
-    "page-break-inside",
-    "break-inside",
-    "orphans",
-    "widows",
-    "height",
-    "width",
-    "min-width",
-    "max-width",
-    "min-height",
-    "max-height",
-    "inline-size",
-    "block-size",
-    "min-inline-size",
-    "max-inline-size",
-    "min-block-size",
-    "max-block-size",
-    "vertical-align",
-    "margin",
-    "margin-top",
-    "margin-right",
-    "margin-bottom",
-    "margin-left",
-    "margin-block",
-    "margin-block-start",
-    "margin-block-end",
-    "margin-inline",
-    "margin-inline-start",
-    "margin-inline-end",
-    "padding",
-    "padding-top",
-    "padding-right",
-    "padding-bottom",
-    "padding-left",
-    "padding-block",
-    "padding-block-start",
-    "padding-block-end",
-    "padding-inline",
-    "padding-inline-start",
-    "padding-inline-end",
-    "border",
-    "border-top",
-    "border-right",
-    "border-bottom",
-    "border-left",
-    "border-width",
-    "border-style",
-    "border-top-width",
-    "border-right-width",
-    "border-bottom-width",
-    "border-left-width",
-    "border-top-style",
-    "border-right-style",
-    "border-bottom-style",
-    "border-left-style",
-    "border-block",
-    "border-block-start",
-    "border-block-end",
-    "border-inline",
-    "border-inline-start",
-    "border-inline-end",
-    "border-spacing",
-    "border-collapse",
-    "background",
-    "background-color",
-    "background-image",
-    "background-position",
-    "background-size",
-    "background-repeat",
-    "background-origin",
-    "background-clip",
-    "list-style",
-    "list-style-type",
-    "list-style-position",
-    "list-style-image",
-    "content",
-    "counter-reset",
-    "counter-increment",
-    "quotes",
-    "all",
+const SET_BY_FONT: [Property; 5] = [
+    Property::FontStyle,
+    Property::FontWeight,
+    Property::FontSize,
+    Property::LineHeight,
+    Property::FontFamily,
+];
+const SET_BY_LIST_STYLE: [Property; 3] = [
+    Property::ListStyleType,
+    Property::ListStylePosition,
+    Property::ListStyleImage,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -392,6 +302,7 @@ pub(crate) enum SideValue<T> {
 pub(crate) enum Specified {
     Inherit,
     Initial,
+    Unset,
     Italic(bool),
     Weight(u16),
     Bolder,
@@ -536,28 +447,6 @@ impl Property {
     pub(crate) fn index(self) -> usize {
         self as usize
     }
-
-    pub(crate) fn is_inherited(self) -> bool {
-        matches!(
-            self,
-            Property::Direction
-                | Property::FontStyle
-                | Property::FontWeight
-                | Property::TextAlign
-                | Property::Visibility
-                | Property::FontSize
-                | Property::LineHeight
-                | Property::FontFamily
-                | Property::WhiteSpace
-                | Property::TextIndent
-                | Property::BorderSpacing
-                | Property::BorderCollapse
-                | Property::ListStyleType
-                | Property::ListStylePosition
-                | Property::ListStyleImage
-                | Property::Quotes
-        )
-    }
 }
 
 impl Sides {
@@ -574,8 +463,13 @@ impl Sides {
     }
 }
 
-pub(crate) fn is_on_short_list(property_name: &str) -> bool {
-    NAMES_ON_SHORT_LIST.contains(&property_name.trim().to_ascii_lowercase().as_str())
+pub(crate) fn is_supported(property_name: &str) -> bool {
+    let inherit = Value {
+        lowercase: "inherit",
+        written: "inherit",
+        referrer: &Referrer::Document,
+    };
+    specified_by(&property_name.trim().to_ascii_lowercase(), &inherit).is_some()
 }
 
 pub(crate) struct WrittenValue {
@@ -597,7 +491,7 @@ pub(crate) fn values_in(block: &str) -> Vec<WrittenValue> {
         let has_colon = scanner.eat(":");
         let value = scanner.checked_until(&[';']);
         scanner.eat(";");
-        let (Some(name), true, Ok(value)) = (name, has_colon, value) else {
+        let (Some(name), true, Some(value)) = (name, has_colon, value) else {
             continue;
         };
         let written = without_comments(value);
@@ -627,6 +521,7 @@ pub(crate) fn declarations_of(block: &str, referrer: &Referrer) -> Vec<Declarati
             };
             specified_by(&written.name, &value)
                 .into_iter()
+                .flatten()
                 .map(|(property, specified)| Declaration {
                     property,
                     specified,
@@ -656,188 +551,181 @@ pub(crate) struct Value<'a> {
     pub(crate) referrer: &'a Referrer,
 }
 
-fn specified_by(name: &str, written_value: &Value) -> Vec<(Property, Specified)> {
-    let value = written_value.lowercase;
-    let one = |property: Property, read: fn(&str) -> Option<Specified>| {
-        global_keyword(property, value)
-            .or_else(|| read(value))
-            .map(|specified| (property, specified))
+impl<'a> Value<'a> {
+    pub(crate) fn part(&self, range: Range<usize>) -> Value<'a> {
+        Value {
+            lowercase: &self.lowercase[range.clone()],
+            written: &self.written[range],
+            referrer: self.referrer,
+        }
+    }
+
+    pub(crate) fn between_commas(&self) -> Vec<Value<'a>> {
+        arguments_of(self.lowercase)
             .into_iter()
+            .zip(arguments_of(self.written))
+            .map(|(lowercase, written)| Value {
+                lowercase,
+                written,
+                referrer: self.referrer,
+            })
             .collect()
-    };
-    let one_as_written = |property: Property, read: fn(&Value) -> Option<Specified>| {
-        global_keyword(property, value)
-            .or_else(|| read(written_value))
-            .map(|specified| (property, specified))
-            .into_iter()
-            .collect()
+    }
+}
+
+fn specified_by(name: &str, value: &Value) -> Option<Vec<(Property, Specified)>> {
+    let lowercase = value.lowercase;
+    let one = |property: Property, specified: Option<Specified>| {
+        let specified = global_keyword(lowercase).or(specified)?;
+        Some(vec![(property, specified)])
     };
     match name {
-        "font-style" => one(Property::FontStyle, font_style),
-        "font-weight" => one(Property::FontWeight, font_weight),
-        "font-size" => one(Property::FontSize, font_size),
-        "font-family" => one_as_written(Property::FontFamily, |value| font_family(value.written)),
-        "line-height" => one(Property::LineHeight, line_height),
-        "direction" => one(Property::Direction, direction),
-        "unicode-bidi" => one(Property::UnicodeBidi, unicode_bidi),
-        "text-align" => one(Property::TextAlign, text_align),
-        "text-indent" => one(Property::TextIndent, |value| {
-            dimension(value, Signs::Any, AutoValue::Refused).map(Specified::Dimension)
-        }),
-        "white-space" => one(Property::WhiteSpace, white_space),
-        "display" => one(Property::Display, display),
-        "float" => one(Property::Float, float),
-        "clear" => one(Property::Clear, clear),
-        "visibility" => one(Property::Visibility, visibility),
-        "page-break-before" => one(Property::BreakBefore, page_break),
-        "break-before" => one(Property::BreakBefore, fragment_break),
-        "page-break-after" => one(Property::BreakAfter, page_break),
-        "break-after" => one(Property::BreakAfter, fragment_break),
-        "page-break-inside" => one(Property::BreakInside, page_break_inside),
-        "break-inside" => one(Property::BreakInside, fragment_break_inside),
-        "orphans" => one(Property::Orphans, line_count),
-        "widows" => one(Property::Widows, line_count),
-        "height" | "block-size" => one(Property::Height, size),
-        "width" | "inline-size" => one(Property::Width, size),
-        "min-width" | "min-inline-size" => one(Property::MinWidth, size),
-        "min-height" | "min-block-size" => one(Property::MinHeight, size),
-        "max-width" | "max-inline-size" => one(Property::MaxWidth, maximum_size),
-        "max-height" | "max-block-size" => one(Property::MaxHeight, maximum_size),
-        "vertical-align" => one(Property::VerticalAlign, vertical_align),
-        "margin" => four_sides(MARGINS, value, margin),
-        "margin-top" => side(MARGINS.top, value, margin),
-        "margin-right" => side(MARGINS.right, value, margin),
-        "margin-bottom" => side(MARGINS.bottom, value, margin),
-        "margin-left" => side(MARGINS.left, value, margin),
-        "margin-block" => two_sides(MARGINS.block(), value, margin),
-        "margin-block-start" => side(MARGINS.top, value, margin),
-        "margin-block-end" => side(MARGINS.bottom, value, margin),
-        "margin-inline" => two_sides(MARGINS.inline(), value, margin),
-        "margin-inline-start" => side(MARGINS.inline_start, value, margin),
-        "margin-inline-end" => side(MARGINS.inline_end, value, margin),
-        "padding" => four_sides(PADDINGS, value, padding),
-        "padding-top" => side(PADDINGS.top, value, padding),
-        "padding-right" => side(PADDINGS.right, value, padding),
-        "padding-bottom" => side(PADDINGS.bottom, value, padding),
-        "padding-left" => side(PADDINGS.left, value, padding),
-        "padding-block" => two_sides(PADDINGS.block(), value, padding),
-        "padding-block-start" => side(PADDINGS.top, value, padding),
-        "padding-block-end" => side(PADDINGS.bottom, value, padding),
-        "padding-inline" => two_sides(PADDINGS.inline(), value, padding),
-        "padding-inline-start" => side(PADDINGS.inline_start, value, padding),
-        "padding-inline-end" => side(PADDINGS.inline_end, value, padding),
-        "border-width" => four_sides(BORDER_WIDTHS, value, border_width),
-        "border-style" => four_sides(BORDER_STYLES, value, border_style),
-        "border-top-width" => side(BORDER_WIDTHS.top, value, border_width),
-        "border-right-width" => side(BORDER_WIDTHS.right, value, border_width),
-        "border-bottom-width" => side(BORDER_WIDTHS.bottom, value, border_width),
-        "border-left-width" => side(BORDER_WIDTHS.left, value, border_width),
-        "border-top-style" => side(BORDER_STYLES.top, value, border_style),
-        "border-right-style" => side(BORDER_STYLES.right, value, border_style),
-        "border-bottom-style" => side(BORDER_STYLES.bottom, value, border_style),
-        "border-left-style" => side(BORDER_STYLES.left, value, border_style),
-        "border" => border_of(&BORDER_WIDTHS.each(), &BORDER_STYLES.each(), value),
+        "font-style" => one(Property::FontStyle, font_style(lowercase)),
+        "font-weight" => one(Property::FontWeight, font_weight(lowercase)),
+        "font-size" => one(Property::FontSize, font_size(lowercase)),
+        "font-family" => one(Property::FontFamily, font_family(value.written)),
+        "line-height" => one(Property::LineHeight, line_height(lowercase)),
+        "direction" => one(Property::Direction, direction(lowercase)),
+        "unicode-bidi" => one(Property::UnicodeBidi, unicode_bidi(lowercase)),
+        "text-align" => one(Property::TextAlign, text_align(lowercase)),
+        "text-indent" => one(
+            Property::TextIndent,
+            dimension(lowercase, Signs::Any, AutoValue::Refused).map(Specified::Dimension),
+        ),
+        "white-space" => one(Property::WhiteSpace, white_space(lowercase)),
+        "display" => one(Property::Display, display(lowercase)),
+        "float" => one(Property::Float, float(lowercase)),
+        "clear" => one(Property::Clear, clear(lowercase)),
+        "visibility" => one(Property::Visibility, visibility(lowercase)),
+        "page-break-before" => one(Property::BreakBefore, page_break(lowercase)),
+        "break-before" => one(Property::BreakBefore, fragment_break(lowercase)),
+        "page-break-after" => one(Property::BreakAfter, page_break(lowercase)),
+        "break-after" => one(Property::BreakAfter, fragment_break(lowercase)),
+        "page-break-inside" => one(Property::BreakInside, page_break_inside(lowercase)),
+        "break-inside" => one(Property::BreakInside, fragment_break_inside(lowercase)),
+        "orphans" => one(Property::Orphans, line_count(lowercase)),
+        "widows" => one(Property::Widows, line_count(lowercase)),
+        "height" | "block-size" => one(Property::Height, size(lowercase)),
+        "width" | "inline-size" => one(Property::Width, size(lowercase)),
+        "min-width" | "min-inline-size" => one(Property::MinWidth, size(lowercase)),
+        "min-height" | "min-block-size" => one(Property::MinHeight, size(lowercase)),
+        "max-width" | "max-inline-size" => one(Property::MaxWidth, maximum_size(lowercase)),
+        "max-height" | "max-block-size" => one(Property::MaxHeight, maximum_size(lowercase)),
+        "vertical-align" => one(Property::VerticalAlign, vertical_align(lowercase)),
+        "margin" => four_sides(MARGINS, lowercase, margin),
+        "margin-top" => one(MARGINS.top, margin(lowercase)),
+        "margin-right" => one(MARGINS.right, margin(lowercase)),
+        "margin-bottom" => one(MARGINS.bottom, margin(lowercase)),
+        "margin-left" => one(MARGINS.left, margin(lowercase)),
+        "margin-block" => two_sides(MARGINS.block(), lowercase, margin),
+        "margin-block-start" => one(MARGINS.top, margin(lowercase)),
+        "margin-block-end" => one(MARGINS.bottom, margin(lowercase)),
+        "margin-inline" => two_sides(MARGINS.inline(), lowercase, margin),
+        "margin-inline-start" => one(MARGINS.inline_start, margin(lowercase)),
+        "margin-inline-end" => one(MARGINS.inline_end, margin(lowercase)),
+        "padding" => four_sides(PADDINGS, lowercase, padding),
+        "padding-top" => one(PADDINGS.top, padding(lowercase)),
+        "padding-right" => one(PADDINGS.right, padding(lowercase)),
+        "padding-bottom" => one(PADDINGS.bottom, padding(lowercase)),
+        "padding-left" => one(PADDINGS.left, padding(lowercase)),
+        "padding-block" => two_sides(PADDINGS.block(), lowercase, padding),
+        "padding-block-start" => one(PADDINGS.top, padding(lowercase)),
+        "padding-block-end" => one(PADDINGS.bottom, padding(lowercase)),
+        "padding-inline" => two_sides(PADDINGS.inline(), lowercase, padding),
+        "padding-inline-start" => one(PADDINGS.inline_start, padding(lowercase)),
+        "padding-inline-end" => one(PADDINGS.inline_end, padding(lowercase)),
+        "border-width" => four_sides(BORDER_WIDTHS, lowercase, border_width),
+        "border-style" => four_sides(BORDER_STYLES, lowercase, border_style),
+        "border-top-width" => one(BORDER_WIDTHS.top, border_width(lowercase)),
+        "border-right-width" => one(BORDER_WIDTHS.right, border_width(lowercase)),
+        "border-bottom-width" => one(BORDER_WIDTHS.bottom, border_width(lowercase)),
+        "border-left-width" => one(BORDER_WIDTHS.left, border_width(lowercase)),
+        "border-top-style" => one(BORDER_STYLES.top, border_style(lowercase)),
+        "border-right-style" => one(BORDER_STYLES.right, border_style(lowercase)),
+        "border-bottom-style" => one(BORDER_STYLES.bottom, border_style(lowercase)),
+        "border-left-style" => one(BORDER_STYLES.left, border_style(lowercase)),
+        "border" => border_of(&BORDER_WIDTHS.each(), &BORDER_STYLES.each(), lowercase),
         "border-top" | "border-block-start" => {
-            border_of(&[BORDER_WIDTHS.top], &[BORDER_STYLES.top], value)
+            border_of(&[BORDER_WIDTHS.top], &[BORDER_STYLES.top], lowercase)
         }
-        "border-right" => border_of(&[BORDER_WIDTHS.right], &[BORDER_STYLES.right], value),
+        "border-right" => border_of(&[BORDER_WIDTHS.right], &[BORDER_STYLES.right], lowercase),
         "border-bottom" | "border-block-end" => {
-            border_of(&[BORDER_WIDTHS.bottom], &[BORDER_STYLES.bottom], value)
+            border_of(&[BORDER_WIDTHS.bottom], &[BORDER_STYLES.bottom], lowercase)
         }
-        "border-left" => border_of(&[BORDER_WIDTHS.left], &[BORDER_STYLES.left], value),
-        "border-block" => border_of(&BORDER_WIDTHS.block(), &BORDER_STYLES.block(), value),
-        "border-inline" => border_of(&BORDER_WIDTHS.inline(), &BORDER_STYLES.inline(), value),
+        "border-left" => border_of(&[BORDER_WIDTHS.left], &[BORDER_STYLES.left], lowercase),
+        "border-block" => border_of(&BORDER_WIDTHS.block(), &BORDER_STYLES.block(), lowercase),
+        "border-inline" => border_of(&BORDER_WIDTHS.inline(), &BORDER_STYLES.inline(), lowercase),
         "border-inline-start" => border_of(
             &[BORDER_WIDTHS.inline_start],
             &[BORDER_STYLES.inline_start],
-            value,
+            lowercase,
         ),
         "border-inline-end" => border_of(
             &[BORDER_WIDTHS.inline_end],
             &[BORDER_STYLES.inline_end],
-            value,
+            lowercase,
         ),
-        "border-spacing" => one(Property::BorderSpacing, border_spacing),
-        "border-collapse" => one(Property::BorderCollapse, border_collapse),
-        "background-color" => one(Property::BackgroundColour, background_colour),
-        "background-image" => one_as_written(Property::BackgroundImage, backgrounds::images),
-        "background-position" => {
-            one_as_written(Property::BackgroundPosition, backgrounds::positions)
+        "border-spacing" => one(Property::BorderSpacing, border_spacing(lowercase)),
+        "border-collapse" => one(Property::BorderCollapse, border_collapse(lowercase)),
+        "background-color" => one(Property::BackgroundColour, background_colour(lowercase)),
+        "background-image" => one(Property::BackgroundImage, backgrounds::images(value)),
+        "background-position" => one(Property::BackgroundPosition, backgrounds::positions(value)),
+        "background-size" => one(Property::BackgroundSize, backgrounds::sizes(value)),
+        "background-repeat" => one(
+            Property::BackgroundRepeat,
+            backgrounds::repeats_by_layer(value),
+        ),
+        "background-origin" => one(Property::BackgroundOrigin, backgrounds::box_areas(value)),
+        "background-clip" => one(Property::BackgroundClip, backgrounds::box_areas(value)),
+        "background" => {
+            global_keywords(&SET_BY_BACKGROUND, lowercase).or_else(|| backgrounds::shorthand(value))
         }
-        "background-size" => one_as_written(Property::BackgroundSize, backgrounds::sizes),
-        "background-repeat" => {
-            one_as_written(Property::BackgroundRepeat, backgrounds::repeats_by_layer)
+        "all" => global_keywords(&PROPERTIES_ALL_SETS, lowercase),
+        "font" => global_keywords(&SET_BY_FONT, lowercase).or_else(|| font_shorthand(value)),
+        "list-style-type" => one(Property::ListStyleType, list_style_type(lowercase)),
+        "list-style-position" => one(Property::ListStylePosition, list_style_position(lowercase)),
+        "list-style-image" => one(Property::ListStyleImage, list_style_image(value)),
+        "list-style" => {
+            global_keywords(&SET_BY_LIST_STYLE, lowercase).or_else(|| list_style_shorthand(value))
         }
-        "background-origin" => one_as_written(Property::BackgroundOrigin, backgrounds::box_areas),
-        "background-clip" => one_as_written(Property::BackgroundClip, backgrounds::box_areas),
-        "background" => every_side_takes_keyword(&SET_BY_BACKGROUND, value)
-            .unwrap_or_else(|| backgrounds::shorthand(written_value)),
-        "all" => PROPERTIES_ALL_SETS
-            .into_iter()
-            .filter_map(|property| {
-                global_keyword(property, value).map(|specified| (property, specified))
-            })
-            .collect(),
-        "font" => font_shorthand(written_value),
-        "list-style-type" => one(Property::ListStyleType, list_style_type),
-        "list-style-position" => one(Property::ListStylePosition, list_style_position),
-        "list-style-image" => one_as_written(Property::ListStyleImage, list_style_image),
-        "list-style" => list_style_shorthand(written_value),
-        "content" => one_as_written(Property::Content, content),
-        "counter-reset" => one_as_written(Property::CounterReset, counter_reset),
-        "counter-increment" => one_as_written(Property::CounterIncrement, counter_increment),
-        "quotes" => one_as_written(Property::Quotes, quotes),
-        _ => Vec::new(),
-    }
-}
-
-fn global_keyword(property: Property, value: &str) -> Option<Specified> {
-    match value {
-        "inherit" => Some(Specified::Inherit),
-        "unset" if property.is_inherited() => Some(Specified::Inherit),
-        "initial" | "revert" | "unset" => Some(Specified::Initial),
+        "content" => one(Property::Content, content(value)),
+        "counter-reset" => one(Property::CounterReset, counter_changes(value, 0)),
+        "counter-increment" => one(Property::CounterIncrement, counter_changes(value, 1)),
+        "quotes" => one(Property::Quotes, quotes(value)),
         _ => None,
     }
 }
 
-fn every_side_takes_keyword(
-    properties: &[Property],
-    value: &str,
-) -> Option<Vec<(Property, Specified)>> {
-    let first = *properties.first()?;
-    global_keyword(first, value).map(|keyword| {
-        properties
-            .iter()
-            .map(|property| (*property, keyword.clone()))
-            .collect()
-    })
+fn global_keyword(value: &str) -> Option<Specified> {
+    match value {
+        "inherit" => Some(Specified::Inherit),
+        "initial" | "revert" => Some(Specified::Initial),
+        "unset" => Some(Specified::Unset),
+        _ => None,
+    }
 }
 
-fn side(
-    property: Property,
-    value: &str,
-    read: fn(&str) -> Option<Specified>,
-) -> Vec<(Property, Specified)> {
-    global_keyword(property, value)
-        .or_else(|| read(value))
-        .map(|specified| (property, specified))
-        .into_iter()
-        .collect()
+fn global_keywords(properties: &[Property], value: &str) -> Option<Vec<(Property, Specified)>> {
+    let keyword = global_keyword(value)?;
+    let same = properties
+        .iter()
+        .map(|property| (*property, keyword.clone()));
+    Some(same.collect())
 }
 
 fn two_sides(
     [start, end]: [Property; 2],
     value: &str,
     read: fn(&str) -> Option<Specified>,
-) -> Vec<(Property, Specified)> {
-    if let Some(keywords) = every_side_takes_keyword(&[start, end], value) {
-        return keywords;
+) -> Option<Vec<(Property, Specified)>> {
+    if let Some(keywords) = global_keywords(&[start, end], value) {
+        return Some(keywords);
     }
     let values: Option<Vec<Specified>> = value.split_whitespace().map(read).collect();
-    match values.as_deref() {
-        Some([both]) => vec![(start, both.clone()), (end, both.clone())],
-        Some([first, second]) => vec![(start, first.clone()), (end, second.clone())],
-        _ => Vec::new(),
+    match values?.as_slice() {
+        [both] => Some(vec![(start, both.clone()), (end, both.clone())]),
+        [first, second] => Some(vec![(start, first.clone()), (end, second.clone())]),
+        _ => None,
     }
 }
 
@@ -845,24 +733,25 @@ fn four_sides(
     sides: Sides,
     value: &str,
     read: fn(&str) -> Option<Specified>,
-) -> Vec<(Property, Specified)> {
-    if let Some(keywords) = every_side_takes_keyword(&sides.each(), value) {
-        return keywords;
+) -> Option<Vec<(Property, Specified)>> {
+    if let Some(keywords) = global_keywords(&sides.each(), value) {
+        return Some(keywords);
     }
     let values: Option<Vec<Specified>> = value.split_whitespace().map(read).collect();
-    let [top, right, bottom, left] = match values.as_deref() {
-        Some([all]) => [all, all, all, all],
-        Some([vertical, horizontal]) => [vertical, horizontal, vertical, horizontal],
-        Some([top, horizontal, bottom]) => [top, horizontal, bottom, horizontal],
-        Some([top, right, bottom, left]) => [top, right, bottom, left],
-        _ => return Vec::new(),
+    let values = values?;
+    let [top, right, bottom, left] = match values.as_slice() {
+        [all] => [all, all, all, all],
+        [vertical, horizontal] => [vertical, horizontal, vertical, horizontal],
+        [top, horizontal, bottom] => [top, horizontal, bottom, horizontal],
+        [top, right, bottom, left] => [top, right, bottom, left],
+        _ => return None,
     };
-    vec![
+    Some(vec![
         (sides.top, top.clone()),
         (sides.right, right.clone()),
         (sides.bottom, bottom.clone()),
         (sides.left, left.clone()),
-    ]
+    ])
 }
 
 fn size(value: &str) -> Option<Specified> {
@@ -916,14 +805,11 @@ pub(crate) fn attribute_dimension(value: &str) -> Option<Dimension> {
     if integer_length == 0 {
         return None;
     }
-    let mut number = value[..integer_length].to_string();
-    let mut rest = &value[integer_length..];
-    if let Some(after_point) = rest.strip_prefix(DECIMAL_POINT) {
-        let fraction_length = digit_count(after_point);
-        number.push(DECIMAL_POINT);
-        number.push_str(&after_point[..fraction_length]);
-        rest = &after_point[fraction_length..];
-    }
+    let number_length = match value[integer_length..].strip_prefix('.') {
+        Some(after_point) => integer_length + 1 + digit_count(after_point),
+        None => integer_length,
+    };
+    let (number, rest) = value.split_at(number_length);
     let number: f32 = number.parse().ok()?;
     Some(match rest.starts_with(PERCENT_UNIT) {
         true => Dimension::Percent(number),
@@ -956,16 +842,13 @@ fn border_style(value: &str) -> Option<Specified> {
         .map(|(_, style)| Specified::BorderStyle(*style))
 }
 
-fn border_of(widths: &[Property], styles: &[Property], value: &str) -> Vec<(Property, Specified)> {
-    if let Some(keyword) = widths
-        .first()
-        .and_then(|first| global_keyword(*first, value))
-    {
-        return widths
-            .iter()
-            .chain(styles)
-            .map(|property| (*property, keyword.clone()))
-            .collect();
+fn border_of(
+    widths: &[Property],
+    styles: &[Property],
+    value: &str,
+) -> Option<Vec<(Property, Specified)>> {
+    if let Some(keywords) = global_keywords(&[widths, styles].concat(), value) {
+        return Some(keywords);
     }
     let mut width = Specified::Dimension(Dimension::Pixels(MEDIUM_BORDER));
     let mut style = Specified::BorderStyle(BorderStyle::None);
@@ -976,11 +859,9 @@ fn border_of(widths: &[Property], styles: &[Property], value: &str) -> Vec<(Prop
             style = read;
         }
     }
-    widths
-        .iter()
-        .map(|property| (*property, width.clone()))
-        .chain(styles.iter().map(|property| (*property, style.clone())))
-        .collect()
+    let widths = widths.iter().map(|property| (*property, width.clone()));
+    let styles = styles.iter().map(|property| (*property, style.clone()));
+    Some(widths.chain(styles).collect())
 }
 
 fn border_spacing(value: &str) -> Option<Specified> {
@@ -1017,15 +898,10 @@ pub(crate) fn dimension(value: &str, signs: Signs, auto: AutoValue) -> Option<Di
     if value == "auto" {
         return (auto == AutoValue::Allowed).then_some(Dimension::Auto);
     }
-    let number_length = value
-        .char_indices()
-        .find(|(index, character)| {
-            !(character.is_ascii_digit()
-                || *character == '.'
-                || (*index == 0 && (*character == '-' || *character == '+')))
-        })
-        .map_or(value.len(), |(index, _)| index);
-    let (number, unit) = value.split_at(number_length);
+    let unit_start = value
+        .find(|character: char| character.is_ascii_alphabetic() || character == '%')
+        .unwrap_or(value.len());
+    let (number, unit) = value.split_at(unit_start);
     let number: f32 = number.parse().ok()?;
     if !number.is_finite() || (signs == Signs::NotNegative && number < 0.0) {
         return None;
@@ -1222,37 +1098,20 @@ fn list_style_image(value: &Value) -> Option<Specified> {
     }
 }
 
-fn list_style_shorthand(value: &Value) -> Vec<(Property, Specified)> {
-    const SET_BY_LIST_STYLE: [Property; 3] = [
-        Property::ListStyleType,
-        Property::ListStylePosition,
-        Property::ListStyleImage,
-    ];
-    if let Some(keywords) = every_side_takes_keyword(&SET_BY_LIST_STYLE, value.lowercase) {
-        return keywords;
-    }
+fn list_style_shorthand(value: &Value) -> Option<Vec<(Property, Specified)>> {
     let mut counter_style = None;
     let mut position = None;
     let mut image = None;
     let mut none_count = 0;
     for word in words_of(value) {
-        let read = if word.lowercase == NONE {
+        if word.lowercase == NONE {
             none_count += 1;
-            continue;
         } else if let Some(read) = list_style_position(word.lowercase) {
-            position.replace(read)
+            set_once(&mut position, read)?;
         } else if word.lowercase.starts_with(URL_START) {
-            let Some(read) = list_style_image(&word) else {
-                return Vec::new();
-            };
-            image.replace(read)
-        } else if let Some(read) = list_style_type(word.lowercase) {
-            counter_style.replace(read)
+            set_once(&mut image, list_style_image(&word)?)?;
         } else {
-            return Vec::new();
-        };
-        if read.is_some() {
-            return Vec::new();
+            set_once(&mut counter_style, list_style_type(word.lowercase)?)?;
         }
     }
     let none_type = Specified::ListStyleType(None);
@@ -1262,9 +1121,9 @@ fn list_style_shorthand(value: &Value) -> Vec<(Property, Specified)> {
         (1, None, image) => (Some(none_type), image),
         (1, Some(counter_style), None) => (Some(counter_style), Some(none_image)),
         (2, None, None) => (Some(none_type), Some(none_image)),
-        _ => return Vec::new(),
+        _ => return None,
     };
-    vec![
+    Some(vec![
         (
             Property::ListStyleType,
             counter_style.unwrap_or(Specified::Initial),
@@ -1277,7 +1136,11 @@ fn list_style_shorthand(value: &Value) -> Vec<(Property, Specified)> {
             Property::ListStyleImage,
             image.unwrap_or(Specified::Initial),
         ),
-    ]
+    ])
+}
+
+pub(crate) fn set_once<T>(place: &mut Option<T>, value: T) -> Option<()> {
+    place.replace(value).is_none().then_some(())
 }
 
 fn content(value: &Value) -> Option<Specified> {
@@ -1291,14 +1154,13 @@ fn content(value: &Value) -> Option<Specified> {
         let Some(next) = scanner.peek() else {
             return Some(Specified::Content(Some(items)));
         };
-        if QUOTES.contains(&next) {
-            scanner.advance();
-            items.push(ContentItem::Text(scanner.string(next).ok()?));
+        if let '"' | '\'' = next {
+            items.push(ContentItem::Text(scanner.string()?));
             continue;
         }
         let name = scanner.name()?.to_ascii_lowercase();
         if scanner.eat("(") {
-            let arguments = scanner.checked_until(&[FUNCTION_END]).ok()?;
+            let arguments = scanner.checked_until(&[FUNCTION_END])?;
             scanner.eat(")");
             items.extend(function_item(&name, &arguments_of(arguments))?);
         } else {
@@ -1359,8 +1221,7 @@ pub(crate) fn arguments_of(text: &str) -> Vec<&str> {
 
 pub(crate) fn string_in(text: &str) -> Option<String> {
     let mut scanner = Scanner::new(text);
-    let quote = scanner.advance().filter(|first| QUOTES.contains(first))?;
-    let string = scanner.string(quote).ok()?;
+    let string = scanner.string()?;
     scanner.is_at_end().then_some(string)
 }
 
@@ -1376,14 +1237,6 @@ fn counter_style_named(name: &str) -> Option<Option<CounterStyle>> {
         lowercase if is_identifier(lowercase) => Some(Some(CounterStyle::named(lowercase))),
         _ => None,
     }
-}
-
-fn counter_reset(value: &Value) -> Option<Specified> {
-    counter_changes(value, RESET_VALUE)
-}
-
-fn counter_increment(value: &Value) -> Option<Specified> {
-    counter_changes(value, INCREMENT_VALUE)
 }
 
 fn counter_changes(value: &Value, value_without_number: i64) -> Option<Specified> {
@@ -1416,68 +1269,43 @@ fn quotes(value: &Value) -> Option<Specified> {
         return Some(Specified::Quotes(Arc::from([])));
     }
     let mut scanner = Scanner::new(value.written);
-    let mut strings = Vec::new();
-    loop {
+    let mut pairs = Vec::new();
+    scanner.skip_space();
+    while !scanner.is_at_end() {
+        let open = scanner.string()?;
         scanner.skip_space();
-        let Some(quote) = scanner.advance() else {
-            break;
-        };
-        if !QUOTES.contains(&quote) {
-            return None;
-        }
-        strings.push(scanner.string(quote).ok()?);
+        let close = scanner.string()?;
+        scanner.skip_space();
+        pairs.push(QuotePair { open, close });
     }
-    if strings.is_empty() || strings.len() % 2 != 0 {
-        return None;
-    }
-    let pairs = strings
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|[open, close]| QuotePair {
-            open: open.clone(),
-            close: close.clone(),
-        })
-        .collect();
-    Some(Specified::Quotes(pairs))
+    (!pairs.is_empty()).then(|| Specified::Quotes(pairs.into()))
 }
 
 pub(crate) fn words_of<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
-    let mut words = Vec::new();
-    let mut start = None;
+    let mut starts = Vec::new();
     let mut depth = 0_usize;
-    let mut is_after_function = false;
+    let mut before = ' ';
     for (index, character) in value.written.char_indices() {
-        let is_next_word = is_after_function && (character.is_alphanumeric() || character == '#');
-        if let (Some(word_start), true) = (start, is_next_word) {
-            words.push(word_start..index);
-            start = Some(index);
+        let is_after_space = before.is_ascii_whitespace() && !character.is_ascii_whitespace();
+        let is_after_function = before == ')' && (character.is_alphanumeric() || character == '#');
+        if depth == 0 && (is_after_space || is_after_function) {
+            starts.push(index);
         }
         match character {
             '(' => depth += 1,
-            URL_END => depth = depth.saturating_sub(1),
+            ')' => depth = depth.saturating_sub(1),
             _ => {}
         }
-        is_after_function = character == URL_END && depth == 0;
-        let is_space = character.is_ascii_whitespace() && depth == 0;
-        match (start, is_space) {
-            (None, false) => start = Some(index),
-            (Some(word_start), true) => {
-                words.push(word_start..index);
-                start = None;
-            }
-            _ => {}
-        }
+        before = character;
     }
-    if let Some(word_start) = start {
-        words.push(word_start..value.written.len());
-    }
-    words
-        .into_iter()
-        .map(|range| Value {
-            lowercase: &value.lowercase[range.clone()],
-            written: &value.written[range],
-            referrer: value.referrer,
+    let next_starts = starts.iter().skip(1).copied();
+    let ends = next_starts.chain([value.written.len()]);
+    starts
+        .iter()
+        .zip(ends)
+        .map(|(start, end)| {
+            let word = value.written[*start..end].trim_ascii_end();
+            value.part(*start..*start + word.len())
         })
         .collect()
 }
@@ -1488,9 +1316,7 @@ pub(crate) fn url_of(value: &Value) -> Option<Url> {
     }
     let inside = value.written[URL_START.len()..value.written.len() - 1].trim();
     let href = match inside.chars().next() {
-        Some(quote) if QUOTES.contains(&quote) => {
-            inside.strip_prefix(quote)?.strip_suffix(quote)?
-        }
+        Some(quote @ ('"' | '\'')) => inside.strip_prefix(quote)?.strip_suffix(quote)?,
         _ => inside,
     };
     Some(Url {
@@ -1556,35 +1382,23 @@ fn line_count(value: &str) -> Option<Specified> {
     Some(Specified::LineCount(count))
 }
 
-fn font_shorthand(written_value: &Value) -> Vec<(Property, Specified)> {
+fn font_shorthand(written_value: &Value) -> Option<Vec<(Property, Specified)>> {
     let value = written_value.lowercase;
-    const SET_BY_FONT: [Property; 5] = [
-        Property::FontStyle,
-        Property::FontWeight,
-        Property::FontSize,
-        Property::LineHeight,
-        Property::FontFamily,
-    ];
-    if let Some(keyword) = global_keyword(Property::FontStyle, value) {
-        return SET_BY_FONT
-            .into_iter()
-            .map(|property| (property, keyword.clone()))
-            .collect();
-    }
     let mut style = Specified::Italic(false);
     let mut weight = Specified::Weight(NORMAL_WEIGHT);
     if SYSTEM_FONTS.contains(&value) {
-        return vec![
+        return Some(vec![
             (Property::FontStyle, style),
             (Property::FontWeight, weight),
             (Property::FontSize, Specified::Initial),
             (Property::LineHeight, Specified::Initial),
             (Property::FontFamily, Specified::Initial),
-        ];
+        ]);
     }
     let mut rest = value;
-    while let Some(word) = rest.split_whitespace().next() {
-        let after_word = rest.trim_start()[word.len()..].trim_start();
+    loop {
+        let word = rest.split_whitespace().next()?;
+        let after_word = rest[word.len()..].trim_start();
         let (size, height) = match word.split_once(LINE_HEIGHT_SIGN) {
             Some((size, height)) => (size, Some(height)),
             None => (word, None),
@@ -1596,9 +1410,6 @@ fn font_shorthand(written_value: &Value) -> Vec<(Property, Specified)> {
             || (size.starts_with(|first: char| first.is_ascii_digit() || first == '.')
                 && !size.chars().all(|character| character.is_ascii_digit()));
         if is_size {
-            let Some(Specified::FontSize(size)) = font_size(size) else {
-                return Vec::new();
-            };
             let (height, family) = match (height, after_word.strip_prefix(LINE_HEIGHT_SIGN)) {
                 (Some(""), _) | (None, Some(_)) => {
                     let after_sign = after_word.trim_start_matches(LINE_HEIGHT_SIGN).trim_start();
@@ -1609,26 +1420,19 @@ fn font_shorthand(written_value: &Value) -> Vec<(Property, Specified)> {
                 (None, None) => ("normal", after_word),
             };
             let family = &written_value.written[value.len() - family.len()..];
-            let (Some(height), Some(family)) = (line_height(height), font_family(family)) else {
-                return Vec::new();
-            };
-            return vec![
+            return Some(vec![
                 (Property::FontStyle, style),
                 (Property::FontWeight, weight),
-                (Property::FontSize, Specified::FontSize(size)),
-                (Property::LineHeight, height),
-                (Property::FontFamily, family),
-            ];
+                (Property::FontSize, font_size(size)?),
+                (Property::LineHeight, line_height(height)?),
+                (Property::FontFamily, font_family(family)?),
+            ]);
         }
         match word {
             "italic" | "oblique" => style = Specified::Italic(true),
             "normal" | "small-caps" => {}
-            word => match font_weight(word) {
-                Some(read) => weight = read,
-                None => return Vec::new(),
-            },
+            word => weight = font_weight(word)?,
         }
         rest = after_word;
     }
-    Vec::new()
 }

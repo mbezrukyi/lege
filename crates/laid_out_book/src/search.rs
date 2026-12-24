@@ -61,14 +61,10 @@ impl Matches {
     }
 
     pub fn at(&self, index: usize) -> Option<&Match> {
-        let mut index_in_chapter = index;
-        for matches in self.by_chapter.iter() {
-            if let Some(found) = matches.get(index_in_chapter) {
-                return Some(found);
-            }
-            index_in_chapter -= matches.len();
-        }
-        None
+        self.by_chapter
+            .iter()
+            .flat_map(|matches| matches.iter())
+            .nth(index)
     }
 
     pub fn count_before(&self, place: Place) -> usize {

@@ -35,14 +35,14 @@ pub(crate) struct ChapterPage {
 }
 
 impl ChapterPage {
-    pub(crate) fn start(&self) -> CharacterCount {
-        self.pages
-            .get(self.index)
-            .map_or(CharacterCount(0), Page::start)
-    }
-
-    fn last_index(&self) -> usize {
-        self.pages.len().saturating_sub(1)
+    fn start(&self) -> Place {
+        Place {
+            chapter: self.chapter,
+            distance_from_chapter_start: self
+                .pages
+                .get(self.index)
+                .map_or(CharacterCount(0), Page::start),
+        }
     }
 }
 
@@ -57,21 +57,10 @@ pub(crate) struct ChapterToSearch {
     pub(crate) chapter: ChapterIndex,
 }
 
-#[derive(Default)]
-pub(crate) struct Outdated {
-    chapter_pages: Vec<Pages>,
-}
-
-impl Outdated {
-    fn is_empty(&self) -> bool {
-        self.chapter_pages.is_empty()
-    }
-}
-
 pub(crate) enum Work {
     LayOut(ChapterToLayOut),
     Search(ChapterToSearch),
-    Drop(Outdated),
+    Drop(Vec<Arc<[Page]>>),
     Read(ChapterIndex),
 }
 
@@ -91,7 +80,7 @@ pub(crate) struct Chapters {
     setup: Option<PageSetup>,
     setup_number: SetupNumber,
     chapters: Vec<ChapterState>,
-    outdated: Outdated,
+    outdated_pages: Vec<Arc<[Page]>>,
     chapter_asked_for: ChapterIndex,
     search: Option<Arc<BookSearch>>,
     is_closed: bool,
@@ -109,7 +98,7 @@ impl Chapters {
                     pages: Pages::NotLaidOut,
                 })
                 .collect(),
-            outdated: Outdated::default(),
+            outdated_pages: Vec::new(),
             chapter_asked_for: ChapterIndex(0),
             search: None,
             is_closed: false,
@@ -122,12 +111,11 @@ impl Chapters {
         }
         self.setup = Some(setup);
         self.setup_number = SetupNumber(self.setup_number.0 + 1);
-        let pages_before = self
-            .chapters
-            .iter_mut()
-            .map(|chapter| mem::replace(&mut chapter.pages, Pages::NotLaidOut))
-            .filter(|pages| matches!(pages, Pages::LaidOut(_)));
-        self.outdated.chapter_pages.extend(pages_before);
+        for chapter in &mut self.chapters {
+            if let Pages::LaidOut(pages) = mem::replace(&mut chapter.pages, Pages::NotLaidOut) {
+                self.outdated_pages.push(pages);
+            }
+        }
     }
 
     pub(crate) fn font_families(&self) -> Option<FontFamilies> {
@@ -162,17 +150,35 @@ impl Chapters {
         self.is_closed
     }
 
-    fn next_chapter_to_lay_out(&self) -> Option<usize> {
-        self.setup.as_ref()?;
-        let asked_for = self.chapter_asked_for.0;
-        match self.chapters.get(asked_for).map(|chapter| &chapter.pages) {
-            Some(Pages::NotLaidOut) => return Some(asked_for),
-            Some(Pages::InWork) => return None,
-            Some(Pages::LaidOut(_)) | None => {}
+    pub(crate) fn take_next_work(&mut self) -> Option<Work> {
+        if let Some(to_lay_out) = self.take_chapter_to_lay_out(self.chapter_asked_for) {
+            return Some(Work::LayOut(to_lay_out));
+        }
+        if let Some(to_search) = self.take_next_chapter_to_search() {
+            return Some(Work::Search(to_search));
+        }
+        if !self.outdated_pages.is_empty() {
+            return Some(Work::Drop(mem::take(&mut self.outdated_pages)));
+        }
+        if let Some(to_read) = self.take_chapter_to_read() {
+            return Some(Work::Read(to_read));
+        }
+        let chapter = self.nearest_chapter_to_lay_out()?;
+        self.take_chapter_to_lay_out(chapter).map(Work::LayOut)
+    }
+
+    fn nearest_chapter_to_lay_out(&self) -> Option<ChapterIndex> {
+        let ChapterIndex(asked_for) = self.chapter_asked_for;
+        let is_asked_for_in_work = self
+            .chapters
+            .get(asked_for)
+            .is_some_and(|chapter| matches!(chapter.pages, Pages::InWork));
+        if is_asked_for_in_work {
+            return None;
         }
         self.nearest_first(asked_for)
             .find(|(_, chapter)| matches!(chapter.pages, Pages::NotLaidOut))
-            .map(|(index, _)| index)
+            .map(|(index, _)| ChapterIndex(index))
     }
 
     fn nearest_first(&self, middle: usize) -> impl Iterator<Item = (usize, &ChapterState)> {
@@ -189,24 +195,6 @@ impl Chapters {
         self.nearest_first(chapter)
             .filter_map(|(_, state)| state.content.get()?.as_ref())
             .find_map(|content| content.usual_code_typeface)
-    }
-
-    pub(crate) fn take_next_work(&mut self) -> Option<Work> {
-        let does_chapter_asked_for_wait =
-            self.next_chapter_to_lay_out() == Some(self.chapter_asked_for.0);
-        if !does_chapter_asked_for_wait {
-            if let Some(to_search) = self.take_next_chapter_to_search() {
-                return Some(Work::Search(to_search));
-            }
-            if !self.outdated.is_empty() {
-                return Some(Work::Drop(mem::take(&mut self.outdated)));
-            }
-            if let Some(to_read) = self.take_chapter_to_read() {
-                return Some(Work::Read(to_read));
-            }
-        }
-        let chapter = self.next_chapter_to_lay_out()?;
-        self.take_chapter_to_lay_out(chapter).map(Work::LayOut)
     }
 
     fn take_next_chapter_to_search(&mut self) -> Option<ChapterToSearch> {
@@ -228,16 +216,16 @@ impl Chapters {
         Some(ChapterIndex(index))
     }
 
-    fn take_chapter_to_lay_out(&mut self, chapter: usize) -> Option<ChapterToLayOut> {
-        let setup = self.setup.clone()?;
-        let state = self.chapters.get_mut(chapter)?;
+    fn take_chapter_to_lay_out(&mut self, chapter: ChapterIndex) -> Option<ChapterToLayOut> {
+        let state = self.chapters.get_mut(chapter.0)?;
         if !matches!(state.pages, Pages::NotLaidOut) {
             return None;
         }
+        let setup = self.setup.clone()?;
         state.pages = Pages::InWork;
         state.is_reading_given_out = true;
         Some(ChapterToLayOut {
-            chapter: ChapterIndex(chapter),
+            chapter,
             setup,
             setup_number: self.setup_number,
         })
@@ -251,7 +239,7 @@ impl Chapters {
             return AskedChapter::WithNoSetup;
         }
         self.chapter_asked_for = chapter;
-        match self.take_chapter_to_lay_out(chapter.0) {
+        match self.take_chapter_to_lay_out(chapter) {
             Some(to_lay_out) => AskedChapter::ToLayOut(to_lay_out),
             None => AskedChapter::InWork,
         }
@@ -266,10 +254,6 @@ impl Chapters {
         };
         state.pages = Pages::LaidOut(laid_out.pages.into());
         Ok(())
-    }
-
-    pub(crate) fn has_chapter(&self, chapter: ChapterIndex) -> bool {
-        chapter.0 < self.chapters.len()
     }
 
     #[cfg(test)]
@@ -293,7 +277,7 @@ impl Chapters {
         direction: Direction,
     ) -> Result<Option<ChapterPage>, NotLaidOutYet> {
         let chapters_in_direction: Box<dyn Iterator<Item = usize>> = match direction {
-            Direction::Forward => Box::new(chapter.0 + 1..self.chapters.len()),
+            Direction::Forward => Box::new((chapter.0..self.chapters.len()).skip(1)),
             Direction::Back => Box::new((0..chapter.0.min(self.chapters.len())).rev()),
         };
         for index in chapters_in_direction {
@@ -302,24 +286,20 @@ impl Chapters {
             if chapter_pages.is_empty() {
                 continue;
             }
-            let mut page = ChapterPage {
+            let index = match direction {
+                Direction::Forward => 0,
+                Direction::Back => chapter_pages.len() - 1,
+            };
+            return Ok(Some(ChapterPage {
                 chapter,
                 pages: chapter_pages,
-                index: 0,
-            };
-            if direction == Direction::Back {
-                page.index = page.last_index();
-            }
-            return Ok(Some(page));
+                index,
+            }));
         }
         Ok(None)
     }
 
     pub(crate) fn page_holding(&self, place: Place) -> Result<Option<ChapterPage>, NotLaidOutYet> {
-        let after_last_chapter = ChapterIndex(self.chapters.len());
-        if place.chapter >= after_last_chapter {
-            return self.page_in_next_non_empty_chapter(after_last_chapter, Direction::Back);
-        }
         let chapter_pages = self.pages_of(place.chapter)?;
         if !chapter_pages.is_empty() {
             return Ok(Some(ChapterPage {
@@ -343,37 +323,32 @@ impl Chapters {
         let Some(mut page) = self.page_holding(place)? else {
             return Ok(place);
         };
-        let mut pages_left = pages;
-        loop {
-            let pages_left_in_chapter = match direction {
-                Direction::Forward => page.last_index() - page.index,
-                Direction::Back => page.index,
-            };
-            if pages_left <= pages_left_in_chapter {
-                match direction {
-                    Direction::Forward => page.index += pages_left,
-                    Direction::Back => page.index -= pages_left,
-                }
-                break;
-            }
-            match self.page_in_next_non_empty_chapter(page.chapter, direction)? {
-                Some(page_in_next_chapter) => {
-                    pages_left -= pages_left_in_chapter + 1;
-                    page = page_in_next_chapter;
-                }
-                None => {
-                    page.index = match direction {
-                        Direction::Forward => page.last_index(),
-                        Direction::Back => 0,
-                    };
-                    break;
-                }
+        for _ in 0..pages {
+            match self.page_next_to(&page, direction)? {
+                Some(next_page) => page = next_page,
+                None => break,
             }
         }
-        Ok(Place {
-            chapter: page.chapter,
-            distance_from_chapter_start: page.start(),
-        })
+        Ok(page.start())
+    }
+
+    fn page_next_to(
+        &self,
+        page: &ChapterPage,
+        direction: Direction,
+    ) -> Result<Option<ChapterPage>, NotLaidOutYet> {
+        let index_in_chapter = match direction {
+            Direction::Forward => Some(page.index + 1).filter(|index| *index < page.pages.len()),
+            Direction::Back => page.index.checked_sub(1),
+        };
+        match index_in_chapter {
+            Some(index) => Ok(Some(ChapterPage {
+                index,
+                pages: page.pages.clone(),
+                ..*page
+            })),
+            None => self.page_in_next_non_empty_chapter(page.chapter, direction),
+        }
     }
 
     pub(crate) fn place_chapters_away(
@@ -382,19 +357,13 @@ impl Chapters {
         ChapterCount(chapters): ChapterCount,
         direction: Direction,
     ) -> Result<Place, NotLaidOutYet> {
-        let mut reached_page = None;
-        let mut chapter = place.chapter;
+        let mut reached = place;
         for _ in 0..chapters {
-            let Some(mut page) = self.page_in_next_non_empty_chapter(chapter, direction)? else {
-                break;
-            };
-            page.index = 0;
-            chapter = page.chapter;
-            reached_page = Some(page);
+            match self.page_in_next_non_empty_chapter(reached.chapter, direction)? {
+                Some(page) => reached = ChapterPage { index: 0, ..page }.start(),
+                None => break,
+            }
         }
-        Ok(reached_page.map_or(place, |page| Place {
-            chapter: page.chapter,
-            distance_from_chapter_start: page.start(),
-        }))
+        Ok(reached)
     }
 }

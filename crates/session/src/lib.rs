@@ -149,6 +149,7 @@ pub enum Event {
     CloseRequested,
 }
 
+#[derive(Default)]
 pub struct Response {
     pub should_quit: bool,
     pub should_toggle_fullscreen: bool,
@@ -158,17 +159,9 @@ pub struct Response {
     pub view_change: view::Change,
 }
 
-#[derive(Default)]
-pub(crate) struct WindowRequests {
-    pub(crate) should_quit: bool,
-    pub(crate) should_toggle_fullscreen: bool,
-    pub(crate) wake_at: Option<Instant>,
-    pub(crate) web_address_to_open: Option<WebAddress>,
-    pub(crate) text_to_copy: Option<String>,
-}
-
 pub struct Session {
     now: Time,
+    response: Response,
     open_book: Option<OpenBook>,
     is_last_book_awaiting_page: bool,
     boxes: Boxes,
@@ -198,6 +191,7 @@ impl Session {
         let (config, mistake) = Config::read_in(&folders.config, system_fonts.families());
         let mut session = Session {
             now,
+            response: Response::default(),
             open_book: None,
             is_last_book_awaiting_page: false,
             boxes: Boxes::default(),
@@ -226,29 +220,22 @@ impl Session {
 
     pub fn handle(&mut self, event: Event, now: Time) -> Response {
         let view_before = self.view();
-        let requests = self.respond_to(event, now);
-        Response {
-            should_quit: requests.should_quit,
-            should_toggle_fullscreen: requests.should_toggle_fullscreen,
-            wake_at: requests.wake_at,
-            web_address_to_open: requests.web_address_to_open,
-            text_to_copy: requests.text_to_copy,
-            view_change: if self.view() == view_before {
-                view::Change::Unchanged
-            } else {
-                view::Change::Changed
-            },
+        self.respond_to(event, now);
+        let mut response = std::mem::take(&mut self.response);
+        if self.view() != view_before {
+            response.view_change = view::Change::Changed;
         }
+        response
     }
 
-    fn respond_to(&mut self, event: Event, now: Time) -> WindowRequests {
+    fn respond_to(&mut self, event: Event, now: Time) {
         self.now = now;
         let is_key = matches!(event, Event::Key(_));
         if is_key {
             self.command_box.clear();
             self.boxes.hide_position_box();
         }
-        let mut requests = match event {
+        match event {
             Event::Key(key) if self.command_box.is_taking_text() => self.press_in_command_mode(key),
             Event::Key(key) if self.boxes.is_taking_keys() => self.press_in_box_mode(key),
             Event::Key(key) if self.link_labels.is_some() => self.press_in_link_mode(key),
@@ -257,7 +244,7 @@ impl Session {
             Event::MousePressed { point, press_count } => self.press_mouse(point, press_count),
             Event::MouseMovedWhilePressed(point) => {
                 let gesture = self.mouse.move_to(point);
-                self.respond_to_gesture(gesture)
+                self.respond_to_gesture(gesture);
             }
             Event::MouseReleased(point) => self.release_mouse(point),
             Event::WheelTurned {
@@ -266,22 +253,18 @@ impl Session {
                 held_key,
             } => self.turn_wheel(direction, notches, held_key),
             Event::WheelTurnedSideways { rightwards } => self.turn_wheel_sideways(rightwards),
-            Event::CloseRequested => WindowRequests {
-                should_quit: true,
-                ..WindowRequests::default()
-            },
+            Event::CloseRequested => self.response.should_quit = true,
             Event::Resized(window_size) => self.resize(window_size),
-            Event::Wake => WindowRequests::default(),
-        };
-        if requests.should_quit {
+            Event::Wake => {}
+        }
+        if self.response.should_quit {
             self.write_saved_state();
             self.config.save();
-            return requests;
+            return;
         }
         let cause = if is_key { Cause::Key } else { Cause::Other };
-        requests.wake_at = self.save_after_event(cause);
+        self.response.wake_at = self.save_after_event(cause);
         self.tell_why_change_was_not_saved();
-        requests
     }
 
     fn save_after_event(&mut self, cause: Cause) -> Option<Instant> {
@@ -309,12 +292,12 @@ impl Session {
         self.command_box.is_taking_text() || self.boxes.is_taking_keys()
     }
 
-    fn press_in_normal_mode(&mut self, key: Key) -> WindowRequests {
+    fn press_in_normal_mode(&mut self, key: Key) {
         if self.is_mark_list_shown()
             && let Some(motion) = mark_list::motion_of(key)
         {
             self.scroll_mark_list(motion, None);
-            return WindowRequests::default();
+            return;
         }
         self.mark_list = MarkList::default();
         match self.pending_keys.press(key, &command::NORMAL_MODE_BINDINGS) {
@@ -323,7 +306,7 @@ impl Session {
                 count,
                 typed,
             } => self.run_or_show_mistake(command, count, typed),
-            Pressed::MoreKeysToCome | Pressed::Nothing => WindowRequests::default(),
+            Pressed::MoreKeysToCome | Pressed::Nothing => {}
         }
     }
 }

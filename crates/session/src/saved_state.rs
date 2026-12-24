@@ -199,9 +199,7 @@ impl SavedState {
             .iter()
             .filter(|other_book| other_book.path == book.path && other_book.file != book.file)
         {
-            if let Err(error) = self.remove_book(other_book) {
-                eprintln!("lege: a book was not removed from the saved state: {error}");
-            }
+            self.remove_book(other_book);
         }
     }
 
@@ -224,8 +222,10 @@ impl SavedState {
         books
     }
 
-    pub(crate) fn remove_book(&self, book: &SavedBook) -> io::Result<()> {
-        fs::remove_file(&book.file)
+    pub(crate) fn remove_book(&self, book: &SavedBook) {
+        if let Err(error) = fs::remove_file(&book.file) {
+            eprintln!("lege: a book was not removed from the saved state: {error}");
+        }
     }
 
     fn write_book(&self, book: &SavedBook) -> io::Result<()> {

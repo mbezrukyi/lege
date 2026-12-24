@@ -3,7 +3,7 @@ mod saving;
 use std::fmt;
 use std::fs;
 use std::io;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 
 use laid_out_book::{ChosenFont, FontFamilies};
@@ -15,7 +15,7 @@ use toml::de::{DeTable, DeValue};
 
 use crate::named_value::NamedValue;
 use crate::setting::Setting;
-use crate::{InterfaceScale, Session, Theme, WindowRequests};
+use crate::{InterfaceScale, Session, Theme};
 use saving::{Entry, NotSaved, entries_of, save_entries};
 
 const FILE_NAME: &str = "config.toml";
@@ -36,26 +36,11 @@ pub(crate) const DEFAULT_LINE_SPACING: LineSpacing =
 const DEFAULT_LONG_WORDS: LongWords = LongWords::Split;
 const DEFAULT_COLUMN_WIDTH: CharacterWidths = CharacterWidths(66);
 const DEFAULT_VERTICAL_MARGIN: LineHeights = LineHeights(2.0);
-pub(crate) const TEXT_SIZE_LIMITS: Limits = Limits {
-    least: 10.0,
-    most: 40.0,
-};
-pub(crate) const INTERFACE_SCALE_LIMITS: Limits = Limits {
-    least: 80.0,
-    most: 200.0,
-};
-pub(crate) const LINE_SPACING_LIMITS: Limits = Limits {
-    least: 1.0,
-    most: 3.0,
-};
-pub(crate) const COLUMN_WIDTH_LIMITS: Limits = Limits {
-    least: 20.0,
-    most: 200.0,
-};
-pub(crate) const VERTICAL_MARGIN_LIMITS: Limits = Limits {
-    least: 0.0,
-    most: 10.0,
-};
+pub(crate) const TEXT_SIZE_LIMITS: RangeInclusive<f32> = 10.0..=40.0;
+pub(crate) const INTERFACE_SCALE_LIMITS: RangeInclusive<f32> = 80.0..=200.0;
+pub(crate) const LINE_SPACING_LIMITS: RangeInclusive<f32> = 1.0..=3.0;
+pub(crate) const COLUMN_WIDTH_LIMITS: RangeInclusive<f32> = 20.0..=200.0;
+pub(crate) const VERTICAL_MARGIN_LIMITS: RangeInclusive<f32> = 0.0..=10.0;
 const DEFAULT_DARK_THEME: ThemeColours = ThemeColours {
     ground: Colour::of(0x16181c),
     text: Colour::of(0xd6d3cc),
@@ -198,11 +183,6 @@ struct FailedSave {
     mistake: Mistake,
     is_told: bool,
     is_followed_by_change: bool,
-}
-
-pub(crate) struct Limits {
-    pub(crate) least: f32,
-    pub(crate) most: f32,
 }
 
 impl Colour {
@@ -624,34 +604,35 @@ fn read_colours(themes: &DeTable<'_>, settings: &mut Settings, text: &str) -> Ve
         let theme_colours = settings.colours_to_change_of(theme);
         for (spanned_name, spanned_value) in colours {
             let name = spanned_name.get_ref().as_ref();
-            let colour_of = THEME_COLOURS
-                .iter()
-                .find(|(colour_name, _)| *colour_name == name)
-                .map(|(_, colour_of)| colour_of);
-            let what_is_wrong = match (colour_of, spanned_value.get_ref()) {
-                (None, _) => {
-                    format!("unknown setting {COLOURS_KEY}.{theme_name}.{name}")
-                }
-                (Some(colour_of), DeValue::String(written)) => match Colour::written_as(written) {
-                    Some(colour) => {
-                        *colour_of(theme_colours) = colour;
-                        continue;
-                    }
-                    None => what_is_wrong_with_colour(name),
-                },
-                (Some(_), _) => what_is_wrong_with_colour(name),
-            };
-            mistakes.push(Mistake {
-                line: Some(LineNumber::holding(spanned_name.span().start, text)),
-                what_is_wrong,
-            });
+            let read = read_colour(name, spanned_value.get_ref(), theme_name, theme_colours);
+            if let Err(what_is_wrong) = read {
+                mistakes.push(Mistake {
+                    line: Some(LineNumber::holding(spanned_name.span().start, text)),
+                    what_is_wrong,
+                });
+            }
         }
     }
     mistakes
 }
 
-fn what_is_wrong_with_colour(name: &str) -> String {
-    format!("{name} must be a colour written as #rrggbb")
+fn read_colour(
+    name: &str,
+    value: &DeValue<'_>,
+    theme_name: &str,
+    theme_colours: &mut ThemeColours,
+) -> Result<(), String> {
+    let (_, colour_of) = THEME_COLOURS
+        .iter()
+        .find(|(colour_name, _)| *colour_name == name)
+        .ok_or_else(|| format!("unknown setting {COLOURS_KEY}.{theme_name}.{name}"))?;
+    let colour = match value {
+        DeValue::String(written) => Colour::written_as(written),
+        _ => None,
+    };
+    *colour_of(theme_colours) =
+        colour.ok_or_else(|| format!("{name} must be a colour written as #rrggbb"))?;
+    Ok(())
 }
 
 fn named_value<Value: NamedValue>(name: &str, value: &DeValue<'_>) -> Result<Value, String> {
@@ -717,7 +698,11 @@ fn line_spacing(name: &str, value: &DeValue<'_>) -> Result<LineSpacing, String> 
     }
 }
 
-fn number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Result<f32, String> {
+fn number_within(
+    limits: &RangeInclusive<f32>,
+    name: &str,
+    value: &DeValue<'_>,
+) -> Result<f32, String> {
     let number = match value {
         DeValue::Integer(integer) if integer.radix() == DECIMAL_BASE => {
             integer.as_str().parse::<f32>().ok()
@@ -728,17 +713,22 @@ fn number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Result<f32
     let number = number
         .filter(|number| number.is_finite())
         .ok_or_else(|| format!("{name} must be a number"))?;
-    if (limits.least..=limits.most).contains(&number) {
+    if limits.contains(&number) {
         Ok(number)
     } else {
         Err(format!(
             "{name} must be from {} to {}",
-            limits.least, limits.most
+            limits.start(),
+            limits.end()
         ))
     }
 }
 
-fn whole_number_within(limits: &Limits, name: &str, value: &DeValue<'_>) -> Result<usize, String> {
+fn whole_number_within(
+    limits: &RangeInclusive<f32>,
+    name: &str,
+    value: &DeValue<'_>,
+) -> Result<usize, String> {
     match value {
         DeValue::Integer(_) => number_within(limits, name, value).map(|number| number as usize),
         DeValue::Float(_) => Err(format!("{name} must be a whole number")),
@@ -760,12 +750,12 @@ impl Session {
         }
     }
 
-    pub(crate) fn reload_config_file(&mut self) -> WindowRequests {
+    pub(crate) fn reload_config_file(&mut self) {
         self.lay_out_when_changed_by(|session| {
             if let Some(mistake) = session.config.reload() {
                 session.show_config_mistake(&mistake);
             }
-        })
+        });
     }
 }
 

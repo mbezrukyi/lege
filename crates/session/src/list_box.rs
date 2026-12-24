@@ -16,6 +16,29 @@ pub(crate) enum Motion {
     HalfBoxUp,
 }
 
+impl Motion {
+    fn row_from(
+        self,
+        row: usize,
+        count: Option<usize>,
+        rows_that_fit: usize,
+        last_row: usize,
+    ) -> usize {
+        let repeats = count.unwrap_or(1);
+        let half_boxes = (rows_that_fit / 2).max(1).saturating_mul(repeats);
+        match self {
+            Motion::Down => row.saturating_add(repeats),
+            Motion::Up => row.saturating_sub(repeats),
+            Motion::HalfBoxDown => row.saturating_add(half_boxes),
+            Motion::HalfBoxUp => row.saturating_sub(half_boxes),
+            Motion::ToFirstRow | Motion::ToLastRow if count.is_some() => row,
+            Motion::ToFirstRow => 0,
+            Motion::ToLastRow => last_row,
+        }
+        .min(last_row)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ListBox {
     selected: usize,
@@ -29,19 +52,12 @@ pub(crate) fn scrolled(
     rows: RowCounts,
 ) -> usize {
     let last_first_shown_row = rows.in_list.saturating_sub(rows.that_fit.max(1));
-    let repeats = count.unwrap_or(1);
-    let half_box = (rows.that_fit / 2).max(1);
-    let first_shown_row = first_shown_row.min(last_first_shown_row);
-    match motion {
-        Motion::Down => first_shown_row.saturating_add(repeats),
-        Motion::Up => first_shown_row.saturating_sub(repeats),
-        Motion::HalfBoxDown => first_shown_row.saturating_add(half_box.saturating_mul(repeats)),
-        Motion::HalfBoxUp => first_shown_row.saturating_sub(half_box.saturating_mul(repeats)),
-        Motion::ToFirstRow | Motion::ToLastRow if count.is_some() => first_shown_row,
-        Motion::ToFirstRow => 0,
-        Motion::ToLastRow => last_first_shown_row,
-    }
-    .min(last_first_shown_row)
+    motion.row_from(
+        first_shown_row.min(last_first_shown_row),
+        count,
+        rows.that_fit,
+        last_first_shown_row,
+    )
 }
 
 impl ListBox {
@@ -65,22 +81,7 @@ impl ListBox {
 
     pub(crate) fn move_by(&mut self, motion: Motion, count: Option<usize>, rows: RowCounts) {
         let last_row = rows.in_list.saturating_sub(1);
-        let repeats = count.unwrap_or(1);
-        let half_box = (rows.that_fit / 2).max(1);
-        self.selected = match motion {
-            Motion::Down => self.selected.saturating_add(repeats),
-            Motion::Up => self.selected.saturating_sub(repeats),
-            Motion::HalfBoxDown => self
-                .selected
-                .saturating_add(half_box.saturating_mul(repeats)),
-            Motion::HalfBoxUp => self
-                .selected
-                .saturating_sub(half_box.saturating_mul(repeats)),
-            Motion::ToFirstRow | Motion::ToLastRow if count.is_some() => self.selected,
-            Motion::ToFirstRow => 0,
-            Motion::ToLastRow => last_row,
-        }
-        .min(last_row);
+        self.selected = motion.row_from(self.selected, count, rows.that_fit, last_row);
         self.keep_selection_shown(rows);
     }
 

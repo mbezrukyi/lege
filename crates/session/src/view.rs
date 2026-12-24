@@ -53,9 +53,10 @@ pub struct View {
 #[derive(Clone)]
 pub struct ShownBook(pub Arc<Book>);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Change {
     Changed,
+    #[default]
     Unchanged,
 }
 
@@ -67,10 +68,7 @@ impl PartialEq for ShownBook {
 
 impl Session {
     pub fn view(&self) -> View {
-        let shown = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref());
+        let shown = self.shown_page();
         let highlighted_matches = self
             .open_book
             .as_ref()

@@ -130,9 +130,8 @@ impl PagesInWork<'_> {
         if let Some(head) = &repeats.head {
             position = self.place_head(head_rows, head, &rows, position, room_around, &mut table);
         }
-        let mut space_below_rows = Pixels::ZERO;
+        let space_below_rows = rows.last().map_or(Pixels::ZERO, |row| row.space_below);
         for (index, row) in rows_between_repeats.zip(rows) {
-            space_below_rows = row.space_below;
             position = self.place_row(row, index, position, &mut table);
         }
         if let Some(foot) = &repeats.foot {

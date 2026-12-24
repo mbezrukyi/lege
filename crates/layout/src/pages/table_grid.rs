@@ -6,7 +6,7 @@ use content::{
 
 use super::{Geometry, Insets};
 use crate::cell_areas::{CellArea, CellAreas};
-use crate::decoration::{Edge, NO_SIDES};
+use crate::decoration::{Edge, Look, NO_SIDES, sum_of};
 use crate::{Pixels, TextDirection};
 
 #[derive(Clone)]
@@ -187,10 +187,7 @@ impl CollapsedBorders {
         for (decoration, area) in cells {
             for (row, column) in slots_of(area) {
                 for layer in layers_at(*decoration, rows, columns, row, column) {
-                    let edges = layer
-                        .decoration
-                        .border
-                        .map(|border| Edge::of(border, geometry.text_size));
+                    let edges = Look::of(layer.decoration, geometry.text_size).edges;
                     if layer.reaches.top && row == area.rows.start {
                         between_rows[row][column].contend(edges.top);
                     }
@@ -279,11 +276,7 @@ impl TableGrid {
             .map(|cell| cell.decoration)
             .zip(areas)
             .collect();
-        let edges_of = |decoration: Decoration| {
-            decoration
-                .border
-                .map(|border| Edge::of(border, geometry.text_size))
-        };
+        let edges_of = |decoration| Look::of(decoration, geometry.text_size).edges;
         let (borders, gap_between_columns, gap_between_rows) = match table.border_model {
             BorderModel::Separated {
                 space_between_columns,
@@ -330,20 +323,16 @@ impl TableGrid {
             }
         }
         let mut painted_layers = Vec::new();
-        let grounds = grounds_of(
-            PaintedLayer {
-                kind: LayerKind::Table,
-                area: CellArea {
-                    rows: 0..rows.len(),
-                    columns: 0..column_count,
-                },
-                pictures: PaintedPicturesIndex(0),
-                borders: insets.border,
-                padding: insets.padding,
+        let grounds = grounds_of(decoration, &mut painted_layers, |pictures| PaintedLayer {
+            kind: LayerKind::Table,
+            area: CellArea {
+                rows: 0..rows.len(),
+                columns: 0..column_count,
             },
-            decoration,
-            &mut painted_layers,
-        );
+            pictures,
+            borders: insets.border,
+            padding: insets.padding,
+        });
         let cells: Vec<Cell> = table
             .cells()
             .zip(cells)
@@ -358,35 +347,30 @@ impl TableGrid {
                     }
                 };
                 let padding = cell.padding.map(|side| geometry.resolved(side, room));
-                let Range { start: row, .. } = area.rows;
-                let Range { start: column, .. } = area.columns;
+                let (row, column) = (area.rows.start, area.columns.start);
                 let mut grounds: Vec<CellGround> =
                     layers_at(decoration, &rows, &columns, row, column)
                         .into_iter()
                         .rev()
                         .flat_map(|layer| {
                             let is_cell = layer.kind == LayerKind::Cell;
-                            let painted_layer = PaintedLayer {
-                                kind: layer.kind,
-                                area: match is_cell {
-                                    true => area.clone(),
-                                    false => layer.kind.area_at(row, column, &rows, &columns),
-                                },
-                                pictures: PaintedPicturesIndex(0),
-                                borders: if is_cell { border } else { NO_SIDES },
-                                padding: if is_cell { padding } else { NO_SIDES },
-                            };
-                            grounds_of(painted_layer, layer.decoration, &mut painted_layers)
+                            grounds_of(layer.decoration, &mut painted_layers, |pictures| {
+                                PaintedLayer {
+                                    kind: layer.kind,
+                                    area: match is_cell {
+                                        true => area.clone(),
+                                        false => layer.kind.area_at(row, column, &rows, &columns),
+                                    },
+                                    pictures,
+                                    borders: if is_cell { border } else { NO_SIDES },
+                                    padding: if is_cell { padding } else { NO_SIDES },
+                                }
+                            })
                         })
                         .collect();
                 grounds.dedup();
                 Cell {
-                    insets: Sides {
-                        top: border.top + padding.top,
-                        right: border.right + padding.right,
-                        bottom: border.bottom + padding.bottom,
-                        left: border.left + padding.left,
-                    },
+                    insets: sum_of(border, padding),
                     edges,
                     grounds,
                     area,
@@ -510,15 +494,16 @@ impl TableGrid {
 }
 
 fn grounds_of(
-    layer: PaintedLayer,
     decoration: Decoration,
     painted_layers: &mut Vec<PaintedLayer>,
+    layer_with: impl FnOnce(PaintedPicturesIndex) -> PaintedLayer,
 ) -> Vec<CellGround> {
     let mut grounds = Vec::new();
     if decoration.has_ground {
         grounds.push(CellGround::Grey);
     }
     if let Some(pictures) = decoration.painted_pictures {
+        let layer = layer_with(pictures);
         let known = painted_layers
             .iter()
             .position(|known| known.kind == layer.kind && known.area == layer.area);
@@ -526,7 +511,7 @@ fn grounds_of(
             layer: known.unwrap_or(painted_layers.len()),
         });
         if known.is_none() {
-            painted_layers.push(PaintedLayer { pictures, ..layer });
+            painted_layers.push(layer);
         }
     }
     grounds

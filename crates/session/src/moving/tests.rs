@@ -360,6 +360,15 @@ fn count_before_percent_sign_goes_to_that_book_percent() {
 }
 
 #[test]
+fn percent_100_opens_book_last_page_when_last_chapter_has_mistake() {
+    let mut session = TestSession::open_book("mistake-in-xml");
+    session.press("G");
+    let last_page = session.lines();
+    session.press("gg100%");
+    assert_eq!(session.lines(), last_page);
+}
+
+#[test]
 fn percent_sign_with_no_count_or_count_past_100_does_nothing() {
     let mut session = TestSession::open();
     session.press("j");

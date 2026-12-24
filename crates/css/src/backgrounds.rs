@@ -1,7 +1,9 @@
+use content::{BoxArea, Repeat, Repeats};
+
 use crate::cascade::{Length, Url};
 use crate::colour::Colour;
 use crate::properties::{
-    AutoValue, Dimension, NONE, Property, Signs, Specified, Value, arguments_of, dimension, url_of,
+    AutoValue, Dimension, NONE, Property, Signs, Specified, Value, dimension, set_once, url_of,
     words_of,
 };
 use crate::scanner::Scanner;
@@ -24,6 +26,10 @@ const IMAGE_FUNCTIONS: [&str; 10] = [
     "repeating-conic-gradient",
 ];
 const ATTACHMENTS: [&str; 3] = ["scroll", "fixed", "local"];
+const REPEATS_BOTH_WAYS: Repeats = Repeats {
+    horizontal: Repeat::Repeat,
+    vertical: Repeat::Repeat,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PaintedPicture {
@@ -52,27 +58,6 @@ pub struct PaintedPosition<L> {
 pub struct Offset<L> {
     pub percent: f32,
     pub distance: L,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Repeats {
-    pub horizontal: Repeat,
-    pub vertical: Repeat,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Repeat {
-    Repeat,
-    Space,
-    Round,
-    Once,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BoxArea {
-    Border,
-    Padding,
-    Content,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -105,7 +90,7 @@ struct Layer {
     position: Option<PaintedPosition<Dimension>>,
     size: Option<PaintedSize<Dimension>>,
     repeat: Option<Repeats>,
-    has_attachment: bool,
+    attachment: Option<()>,
     areas: Vec<BoxArea>,
 }
 
@@ -199,13 +184,6 @@ impl PaintedPosition<Dimension> {
     };
 }
 
-impl Repeats {
-    const BOTH: Repeats = Repeats {
-        horizontal: Repeat::Repeat,
-        vertical: Repeat::Repeat,
-    };
-}
-
 impl Backgrounds {
     pub(crate) fn painted_pictures(&self) -> Vec<PaintedPicture> {
         let no_length = |_| Length::ZERO;
@@ -222,7 +200,7 @@ impl Backgrounds {
                         &self.positions,
                         PaintedPosition::START.map(no_length),
                     ),
-                    repeat: value_at(layer, &self.repeats, Repeats::BOTH),
+                    repeat: value_at(layer, &self.repeats, REPEATS_BOTH_WAYS),
                     origin: value_at(layer, &self.origins, BoxArea::Padding),
                     clip: value_at(layer, &self.clips, BoxArea::Border),
                 })
@@ -235,33 +213,32 @@ impl Layer {
     fn read(value: &Value) -> Option<Layer> {
         let mut layer = Layer::default();
         let words = words_around_size_sign(value);
-        let mut index = 0;
-        while let Some(word) = words.get(index) {
+        let mut rest = words.as_slice();
+        while let [word, after_word @ ..] = rest {
+            let from_word = rest;
+            rest = after_word;
             let lowercase = word.lowercase;
-            index += 1;
             if let Some(image) = image(word) {
                 set_once(&mut layer.image, image)?;
             } else if let Some(area) = box_area(lowercase) {
                 layer.areas.push(area);
             } else if ATTACHMENTS.contains(&lowercase) {
-                let had_attachment = std::mem::replace(&mut layer.has_attachment, true);
-                (!had_attachment).then_some(())?;
+                set_once(&mut layer.attachment, ())?;
             } else if let Some(colour) = Colour::written_as(lowercase) {
                 set_once(&mut layer.colour, colour)?;
-            } else if let Some((repeat, word_count)) = longest(&words[index - 1..], 2, repeats) {
+            } else if let Some((repeat, after_repeat)) = longest(from_word, 2, repeats) {
                 set_once(&mut layer.repeat, repeat)?;
-                index += word_count - 1;
+                rest = after_repeat;
             } else {
-                let (position, word_count) = longest(&words[index - 1..], 4, painted_position)?;
+                let (position, after_position) = longest(from_word, 4, painted_position)?;
                 set_once(&mut layer.position, position)?;
-                index += word_count - 1;
-                let has_size = words
-                    .get(index)
-                    .is_some_and(|next| next.lowercase.starts_with(SIZE_SIGN));
-                if has_size {
-                    let (size, word_count) = longest(&words[index + 1..], 2, painted_size)?;
+                rest = after_position;
+                if let [sign, after_sign @ ..] = rest
+                    && sign.lowercase.starts_with(SIZE_SIGN)
+                {
+                    let (size, after_size) = longest(after_sign, 2, painted_size)?;
                     layer.size = Some(size);
-                    index += 1 + word_count;
+                    rest = after_size;
                 }
             }
         }
@@ -270,16 +247,11 @@ impl Layer {
     }
 }
 
-pub(crate) fn shorthand(value: &Value) -> Vec<(Property, Specified)> {
-    let layers: Option<Vec<Layer>> = layers_in(value).iter().map(Layer::read).collect();
-    let Some(layers) = layers else {
-        return Vec::new();
-    };
-    let Some((last, layers_above)) = layers.split_last() else {
-        return Vec::new();
-    };
+pub(crate) fn shorthand(value: &Value) -> Option<Vec<(Property, Specified)>> {
+    let layers = every_layer(value, Layer::read)?;
+    let (last, layers_above) = layers.split_last()?;
     if layers_above.iter().any(|layer| layer.colour.is_some()) {
-        return Vec::new();
+        return None;
     }
     let colour = last.colour.unwrap_or(Colour::Transparent);
     let origins = layers
@@ -296,9 +268,9 @@ pub(crate) fn shorthand(value: &Value) -> Vec<(Property, Specified)> {
         .map(|layer| layer.size.unwrap_or(PaintedSize::AUTO));
     let repeats = layers
         .iter()
-        .map(|layer| layer.repeat.unwrap_or(Repeats::BOTH));
+        .map(|layer| layer.repeat.unwrap_or(REPEATS_BOTH_WAYS));
     let images = layers.iter().map(|layer| layer.image.clone().flatten());
-    vec![
+    Some(vec![
         (
             Property::BackgroundColour,
             Specified::BackgroundColour(colour),
@@ -327,7 +299,7 @@ pub(crate) fn shorthand(value: &Value) -> Vec<(Property, Specified)> {
             Property::BackgroundClip,
             Specified::BoxAreas(clips.collect()),
         ),
-    ]
+    ])
 }
 
 pub(crate) fn images(value: &Value) -> Option<Specified> {
@@ -362,58 +334,32 @@ fn value_at<T: Copy>(layer: usize, values: &[T], initial: T) -> T {
     }
 }
 
-fn set_once<T>(place: &mut Option<T>, value: T) -> Option<()> {
-    place.replace(value).is_none().then_some(())
-}
-
 fn every_layer<T>(value: &Value, read: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
-    layers_in(value).iter().map(read).collect()
-}
-
-fn layers_in<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
-    arguments_of(value.lowercase)
-        .into_iter()
-        .zip(arguments_of(value.written))
-        .map(|(lowercase, written)| Value {
-            lowercase,
-            written,
-            referrer: value.referrer,
-        })
-        .collect()
+    value.between_commas().iter().map(read).collect()
 }
 
 fn words_around_size_sign<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
     let mut words = Vec::new();
     for word in words_of(value) {
-        let mut scanner = Scanner::new(word.written);
-        let sign_start = scanner.until(&[SIZE_SIGN]).len();
-        let sign_end = match sign_start < word.written.len() {
-            true => sign_start + SIZE_SIGN.len_utf8(),
-            false => sign_start,
-        };
-        let parts = [
-            0..sign_start,
-            sign_start..sign_end,
-            sign_end..word.written.len(),
-        ];
-        words.extend(
-            parts
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .map(|part| Value {
-                    lowercase: &word.lowercase[part.clone()],
-                    written: &word.written[part],
-                    referrer: word.referrer,
-                }),
-        );
+        let word_end = word.written.len();
+        let sign_start = Scanner::new(word.written).until(&[SIZE_SIGN]).len();
+        let sign_end = word_end.min(sign_start + SIZE_SIGN.len_utf8());
+        let parts = [0..sign_start, sign_start..sign_end, sign_end..word_end];
+        let parts = parts.into_iter().filter(|part| !part.is_empty());
+        words.extend(parts.map(|part| word.part(part)));
     }
     words
 }
 
-fn longest<T>(words: &[Value], most: usize, read: fn(&[Value]) -> Option<T>) -> Option<(T, usize)> {
-    (1..=most.min(words.len()))
-        .rev()
-        .find_map(|word_count| Some((read(&words[..word_count])?, word_count)))
+fn longest<'a, 'v, T>(
+    words: &'a [Value<'v>],
+    most: usize,
+    read: fn(&[Value]) -> Option<T>,
+) -> Option<(T, &'a [Value<'v>])> {
+    (1..=most.min(words.len())).rev().find_map(|word_count| {
+        let (first_words, rest) = words.split_at(word_count);
+        Some((read(first_words)?, rest))
+    })
 }
 
 fn image(word: &Value) -> Option<Option<Url>> {
@@ -543,15 +489,12 @@ fn painted_position(words: &[Value]) -> Option<PaintedPosition<Dimension>> {
 fn edge_with_distance<'a, 'v>(words: &'a [Value<'v>]) -> Option<(Placement, &'a [Value<'v>])> {
     let (word, rest) = words.split_first()?;
     let edge = edge(word)?;
-    let next = rest.split_first().filter(|_| edge.axis != Axis::Either);
-    let Some((distance, after_distance)) =
-        next.and_then(|(next, after_next)| Some((distance(next)?, after_next)))
-    else {
-        return Some((edge, rest));
-    };
-    let moved = Placement {
-        offset: edge.offset.moved_inwards_by(distance),
-        ..edge
-    };
-    Some((moved, after_distance))
+    if edge.axis != Axis::Either
+        && let Some((next, after_next)) = rest.split_first()
+        && let Some(distance) = distance(next)
+    {
+        let offset = edge.offset.moved_inwards_by(distance);
+        return Some((Placement { offset, ..edge }, after_next));
+    }
+    Some((edge, rest))
 }

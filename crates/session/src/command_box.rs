@@ -63,9 +63,9 @@ impl CommandBox {
     fn enter(&mut self, typed_command: TypedCommand) -> Option<(Command, String)> {
         match typed_command.meaning() {
             Meaning::Nothing => None,
-            Meaning::Command(command) => Some((command, typed_command.into_text())),
+            Meaning::Command(command) => Some((command, typed_command.text_with_sign())),
             Meaning::Mistake(reason) => {
-                self.show_error(reason, Some(typed_command.into_text()));
+                self.show_error(reason, Some(typed_command.text_with_sign()));
                 None
             }
         }
@@ -97,7 +97,7 @@ impl CommandBox {
     pub(crate) fn view(&self) -> Option<View> {
         match &self.typed_command {
             Some(typed_command) => Some(View::Command {
-                typed: typed_command.text().to_string(),
+                typed: typed_command.text_with_sign(),
                 completion: typed_command.completion(),
             }),
             None => self.shown.clone(),

@@ -3,7 +3,7 @@ use std::ops::Range;
 use content::{AnchorName, ChapterIndex, CharacterCount, LinkTarget};
 use layout::links::Link;
 
-use crate::{Key, Session, WindowRequests};
+use crate::{Key, Session};
 
 const LETTERS: [char; 26] = [
     'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's',
@@ -80,38 +80,28 @@ impl LinkLabels {
 }
 
 impl Session {
-    pub(crate) fn press_in_link_mode(&mut self, key: Key) -> WindowRequests {
+    pub(crate) fn press_in_link_mode(&mut self, key: Key) {
         let Some(mut link_labels) = self.link_labels.take() else {
-            return WindowRequests::default();
+            return;
         };
         let Key::Character(letter) = key else {
-            return WindowRequests::default();
+            return;
         };
         match link_labels.type_letter(letter) {
             AfterLetter::Follow(target) => self.follow(target),
-            AfterLetter::MoreLettersToCome => {
-                self.link_labels = Some(link_labels);
-                WindowRequests::default()
-            }
-            AfterLetter::NoLabelFits => WindowRequests::default(),
+            AfterLetter::MoreLettersToCome => self.link_labels = Some(link_labels),
+            AfterLetter::NoLabelFits => {}
         }
     }
 
     pub(crate) fn show_link_labels(&mut self) {
-        let links = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref())
-            .map_or(&[][..], |shown| &shown.page.links);
+        let links = self.shown_page().map_or(&[][..], |shown| &shown.page.links);
         self.link_labels = LinkLabels::of(links);
     }
 
-    pub(crate) fn follow(&mut self, target: LinkTarget) -> WindowRequests {
+    pub(crate) fn follow(&mut self, target: LinkTarget) {
         match target {
-            LinkTarget::Web(web_address) => WindowRequests {
-                web_address_to_open: Some(web_address),
-                ..WindowRequests::default()
-            },
+            LinkTarget::Web(web_address) => self.response.web_address_to_open = Some(web_address),
             LinkTarget::InBook {
                 chapter,
                 anchor: None,
@@ -120,10 +110,7 @@ impl Session {
                 chapter,
                 anchor: Some(anchor),
             } => self.jump_to_anchor(chapter, anchor),
-            LinkTarget::Missing => {
-                self.show_missing_link_target();
-                WindowRequests::default()
-            }
+            LinkTarget::Missing => self.show_missing_link_target(),
         }
     }
 
@@ -132,15 +119,15 @@ impl Session {
             .show_error(WORDS_FOR_MISSING_LINK_TARGET, None);
     }
 
-    fn jump_to_anchor(&mut self, chapter: ChapterIndex, anchor: AnchorName) -> WindowRequests {
+    fn jump_to_anchor(&mut self, chapter: ChapterIndex, anchor: AnchorName) {
         let Some(open_book) = &self.open_book else {
-            return WindowRequests::default();
+            return;
         };
         match open_book.laid_out_book.anchor_place(chapter, &anchor) {
             Some(place) => self.jump_to_place(place),
             None => {
                 self.show_missing_link_target();
-                self.stay_on_place()
+                self.stay_on_place();
             }
         }
     }

@@ -3,9 +3,9 @@ use laid_out_book::search::{Match, Matches, SearchedText};
 use laid_out_book::{BookPage, Direction, LaidOutBook};
 use layout::wide_tables::Scroll;
 
+use crate::Session;
 use crate::jump_list::StepCount;
 use crate::visual_mode::VisualMode;
-use crate::{Session, WindowRequests};
 
 const NOT_FOUND: &str = "not found";
 const CONTINUED_FROM_START: &str = "search continued from the start";
@@ -138,58 +138,54 @@ impl Search {
 }
 
 impl Session {
-    pub(crate) fn start_search(&mut self, text: &str, typed: &str) -> WindowRequests {
+    pub(crate) fn start_search(&mut self, text: &str, typed: &str) {
         let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
         let (Some(text), Some(from), Some(open_book)) = (
             SearchedText::of(text),
             cursor.or(self.shown_page_start()),
             &mut self.open_book,
         ) else {
-            return WindowRequests::default();
+            return;
         };
         open_book.search = Search::start(&text, typed, from, &open_book.laid_out_book);
         match open_book.search.as_ref().map(Search::current).cloned() {
             Some(first) => self.show_match(typed.to_string(), &first),
-            None => {
-                self.command_box
-                    .show_error(NOT_FOUND, Some(typed.to_string()));
-                WindowRequests::default()
-            }
+            None => self
+                .command_box
+                .show_error(NOT_FOUND, Some(typed.to_string())),
         }
     }
 
-    pub(crate) fn step_through_matches(&mut self, step: Step) -> WindowRequests {
+    pub(crate) fn step_through_matches(&mut self, step: Step) {
         let cursor = self.visual_mode.as_ref().map(VisualMode::cursor);
         let Some(open_book) = &mut self.open_book else {
-            return WindowRequests::default();
+            return;
         };
         let origin = match (cursor, &open_book.shown) {
             (None, Some(page)) => Origin::ShownPage(page),
             (cursor, _) => Origin::Cursor(cursor.unwrap_or(open_book.place)),
         };
         let Some(search) = &mut open_book.search else {
-            return WindowRequests::default();
+            return;
         };
         let Some(stepped) = search.step(step, origin) else {
-            return WindowRequests::default();
+            return;
         };
         let typed = search.typed().to_string();
-        let requests = self.show_match(typed, &stepped.current);
+        self.show_match(typed, &stepped.current);
         if stepped.has_passed_end {
             self.command_box.show_message(match step.direction {
                 Direction::Forward => CONTINUED_FROM_START,
                 Direction::Back => CONTINUED_FROM_END,
             });
         }
-        requests
     }
 
-    fn show_match(&mut self, typed: String, current: &CurrentMatch) -> WindowRequests {
+    fn show_match(&mut self, typed: String, current: &CurrentMatch) {
         self.command_box
             .show_match(typed, current.number, current.match_count);
-        let requests = self.jump_to_place(current.found.place());
+        self.jump_to_place(current.found.place());
         self.scroll_wide_tables(&Scroll::ToShow(current.found.characters.clone()));
-        requests
     }
 }
 

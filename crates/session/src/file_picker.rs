@@ -98,17 +98,30 @@ pub(crate) fn folder_to_start_in(open_book_path: Option<&Path>) -> PathBuf {
 }
 
 impl FilePicker {
-    pub(crate) fn in_folder(folder: &Path, rows_that_fit: usize) -> FilePicker {
+    fn of(
+        folder: &Path,
+        name_to_select: Option<&str>,
+        moved_book_to_point_to: Option<SavedBook>,
+        rows_that_fit: usize,
+    ) -> FilePicker {
         let folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
         let files = folders_and_books_in(&folder);
+        let selected = files
+            .iter()
+            .position(|file| Some(file.name.as_str()) == name_to_select)
+            .unwrap_or(0);
         let names = files.iter().map(|file| file.name.clone()).collect();
         FilePicker {
             folder_as_shown: as_shown(&folder),
             folder,
             files,
-            rows: NarrowedRows::of(names, WholeListIndex(0), rows_that_fit),
-            moved_book_to_point_to: None,
+            rows: NarrowedRows::of(names, WholeListIndex(selected), rows_that_fit),
+            moved_book_to_point_to,
         }
+    }
+
+    pub(crate) fn in_folder(folder: &Path, rows_that_fit: usize) -> FilePicker {
+        FilePicker::of(folder, None, None, rows_that_fit)
     }
 
     pub(crate) fn for_moved_book(moved_book: SavedBook, rows_that_fit: usize) -> FilePicker {
@@ -117,40 +130,28 @@ impl FilePicker {
             .ancestors()
             .skip(1)
             .find(|folder| folder.is_dir())
-            .unwrap_or(Path::new(ROOT_FOLDER));
-        let file_picker = FilePicker::in_folder(nearest_folder_that_exists, rows_that_fit);
-        FilePicker {
-            moved_book_to_point_to: Some(moved_book),
-            ..file_picker
-        }
-    }
-
-    fn show_folder(&mut self, folder: &Path, name_to_select: Option<&str>, rows_that_fit: usize) {
-        let moved_book_to_point_to = self.moved_book_to_point_to.take();
-        *self = FilePicker::in_folder(folder, rows_that_fit);
-        self.moved_book_to_point_to = moved_book_to_point_to;
-        let file_to_select = name_to_select.and_then(|name_to_select| {
-            self.files
-                .iter()
-                .position(|file| file.name == name_to_select)
-        });
-        if let Some(file_to_select) = file_to_select {
-            let names = self.files.iter().map(|file| file.name.clone()).collect();
-            self.rows = NarrowedRows::of(names, WholeListIndex(file_to_select), rows_that_fit);
-        }
+            .unwrap_or(Path::new(ROOT_FOLDER))
+            .to_path_buf();
+        FilePicker::of(
+            &nearest_folder_that_exists,
+            None,
+            Some(moved_book),
+            rows_that_fit,
+        )
     }
 
     pub(crate) fn go_into(&mut self, folder: &Path, rows_that_fit: usize) {
-        self.show_folder(folder, None, rows_that_fit);
+        let moved_book = self.moved_book_to_point_to.take();
+        *self = FilePicker::of(folder, None, moved_book, rows_that_fit);
     }
 
     pub(crate) fn go_up_folder(&mut self, rows_that_fit: usize) {
-        let previous_folder = self.folder.clone();
-        let Some(folder_above) = previous_folder.parent() else {
+        let Some(folder_above) = self.folder.parent() else {
             return;
         };
-        let previous_folder_name = previous_folder.file_name().and_then(|name| name.to_str());
-        self.show_folder(folder_above, previous_folder_name, rows_that_fit);
+        let folder_name = self.folder.file_name().and_then(|name| name.to_str());
+        let moved_book = self.moved_book_to_point_to.take();
+        *self = FilePicker::of(folder_above, folder_name, moved_book, rows_that_fit);
     }
 
     pub(crate) fn selected(&self) -> Option<ChosenFile> {

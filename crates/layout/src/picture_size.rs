@@ -106,7 +106,7 @@ impl Lengths {
         }
     }
 
-    fn height(self, length: Length) -> Option<Pixels> {
+    pub(crate) fn height(self, length: Length) -> Option<Pixels> {
         match length {
             Length::Percent(_) => None,
             length => self.width(length),

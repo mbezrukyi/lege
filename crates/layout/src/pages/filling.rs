@@ -1,6 +1,7 @@
 mod flow;
 mod tables;
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -17,7 +18,7 @@ use super::{Geometry, Item, Line, Page, Word};
 use crate::Pixels;
 use crate::painting::{PartsKey, Whole};
 
-const ROUNDING_ERROR: Pixels = Pixels(0.01);
+pub(super) const ROUNDING_ERROR: Pixels = Pixels(0.01);
 
 #[derive(Clone, Copy)]
 struct Position {
@@ -26,7 +27,6 @@ struct Position {
     page_top: Pixels,
     used: Pixels,
     space_before: Pixels,
-    last_line_top: Pixels,
     waiting_blocks: Option<WaitingBlocks>,
 }
 
@@ -94,7 +94,6 @@ impl Position {
         page_top: Pixels::ZERO,
         used: Pixels::ZERO,
         space_before: Pixels::ZERO,
-        last_line_top: Pixels::ZERO,
         waiting_blocks: None,
     };
 
@@ -218,7 +217,7 @@ impl PagesInWork<'_> {
             geometry,
             room: Room {
                 top: Pixels::ZERO,
-                bottom: geometry.page_height(),
+                bottom: geometry.column.height,
             },
             pages: Vec::new(),
             runs: Vec::new(),
@@ -234,6 +233,7 @@ impl PagesInWork<'_> {
         let mut next_solid = 0;
         let mut best_page_end: Option<PageEnd> = None;
         let mut position = start;
+        let mut last_line_top = Pixels::ZERO;
         for (index, item) in items.into_iter().enumerate() {
             let kept_below = kept_below_items[index];
             let before_item = position;
@@ -259,13 +259,13 @@ impl PagesInWork<'_> {
                     self.place_empty_block(&block, height, kept_below, &mut position);
                 }
                 Item::Line(line) | Item::BlockPicture(line) => {
-                    position.last_line_top = self.take_room(line.height, kept_below, &mut position);
+                    last_line_top = self.take_room(line.height, kept_below, &mut position);
                     if position.page > before_item.page && line.holds_tall_picture() {
                         self.points_left_by_pictures.push(before_item.point());
                     }
-                    self.put_line(line, position.page, position.last_line_top);
+                    self.put_line(line, position.page, last_line_top);
                 }
-                Item::Beside(line) => self.put_line(line, position.page, position.last_line_top),
+                Item::Beside(line) => self.put_line(line, position.page, last_line_top),
                 Item::Uncut(stack) if fits(stack.height, self.room.height()) => {
                     let top = self.take_room(stack.height, kept_below, &mut position);
                     if position.page > before_item.page {
@@ -529,6 +529,14 @@ impl PagesInWork<'_> {
         }
     }
 
+    fn page_holding(&self, character: CharacterCount) -> usize {
+        self.runs
+            .iter()
+            .filter(|run| run.start <= character)
+            .max_by_key(|run| run.start)
+            .map_or(0, |run| run.page)
+    }
+
     fn point_at(&self, page: usize, top: Pixels) -> PagePoint {
         PagePoint {
             page,
@@ -547,18 +555,15 @@ impl PagesInWork<'_> {
         {
             self.start_run(CharacterCount(0), page);
         }
-        self.runs.sort_by_key(|run| run.start);
-        self.runs.dedup_by(|next, kept| {
-            let starts_at_same_character = next.start == kept.start;
-            if starts_at_same_character {
-                std::mem::swap(kept, next);
-            }
-            starts_at_same_character
-        });
+        let mut last_run_at = BTreeMap::new();
+        for run in self.runs {
+            last_run_at.insert(run.start, run);
+        }
+        let runs: Vec<CharacterRun> = last_run_at.into_values().collect();
         let mut pages: Vec<Page> = self.pages.into_iter().map(Rc::unwrap_or_clone).collect();
         let mut carried_over = Vec::new();
-        for (index, run) in self.runs.iter().enumerate() {
-            let next_run = self.runs.get(index + 1);
+        for (index, run) in runs.iter().enumerate() {
+            let next_run = runs.get(index + 1);
             let start = match index {
                 0 => CharacterCount(0),
                 _ => run.start,

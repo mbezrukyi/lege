@@ -4,7 +4,10 @@ mod paragraph;
 use std::ops::Mul;
 use std::sync::{Arc, LazyLock};
 
-use crate::backgrounds::{Backgrounds, BoxArea, PaintedPicture};
+pub use content::TextDirection as Direction;
+use content::{BorderStyle, BoxArea, Clear, Sides};
+
+use crate::backgrounds::{Backgrounds, PaintedPicture};
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
 use crate::fonts::{FontFace, FontFamilies};
@@ -85,19 +88,6 @@ const LEAST_LINES_AT_PAGE_END: usize = 2;
 const NAVIGATION_DOCUMENT_STYLES: &str = "nav li { list-style-type: none }";
 const LISTS: [&str; 4] = ["dir", "menu", "ol", "ul"];
 const BULLETED_LISTS: [&str; 3] = ["dir", "menu", "ul"];
-const NUMBERED_LIST_TYPES: [(&str, CounterStyle); 5] = [
-    ("1", CounterStyle::Decimal),
-    ("a", CounterStyle::LowerLatin),
-    ("A", CounterStyle::UpperLatin),
-    ("i", CounterStyle::LowerRoman),
-    ("I", CounterStyle::UpperRoman),
-];
-const BULLETED_LIST_TYPES: [(&str, Option<CounterStyle>); 4] = [
-    ("none", None),
-    ("disc", Some(CounterStyle::Disc)),
-    ("circle", Some(CounterStyle::Circle)),
-    ("square", Some(CounterStyle::Square)),
-];
 const ELEMENTS_WITH_ALIGN_AND_VALIGN_ATTRIBUTES: [&str; 6] =
     ["td", "th", "tr", "thead", "tbody", "tfoot"];
 const ELEMENTS_WITH_SIZE_ATTRIBUTES: [&str; 1] = ["img"];
@@ -131,36 +121,16 @@ static NAVIGATION_DOCUMENT_RULES: LazyLock<RuleList> = LazyLock::new(|| {
 });
 
 fn nested_list_rules() -> String {
-    let lists_in_list = |depth: usize| {
-        let mut selectors = vec![String::new()];
-        for _ in 0..depth {
-            selectors = selectors
-                .iter()
-                .flat_map(|outer| LISTS.iter().map(move |list| format!("{outer}{list} ")))
-                .collect();
+    let mut css_text = String::new();
+    for outer in LISTS {
+        for list in BULLETED_LISTS {
+            css_text += &format!("{outer} {list} {{ list-style-type: circle }} ");
+            for outermost in LISTS {
+                css_text += &format!("{outermost} {outer} {list} {{ list-style-type: square }} ");
+            }
         }
-        selectors
-            .iter()
-            .flat_map(|outer| {
-                BULLETED_LISTS
-                    .iter()
-                    .map(move |list| format!("{outer}{list}"))
-            })
-            .collect::<Vec<String>>()
-            .join(", ")
-    };
-    format!(
-        "{} {{ list-style-type: circle }} {} {{ list-style-type: square }}",
-        lists_in_list(1),
-        lists_in_list(2)
-    )
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Direction {
-    #[default]
-    LeftToRight,
-    RightToLeft,
+    }
+    css_text
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -203,15 +173,6 @@ pub enum Float {
     None,
     Left,
     Right,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Clear {
-    #[default]
-    None,
-    Left,
-    Right,
-    Both,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -323,21 +284,6 @@ pub enum Length {
     Auto,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum BorderStyle {
-    #[default]
-    None,
-    Hidden,
-    Dotted,
-    Dashed,
-    Solid,
-    Double,
-    Groove,
-    Ridge,
-    Inset,
-    Outset,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Border {
     pub width: Size,
@@ -356,14 +302,6 @@ pub enum LineHeight {
     Normal,
     Factor(f32),
     Size(Size),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Sides<T> {
-    pub top: T,
-    pub right: T,
-    pub bottom: T,
-    pub left: T,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -498,29 +436,14 @@ impl Size {
     pub const ZERO: Size = Size::Pixels(0.0);
 }
 
-impl Direction {
-    fn turned<T>(self, [first, second]: [T; 2]) -> [T; 2] {
-        match self {
-            Direction::LeftToRight => [first, second],
-            Direction::RightToLeft => [second, first],
-        }
-    }
-}
-
 impl TextAlign {
     fn matching_parent(parent: &Style) -> TextAlign {
-        let [start, end] = parent.direction.turned([TextAlign::Left, TextAlign::Right]);
+        let [start, end] = turned(parent.direction, [TextAlign::Left, TextAlign::Right]);
         match parent.text_align {
             TextAlign::Start => start,
             TextAlign::End => end,
             text_align => text_align,
         }
-    }
-}
-
-impl BorderStyle {
-    fn is_drawn(self) -> bool {
-        !matches!(self, BorderStyle::None | BorderStyle::Hidden)
     }
 }
 
@@ -536,44 +459,6 @@ impl BorderSpacing {
         horizontal: Size::ZERO,
         vertical: Size::ZERO,
     };
-}
-
-impl<T: Copy> Sides<T> {
-    pub fn all(value: T) -> Sides<T> {
-        Sides {
-            top: value,
-            right: value,
-            bottom: value,
-            left: value,
-        }
-    }
-
-    pub fn map<U>(self, change: impl Fn(T) -> U) -> Sides<U> {
-        Sides {
-            top: change(self.top),
-            right: change(self.right),
-            bottom: change(self.bottom),
-            left: change(self.left),
-        }
-    }
-}
-
-impl Sides<Border> {
-    fn of(widths: Sides<Size>, styles: Sides<BorderStyle>) -> Sides<Border> {
-        let border = |width: Size, style: BorderStyle| Border {
-            width: match style.is_drawn() {
-                true => width,
-                false => Size::ZERO,
-            },
-            style,
-        };
-        Sides {
-            top: border(widths.top, styles.top),
-            right: border(widths.right, styles.right),
-            bottom: border(widths.bottom, styles.bottom),
-            left: border(widths.left, styles.left),
-        }
-    }
 }
 
 impl Default for Style {
@@ -653,15 +538,9 @@ impl RuleList {
     fn add(&mut self, stylesheet: &Stylesheet, imports: &dyn Imports) {
         let first_new = self.rules.len();
         read_stylesheet(stylesheet, imports, &mut self.rules, &mut self.font_faces);
-        let with_pseudo_elements: Vec<usize> = self
-            .rules
-            .iter()
-            .enumerate()
-            .skip(first_new)
-            .filter(|(_, rule)| has_pseudo_element(rule))
-            .map(|(position, _)| position)
-            .collect();
-        self.with_pseudo_elements.extend(with_pseudo_elements);
+        let new_rules = first_new..self.rules.len();
+        self.with_pseudo_elements
+            .extend(new_rules.filter(|position| has_pseudo_element(&self.rules[*position])));
     }
 
     fn rules_with_pseudo_elements(&self) -> impl Iterator<Item = &Rule> {
@@ -719,7 +598,7 @@ struct Computing<'a> {
 
 impl Computing<'_> {
     fn at_side<T>(&self, value: SideValue<T>, left_and_right: [T; 2]) -> T {
-        let [start, end] = self.parent_direction.turned(left_and_right);
+        let [start, end] = turned(self.parent_direction, left_and_right);
         match value {
             SideValue::Physical(value) => value,
             SideValue::InlineStart => start,
@@ -729,22 +608,13 @@ impl Computing<'_> {
 
     fn length(&self, dimension: Dimension) -> Length {
         match dimension {
-            Dimension::Pixels(pixels) => Length::Pixels(pixels),
-            Dimension::Ems(ems) => (self.font_size * ems).into(),
-            Dimension::Rems(rems) => (self.root_font_size * rems).into(),
             Dimension::Percent(percent) => Length::Percent(percent),
-            Dimension::Auto => Length::Auto,
+            _ => self.size(dimension).map_or(Length::Auto, Length::from),
         }
     }
 
     fn size(&self, dimension: Dimension) -> Option<Size> {
-        match dimension {
-            Dimension::Pixels(pixels) => Some(Size::Pixels(pixels)),
-            Dimension::Ems(ems) => Some(self.font_size * ems),
-            Dimension::Rems(rems) => Some(self.root_font_size * rems),
-            Dimension::Percent(percent) => Some(self.font_size * (percent / PERCENT)),
-            Dimension::Auto => None,
-        }
+        size_from(dimension, self.font_size, self.root_font_size)
     }
 
     fn not_inherited_length(
@@ -806,14 +676,15 @@ impl Computing<'_> {
         inherited: Sides<T>,
         value_of: impl Fn(Property, T) -> T,
     ) -> Sides<T> {
-        let [logical_left, logical_right] = self
-            .direction
-            .turned([properties.inline_start, properties.inline_end]);
-        let inherited_start_and_end = self
-            .parent_direction
-            .turned([inherited.left, inherited.right]);
-        let [inherited_logical_left, inherited_logical_right] =
-            self.direction.turned(inherited_start_and_end);
+        let [inherited_start, inherited_end] =
+            turned(self.parent_direction, [inherited.left, inherited.right]);
+        let [logical_left, logical_right] = turned(
+            self.direction,
+            [
+                (properties.inline_start, inherited_start),
+                (properties.inline_end, inherited_end),
+            ],
+        );
         let stronger = |physical: (Property, T), logical: (Property, T)| {
             let is_logical_stronger =
                 self.winners.precedence_of(logical.0) > self.winners.precedence_of(physical.0);
@@ -825,15 +696,9 @@ impl Computing<'_> {
         };
         Sides {
             top: value_of(properties.top, inherited.top),
-            right: stronger(
-                (properties.right, inherited.right),
-                (logical_right, inherited_logical_right),
-            ),
+            right: stronger((properties.right, inherited.right), logical_right),
             bottom: value_of(properties.bottom, inherited.bottom),
-            left: stronger(
-                (properties.left, inherited.left),
-                (logical_left, inherited_logical_left),
-            ),
+            left: stronger((properties.left, inherited.left), logical_left),
         }
     }
 
@@ -857,71 +722,55 @@ impl Computing<'_> {
         };
         let inherited_widths = inherited.map(|border| border.width);
         let inherited_styles = inherited.map(|border| border.style);
-        Sides::of(
-            self.sides(&properties::BORDER_WIDTHS, inherited_widths, width_of),
-            self.sides(&properties::BORDER_STYLES, inherited_styles, style_of),
-        )
+        let widths = self.sides(&properties::BORDER_WIDTHS, inherited_widths, width_of);
+        let styles = self.sides(&properties::BORDER_STYLES, inherited_styles, style_of);
+        widths.zip(styles).map(|(width, style)| Border {
+            width: match style {
+                BorderStyle::None | BorderStyle::Hidden => Size::ZERO,
+                _ => width,
+            },
+            style,
+        })
     }
 
     fn backgrounds(&self, inherited: &Backgrounds) -> Backgrounds {
-        let area_lists = |property: Property, inherited: &[BoxArea]| {
-            self.by_layer(property, inherited, |specified| match specified {
-                Specified::BoxAreas(areas) => Some(areas),
-                _ => None,
-            })
-        };
         let length = |dimension: Dimension| self.length(dimension);
         Backgrounds {
-            images: self.by_layer(Property::BackgroundImage, &inherited.images, |specified| {
-                match specified {
-                    Specified::BackgroundImages(images) => Some(images),
-                    _ => None,
+            images: match self.winners.of(Property::BackgroundImage) {
+                Some(Specified::BackgroundImages(images)) => images,
+                Some(Specified::Inherit) => inherited.images.clone(),
+                _ => Vec::new(),
+            },
+            positions: match self.winners.of(Property::BackgroundPosition) {
+                Some(Specified::BackgroundPositions(positions)) => {
+                    let positions = positions.into_iter();
+                    positions.map(|position| position.map(length)).collect()
                 }
-            }),
-            positions: self.by_layer(
-                Property::BackgroundPosition,
-                &inherited.positions,
-                |specified| match specified {
-                    Specified::BackgroundPositions(positions) => Some(
-                        positions
-                            .into_iter()
-                            .map(|position| position.map(length))
-                            .collect(),
-                    ),
-                    _ => None,
-                },
-            ),
-            sizes: self.by_layer(Property::BackgroundSize, &inherited.sizes, |specified| {
-                match specified {
-                    Specified::BackgroundSizes(sizes) => {
-                        Some(sizes.into_iter().map(|size| size.map(length)).collect())
-                    }
-                    _ => None,
+                Some(Specified::Inherit) => inherited.positions.clone(),
+                _ => Vec::new(),
+            },
+            sizes: match self.winners.of(Property::BackgroundSize) {
+                Some(Specified::BackgroundSizes(sizes)) => {
+                    sizes.into_iter().map(|size| size.map(length)).collect()
                 }
-            }),
-            repeats: self.by_layer(
-                Property::BackgroundRepeat,
-                &inherited.repeats,
-                |specified| match specified {
-                    Specified::BackgroundRepeats(repeats) => Some(repeats),
-                    _ => None,
-                },
-            ),
-            origins: area_lists(Property::BackgroundOrigin, &inherited.origins),
-            clips: area_lists(Property::BackgroundClip, &inherited.clips),
+                Some(Specified::Inherit) => inherited.sizes.clone(),
+                _ => Vec::new(),
+            },
+            repeats: match self.winners.of(Property::BackgroundRepeat) {
+                Some(Specified::BackgroundRepeats(repeats)) => repeats,
+                Some(Specified::Inherit) => inherited.repeats.clone(),
+                _ => Vec::new(),
+            },
+            origins: self.box_areas(Property::BackgroundOrigin, &inherited.origins),
+            clips: self.box_areas(Property::BackgroundClip, &inherited.clips),
         }
     }
 
-    fn by_layer<T: Clone>(
-        &self,
-        property: Property,
-        inherited: &[T],
-        read: impl Fn(Specified) -> Option<Vec<T>>,
-    ) -> Vec<T> {
+    fn box_areas(&self, property: Property, inherited: &[BoxArea]) -> Vec<BoxArea> {
         match self.winners.of(property) {
+            Some(Specified::BoxAreas(areas)) => areas,
             Some(Specified::Inherit) => inherited.to_vec(),
-            Some(specified) => read(specified).unwrap_or_default(),
-            None => Vec::new(),
+            _ => Vec::new(),
         }
     }
 
@@ -1062,6 +911,23 @@ fn offer_matching_rules<'a, E: Element>(
     }
 }
 
+fn size_from(dimension: Dimension, font_size: Size, root_font_size: Size) -> Option<Size> {
+    match dimension {
+        Dimension::Pixels(pixels) => Some(Size::Pixels(pixels)),
+        Dimension::Ems(ems) => Some(font_size * ems),
+        Dimension::Rems(rems) => Some(root_font_size * rems),
+        Dimension::Percent(percent) => Some(font_size * (percent / PERCENT)),
+        Dimension::Auto => None,
+    }
+}
+
+fn turned<T>(direction: Direction, [first, second]: [T; 2]) -> [T; 2] {
+    match direction {
+        Direction::LeftToRight => [first, second],
+        Direction::RightToLeft => [second, first],
+    }
+}
+
 fn has_pseudo_element(rule: &Rule) -> bool {
     rule.selectors
         .iter()
@@ -1069,19 +935,11 @@ fn has_pseudo_element(rule: &Rule) -> bool {
 }
 
 fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
-    let parent_root_font_size = if is_root {
-        ROOT_FONT_SIZE
-    } else {
-        parent.root_font_size
-    };
     let font_size = match winners.of(Property::FontSize) {
-        Some(Specified::FontSize(FontSizeValue::Dimension(dimension))) => match dimension {
-            Dimension::Pixels(pixels) => Size::Pixels(pixels),
-            Dimension::Ems(ems) => parent.font_size * ems,
-            Dimension::Rems(rems) => parent_root_font_size * rems,
-            Dimension::Percent(percent) => parent.font_size * (percent / PERCENT),
-            Dimension::Auto => parent.font_size,
-        },
+        Some(Specified::FontSize(FontSizeValue::Dimension(dimension))) => {
+            size_from(dimension, parent.font_size, parent.root_font_size)
+                .unwrap_or(parent.font_size)
+        }
         Some(Specified::FontSize(FontSizeValue::TextSizes(text_sizes))) => {
             Size::TextSizes(text_sizes)
         }
@@ -1314,25 +1172,21 @@ fn valign_attribute_declaration(element: &impl Element) -> Option<Declaration> {
 }
 
 fn type_attribute_declaration(element: &impl Element) -> Option<Declaration> {
-    let list_type = element.attribute("type")?;
-    let numbered = || {
-        NUMBERED_LIST_TYPES
-            .iter()
-            .find(|(name, _)| *name == list_type)
-            .map(|(_, counter_style)| Some(*counter_style))
+    let counter_style = match (element.name(), element.attribute("type")?) {
+        ("ol" | "li", "1") => Some(CounterStyle::Decimal),
+        ("ol" | "li", "a") => Some(CounterStyle::LowerLatin),
+        ("ol" | "li", "A") => Some(CounterStyle::UpperLatin),
+        ("ol" | "li", "i") => Some(CounterStyle::LowerRoman),
+        ("ol" | "li", "I") => Some(CounterStyle::UpperRoman),
+        ("ul" | "li", bullet) => match bullet.to_ascii_lowercase().as_str() {
+            "none" => None,
+            "disc" => Some(CounterStyle::Disc),
+            "circle" => Some(CounterStyle::Circle),
+            "square" => Some(CounterStyle::Square),
+            _ => return None,
+        },
+        _ => return None,
     };
-    let bulleted = || {
-        BULLETED_LIST_TYPES
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(list_type))
-            .map(|(_, counter_style)| *counter_style)
-    };
-    let counter_style = match element.name() {
-        "ol" => numbered(),
-        "ul" => bulleted(),
-        "li" => numbered().or_else(bulleted),
-        _ => None,
-    }?;
     Some(Declaration {
         property: Property::ListStyleType,
         specified: Specified::ListStyleType(counter_style),
