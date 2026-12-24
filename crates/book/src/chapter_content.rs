@@ -1,15 +1,15 @@
 mod code_lines;
 
 use content::{
-    Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, BoxArea,
-    Break, BreakInside, CellVerticalAlign, Chapter, CharacterCount, CharacterRanges, Clear,
-    ColumnGroup, ColumnSpan, DecoratedRun, DecoratedRunIndex, Decoration, Description, DirectedRun,
-    EmptyBlock, Font, FontFace, FontFamily, FontHref, FontList, FontListIndex, FontSetting,
-    FontWeight, Inline, Inside, LanguageTag, LeastLines, Length, LineHeight, LinkIndex, LinkTarget,
-    ListItem, Marker, Offset, PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize,
-    Picture, PictureDisplay, PictureFile, PictureStyle, Pixels, Repeat, Repeats, RowGroup, RowSpan,
-    Sides, Size, Span, Table, TableCell, TableRow, TextDirection, TextDirectionSource, TextSide,
-    TextSizes, Typeface, VerticalAlign, WhiteSpace,
+    Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, Break, BreakInside,
+    CellVerticalAlign, Chapter, CharacterCount, CharacterRanges, ColumnGroup, ColumnSpan,
+    DecoratedRun, DecoratedRunIndex, Decoration, Description, DirectedRun, EmptyBlock, Font,
+    FontFace, FontFamily, FontHref, FontList, FontListIndex, FontSetting, FontWeight, Inline,
+    Inside, LanguageTag, LeastLines, Length, LineHeight, LinkIndex, LinkTarget, ListItem, Marker,
+    Offset, PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize, Picture,
+    PictureDisplay, PictureFile, PictureStyle, Pixels, RowGroup, RowSpan, Sides, Size, Span, Table,
+    TableCell, TableRow, TextDirection, TextDirectionSource, TextSide, TextSizes, Typeface,
+    VerticalAlign, WhiteSpace,
 };
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -727,7 +727,7 @@ impl ContentBuilder<'_> {
             return Decoration::default();
         }
         Decoration {
-            border: border_of(style),
+            border: style.border.map(border_from),
             has_ground: style.has_background_colour,
             painted_pictures: self.painted_pictures_of(style),
         }
@@ -1847,8 +1847,8 @@ fn decorated_run_of(
 ) -> Option<DecoratedRun> {
     let run = DecoratedRun {
         decoration,
-        margin: lengths_from(style.margin),
-        padding: lengths_from(style.padding),
+        margin: style.margin.map(length_from),
+        padding: style.padding.map(length_from),
         text_direction: text_direction_from(style.direction),
         font,
         outer,
@@ -1885,9 +1885,9 @@ fn block_style_of(
     inline_block_width: Length,
 ) -> BlockStyle {
     let column_takes_space = ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&element_name);
-    let lengths = |sides: cascade::Sides<cascade::Length>| match column_takes_space {
+    let lengths = |sides: Sides<cascade::Length>| match column_takes_space {
         true => Sides::all(Length::ZERO),
-        false => lengths_from(sides),
+        false => sides.map(length_from),
     };
     BlockStyle {
         margin: lengths(style.margin),
@@ -1908,7 +1908,7 @@ fn block_style_of(
             .max_width
             .map(|width| width_from(width, inline_block_width)),
         height: height_from(style.height, Length::Auto),
-        clear: clear_from(style.clear),
+        clear: style.clear,
         break_before: break_from(style.break_before),
         break_after: break_from(style.break_after),
         break_inside: break_inside_from(style.break_inside),
@@ -1916,18 +1916,9 @@ fn block_style_of(
     }
 }
 
-fn border_of(style: &Style) -> Sides<Border> {
-    Sides {
-        top: border_from(style.border.top),
-        right: border_from(style.border.right),
-        bottom: border_from(style.border.bottom),
-        left: border_from(style.border.left),
-    }
-}
-
 fn is_decorated(style: &Style) -> bool {
     let borders_and_ground = Decoration {
-        border: border_of(style),
+        border: style.border.map(border_from),
         has_ground: style.has_background_colour,
         painted_pictures: None,
     };
@@ -1975,29 +1966,9 @@ fn painted_picture_from(picture: &css::PaintedPicture, file: PictureFile) -> Pai
             horizontal: offset_from(picture.position.horizontal),
             vertical: offset_from(picture.position.vertical),
         },
-        repeat: Repeats {
-            horizontal: repeat_from(picture.repeat.horizontal),
-            vertical: repeat_from(picture.repeat.vertical),
-        },
-        origin: box_area_from(picture.origin),
-        clip: box_area_from(picture.clip),
-    }
-}
-
-fn repeat_from(repeat: css::Repeat) -> Repeat {
-    match repeat {
-        css::Repeat::Repeat => Repeat::Repeat,
-        css::Repeat::Space => Repeat::Space,
-        css::Repeat::Round => Repeat::Round,
-        css::Repeat::Once => Repeat::Once,
-    }
-}
-
-fn box_area_from(area: css::BoxArea) -> BoxArea {
-    match area {
-        css::BoxArea::Border => BoxArea::Border,
-        css::BoxArea::Padding => BoxArea::Padding,
-        css::BoxArea::Content => BoxArea::Content,
+        repeat: picture.repeat,
+        origin: picture.origin,
+        clip: picture.clip,
     }
 }
 
@@ -2069,8 +2040,8 @@ fn picture_style_of(
     let in_line = match display {
         PictureDisplay::Block => PictureStyle::default(),
         PictureDisplay::Inline | PictureDisplay::InlineBlock => PictureStyle {
-            margin: lengths_from(style.margin),
-            padding: lengths_from(style.padding),
+            margin: style.margin.map(length_from),
+            padding: style.padding.map(length_from),
             decoration,
             ..PictureStyle::default()
         },
@@ -2155,18 +2126,7 @@ fn line_height_from(line_height: cascade::LineHeight) -> LineHeight {
 fn border_from(border: cascade::Border) -> Border {
     Border {
         width: size_from(border.width),
-        style: match border.style {
-            cascade::BorderStyle::None => BorderStyle::None,
-            cascade::BorderStyle::Hidden => BorderStyle::Hidden,
-            cascade::BorderStyle::Dotted => BorderStyle::Dotted,
-            cascade::BorderStyle::Dashed => BorderStyle::Dashed,
-            cascade::BorderStyle::Solid => BorderStyle::Solid,
-            cascade::BorderStyle::Double => BorderStyle::Double,
-            cascade::BorderStyle::Groove => BorderStyle::Groove,
-            cascade::BorderStyle::Ridge => BorderStyle::Ridge,
-            cascade::BorderStyle::Inset => BorderStyle::Inset,
-            cascade::BorderStyle::Outset => BorderStyle::Outset,
-        },
+        style: border.style,
     }
 }
 
@@ -2174,15 +2134,6 @@ fn size_from(size: cascade::Size) -> Size {
     match size {
         cascade::Size::Pixels(pixels) => Size::Pixels(Pixels(pixels)),
         cascade::Size::TextSizes(text_sizes) => Size::TextSizes(TextSizes(text_sizes)),
-    }
-}
-
-fn lengths_from(sides: cascade::Sides<cascade::Length>) -> Sides<Length> {
-    Sides {
-        top: length_from(sides.top),
-        right: length_from(sides.right),
-        bottom: length_from(sides.bottom),
-        left: length_from(sides.left),
     }
 }
 
@@ -2210,15 +2161,6 @@ fn text_side_from(float: Float) -> Option<TextSide> {
         Float::None => None,
         Float::Left => Some(TextSide::Left),
         Float::Right => Some(TextSide::Right),
-    }
-}
-
-fn clear_from(clear: cascade::Clear) -> Clear {
-    match clear {
-        cascade::Clear::None => Clear::None,
-        cascade::Clear::Left => Clear::Left,
-        cascade::Clear::Right => Clear::Right,
-        cascade::Clear::Both => Clear::Both,
     }
 }
 

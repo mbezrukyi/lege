@@ -4,7 +4,9 @@ mod paragraph;
 use std::ops::Mul;
 use std::sync::{Arc, LazyLock};
 
-use crate::backgrounds::{Backgrounds, BoxArea, PaintedPicture};
+use content::{BorderStyle, BoxArea, Clear, Sides};
+
+use crate::backgrounds::{Backgrounds, PaintedPicture};
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
 use crate::fonts::{FontFace, FontFamilies};
@@ -206,15 +208,6 @@ pub enum Float {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Clear {
-    #[default]
-    None,
-    Left,
-    Right,
-    Both,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ListStylePosition {
     #[default]
     Outside,
@@ -323,21 +316,6 @@ pub enum Length {
     Auto,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum BorderStyle {
-    #[default]
-    None,
-    Hidden,
-    Dotted,
-    Dashed,
-    Solid,
-    Double,
-    Groove,
-    Ridge,
-    Inset,
-    Outset,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Border {
     pub width: Size,
@@ -356,14 +334,6 @@ pub enum LineHeight {
     Normal,
     Factor(f32),
     Size(Size),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Sides<T> {
-    pub top: T,
-    pub right: T,
-    pub bottom: T,
-    pub left: T,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -518,12 +488,6 @@ impl TextAlign {
     }
 }
 
-impl BorderStyle {
-    fn is_drawn(self) -> bool {
-        !matches!(self, BorderStyle::None | BorderStyle::Hidden)
-    }
-}
-
 impl Border {
     pub const NONE: Border = Border {
         width: Size::ZERO,
@@ -536,44 +500,6 @@ impl BorderSpacing {
         horizontal: Size::ZERO,
         vertical: Size::ZERO,
     };
-}
-
-impl<T: Copy> Sides<T> {
-    pub fn all(value: T) -> Sides<T> {
-        Sides {
-            top: value,
-            right: value,
-            bottom: value,
-            left: value,
-        }
-    }
-
-    pub fn map<U>(self, change: impl Fn(T) -> U) -> Sides<U> {
-        Sides {
-            top: change(self.top),
-            right: change(self.right),
-            bottom: change(self.bottom),
-            left: change(self.left),
-        }
-    }
-}
-
-impl Sides<Border> {
-    fn of(widths: Sides<Size>, styles: Sides<BorderStyle>) -> Sides<Border> {
-        let border = |width: Size, style: BorderStyle| Border {
-            width: match style.is_drawn() {
-                true => width,
-                false => Size::ZERO,
-            },
-            style,
-        };
-        Sides {
-            top: border(widths.top, styles.top),
-            right: border(widths.right, styles.right),
-            bottom: border(widths.bottom, styles.bottom),
-            left: border(widths.left, styles.left),
-        }
-    }
 }
 
 impl Default for Style {
@@ -857,10 +783,15 @@ impl Computing<'_> {
         };
         let inherited_widths = inherited.map(|border| border.width);
         let inherited_styles = inherited.map(|border| border.style);
-        Sides::of(
-            self.sides(&properties::BORDER_WIDTHS, inherited_widths, width_of),
-            self.sides(&properties::BORDER_STYLES, inherited_styles, style_of),
-        )
+        let widths = self.sides(&properties::BORDER_WIDTHS, inherited_widths, width_of);
+        let styles = self.sides(&properties::BORDER_STYLES, inherited_styles, style_of);
+        widths.zip(styles).map(|(width, style)| Border {
+            width: match style {
+                BorderStyle::None | BorderStyle::Hidden => Size::ZERO,
+                _ => width,
+            },
+            style,
+        })
     }
 
     fn backgrounds(&self, inherited: &Backgrounds) -> Backgrounds {

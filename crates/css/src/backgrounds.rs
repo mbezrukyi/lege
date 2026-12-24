@@ -1,3 +1,5 @@
+use content::{BoxArea, Repeat, Repeats};
+
 use crate::cascade::{Length, Url};
 use crate::colour::Colour;
 use crate::properties::{
@@ -24,6 +26,10 @@ const IMAGE_FUNCTIONS: [&str; 10] = [
     "repeating-conic-gradient",
 ];
 const ATTACHMENTS: [&str; 3] = ["scroll", "fixed", "local"];
+const REPEATS_BOTH_WAYS: Repeats = Repeats {
+    horizontal: Repeat::Repeat,
+    vertical: Repeat::Repeat,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PaintedPicture {
@@ -52,27 +58,6 @@ pub struct PaintedPosition<L> {
 pub struct Offset<L> {
     pub percent: f32,
     pub distance: L,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Repeats {
-    pub horizontal: Repeat,
-    pub vertical: Repeat,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Repeat {
-    Repeat,
-    Space,
-    Round,
-    Once,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BoxArea {
-    Border,
-    Padding,
-    Content,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -199,13 +184,6 @@ impl PaintedPosition<Dimension> {
     };
 }
 
-impl Repeats {
-    const BOTH: Repeats = Repeats {
-        horizontal: Repeat::Repeat,
-        vertical: Repeat::Repeat,
-    };
-}
-
 impl Backgrounds {
     pub(crate) fn painted_pictures(&self) -> Vec<PaintedPicture> {
         let no_length = |_| Length::ZERO;
@@ -222,7 +200,7 @@ impl Backgrounds {
                         &self.positions,
                         PaintedPosition::START.map(no_length),
                     ),
-                    repeat: value_at(layer, &self.repeats, Repeats::BOTH),
+                    repeat: value_at(layer, &self.repeats, REPEATS_BOTH_WAYS),
                     origin: value_at(layer, &self.origins, BoxArea::Padding),
                     clip: value_at(layer, &self.clips, BoxArea::Border),
                 })
@@ -291,7 +269,7 @@ pub(crate) fn shorthand(value: &Value) -> Option<Vec<(Property, Specified)>> {
         .map(|layer| layer.size.unwrap_or(PaintedSize::AUTO));
     let repeats = layers
         .iter()
-        .map(|layer| layer.repeat.unwrap_or(Repeats::BOTH));
+        .map(|layer| layer.repeat.unwrap_or(REPEATS_BOTH_WAYS));
     let images = layers.iter().map(|layer| layer.image.clone().flatten());
     Some(vec![
         (

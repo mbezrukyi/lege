@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
-use crate::backgrounds::{self, BoxArea, PaintedPosition, PaintedSize, Repeats};
+use content::{BorderStyle, BoxArea, Clear, Repeats};
+
+use crate::backgrounds::{self, PaintedPosition, PaintedSize};
 use crate::cascade::{
-    BorderStyle, Clear, ContentItem, CounterChange, Direction, Display, Float, ListStylePosition,
-    PageBreak, QuotePair, Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
+    ContentItem, CounterChange, Direction, Display, Float, ListStylePosition, PageBreak, QuotePair,
+    Referrer, TextAlign, UnicodeBidi, Url, VerticalAlign, WhiteSpace,
 };
 use crate::colour::Colour;
 use crate::counter_style::CounterStyle;
