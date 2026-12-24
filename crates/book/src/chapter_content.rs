@@ -410,7 +410,8 @@ impl ContentBuilder<'_> {
                     return;
                 }
                 let counters_outside = self.enter_counter_scope(id, &style);
-                let link_outside = self.open_link_of(id, name);
+                let link_outside = self.open_link;
+                self.open_link_of(id, name);
                 match floated_side_of(&style, name) {
                     Some(side) => self.visit_apart(|builder| {
                         builder.visit_floated(id, &style, name, side);
@@ -418,9 +419,7 @@ impl ContentBuilder<'_> {
                     None => self.visit_in_flow(id, &style, name),
                 }
                 self.counters.truncate(counters_outside);
-                if let Some(link_outside) = link_outside {
-                    self.open_link = link_outside;
-                }
+                self.open_link = link_outside;
             }
         }
     }
@@ -547,18 +546,13 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn open_link_of(&mut self, id: NodeId, element_name: &str) -> Option<Option<LinkIndex>> {
-        if element_name != LINK_ELEMENT {
-            return None;
+    fn open_link_of(&mut self, id: NodeId, element_name: &str) {
+        if element_name == LINK_ELEMENT
+            && let Some(href) = self.tree.attribute(id, LINK_TARGET_ATTRIBUTE)
+        {
+            self.open_link = Some(LinkIndex(self.links.len()));
+            self.links.push(self.files.link_target(href));
         }
-        let files = self.files;
-        let target = self
-            .tree
-            .attribute(id, LINK_TARGET_ATTRIBUTE)
-            .map(|href| files.link_target(href))?;
-        let link = LinkIndex(self.links.len());
-        self.links.push(target);
-        Some(self.open_link.replace(link))
     }
 
     fn visit_children(&mut self, id: NodeId) {
