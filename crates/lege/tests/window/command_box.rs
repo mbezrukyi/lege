@@ -221,3 +221,12 @@ fn long_command_shows_its_end_while_typed_and_its_error_after_it() {
     window.press("enter");
     assert_matches_reference("long-command-error-in-small-window", &window.picture());
 }
+
+#[test]
+fn command_box_stays_inside_narrow_window() {
+    let mut window = TestWindow::open_in_window_of(size(px(250.0), px(500.0)), "three-chapters");
+    window.type_text(":nonsense");
+    assert_matches_reference("command-in-narrow-window", &window.picture());
+    window.press("enter");
+    assert_matches_reference("command-error-in-narrow-window", &window.picture());
+}

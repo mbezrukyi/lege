@@ -214,11 +214,19 @@ fn long_command_and_its_error_stay_inside_window_at_200_percent() {
 }
 
 #[test]
-fn long_error_goes_on_in_second_line() {
-    let mut window = TestWindow::open_in_window_with_config_file(
-        USUAL_WINDOW,
-        BOOK,
-        "interface_scale = 200\nreading_font = \"No Font Of The System Has This Name\"\n",
-    );
-    assert_matches_reference("long-error-at-200-percent", &window.picture());
+fn long_error_goes_on_in_next_lines_and_stays_inside_window() {
+    for (window_size, name) in [
+        (USUAL_WINDOW, "long-error-at-200-percent"),
+        (
+            size(px(420.0), px(200.0)),
+            "long-error-at-200-percent-in-small-window",
+        ),
+    ] {
+        let mut window = TestWindow::open_in_window_with_config_file(
+            window_size,
+            BOOK,
+            "interface_scale = 200\nreading_font = \"No Font Of The System Has This Name\"\n",
+        );
+        assert_matches_reference(name, &window.picture());
+    }
 }
