@@ -1596,9 +1596,6 @@ impl ContentBuilder<'_> {
     }
 
     fn push_counted_text(&mut self, text: &str, style: &Style) {
-        if text.is_empty() {
-            return;
-        }
         if text.chars().any(|character| character != SPACE) {
             let spaces_before_text = text.chars().take_while(|character| *character == SPACE);
             let distance = self.characters + CharacterCount(spaces_before_text.count());
@@ -1615,27 +1612,10 @@ impl ContentBuilder<'_> {
         link: Option<LinkIndex>,
         inline_with: fn(Span) -> Inline,
     ) {
-        let push_in = |builder: &mut Self, style: &Style, text: &str| {
-            let font = builder.font_of(style);
-            if style.font_families.generic == Some(GenericFamily::Monospace) {
-                builder.code_letters.add(font.typeface, text);
-            }
-            let decorated_run = builder.open_block().decorated_run;
-            let span = Span {
-                decorated_run,
-                ..span_in(style, font, text.to_string(), link)
-            };
-            builder.open_block().push(inline_with(span));
-        };
-        let push_plain = |builder: &mut Self, text: &str| {
-            if !text.is_empty() {
-                push_in(builder, style, text);
-            }
-        };
         let Some((letter, letter_styles)) = self.take_first_letter(text, style) else {
-            return push_plain(self, text);
+            return self.push_span(text, style, link, inline_with);
         };
-        push_plain(self, &text[..letter.start]);
+        self.push_span(&text[..letter.start], style, link, inline_with);
         let letter_text = &text[letter.clone()];
         let letter_style = letter_styles.last().unwrap_or(style);
         if letter_styles.iter().any(|style| style.float != Float::None) {
@@ -1644,10 +1624,31 @@ impl ContentBuilder<'_> {
             self.push_first_letter(inline_with(span), &letter_styles);
         } else {
             self.visit_in_decorated_run(letter_style, |builder| {
-                push_in(builder, letter_style, letter_text);
+                builder.push_span(letter_text, letter_style, link, inline_with);
             });
         }
-        push_plain(self, &text[letter.end..]);
+        self.push_span(&text[letter.end..], style, link, inline_with);
+    }
+
+    fn push_span(
+        &mut self,
+        text: &str,
+        style: &Style,
+        link: Option<LinkIndex>,
+        inline_with: fn(Span) -> Inline,
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        let font = self.font_of(style);
+        if style.font_families.generic == Some(GenericFamily::Monospace) {
+            self.code_letters.add(font.typeface, text);
+        }
+        let open = self.open_block();
+        open.push(inline_with(Span {
+            decorated_run: open.decorated_run,
+            ..span_in(style, font, text.to_string(), link)
+        }));
     }
 
     fn take_first_letter(
