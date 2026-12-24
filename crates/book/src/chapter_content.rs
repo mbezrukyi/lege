@@ -463,11 +463,11 @@ impl ContentBuilder<'_> {
             ..OpenBlock::with(BlockStyle::default(), BlockStyle::default())
         });
         self.visit_in_flow(id, &block_level, name);
-        let font = self.font_of(style);
+        let lines_style = self.lines_style_of(style);
         for mut block in self.closed_open_block().into_blocks() {
             if matches!(block.inside, Inside::Lines(_)) {
                 block.inside = Inside::Blocks(vec![Block {
-                    style: lines_style_of(style, font),
+                    style: lines_style,
                     inside: block.inside,
                 }]);
             }
@@ -574,15 +574,31 @@ impl ContentBuilder<'_> {
     }
 
     fn visit_in_decorated_run(&mut self, style: &Style, visit: impl FnOnce(&mut Self)) {
-        let outer = self.open_block().decorated_run;
-        let decoration = self.decoration_of(style);
-        let font = self.font_of(style);
-        let Some(run) = decorated_run_of(style, font, decoration, outer) else {
+        let Some(run) = self.decorated_run_of(style) else {
             return visit(self);
         };
         self.open_decorated_run(run);
         visit(self);
         self.open_block().decorated_run = self.innermost_decorated_run().and_then(|run| run.outer);
+    }
+
+    fn decorated_run_of(&mut self, style: &Style) -> Option<DecoratedRun> {
+        let run = DecoratedRun {
+            decoration: self.decoration_of(style),
+            margin: style.margin.map(length_from),
+            padding: style.padding.map(length_from),
+            text_direction: style.direction,
+            font: self.font_of(style),
+            outer: self.open_block().decorated_run,
+        };
+        let sides = [
+            run.margin.left,
+            run.margin.right,
+            run.padding.left,
+            run.padding.right,
+        ];
+        let takes_room = |side: &Length| !matches!(side, Length::Auto) && *side != Length::ZERO;
+        (run.decoration.is_visible() || sides.iter().any(takes_room)).then_some(run)
     }
 
     fn open_decorated_run(&mut self, run: DecoratedRun) {
@@ -622,9 +638,8 @@ impl ContentBuilder<'_> {
 
     fn visit_inline_block(&mut self, id: NodeId, style: &Style) {
         self.elements_waiting_for_first_letter.clear();
-        let decoration = self.decoration_of(style);
-        if decoration.is_visible() && self.holds_only_spaces(id, style) {
-            return self.visit_empty_block(id, style, decoration);
+        if self.decoration_of(style).is_visible() && self.holds_only_spaces(id, style) {
+            return self.visit_empty_block(id, style);
         }
         let open = self.open_block();
         let width_outside = open.inline_block_width;
@@ -633,8 +648,8 @@ impl ContentBuilder<'_> {
         self.open_block().inline_block_width = width_outside;
     }
 
-    fn visit_empty_block(&mut self, id: NodeId, style: &Style, decoration: Decoration) {
-        let lines_style = lines_style_of(style, self.font_of(style));
+    fn visit_empty_block(&mut self, id: NodeId, style: &Style) {
+        let lines_style = self.lines_style_of(style);
         self.open_blocks
             .push(OpenBlock::with(BlockStyle::default(), lines_style));
         self.visit_apart(|builder| builder.visit_inside(id, style));
@@ -648,19 +663,14 @@ impl ContentBuilder<'_> {
                 spaces.text.push_str(&span.text);
                 spaces
             });
-        self.push_empty_block(style, decoration, spaces);
+        self.push_empty_block(style, spaces);
     }
 
-    fn push_empty_block(&mut self, style: &Style, decoration: Decoration, spaces: Option<Span>) {
-        let font = self.font_of(style);
-        let open = self.open_block();
+    fn push_empty_block(&mut self, style: &Style, spaces: Option<Span>) {
         let block = EmptyBlock {
-            style: PictureStyle {
-                text_direction: style.direction,
-                ..picture_style_of(style, font, decoration, open.inline_block_width)
-            },
+            style: self.picture_style_of(style, style.direction),
             spaces,
-            decorated_run: open.decorated_run,
+            decorated_run: self.open_block().decorated_run,
         };
         self.visit_in(inline_runs(style, style.direction), |builder| {
             builder
@@ -864,9 +874,8 @@ impl ContentBuilder<'_> {
                 self.add_block(block);
             }
             Display::InlineBlock if text.is_empty() => {
-                let decoration = self.decoration_of(&added_style);
-                if decoration.is_visible() {
-                    self.push_empty_block(&added_style, decoration, None);
+                if self.decoration_of(&added_style).is_visible() {
+                    self.push_empty_block(&added_style, None);
                 }
             }
             Display::Inline | Display::InlineBlock => {
@@ -1008,15 +1017,7 @@ impl ContentBuilder<'_> {
     }
 
     fn new_block(&mut self, style: &Style, name: &str) -> OpenBlock {
-        let decoration = self.decoration_of(style);
-        let font = self.font_of(style);
-        let block_style = block_style_of(
-            style,
-            font,
-            decoration,
-            name,
-            self.open_block().inline_block_width,
-        );
+        let block_style = self.block_style_of(style, name);
         let is_narrowed_frame = block_style.decoration.is_visible()
             && (block_style.width != Length::Auto || block_style.max_width.is_some());
         let block_style = match is_narrowed_frame {
@@ -1025,23 +1026,70 @@ impl ContentBuilder<'_> {
         };
         OpenBlock {
             open_runs: block_line_runs(style),
-            ..OpenBlock::with(block_style, lines_style_of(style, font))
+            ..OpenBlock::with(block_style, self.lines_style_of(style))
         }
     }
 
     fn style_beside_free_room(&mut self, style: &Style, name: &str) -> BlockStyle {
-        let decoration = self.decoration_of(style);
-        let font = self.font_of(style);
-        let open = self.open_block();
-        let containing_direction = open.style.text_direction;
-        let mut block_style =
-            block_style_of(style, font, decoration, name, open.inline_block_width);
+        let containing_direction = self.open_block().style.text_direction;
+        let mut block_style = self.block_style_of(style, name);
         let margin = &mut block_style.margin;
         let has_auto_side = margin.left == Length::Auto || margin.right == Length::Auto;
         if containing_direction == TextDirection::RightToLeft && !has_auto_side {
             margin.left = Length::Auto;
         }
         block_style
+    }
+
+    fn block_style_of(&mut self, style: &Style, element_name: &str) -> BlockStyle {
+        let width_around = self.open_block().inline_block_width;
+        let mut block_style = BlockStyle {
+            margin: style.margin.map(length_from),
+            padding: style.padding.map(length_from),
+            decoration: self.decoration_of(style),
+            width: block_width_from(style.width, width_around),
+            min_width: width_from(style.min_width, width_around),
+            max_width: style.max_width.map(|width| width_from(width, width_around)),
+            height: height_from(style.height, Length::Auto),
+            clear: style.clear,
+            break_before: break_from(style.break_before),
+            break_after: break_from(style.break_after),
+            break_inside: break_inside_from(style.break_inside),
+            ..self.lines_style_of(style)
+        };
+        if ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&element_name) {
+            block_style.margin = Sides::all(Length::ZERO);
+            block_style.padding = Sides::all(Length::ZERO);
+            block_style.width = Length::Auto;
+            block_style.decoration.has_ground = false;
+        }
+        block_style
+    }
+
+    fn lines_style_of(&mut self, style: &Style) -> BlockStyle {
+        BlockStyle {
+            text_direction: style.direction,
+            text_direction_source: match style.unicode_bidi {
+                UnicodeBidi::Plaintext => TextDirectionSource::FirstLetter,
+                _ => TextDirectionSource::Block,
+            },
+            text_indent: length_from(style.text_indent),
+            alignment: alignment_from(style.text_align),
+            is_paragraph: style.is_paragraph(),
+            font: self.font_of(style),
+            line_height: line_height_from(style.line_height),
+            white_space: match style.white_space {
+                cascade::WhiteSpace::Kept => WhiteSpace::Kept,
+                cascade::WhiteSpace::Collapsed | cascade::WhiteSpace::LineBreaksKept => {
+                    WhiteSpace::Collapsed
+                }
+            },
+            least_lines: LeastLines {
+                before_page_end: style.orphans,
+                after_page_end: style.widows,
+            },
+            ..BlockStyle::default()
+        }
     }
 
     fn add_block(&mut self, block: Block) {
@@ -1487,20 +1535,10 @@ impl ContentBuilder<'_> {
             description.words().unwrap_or_default(),
             style.direction,
         );
-        let decoration = self.decoration_of(style);
-        let font = self.font_of(style);
         let picture = Picture {
             file,
             description,
-            style: PictureStyle {
-                text_direction: direction,
-                ..picture_style_of(
-                    style,
-                    font,
-                    decoration,
-                    self.open_block().inline_block_width,
-                )
-            },
+            style: self.picture_style_of(style, direction),
             link: self.open_link,
             decorated_run: self.open_block().decorated_run,
         };
@@ -1532,6 +1570,56 @@ impl ContentBuilder<'_> {
                     .open_block()
                     .push(Inline::Picture(Box::new(picture)))
             });
+        }
+    }
+
+    fn picture_style_of(&mut self, style: &Style, direction: TextDirection) -> PictureStyle {
+        let width_around = self.open_block().inline_block_width;
+        let display = match style.display {
+            Display::Block
+            | Display::ListItem
+            | Display::TableHeaderGroup
+            | Display::TableFooterGroup => PictureDisplay::Block,
+            Display::InlineBlock => PictureDisplay::InlineBlock,
+            Display::Inline | Display::Contents => PictureDisplay::Inline,
+        };
+        let in_line = match display {
+            PictureDisplay::Block => PictureStyle::default(),
+            PictureDisplay::Inline | PictureDisplay::InlineBlock => PictureStyle {
+                margin: style.margin.map(length_from),
+                padding: style.padding.map(length_from),
+                decoration: self.decoration_of(style),
+                ..PictureStyle::default()
+            },
+        };
+        PictureStyle {
+            width: width_from(style.width, width_around),
+            height: height_from(style.height, Length::Auto),
+            min_width: width_from(style.min_width, width_around),
+            min_height: height_from(style.min_height, Length::ZERO),
+            max_width: style.max_width.map(|width| width_from(width, width_around)),
+            max_height: style
+                .max_height
+                .map(length_from)
+                .filter(|height| !matches!(height, Length::Percent(_))),
+            vertical_align: match style.vertical_align {
+                cascade::VerticalAlign::Baseline => VerticalAlign::Baseline,
+                cascade::VerticalAlign::Sub => VerticalAlign::Sub,
+                cascade::VerticalAlign::Super => VerticalAlign::Super,
+                cascade::VerticalAlign::TextTop => VerticalAlign::TextTop,
+                cascade::VerticalAlign::TextBottom => VerticalAlign::TextBottom,
+                cascade::VerticalAlign::Middle => VerticalAlign::Middle,
+                cascade::VerticalAlign::Top => VerticalAlign::Top,
+                cascade::VerticalAlign::Bottom => VerticalAlign::Bottom,
+                cascade::VerticalAlign::Raised(length) => {
+                    VerticalAlign::Raised(length_from(length))
+                }
+            },
+            font: self.font_of(style),
+            text_direction: direction,
+            line_height: line_height_from(style.line_height),
+            display,
+            ..in_line
         }
     }
 
@@ -1683,10 +1771,8 @@ impl ContentBuilder<'_> {
             .rev()
             .filter_map(|style| Some((style, text_side_from(style.float)?)));
         let letter = floated_sides.fold(letter, |letter, (style, side)| {
-            let decoration = self.decoration_of(style);
-            let font = self.font_of(style);
             let block = Block {
-                style: block_style_of(style, font, decoration, PSEUDO_ELEMENT_NAME, width_around),
+                style: self.block_style_of(style, PSEUDO_ELEMENT_NAME),
                 inside: Inside::Lines(vec![letter]),
             };
             floated(block, style, side, width_around)
@@ -1801,30 +1887,6 @@ fn span_in(style: &Style, font: Font, text: String, link: Option<LinkIndex>) -> 
     }
 }
 
-fn decorated_run_of(
-    style: &Style,
-    font: Font,
-    decoration: Decoration,
-    outer: Option<DecoratedRunIndex>,
-) -> Option<DecoratedRun> {
-    let run = DecoratedRun {
-        decoration,
-        margin: style.margin.map(length_from),
-        padding: style.padding.map(length_from),
-        text_direction: style.direction,
-        font,
-        outer,
-    };
-    let sides = [
-        run.margin.left,
-        run.margin.right,
-        run.padding.left,
-        run.padding.right,
-    ];
-    let takes_room = |side: &Length| !matches!(side, Length::Auto) && *side != Length::ZERO;
-    (run.decoration.is_visible() || sides.iter().any(takes_room)).then_some(run)
-}
-
 fn representation_in(
     counter_style: Option<CounterStyle>,
     value: i64,
@@ -1837,38 +1899,6 @@ fn representation_in(
 
 fn quote_pair_at(quotes: &[QuotePair], depth: usize) -> Option<&QuotePair> {
     quotes.get(depth).or_else(|| quotes.last())
-}
-
-fn block_style_of(
-    style: &Style,
-    font: Font,
-    decoration: Decoration,
-    element_name: &str,
-    inline_block_width: Length,
-) -> BlockStyle {
-    let mut block_style = BlockStyle {
-        margin: style.margin.map(length_from),
-        padding: style.padding.map(length_from),
-        decoration,
-        width: block_width_from(style.width, inline_block_width),
-        min_width: width_from(style.min_width, inline_block_width),
-        max_width: style
-            .max_width
-            .map(|width| width_from(width, inline_block_width)),
-        height: height_from(style.height, Length::Auto),
-        clear: style.clear,
-        break_before: break_from(style.break_before),
-        break_after: break_from(style.break_after),
-        break_inside: break_inside_from(style.break_inside),
-        ..lines_style_of(style, font)
-    };
-    if ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&element_name) {
-        block_style.margin = Sides::all(Length::ZERO);
-        block_style.padding = Sides::all(Length::ZERO);
-        block_style.width = Length::Auto;
-        block_style.decoration.has_ground = false;
-    }
-    block_style
 }
 
 fn is_decorated(style: &Style) -> bool {
@@ -1949,85 +1979,6 @@ fn break_inside_from(page_break: PageBreak) -> BreakInside {
     match page_break {
         PageBreak::Avoid => BreakInside::Avoid,
         PageBreak::Auto | PageBreak::Always => BreakInside::Auto,
-    }
-}
-
-fn lines_style_of(style: &Style, font: Font) -> BlockStyle {
-    BlockStyle {
-        text_direction: style.direction,
-        text_direction_source: match style.unicode_bidi {
-            UnicodeBidi::Plaintext => TextDirectionSource::FirstLetter,
-            _ => TextDirectionSource::Block,
-        },
-        text_indent: length_from(style.text_indent),
-        alignment: alignment_from(style.text_align),
-        is_paragraph: style.is_paragraph(),
-        font,
-        line_height: line_height_from(style.line_height),
-        white_space: match style.white_space {
-            cascade::WhiteSpace::Kept => WhiteSpace::Kept,
-            cascade::WhiteSpace::Collapsed | cascade::WhiteSpace::LineBreaksKept => {
-                WhiteSpace::Collapsed
-            }
-        },
-        least_lines: LeastLines {
-            before_page_end: style.orphans,
-            after_page_end: style.widows,
-        },
-        ..BlockStyle::default()
-    }
-}
-
-fn picture_style_of(
-    style: &Style,
-    font: Font,
-    decoration: Decoration,
-    inline_block_width: Length,
-) -> PictureStyle {
-    let display = match style.display {
-        Display::Block
-        | Display::ListItem
-        | Display::TableHeaderGroup
-        | Display::TableFooterGroup => PictureDisplay::Block,
-        Display::InlineBlock => PictureDisplay::InlineBlock,
-        Display::Inline | Display::Contents => PictureDisplay::Inline,
-    };
-    let in_line = match display {
-        PictureDisplay::Block => PictureStyle::default(),
-        PictureDisplay::Inline | PictureDisplay::InlineBlock => PictureStyle {
-            margin: style.margin.map(length_from),
-            padding: style.padding.map(length_from),
-            decoration,
-            ..PictureStyle::default()
-        },
-    };
-    PictureStyle {
-        width: width_from(style.width, inline_block_width),
-        height: height_from(style.height, Length::Auto),
-        min_width: width_from(style.min_width, inline_block_width),
-        min_height: height_from(style.min_height, Length::ZERO),
-        max_width: style
-            .max_width
-            .map(|width| width_from(width, inline_block_width)),
-        max_height: style
-            .max_height
-            .map(length_from)
-            .filter(|height| !matches!(height, Length::Percent(_))),
-        vertical_align: match style.vertical_align {
-            cascade::VerticalAlign::Baseline => VerticalAlign::Baseline,
-            cascade::VerticalAlign::Sub => VerticalAlign::Sub,
-            cascade::VerticalAlign::Super => VerticalAlign::Super,
-            cascade::VerticalAlign::TextTop => VerticalAlign::TextTop,
-            cascade::VerticalAlign::TextBottom => VerticalAlign::TextBottom,
-            cascade::VerticalAlign::Middle => VerticalAlign::Middle,
-            cascade::VerticalAlign::Top => VerticalAlign::Top,
-            cascade::VerticalAlign::Bottom => VerticalAlign::Bottom,
-            cascade::VerticalAlign::Raised(length) => VerticalAlign::Raised(length_from(length)),
-        },
-        font,
-        line_height: line_height_from(style.line_height),
-        display,
-        ..in_line
     }
 }
 
