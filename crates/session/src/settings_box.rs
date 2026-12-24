@@ -2,13 +2,13 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
 
-use content::PictureFile;
+use content::{FontSetting, PictureFile};
 use laid_out_book::{PageSetup, SharedPage, Specimen};
 use layout::Pixels;
 use layout::pages::{Page, Word};
 
 use crate::book_look::{self, BookLook};
-use crate::config::Settings;
+use crate::config::{CODE_FONT_WHERE_BOOK_SETS_NONE, READING_FONT_WHERE_BOOK_SETS_NONE, Settings};
 use crate::keys_box::{self, BindingKeys, name_of};
 use crate::list_box::{ListBox, Motion, RowCounts};
 use crate::narrowed_rows::Narrowing;
@@ -304,13 +304,23 @@ impl LaidOutSpecimen {
         specimen: &Specimen,
         page_setup: &PageSetup,
         interface_scale: InterfaceScale,
-    ) -> Option<BookLook> {
-        self.text().map(|page| BookLook {
-            reading_font: specimen
-                .usual_reading_font_of(words_in_sight_on(page, interface_scale), page_setup),
+        look_before: &BookLook,
+    ) -> BookLook {
+        let code_font = specimen.code_font(page_setup);
+        let Some(page) = self.text() else {
+            return BookLook {
+                code_font,
+                ..look_before.clone()
+            };
+        };
+        let words =
+            words_in_sight_on(page, interface_scale).map(|word| (word.text.as_str(), word.style));
+        BookLook {
+            reading_font: specimen.usual_font_of(words, page_setup, FontSetting::Reading),
+            code_font,
             line_spacing: book_look::usual_spacing_on(page),
             alignment: specimen.alignment_in_book(page),
-        })
+        }
     }
 }
 
@@ -331,10 +341,15 @@ impl SettingsBox {
             shown_page.as_ref(),
             open_tab.settings()[list_box.selected()],
         );
-        let book_look = laid_out_specimen.book_look(&specimen, &page_setup, interface_scale);
+        let book_look = laid_out_specimen.book_look(
+            &specimen,
+            &page_setup,
+            interface_scale,
+            &BookLook::default(),
+        );
         let mut settings_box = SettingsBox {
             offer: Offer {
-                book_look: book_look.unwrap_or_default(),
+                book_look,
                 ..Offer::default()
             },
             laid_out_specimen,
@@ -370,14 +385,12 @@ impl SettingsBox {
             self.shown_page.as_ref(),
             self.selected_setting(),
         );
-        let book_look = self.laid_out_specimen.book_look(
+        self.offer.book_look = self.laid_out_specimen.book_look(
             &self.specimen,
             &self.page_setup,
             self.interface_scale,
+            &self.offer.book_look,
         );
-        if let Some(book_look) = book_look {
-            self.offer.book_look = book_look;
-        }
     }
 
     pub(crate) fn move_by(&mut self, motion: Motion, count: Option<usize>) {
@@ -416,7 +429,13 @@ impl SettingsBox {
             Setting::CodeFont => LetterWidths::Same,
             _ => LetterWidths::Any,
         };
-        *fonts = OfferedFonts::of(self.system_fonts.families_with(&characters, letter_widths));
+        let font_where_book_sets_none = match setting {
+            Setting::ReadingFont => Some(READING_FONT_WHERE_BOOK_SETS_NONE),
+            Setting::CodeFont => Some(CODE_FONT_WHERE_BOOK_SETS_NONE),
+            _ => None,
+        };
+        let families = self.system_fonts.families_with(&characters, letter_widths);
+        *fonts = OfferedFonts::of(families, font_where_book_sets_none);
     }
 
     fn end_narrowing_of(&mut self, setting: Setting) {
@@ -465,7 +484,7 @@ impl SettingsBox {
                 LaidOutSpecimen::Code(page) => SpecimenView::Text {
                     page: page.clone(),
                     lines_to_mark: Vec::new(),
-                    label: Some(self.selected_setting().chosen_name(settings)),
+                    label: self.offer.book_look.code_font.clone(),
                 },
                 LaidOutSpecimen::SmallWindow { page, mark } => SpecimenView::SmallWindow {
                     page: page.clone(),

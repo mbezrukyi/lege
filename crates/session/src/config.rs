@@ -6,7 +6,7 @@ use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use laid_out_book::FontFamilies;
+use laid_out_book::{ChosenFont, FontFamilies};
 use layout::{
     CharacterWidths, LINE_SPACING_WHERE_BOOK_SETS_NONE, LineHeights, LineSpacing, LongWords,
     ParagraphAlignment, Pixels,
@@ -23,11 +23,11 @@ const DEFAULT_THEME: Theme = Theme::Dark;
 const DEFAULT_PICTURES: PictureBrightness = PictureBrightness::Dimmed;
 pub(crate) const READING_FONT_WHERE_BOOK_SETS_NONE: &str = "Literata";
 const DEFAULT_INTERFACE_FONT: &str = "Inter";
-const DEFAULT_CODE_FONT: &str = "JetBrains Mono";
+pub(crate) const CODE_FONT_WHERE_BOOK_SETS_NONE: &str = "JetBrains Mono";
 const SHIPPED_FONT_FAMILIES: [&str; 3] = [
     READING_FONT_WHERE_BOOK_SETS_NONE,
     DEFAULT_INTERFACE_FONT,
-    DEFAULT_CODE_FONT,
+    CODE_FONT_WHERE_BOOK_SETS_NONE,
 ];
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
 const DEFAULT_INTERFACE_SCALE: InterfaceScale = InterfaceScale::WHOLE;
@@ -159,7 +159,7 @@ pub struct Settings {
     pub text_size: Pixels,
     pub picked_reading_font: Option<FontFamily>,
     pub interface_font: FontFamily,
-    pub code_font: FontFamily,
+    pub picked_code_font: Option<FontFamily>,
     pub interface_scale: InterfaceScale,
     pub line_spacing: LineSpacing,
     pub picked_alignment: Option<ParagraphAlignment>,
@@ -295,7 +295,7 @@ impl Default for Settings {
             text_size: DEFAULT_TEXT_SIZE,
             picked_reading_font: None,
             interface_font: FontFamily(DEFAULT_INTERFACE_FONT.to_string()),
-            code_font: FontFamily(DEFAULT_CODE_FONT.to_string()),
+            picked_code_font: None,
             interface_scale: DEFAULT_INTERFACE_SCALE,
             line_spacing: DEFAULT_LINE_SPACING,
             picked_alignment: None,
@@ -309,15 +309,24 @@ impl Default for Settings {
     }
 }
 
+fn chosen_font(picked: Option<&FontFamily>, where_book_sets_none: &str) -> ChosenFont {
+    ChosenFont {
+        picked: picked.map(|FontFamily(name)| name.clone()),
+        where_book_sets_none: where_book_sets_none.to_string(),
+    }
+}
+
 impl Settings {
     pub fn font_families(&self) -> FontFamilies {
         FontFamilies {
-            picked_reading: self
-                .picked_reading_font
-                .as_ref()
-                .map(|FontFamily(name)| name.clone()),
-            reading_where_book_sets_none: READING_FONT_WHERE_BOOK_SETS_NONE.to_string(),
-            code: self.code_font.0.clone(),
+            reading: chosen_font(
+                self.picked_reading_font.as_ref(),
+                READING_FONT_WHERE_BOOK_SETS_NONE,
+            ),
+            code: chosen_font(
+                self.picked_code_font.as_ref(),
+                CODE_FONT_WHERE_BOOK_SETS_NONE,
+            ),
         }
     }
 
@@ -559,9 +568,8 @@ fn read_into(
                 .map(|picked| settings.picked_reading_font = picked),
             INTERFACE_FONT_KEY => font_family(name, value, font_families)
                 .map(|family| settings.interface_font = family),
-            CODE_FONT_KEY => {
-                font_family(name, value, font_families).map(|family| settings.code_font = family)
-            }
+            CODE_FONT_KEY => picked_font_family(name, value, font_families)
+                .map(|picked| settings.picked_code_font = picked),
             INTERFACE_SCALE_KEY => number_within(&INTERFACE_SCALE_LIMITS, name, value)
                 .map(|scale| settings.interface_scale = InterfaceScale(scale)),
             LINE_SPACING_KEY => {

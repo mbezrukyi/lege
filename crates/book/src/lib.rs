@@ -291,6 +291,7 @@ impl Book {
                 links: Vec::new(),
                 decorated_runs: Vec::new(),
                 painted_pictures: Vec::new(),
+                usual_code_typeface: None,
             },
             ChapterSource::Markup {
                 tree,

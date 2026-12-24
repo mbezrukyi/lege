@@ -7,9 +7,9 @@ use toml::de::{DeString, DeTable, DeValue};
 use toml::{Spanned, Value};
 
 use super::{
-    ALIGNMENT_KEY, BOOK_VALUE, CODE_FONT_KEY, COLUMN_WIDTH_KEY, FILE_NAME, INTERFACE_FONT_KEY,
-    INTERFACE_SCALE_KEY, LINE_SPACING_KEY, LONG_WORDS_KEY, LineNumber, Mistake, PICTURES_KEY,
-    READING_FONT_KEY, Settings, TEXT_SIZE_KEY, THEME_KEY, VERTICAL_MARGIN_KEY,
+    ALIGNMENT_KEY, BOOK_VALUE, CODE_FONT_KEY, COLUMN_WIDTH_KEY, FILE_NAME, FontFamily,
+    INTERFACE_FONT_KEY, INTERFACE_SCALE_KEY, LINE_SPACING_KEY, LONG_WORDS_KEY, LineNumber, Mistake,
+    PICTURES_KEY, READING_FONT_KEY, Settings, TEXT_SIZE_KEY, THEME_KEY, VERTICAL_MARGIN_KEY,
     WORDS_FOR_UNREADABLE_FILE,
 };
 use crate::named_value::NamedValue;
@@ -25,15 +25,10 @@ const ENTRIES: [(&str, ValueInSettings); 12] = [
     (THEME_KEY, |settings| Value::from(settings.theme.name())),
     (TEXT_SIZE_KEY, |settings| number(settings.text_size.0)),
     (READING_FONT_KEY, |settings| {
-        Value::from(
-            settings
-                .picked_reading_font
-                .as_ref()
-                .map_or(BOOK_VALUE, |family| family.0.as_str()),
-        )
+        font_or_book(settings.picked_reading_font.as_ref())
     }),
     (CODE_FONT_KEY, |settings| {
-        Value::from(settings.code_font.0.as_str())
+        font_or_book(settings.picked_code_font.as_ref())
     }),
     (LINE_SPACING_KEY, |settings| match settings.line_spacing {
         LineSpacing::WhereBookSetsNone(_) => Value::from(BOOK_VALUE),
@@ -65,6 +60,10 @@ const ENTRIES: [(&str, ValueInSettings); 12] = [
         number(settings.interface_scale.0)
     }),
 ];
+
+fn font_or_book(picked: Option<&FontFamily>) -> Value {
+    Value::from(picked.map_or(BOOK_VALUE, |FontFamily(name)| name))
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Entry {

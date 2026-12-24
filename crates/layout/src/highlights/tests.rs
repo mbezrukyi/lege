@@ -41,6 +41,7 @@ fn page_of(text: &str) -> Page {
         }],
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
 }
@@ -185,6 +186,7 @@ fn block_text_starts_where_layout_counts_it() {
         links: Vec::new(),
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     };
     let texts: Vec<(usize, String)> = chapter
         .block_texts()
@@ -233,6 +235,7 @@ fn page_with_title_and_sign() -> Page {
         ],
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer).remove(0)
 }

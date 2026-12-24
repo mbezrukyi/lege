@@ -6,9 +6,9 @@ use content::{
     Block, BlockStyle, Chapter, CharacterCount, Font, FontSetting, Inline, Inside, LanguageTag,
     Length, LineHeight, PictureFile, Span, TextSizes, Typeface, WhiteSpace,
 };
-use layout::pages::{self, Column, Page, Word};
+use layout::pages::{self, Column, Page};
 use layout::painting::Area;
-use layout::{LineHeights, Measurer, ParagraphAlignment, Pixels};
+use layout::{LineHeights, Measurer, ParagraphAlignment, Pixels, TextStyle};
 
 use crate::book_picture::BookPicture;
 use crate::thread_measurer::{MeasurerSource, ThreadMeasurer};
@@ -42,6 +42,7 @@ const BUILT_IN_CODE: [&str; 7] = [
 
 pub struct Specimen {
     content: Chapter,
+    code_typeface: Typeface,
     book_picture: Option<BookPicture>,
     measurer_source: MeasurerSource,
     calling_thread_measurer: Arc<Mutex<Option<ThreadMeasurer>>>,
@@ -64,8 +65,10 @@ impl Specimen {
         let text_piece = shared
             .read(shown.chapter)
             .and_then(|chapter| chapter.text_piece(start..start + LONGEST_TEXT));
+        let code_typeface = shared.chapters().code_typeface_nearest_to(shown.chapter);
         Specimen {
             content: text_piece.unwrap_or_else(built_in_content),
+            code_typeface: code_typeface.unwrap_or(Typeface::CODE),
             measurer_source: shared.measurer_source.clone(),
             calling_thread_measurer,
             book_picture: Some(BookPicture::nearest_to(shown, shared)),
@@ -75,6 +78,7 @@ impl Specimen {
     pub fn built_in(resources: &Resources) -> Specimen {
         Specimen {
             content: built_in_content(),
+            code_typeface: Typeface::CODE,
             book_picture: None,
             measurer_source: MeasurerSource {
                 maker: resources.measurer_maker.clone(),
@@ -102,7 +106,7 @@ impl Specimen {
                 width: setup.text_size * longest_line.max().unwrap_or_default() as f32,
                 ..window_column(setup, measurer)
             };
-            lay_out_from_top(&built_in_code(), setup, column, measurer)
+            lay_out_from_top(&built_in_code(self.code_typeface), setup, column, measurer)
         })
     }
 
@@ -119,16 +123,28 @@ impl Specimen {
         })
     }
 
-    pub fn usual_reading_font_of<'a>(
+    pub fn code_font(&self, setup: &PageSetup) -> Option<String> {
+        let style = TextStyle {
+            typeface: self.code_typeface,
+            ..TextStyle::reading(setup.text_size)
+        };
+        let words = BUILT_IN_CODE
+            .into_iter()
+            .flat_map(str::split_ascii_whitespace);
+        self.usual_font_of(words.map(|word| (word, style)), setup, FontSetting::Code)
+    }
+
+    pub fn usual_font_of<'a>(
         &self,
-        words: impl Iterator<Item = &'a Word>,
+        words: impl Iterator<Item = (&'a str, TextStyle)>,
         setup: &PageSetup,
+        setting: FontSetting,
     ) -> Option<String> {
         self.measured(setup, |measurer| {
             let mut character_counts: BTreeMap<String, usize> = BTreeMap::new();
-            for word in words {
-                if let Some(font) = measurer.reading_font_of(&word.text, word.style) {
-                    *character_counts.entry(font).or_default() += word.text.chars().count();
+            for (word, style) in words {
+                if let Some(font) = measurer.font_name_of(word, style, setting) {
+                    *character_counts.entry(font).or_default() += word.chars().count();
                 }
             }
             character_counts
@@ -266,9 +282,9 @@ fn text_in(font: Font, words: &str) -> Inline {
     })
 }
 
-fn built_in_code() -> Chapter {
+fn built_in_code(typeface: Typeface) -> Chapter {
     let font = Font {
-        typeface: Typeface::FromSettings(FontSetting::Code),
+        typeface,
         ..Font::default()
     };
     let mut inlines = Vec::new();

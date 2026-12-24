@@ -26,6 +26,7 @@ impl Chapter {
             links: self.links.clone(),
             decorated_runs: self.decorated_runs.clone(),
             painted_pictures: self.painted_pictures.clone(),
+            usual_code_typeface: self.usual_code_typeface,
         })
     }
 }

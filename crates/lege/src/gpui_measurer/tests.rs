@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use gpui::{GlyphId, TextSystem};
-use laid_out_book::FontFamilies;
+use laid_out_book::{ChosenFont, FontFamilies};
 use layout::{Measurer, Pixels, TextDirection, TextStyle};
 use session::config::Settings;
 
@@ -63,9 +63,14 @@ fn glyphs_from_left(text: &str, text_direction: TextDirection) -> Vec<GlyphId> {
 
 fn assert_text_systems_give_same_widths(reading: &'static str, code: &'static str) {
     let font_families = FontFamilies {
-        picked_reading: None,
-        reading_where_book_sets_none: reading.to_string(),
-        code: code.to_string(),
+        reading: ChosenFont {
+            picked: None,
+            where_book_sets_none: reading.to_string(),
+        },
+        code: ChosenFont {
+            picked: None,
+            where_book_sets_none: code.to_string(),
+        },
     };
     let window_measurer = measurer_with(window_text_system(), font_families.clone());
     let worker_measurer = measurer_with(worker_text_system(), font_families);

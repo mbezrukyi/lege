@@ -8,6 +8,7 @@ const HUNDREDTHS_IN_ONE: f32 = 100.0;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BookLook {
     pub(crate) reading_font: Option<String>,
+    pub(crate) code_font: Option<String>,
     pub(crate) line_spacing: f32,
     pub(crate) alignment: ParagraphAlignment,
 }
@@ -19,6 +20,7 @@ impl Default for BookLook {
     fn default() -> BookLook {
         BookLook {
             reading_font: None,
+            code_font: None,
             line_spacing: LINE_SPACING_WHERE_BOOK_SETS_NONE,
             alignment: ParagraphAlignment::Uneven,
         }

@@ -118,12 +118,12 @@ impl Setting {
     pub(crate) fn book_choice(self, settings: &Settings) -> Option<Choice> {
         let is_chosen = match self {
             Setting::ReadingFont => settings.picked_reading_font.is_none(),
+            Setting::CodeFont => settings.picked_code_font.is_none(),
             Setting::LineSpacing => {
                 matches!(settings.line_spacing, LineSpacing::WhereBookSetsNone(_))
             }
             Setting::Alignment => settings.picked_alignment.is_none(),
             Setting::TextSize
-            | Setting::CodeFont
             | Setting::LongWords
             | Setting::ColumnWidth
             | Setting::VerticalMargin
@@ -145,7 +145,10 @@ impl Setting {
                 offer.book_look.reading_font.as_deref(),
             ),
             Setting::TextSize => TEXT_SIZES.choices_around(settings.text_size.0),
-            Setting::CodeFont => offer.code_fonts.in_sight(Some(&settings.code_font), None),
+            Setting::CodeFont => offer.code_fonts.in_sight(
+                settings.picked_code_font.as_ref(),
+                offer.book_look.code_font.as_deref(),
+            ),
             Setting::LineSpacing => match settings.line_spacing {
                 LineSpacing::WhereBookSetsNone(_) => {
                     let nearest = LINE_SPACINGS.nearest_to(offer.book_look.line_spacing);
@@ -188,9 +191,11 @@ impl Setting {
                 settings.text_size = Pixels(TEXT_SIZES.after_step(settings.text_size.0, step));
             }
             Setting::CodeFont => {
-                settings.code_font = offer
-                    .code_fonts
-                    .after_step_within(&settings.code_font, step);
+                settings.picked_code_font = offer.code_fonts.after_step(
+                    settings.picked_code_font.as_ref(),
+                    step,
+                    offer.book_look.code_font.as_deref(),
+                );
             }
             Setting::LineSpacing => {
                 settings.line_spacing =
@@ -228,7 +233,7 @@ impl Setting {
         match self {
             Setting::ReadingFont => settings.picked_reading_font = default.picked_reading_font,
             Setting::TextSize => settings.text_size = default.text_size,
-            Setting::CodeFont => settings.code_font = default.code_font,
+            Setting::CodeFont => settings.picked_code_font = default.picked_code_font,
             Setting::LineSpacing => settings.line_spacing = default.line_spacing,
             Setting::Alignment => settings.picked_alignment = default.picked_alignment,
             Setting::LongWords => settings.long_words = default.long_words,

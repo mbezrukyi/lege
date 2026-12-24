@@ -39,7 +39,7 @@ use crate::chapters::{
 };
 use crate::search::{Match, Matches, SearchedText};
 use crate::{
-    BookPage, ChapterCount, Direction, EveryChapterIsEmpty, FontFamilies, LaidOutBook,
+    BookPage, ChapterCount, ChosenFont, Direction, EveryChapterIsEmpty, FontFamilies, LaidOutBook,
     NoSuchChapter, PageCount, PageSetup, Resources, ThreadCount, UNREADABLE_CHAPTER_NOTICE,
 };
 
@@ -70,9 +70,14 @@ fn setup_with(text_size: Pixels) -> PageSetup {
         text_size,
         column_width: CharacterWidths(66),
         font_families: FontFamilies {
-            picked_reading: None,
-            reading_where_book_sets_none: "A Reading Font".to_string(),
-            code: "A Code Font".to_string(),
+            reading: ChosenFont {
+                picked: None,
+                where_book_sets_none: "A Reading Font".to_string(),
+            },
+            code: ChosenFont {
+                picked: None,
+                where_book_sets_none: "A Code Font".to_string(),
+            },
         },
     }
 }

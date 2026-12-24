@@ -10,8 +10,8 @@ use gpui::{LineLayout, TextSystem, WindowTextSystem, px};
 use gpui_wgpu::CosmicTextSystem;
 use laid_out_book::FontFamilies;
 use layout::{
-    FontMetrics, FontWeight, Measurer, Pixels, TextDirection, TextSizes, TextStyle, Typeface,
-    edges_by_preceding_text_width,
+    FontMetrics, FontSetting, FontWeight, Measurer, Pixels, TextDirection, TextSizes, TextStyle,
+    Typeface, edges_by_preceding_text_width,
 };
 
 use crate::fonts::add_shipped_fonts;
@@ -125,8 +125,8 @@ impl Measurer for GpuiMeasurer {
         metrics
     }
 
-    fn reading_font_of(&self, text: &str, style: TextStyle) -> Option<String> {
-        self.page_fonts.reading_font_of(text, style)
+    fn font_name_of(&self, text: &str, style: TextStyle, setting: FontSetting) -> Option<String> {
+        self.page_fonts.font_name_of(text, style, setting)
     }
 
     fn character_edges(

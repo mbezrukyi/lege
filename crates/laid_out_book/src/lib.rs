@@ -11,7 +11,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use book::Book;
-use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
+use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, FontSetting, Place};
 use layout::pages::{self, Page, WordPoint};
 use layout::{CharacterWidths, Measurer, Pixels};
 
@@ -28,9 +28,23 @@ const PAGES_ASKED_FOR_BEFORE_ANY_SETUP: &str =
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontFamilies {
-    pub picked_reading: Option<String>,
-    pub reading_where_book_sets_none: String,
-    pub code: String,
+    pub reading: ChosenFont,
+    pub code: ChosenFont,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChosenFont {
+    pub picked: Option<String>,
+    pub where_book_sets_none: String,
+}
+
+impl FontFamilies {
+    pub fn chosen_for(&self, setting: FontSetting) -> &ChosenFont {
+        match setting {
+            FontSetting::Reading => &self.reading,
+            FontSetting::Code => &self.code,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

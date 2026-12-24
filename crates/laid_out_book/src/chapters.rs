@@ -1,7 +1,7 @@
 use std::mem;
 use std::sync::{Arc, OnceLock};
 
-use content::{Chapter, ChapterIndex, CharacterCount, Place};
+use content::{Chapter, ChapterIndex, CharacterCount, Place, Typeface};
 use layout::pages::{self, Page};
 
 use crate::search::{BookSearch, SearchedText};
@@ -170,19 +170,25 @@ impl Chapters {
             Some(Pages::InWork) => return None,
             Some(Pages::LaidOut(_)) | None => {}
         }
+        self.nearest_first(asked_for)
+            .find(|(_, chapter)| matches!(chapter.pages, Pages::NotLaidOut))
+            .map(|(index, _)| index)
+    }
+
+    fn nearest_first(&self, middle: usize) -> impl Iterator<Item = (usize, &ChapterState)> {
         (0..self.chapters.len())
-            .flat_map(|distance| {
-                [
-                    asked_for.checked_add(distance),
-                    asked_for.checked_sub(distance),
-                ]
-            })
+            .flat_map(move |distance| [middle.checked_add(distance), middle.checked_sub(distance)])
             .flatten()
-            .find(|index| {
-                self.chapters
-                    .get(*index)
-                    .is_some_and(|chapter| matches!(chapter.pages, Pages::NotLaidOut))
-            })
+            .filter_map(|index| Some((index, self.chapters.get(index)?)))
+    }
+
+    pub(crate) fn code_typeface_nearest_to(
+        &self,
+        ChapterIndex(chapter): ChapterIndex,
+    ) -> Option<Typeface> {
+        self.nearest_first(chapter)
+            .filter_map(|(_, state)| state.content.get()?.as_ref())
+            .find_map(|content| content.usual_code_typeface)
     }
 
     pub(crate) fn take_next_work(&mut self) -> Option<Work> {

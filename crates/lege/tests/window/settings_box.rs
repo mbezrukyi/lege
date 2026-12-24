@@ -18,6 +18,7 @@ const BOOK_WITH_PICTURES: &str = "code-tables-pictures";
 const BOOK_WITH_LINE_HEIGHTS: &str = "line-heights";
 const BOOK_WITH_ALIGNMENTS: &str = "alignments";
 const BOOK_WITH_FONTS: &str = "fonts-to-replace";
+const BOOK_WITH_CODE_IN_TWO_FONTS: &str = "code-in-two-chapters";
 const FIRST_PICTURE: usize = 0;
 const LIGHTHOUSE_MIDDLE: Rgba<u8> = Rgba([217, 72, 59, 255]);
 const PAGE_TAB_SPECIMEN_MIDDLE: (u32, u32) = (900, 598);
@@ -50,7 +51,7 @@ fn specimen_and_dimmed_page_change_at_each_key() {
     window.type_keys("sj");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 14 16 [18] 20 22\n  Code font [JetBrains Mono]\n"
+        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 14 16 [18] 20 22\n  Code font [the book’s] JetBrains Mono\n"
     );
     for key in ["l", "l", "h", "h", "h"] {
         let specimen_before = specimen_picture(&mut window);
@@ -119,7 +120,7 @@ fn new_start_keeps_text_size_that_box_changed() {
     started_again.type_keys("sj");
     assert_eq!(
         started_again.words(),
-        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 18 20 [22] 24 26\n  Code font [JetBrains Mono]\n"
+        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 18 20 [22] 24 26\n  Code font [the book’s] JetBrains Mono\n"
     );
 }
 
@@ -292,7 +293,7 @@ fn letters_tab_is_drawn_as_its_reference_picture() {
     window.press("l");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\n[Letters] Lines Page Interface \n> Font the book’s Inter JetBrains Mono [Literata]\n  Size 14 16 [18] 20 22\n  Code font [JetBrains Mono]\n"
+        "a page\nsettings box\n[Letters] Lines Page Interface \n> Font the book’s Inter JetBrains Mono [Literata]\n  Size 14 16 [18] 20 22\n  Code font [the book’s] JetBrains Mono\n"
     );
     assert_matches_reference("settings-box-picked-font", &window.picture());
     window.type_keys("/inter");
@@ -301,7 +302,7 @@ fn letters_tab_is_drawn_as_its_reference_picture() {
     window.press("l");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\n[Letters] Lines Page Interface \n> Font /inter the book’s [Inter]\n  Size 14 16 [18] 20 22\n  Code font [JetBrains Mono]\n"
+        "a page\nsettings box\n[Letters] Lines Page Interface \n> Font /inter the book’s [Inter]\n  Size 14 16 [18] 20 22\n  Code font [the book’s] JetBrains Mono\n"
     );
 }
 
@@ -321,7 +322,26 @@ fn picked_font_replaces_fonts_of_page_but_not_code_font_or_letter_it_lacks() {
 }
 
 #[test]
-fn code_font_changes_code_on_page_and_in_specimen_and_nothing_else() {
+fn code_font_goes_from_that_of_book_to_picked_one_and_back() {
+    let mut window = TestWindow::open(BOOK_WITH_FONTS);
+    window.press("s");
+    window.press("G");
+    assert_eq!(
+        window.words(),
+        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n  Size 14 16 [18] 20 22\n> Code font [the book’s] JetBrains Mono\n"
+    );
+    assert_matches_reference("settings-box-code-font-of-book", &window.picture());
+    window.press("l");
+    assert_matches_reference("settings-box-code-font", &window.picture());
+    window.type_keys("k5lj");
+    assert_matches_reference("settings-box-code-font-in-large-text", &window.picture());
+    window.type_keys("kddjh");
+    window.press("escape");
+    assert_matches_reference("fonts-of-book", &window.picture());
+}
+
+#[test]
+fn picked_code_font_replaces_fonts_of_code_on_page_and_nothing_else() {
     let mut window = TestWindow::start_with_config_file(
         Start::Path(test_book::zipped(BOOK_WITH_FONTS)),
         "code_font = \"Inter\"\n",
@@ -331,20 +351,26 @@ fn code_font_changes_code_on_page_and_in_specimen_and_nothing_else() {
     window.press("G");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n  Size 14 16 [18] 20 22\n> Code font [Inter] JetBrains Mono\n"
+        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n  Size 14 16 [18] 20 22\n> Code font the book’s [Inter] JetBrains Mono\n"
     );
     let in_inter = specimen_picture(&mut window);
-    window.press("l");
+    window.type_keys("dd");
     assert!(specimen_picture(&mut window) != in_inter);
-    assert_matches_reference("settings-box-code-font", &window.picture());
-    window.type_keys("k5lj");
-    assert_matches_reference("settings-box-code-font-in-large-text", &window.picture());
-    window.type_keys("kddj");
     window.press("escape");
     assert_matches_reference("fonts-of-book", &window.picture());
     window.wait(WRITE_WAIT);
     assert_eq!(window.config_file_text(), "");
     assert_matches_reference("fonts-of-book", &window.start_again().picture());
+}
+
+#[test]
+fn letter_that_code_font_lacks_comes_from_font_that_book_names_for_code() {
+    let mut window = TestWindow::start_with_config_file(
+        Start::Path(test_book::zipped(BOOK_WITH_CODE_IN_TWO_FONTS)),
+        "code_font = \"Inter\"\n",
+    );
+    window.press("G");
+    assert_matches_reference("code-with-letter-that-picked-font-lacks", &window.picture());
 }
 
 #[test]

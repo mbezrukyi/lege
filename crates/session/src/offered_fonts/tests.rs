@@ -20,7 +20,10 @@ fn family(name: &str) -> FontFamily {
 }
 
 fn offered(names: &[&str]) -> OfferedFonts {
-    OfferedFonts::of(names.iter().map(|name| family(name)).collect())
+    OfferedFonts::of(
+        names.iter().map(|name| family(name)).collect(),
+        Some("Literata"),
+    )
 }
 
 fn narrowed_to(typed: &str) -> OfferedFonts {
@@ -74,7 +77,7 @@ fn three_fonts_in_order_of_their_names_stand_around_picked_one() {
 }
 
 #[test]
-fn fonts_stand_around_that_of_book_or_literata() {
+fn fonts_stand_around_that_of_book_or_one_where_book_sets_none() {
     let fonts = offered(&NAMES);
     assert_eq!(
         in_sight(&fonts, None, Some("noto sans")),
@@ -89,7 +92,7 @@ fn fonts_stand_around_that_of_book_or_literata() {
 }
 
 #[test]
-fn first_step_from_book_takes_its_font_or_literata() {
+fn first_step_from_book_takes_its_font_or_one_where_book_sets_none() {
     let fonts = offered(&NAMES);
     let forward = Step {
         direction: Direction::Forward,

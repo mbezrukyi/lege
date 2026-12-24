@@ -37,6 +37,7 @@ pub struct Chapter {
     pub links: Vec<LinkTarget>,
     pub decorated_runs: Vec<DecoratedRun>,
     pub painted_pictures: Vec<Vec<PaintedPicture>>,
+    pub usual_code_typeface: Option<Typeface>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

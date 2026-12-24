@@ -26,7 +26,7 @@ mod table;
 pub mod wide_tables;
 
 pub use character_widths::CharacterWidths;
-pub use content::{FontWeight, Pixels, TextDirection, TextSizes, Typeface};
+pub use content::{FontSetting, FontWeight, Pixels, TextDirection, TextSizes, Typeface};
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use line_heights::LineHeights;
 pub use line_spacing::{LINE_SPACING_WHERE_BOOK_SETS_NONE, LineSpacing};
@@ -76,7 +76,12 @@ pub trait Measurer {
 
     fn font_metrics(&self, style: TextStyle) -> FontMetrics;
 
-    fn reading_font_of(&self, _text: &str, _style: TextStyle) -> Option<String> {
+    fn font_name_of(
+        &self,
+        _text: &str,
+        _style: TextStyle,
+        _setting: FontSetting,
+    ) -> Option<String> {
         None
     }
 

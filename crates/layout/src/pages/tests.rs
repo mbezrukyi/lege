@@ -386,6 +386,7 @@ fn english(blocks: Vec<Block>) -> Chapter {
         links: Vec::new(),
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     }
 }
 
@@ -537,6 +538,7 @@ fn chapter_with_no_language_is_justified_without_hyphens() {
         links: Vec::new(),
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     };
     insta::assert_snapshot!(drawn(&lay_out(
         &chapter,

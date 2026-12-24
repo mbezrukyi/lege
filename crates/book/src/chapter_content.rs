@@ -29,7 +29,7 @@ use crate::first_letter::first_letter_in;
 use crate::tree::{NodeId, NodeKind, Tree};
 use crate::tree_element::{TreeElement, text_direction_from};
 use crate::with_single_spaces;
-use code_lines::set_code_apart_from_paragraphs;
+use code_lines::{LettersByTypeface, set_code_apart_from_paragraphs};
 
 const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template", "title"];
 const ELEMENTS_WHOSE_SPACE_COLUMN_TAKES: &[&str] = &["html", "body"];
@@ -162,6 +162,7 @@ struct ContentBuilder<'a> {
     painted_pictures: Vec<Vec<PaintedPicture>>,
     asked_painted_pictures: Vec<AskedPaintedPictures>,
     typefaces: Vec<(FontFamilies, Typeface)>,
+    code_letters: LettersByTypeface,
     characters: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
@@ -193,6 +194,7 @@ pub(crate) fn read_chapter(
         painted_pictures: Vec::new(),
         asked_painted_pictures: Vec::new(),
         typefaces: Vec::new(),
+        code_letters: LettersByTypeface::default(),
         characters: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
@@ -204,7 +206,7 @@ pub(crate) fn read_chapter(
     let chapter_block = builder.closed_open_block();
     builder.add_waiting_anchors_at(builder.characters);
     let mut blocks = chapter_block.into_blocks();
-    set_code_apart_from_paragraphs(&mut blocks, &builder.code_typefaces());
+    set_code_apart_from_paragraphs(&mut blocks, &builder.code_letters);
     Chapter {
         language: builder.language,
         blocks,
@@ -212,6 +214,7 @@ pub(crate) fn read_chapter(
         links: builder.links,
         decorated_runs: builder.decorated_runs,
         painted_pictures: builder.painted_pictures,
+        usual_code_typeface: builder.code_letters.usual_typeface(),
     }
 }
 
@@ -806,14 +809,6 @@ impl ContentBuilder<'_> {
         };
         self.typefaces.push((families.clone(), typeface));
         typeface
-    }
-
-    fn code_typefaces(&self) -> Vec<Typeface> {
-        self.typefaces
-            .iter()
-            .filter(|(families, _)| families.generic == Some(GenericFamily::Monospace))
-            .map(|(_, typeface)| *typeface)
-            .collect()
     }
 
     fn font_family_named(&self, name: &str) -> FontFamily {
@@ -1658,6 +1653,9 @@ impl ContentBuilder<'_> {
     ) {
         let push_in = |builder: &mut Self, style: &Style, text: &str| {
             let font = builder.font_of(style);
+            if style.font_families.generic == Some(GenericFamily::Monospace) {
+                builder.code_letters.add(font.typeface, text);
+            }
             let decorated_run = builder.open_block().decorated_run;
             let span = Span {
                 decorated_run,

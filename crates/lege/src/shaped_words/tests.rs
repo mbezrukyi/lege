@@ -2,7 +2,6 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use gpui::{LineLayout, SharedString};
-use laid_out_book::FontFamilies;
 use layout::{FontWeight, Pixels, TextStyle};
 use session::config::Settings;
 
@@ -35,10 +34,8 @@ impl CountedShaping {
 }
 
 fn fonts_with_reading(reading: &'static str) -> Fonts {
-    let families = FontFamilies {
-        picked_reading: Some(reading.to_string()),
-        ..Settings::default().font_families()
-    };
+    let mut families = Settings::default().font_families();
+    families.reading.picked = Some(reading.to_string());
     Fonts {
         page: Arc::new(PageFonts::new(worker_text_system(), families, None)),
         interface: SharedString::new("Inter"),

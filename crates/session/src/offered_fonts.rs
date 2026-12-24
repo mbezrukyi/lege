@@ -1,7 +1,7 @@
 use laid_out_book::Direction;
 
 use crate::Key;
-use crate::config::{FontFamily, READING_FONT_WHERE_BOOK_SETS_NONE};
+use crate::config::FontFamily;
 use crate::jump_list::StepCount;
 use crate::narrowed_rows::Narrowing;
 use crate::search::Step;
@@ -13,6 +13,7 @@ const FIRST_PLACE: usize = 0;
 #[derive(Debug, Clone, Default)]
 pub(crate) struct OfferedFonts {
     families: Vec<FontFamily>,
+    font_where_book_sets_none: Option<&'static str>,
     narrowing: Option<Narrowing>,
 }
 
@@ -23,20 +24,25 @@ fn place_in(families: &[&FontFamily], name: &str) -> Option<usize> {
         .position(|family| family.0.to_lowercase() == lowercase)
 }
 
-fn place_nearest_to(families: &[&FontFamily], font_in_book: Option<&str>) -> usize {
-    font_in_book
-        .and_then(|name| place_in(families, name))
-        .or_else(|| place_in(families, READING_FONT_WHERE_BOOK_SETS_NONE))
-        .unwrap_or(FIRST_PLACE)
-}
-
 impl OfferedFonts {
-    pub(crate) fn of(mut families: Vec<FontFamily>) -> OfferedFonts {
+    pub(crate) fn of(
+        mut families: Vec<FontFamily>,
+        font_where_book_sets_none: Option<&'static str>,
+    ) -> OfferedFonts {
         families.sort_by_cached_key(|family| family.0.to_lowercase());
         OfferedFonts {
             families,
+            font_where_book_sets_none,
             narrowing: None,
         }
+    }
+
+    fn place_nearest_to(&self, font_in_book: Option<&str>, families: &[&FontFamily]) -> usize {
+        [font_in_book, self.font_where_book_sets_none]
+            .into_iter()
+            .flatten()
+            .find_map(|name| place_in(families, name))
+            .unwrap_or(FIRST_PLACE)
     }
 
     fn left_with<'a>(&'a self, picked: Option<&'a FontFamily>) -> Vec<&'a FontFamily> {
@@ -64,7 +70,7 @@ impl OfferedFonts {
         let families = self.left_with(picked);
         let middle = match picked {
             Some(picked) => families.iter().position(|family| *family == picked),
-            None => Some(place_nearest_to(&families, font_in_book)),
+            None => Some(self.place_nearest_to(font_in_book, &families)),
         };
         around(middle.unwrap_or(FIRST_PLACE), FONTS_IN_SIGHT, &families)
             .iter()
@@ -90,7 +96,7 @@ impl OfferedFonts {
             (Direction::Forward, None) => {
                 let nearest = match picked {
                     Some(_) => FIRST_PLACE,
-                    None => place_nearest_to(&families, font_in_book),
+                    None => self.place_nearest_to(font_in_book, &families),
                 };
                 let StepCount(count) = after_first(step).count;
                 nearest.saturating_add(count)

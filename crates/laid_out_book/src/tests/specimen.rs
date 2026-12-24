@@ -65,6 +65,40 @@ fn lines_of_code_stay_whole_at_every_text_size() {
     }
 }
 
+fn typeface_of_code_near(book: &BookOnOneThread, chapter: usize) -> Typeface {
+    let specimen = book
+        .laid_out_book
+        .specimen_from(&page_starting_at(start_of(chapter)));
+    let page = specimen.code_laid_out_for(&setup_with(TEXT_SIZE));
+    page.lines[0].words[0].style.typeface
+}
+
+#[test]
+fn code_is_in_typeface_that_book_sets_for_code() {
+    let book = BookOnOneThread::laid_out_whole("fonts-to-replace");
+    let content = book.laid_out_book.shared.read(ChapterIndex(0)).unwrap();
+    let usual = content.usual_code_typeface.unwrap();
+    assert!(matches!(usual, Typeface::Listed(_)));
+    assert_eq!(typeface_of_code_near(&book, 0), usual);
+}
+
+#[test]
+fn code_is_in_typeface_of_nearest_chapter_with_code_among_those_read() {
+    let book = BookOnOneThread::open("code-in-two-chapters");
+    let read = |chapter| {
+        let content = book.laid_out_book.shared.read(ChapterIndex(chapter));
+        content.unwrap().usual_code_typeface
+    };
+    assert_eq!(read(0), None);
+    assert_eq!(typeface_of_code_near(&book, 0), Typeface::CODE);
+    let last = read(3).unwrap();
+    assert_eq!(typeface_of_code_near(&book, 0), last);
+    let second = read(1).unwrap();
+    assert_ne!(second, last);
+    assert_eq!(typeface_of_code_near(&book, 0), second);
+    assert_eq!(typeface_of_code_near(&book, 3), last);
+}
+
 #[test]
 fn chapter_with_no_text_shows_built_in_text() {
     let book = BookOnOneThread::open("svg-pictures");

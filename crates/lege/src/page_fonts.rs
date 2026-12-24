@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use book::Book;
 use content::{CharacterRanges, FontFace, FontFamily, FontList, FontSetting};
 use gpui::{FontStyle, Hsla, SharedString, TextRun, TextSystem, px};
-use laid_out_book::FontFamilies;
+use laid_out_book::{ChosenFont, FontFamilies};
 use layout::{FontWeight, TextStyle, Typeface};
 use unicode_normalization::char::compose;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
@@ -77,21 +77,18 @@ impl PageFonts {
             FontFamily::Brought { name, faces } => self.brought_fonts(name, faces, wanted),
             FontFamily::Named(name) => self.system_font(name, wanted).into_iter().collect(),
         });
-        let last_setting = self.last_setting_of(wanted.typeface);
-        let (picked, last) = match last_setting {
-            FontSetting::Reading => (
-                self.families.picked_reading.as_ref(),
-                &self.families.reading_where_book_sets_none,
-            ),
-            FontSetting::Code => (None, &self.families.code),
-        };
+        let ChosenFont {
+            picked,
+            where_book_sets_none,
+        } = self.families.chosen_for(self.setting_of(wanted.typeface));
         let mut fonts: Vec<ListedFont> = picked
+            .as_ref()
             .map(|name| ListedFont::of(SharedString::new(name.as_str()), wanted))
             .filter(|font| self.can_show(font))
             .into_iter()
             .chain(in_book)
             .collect();
-        let last = ListedFont::of(SharedString::new(last.as_str()), wanted);
+        let last = ListedFont::of(SharedString::new(where_book_sets_none.as_str()), wanted);
         if fonts.last() != Some(&last) {
             fonts.push(last);
         }
@@ -105,7 +102,7 @@ impl PageFonts {
         }
     }
 
-    fn last_setting_of(&self, typeface: Typeface) -> FontSetting {
+    fn setting_of(&self, typeface: Typeface) -> FontSetting {
         match typeface {
             Typeface::FromSettings(setting) => setting,
             Typeface::Listed(_) => self
@@ -187,8 +184,13 @@ impl PageFonts {
         fonts.iter().find(|font| self.has_cluster(font, cluster))
     }
 
-    pub(crate) fn reading_font_of(&self, text: &str, style: TextStyle) -> Option<String> {
-        if self.last_setting_of(style.typeface) == FontSetting::Code {
+    pub(crate) fn font_name_of(
+        &self,
+        text: &str,
+        style: TextStyle,
+        setting: FontSetting,
+    ) -> Option<String> {
+        if self.setting_of(style.typeface) != setting {
             return None;
         }
         let letters = clusters_in(text).find(|cluster| cluster.contains(char::is_alphabetic))?;

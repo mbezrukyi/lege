@@ -762,4 +762,5 @@ Chapter {
     links: [],
     decorated_runs: [],
     painted_pictures: [],
+    usual_code_typeface: None,
 }

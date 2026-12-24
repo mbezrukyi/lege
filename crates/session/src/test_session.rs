@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use content::{CharacterCount, Place};
-use laid_out_book::ThreadCount;
+use content::{CharacterCount, FontSetting, Place};
+use laid_out_book::{FontFamilies, ThreadCount};
 use layout::pages::{Line, Page, Word};
 use layout::{FixedWidthMeasurer, FontMetrics, Measurer, Pixels, TextDirection, TextStyle};
 
@@ -98,7 +98,8 @@ impl SystemFonts for FontsOfTests {
 }
 
 struct MeasurerInOneFont {
-    reading_font: String,
+    font_families: FontFamilies,
+    font_of_book: &'static str,
 }
 
 impl Measurer for MeasurerInOneFont {
@@ -110,8 +111,9 @@ impl Measurer for MeasurerInOneFont {
         FixedWidthMeasurer.font_metrics(style)
     }
 
-    fn reading_font_of(&self, _: &str, _: TextStyle) -> Option<String> {
-        Some(self.reading_font.clone())
+    fn font_name_of(&self, _: &str, _: TextStyle, setting: FontSetting) -> Option<String> {
+        let picked = self.font_families.chosen_for(setting).picked.clone();
+        Some(picked.unwrap_or(self.font_of_book.to_string()))
     }
 }
 
@@ -122,9 +124,9 @@ pub(crate) fn one_thread_resources() -> laid_out_book::Resources {
 fn resources_for_book_in(font_of_book: &'static str) -> laid_out_book::Resources {
     laid_out_book::Resources {
         measurer_maker: Arc::new(move |_, font_families| {
-            let picked = font_families.picked_reading.clone();
             Box::new(MeasurerInOneFont {
-                reading_font: picked.unwrap_or(font_of_book.to_string()),
+                font_families: font_families.clone(),
+                font_of_book,
             })
         }),
         threads: NO_WORKER,

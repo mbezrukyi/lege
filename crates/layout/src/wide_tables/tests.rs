@@ -145,6 +145,7 @@ fn chapter_of(language: Option<&str>, blocks: Vec<Block>) -> Chapter {
         links: vec![LINK_TARGET],
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     }
 }
 

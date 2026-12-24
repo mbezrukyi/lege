@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use book::Book;
 use content::ChapterIndex;
-use laid_out_book::{FontFamilies, LaidOutBook, PageSetup, ThreadCount};
+use laid_out_book::{ChosenFont, FontFamilies, LaidOutBook, PageSetup, ThreadCount};
 use layout::{CharacterWidths, LineHeights, LineSpacing, LongWords, Pixels, pages};
 
 use crate::gpui_measurer::{WordWidths, worker_text_system};
@@ -32,9 +32,14 @@ fn setup_with(window_height: Pixels, text_size: Pixels) -> PageSetup {
         text_size,
         column_width: CharacterWidths(66),
         font_families: FontFamilies {
-            picked_reading: None,
-            reading_where_book_sets_none: "Literata".to_string(),
-            code: "JetBrains Mono".to_string(),
+            reading: ChosenFont {
+                picked: None,
+                where_book_sets_none: "Literata".to_string(),
+            },
+            code: ChosenFont {
+                picked: None,
+                where_book_sets_none: "JetBrains Mono".to_string(),
+            },
         },
     }
 }
@@ -89,7 +94,7 @@ fn each_font_measures_its_words_once() {
     lay_out_whole(&book, setup.clone());
     let first_font_width_count = widths.count();
     let mut setup_with_other_font = setup.clone();
-    setup_with_other_font.font_families.picked_reading = Some("Inter".to_string());
+    setup_with_other_font.font_families.reading.picked = Some("Inter".to_string());
     lay_out_whole(&book, setup_with_other_font);
     let both_fonts_width_count = widths.count();
     assert!(both_fonts_width_count > first_font_width_count);

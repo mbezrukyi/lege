@@ -15,6 +15,8 @@ use crate::{Event, InterfaceScale, Key, Start, Theme, WindowSize, boxes};
 const SHORTER_THAN_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(900);
 const REMAINING_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(100);
 const FONTS_WITH_THAT_OF_BOOK: &str = "Font: [the book’s] FreeSerif Literata Noto Serif";
+const CODE_FONTS_WITH_THAT_OF_BOOK: &str =
+    "Code font: [the book’s] free mono JetBrains Mono Liberation Mono";
 const BROKEN_CONFIG_FILE: &str = "column_width = 50\nreading_font = \"Inter\n";
 
 fn settings_box(session: &TestSession) -> Option<View> {
@@ -915,34 +917,62 @@ fn go_to_interface_font(session: &mut TestSession) {
 }
 
 #[test]
-fn code_font_goes_only_through_fonts_for_code_and_is_saved() {
+fn code_font_goes_from_book_to_one_of_system_and_back_and_is_saved() {
     let mut session = TestSession::open();
     go_to_code_font(&mut session);
     let saved_text = |session: &TestSession| config_file_text(&session.data_folder).unwrap();
-    let default_choices = "Code font: free mono [JetBrains Mono] Liberation Mono";
-    assert_eq!(shown_row(&session), default_choices);
+    assert_eq!(shown_row(&session), CODE_FONTS_WITH_THAT_OF_BOOK);
+    assert_eq!(label(&session).as_deref(), Some(FONT_OF_BOOK));
+    session.press("l");
+    assert_eq!(
+        shown_row(&session),
+        "Code font: the book’s free mono [JetBrains Mono] Liberation Mono"
+    );
     session.press("9l");
     assert_eq!(
         shown_row(&session),
-        "Code font: free mono JetBrains Mono [Liberation Mono]"
+        "Code font: the book’s free mono JetBrains Mono [Liberation Mono]"
     );
     assert_eq!(label(&session).as_deref(), Some("Liberation Mono"));
     let families = session.view().settings.font_families();
-    assert_eq!(families.code, "Liberation Mono");
-    assert_eq!(families.picked_reading, None);
+    assert_eq!(families.code.picked.as_deref(), Some("Liberation Mono"));
+    assert_eq!(families.reading.picked, None);
     session.wait_for_saving();
     assert_eq!(saved_text(&session), "code_font = \"Liberation Mono\"\n");
     let settings = session.start_again().view().settings;
-    assert_eq!(settings.code_font.0, "Liberation Mono");
-    session.press("9h");
+    assert_eq!(settings.font_families(), families);
+    for keys in ["3h", "ldd"] {
+        session.press(keys);
+        assert_eq!(shown_row(&session), CODE_FONTS_WITH_THAT_OF_BOOK);
+        assert_eq!(label(&session).as_deref(), Some(FONT_OF_BOOK));
+        session.wait_for_saving();
+        assert_eq!(saved_text(&session), "");
+    }
+}
+
+#[test]
+fn first_code_font_is_that_of_book_when_list_has_it() {
+    let mut session = TestSession::open_book_in("free mono");
+    go_to_code_font(&mut session);
+    session.press("l");
     assert_eq!(
         shown_row(&session),
-        "Code font: [free mono] JetBrains Mono Liberation Mono"
+        "Code font: the book’s [free mono] JetBrains Mono Liberation Mono"
     );
-    session.press("dd");
-    assert_eq!(shown_row(&session), default_choices);
+}
+
+#[test]
+fn code_font_that_system_lacks_acts_as_that_of_book_and_its_line_stays() {
+    let line = "code_font = \"Consolas\"\n";
+    let mut session = session_with_config_file(line);
+    go_to_code_font(&mut session);
+    assert_eq!(shown_row(&session), CODE_FONTS_WITH_THAT_OF_BOOK);
+    session.press("kl");
     session.wait_for_saving();
-    assert_eq!(saved_text(&session), "");
+    assert_eq!(
+        config_file_text(&session.data_folder).unwrap(),
+        format!("{line}text_size = 20\n")
+    );
 }
 
 #[test]
@@ -998,7 +1028,10 @@ fn each_line_of_fonts_narrows_its_own_list() {
     go_to_code_font(&mut session);
     session.press("/lib");
     session.press_key(Key::Enter);
-    assert_eq!(shown_row(&session), "Code font: Liberation Mono");
+    assert_eq!(
+        shown_row(&session),
+        "Code font: [the book’s] Liberation Mono"
+    );
     session.press("k");
     assert_eq!(typed_narrowing(&session), None);
     session.press("k");
@@ -1014,14 +1047,14 @@ fn each_line_of_fonts_narrows_its_own_list() {
 }
 
 #[test]
-fn step_among_no_fonts_keeps_code_font() {
+fn step_among_no_fonts_keeps_interface_font() {
     let mut session = TestSession::open();
-    go_to_code_font(&mut session);
+    go_to_interface_font(&mut session);
     session.press("/xyz");
     session.press_key(Key::Enter);
     for key in ["h", "l"] {
         session.press(key);
-        assert_eq!(session.view().settings.code_font.0, "JetBrains Mono");
+        assert_eq!(session.view().settings.interface_font.0, "Inter");
     }
 }
 

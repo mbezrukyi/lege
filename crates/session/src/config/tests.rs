@@ -21,7 +21,7 @@ const NOT_SAVED: &str = "error: not saved: config.toml line 2: the file is not v
 const DEFAULT_CONFIG_FILE: &str = r##"theme = "dark"
 text_size = 18
 reading_font = "book"
-code_font = "JetBrains Mono"
+code_font = "book"
 line_spacing = "book"
 alignment = "book"
 long_words = "split"
@@ -93,7 +93,7 @@ fn every_line_in_default_config_file_is_read() {
             "interface_font = \"JetBrains Mono\"",
         )
         .replace("reading_font = \"book\"", "reading_font = \"Inter\"")
-        .replace("code_font = \"JetBrains Mono\"", "code_font = \"Literata\"")
+        .replace("code_font = \"book\"", "code_font = \"Literata\"")
         .replace("= 18", "= 24")
         .replace("= 100", "= 125")
         .replace("line_spacing = \"book\"", "line_spacing = 1.5")
@@ -121,7 +121,10 @@ fn every_line_in_default_config_file_is_read() {
         settings.interface_font,
         FontFamily("JetBrains Mono".to_string())
     );
-    assert_eq!(settings.code_font, FontFamily("Literata".to_string()));
+    assert_eq!(
+        settings.picked_code_font,
+        Some(FontFamily("Literata".to_string()))
+    );
     assert_eq!(settings.text_size, Pixels(24.0));
     assert_eq!(settings.interface_scale, InterfaceScale(125.0));
     assert_eq!(settings.line_spacing, LineSpacing::InEveryBook(1.5));
@@ -344,10 +347,12 @@ fn column_width_is_whole_number_and_other_numbers_take_fraction() {
 
 #[test]
 fn font_must_be_name_that_system_has() {
-    assert_eq!(
-        first_mistake_of("reading_font = 12\n"),
-        "config.toml line 1: reading_font must be book or the name of a font"
-    );
+    for name in ["reading_font", "code_font"] {
+        assert_eq!(
+            first_mistake_of(&format!("{name} = 12\n")),
+            format!("config.toml line 1: {name} must be book or the name of a font")
+        );
+    }
     let known = SystemFontFamilies(vec!["Charter".to_string()]);
     let read_config = read(
         "reading_font = \"Charter\"\ninterface_font = \"Charte\"\n",
@@ -524,7 +529,7 @@ fn book_error_shows_before_config_file_mistake() {
 }
 
 #[test]
-fn system_font_is_taken_and_missing_font_falls_back_to_shipped_font() {
+fn system_font_is_taken_and_missing_font_falls_back_to_that_of_book() {
     let data_folder = test_folder::empty();
     write_config_file(
         &data_folder,
@@ -536,7 +541,7 @@ fn system_font_is_taken_and_missing_font_falls_back_to_shipped_font() {
         settings.picked_reading_font,
         Some(FontFamily("A Font Of The System".to_string()))
     );
-    assert_eq!(settings.code_font.0, "JetBrains Mono");
+    assert_eq!(settings.picked_code_font, None);
     assert_eq!(
         session.command_box(),
         "error: config.toml line 2: the system has no font No Such Font"

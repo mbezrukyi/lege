@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="book-id">urn:uuid:0b8c6d52-7f0e-4a57-9d0a-51c2f3a86e12</dc:identifier>
+    <dc:title>Code in Two Chapters</dc:title>
+    <dc:language>en</dc:language>
+    <meta property="dcterms:modified">2026-12-24T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="lamp" href="text/lamp.xhtml" media-type="application/xhtml+xml"/>
+    <item id="first-code" href="text/first-code.xhtml" media-type="application/xhtml+xml"/>
+    <item id="tide" href="text/tide.xhtml" media-type="application/xhtml+xml"/>
+    <item id="second-code" href="text/second-code.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="lamp"/>
+    <itemref idref="first-code"/>
+    <itemref idref="tide"/>
+    <itemref idref="second-code"/>
+  </spine>
+</package>
