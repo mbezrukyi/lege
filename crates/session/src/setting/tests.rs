@@ -129,7 +129,7 @@ fn line_spacings_in_sight(line_spacing: LineSpacing, in_book: f32) -> String {
 }
 
 #[test]
-fn first_step_from_line_spacing_of_book_takes_number_nearest_to_it() {
+fn first_step_from_book_line_spacing_takes_number_nearest_to_it() {
     let after = |count| line_spacing_after(DEFAULT_LINE_SPACING, &[(Direction::Forward, count)]);
     assert_eq!(after(1), LineSpacing::InEveryBook(1.2));
     assert_eq!(after(3), LineSpacing::InEveryBook(1.3));
@@ -154,7 +154,7 @@ fn step_back_from_smallest_line_spacing_goes_to_book() {
 }
 
 #[test]
-fn every_line_spacing_is_reached_once_in_steps_of_five_hundredths() {
+fn every_line_spacing_is_reached_once_in_five_hundredths_steps() {
     let mut line_spacing = LineSpacing::InEveryBook(1.0);
     for index in 0..=40 {
         let expected = (100 + index * 5) as f32 / 100.0;
@@ -165,7 +165,7 @@ fn every_line_spacing_is_reached_once_in_steps_of_five_hundredths() {
 }
 
 #[test]
-fn line_spacings_stand_around_chosen_one_or_one_of_book() {
+fn line_spacings_stand_around_chosen_one_or_book_line_spacing() {
     assert_eq!(
         line_spacings_in_sight(DEFAULT_LINE_SPACING, 1.2),
         "[the book’s] 1.1 1.15 1.2 1.25 1.3"
@@ -206,7 +206,7 @@ fn alignment_after(
 }
 
 #[test]
-fn first_step_from_alignment_of_book_takes_same_one() {
+fn first_step_from_book_alignment_takes_same_one() {
     let (justified, uneven) = (ParagraphAlignment::Justified, ParagraphAlignment::Uneven);
     let after = |in_book, count| alignment_after(None, in_book, (Direction::Forward, count));
     assert_eq!(after(justified, 1), Some(justified));
@@ -217,7 +217,7 @@ fn first_step_from_alignment_of_book_takes_same_one() {
 }
 
 #[test]
-fn step_back_from_justified_goes_to_alignment_of_book() {
+fn step_back_from_justified_goes_to_book_alignment() {
     let (justified, uneven) = (ParagraphAlignment::Justified, ParagraphAlignment::Uneven);
     let back_from = |picked, count| alignment_after(Some(picked), uneven, (Direction::Back, count));
     assert_eq!(back_from(uneven, 1), Some(justified));

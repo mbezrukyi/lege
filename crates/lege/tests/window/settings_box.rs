@@ -288,7 +288,7 @@ fn large_picture_from_another_page_shrinks_into_specimen() {
 }
 
 #[test]
-fn pictures_shows_text_of_book_with_no_picture() {
+fn pictures_shows_text_when_book_has_no_picture() {
     let mut window = TestWindow::open(BOOK);
     window.press("s");
     let words = window.specimen_words();
@@ -331,7 +331,7 @@ fn specimen_follows_alignment_and_long_words() {
     window.press("tab");
     window.press("j");
     let in_book = specimen_picture(&mut window);
-    assert_matches_reference("settings-box-alignment-of-book", &window.picture());
+    assert_matches_reference("settings-box-book-alignment", &window.picture());
     window.press("l");
     assert!(specimen_picture(&mut window) == in_book);
     window.press("l");
@@ -348,7 +348,7 @@ fn specimen_follows_alignment_and_long_words() {
 fn letters_tab_is_drawn_as_its_reference_picture() {
     let mut window = TestWindow::open(BOOK_WITH_FONTS);
     window.press("s");
-    assert_matches_reference("settings-box-font-of-book", &window.picture());
+    assert_matches_reference("settings-box-book-font", &window.picture());
     window.press("l");
     assert_eq!(
         window.words(),
@@ -366,14 +366,14 @@ fn letters_tab_is_drawn_as_its_reference_picture() {
 }
 
 #[test]
-fn picked_font_replaces_fonts_of_page_but_not_code_font_or_letter_it_lacks() {
+fn picked_font_replaces_page_fonts_but_not_code_font_or_letter_it_lacks() {
     let mut window = TestWindow::open(BOOK_WITH_FONTS);
-    assert_matches_reference("fonts-of-book", &window.picture());
+    assert_matches_reference("book-fonts", &window.picture());
     window.type_keys("s/inter");
     window.press("enter");
     window.press("l");
     window.press("escape");
-    assert_matches_reference("fonts-of-book-replaced", &window.picture());
+    assert_matches_reference("book-fonts-replaced", &window.picture());
     window.wait(WRITE_WAIT);
     assert_eq!(window.config_file_text(), "reading_font = \"Inter\"\n");
     let page = window.page_lines();
@@ -381,7 +381,7 @@ fn picked_font_replaces_fonts_of_page_but_not_code_font_or_letter_it_lacks() {
 }
 
 #[test]
-fn code_font_goes_from_that_of_book_to_picked_one_and_back() {
+fn code_font_goes_from_book_font_to_picked_one_and_back() {
     let mut window = TestWindow::open(BOOK_WITH_FONTS);
     window.press("s");
     window.press("G");
@@ -389,23 +389,23 @@ fn code_font_goes_from_that_of_book_to_picked_one_and_back() {
         window.words(),
         "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n  Size 14 16 [18] 20 22\n> Code font [the book’s] JetBrains Mono\n"
     );
-    assert_matches_reference("settings-box-code-font-of-book", &window.picture());
+    assert_matches_reference("settings-box-book-code-font", &window.picture());
     window.press("l");
     assert_matches_reference("settings-box-code-font", &window.picture());
     window.type_keys("k5lj");
     assert_matches_reference("settings-box-code-font-in-large-text", &window.picture());
     window.type_keys("kddjh");
     window.press("escape");
-    assert_matches_reference("fonts-of-book", &window.picture());
+    assert_matches_reference("book-fonts", &window.picture());
 }
 
 #[test]
-fn picked_code_font_replaces_fonts_of_code_on_page_and_nothing_else() {
+fn picked_code_font_replaces_code_fonts_on_page_and_nothing_else() {
     let mut window = TestWindow::start_with_config_file(
         Start::Path(test_book::zipped(BOOK_WITH_FONTS)),
         "code_font = \"Inter\"\n",
     );
-    assert_matches_reference("fonts-of-book-with-other-code-font", &window.picture());
+    assert_matches_reference("book-fonts-with-other-code-font", &window.picture());
     window.press("s");
     window.press("G");
     assert_eq!(
@@ -416,10 +416,10 @@ fn picked_code_font_replaces_fonts_of_code_on_page_and_nothing_else() {
     window.type_keys("dd");
     assert!(specimen_picture(&mut window) != in_inter);
     window.press("escape");
-    assert_matches_reference("fonts-of-book", &window.picture());
+    assert_matches_reference("book-fonts", &window.picture());
     window.wait(WRITE_WAIT);
     assert_eq!(window.config_file_text(), "");
-    assert_matches_reference("fonts-of-book", &window.start_again().picture());
+    assert_matches_reference("book-fonts", &window.start_again().picture());
 }
 
 #[test]

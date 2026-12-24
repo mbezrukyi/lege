@@ -63,7 +63,7 @@ fn after(
 }
 
 #[test]
-fn three_fonts_in_order_of_their_names_stand_around_picked_one() {
+fn three_fonts_in_name_order_stand_around_picked_one() {
     let fonts = offered(&NAMES);
     for (picked, shown) in [
         ("Adwaita Sans", "[Adwaita Sans], free mono, FreeSerif"),
@@ -77,7 +77,7 @@ fn three_fonts_in_order_of_their_names_stand_around_picked_one() {
 }
 
 #[test]
-fn fonts_stand_around_that_of_book_or_one_where_book_sets_none() {
+fn fonts_stand_around_book_font_or_one_where_book_sets_none() {
     let fonts = offered(&NAMES);
     assert_eq!(
         in_sight(&fonts, None, Some("noto sans")),

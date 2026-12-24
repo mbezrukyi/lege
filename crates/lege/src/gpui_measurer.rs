@@ -30,7 +30,7 @@ const X_HEIGHT_WHEN_FONT_GIVES_NONE: TextSizes = TextSizes(0.5);
 static TURN_TO_WARM: Mutex<()> = Mutex::new(());
 
 thread_local! {
-    static TEXT_SYSTEM_OF_WORKER: Arc<TextSystem> = worker_text_system();
+    static WORKER_TEXT_SYSTEM: Arc<TextSystem> = worker_text_system();
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -204,7 +204,7 @@ pub(crate) fn warm(text_system: Arc<TextSystem>, font_families: FontFamilies) {
 }
 
 pub(crate) fn text_system_warmed_in_turn(font_families: FontFamilies) -> Arc<TextSystem> {
-    let text_system = TEXT_SYSTEM_OF_WORKER.with(Arc::clone);
+    let text_system = WORKER_TEXT_SYSTEM.with(Arc::clone);
     let _turn = TURN_TO_WARM.lock().unwrap_or_else(PoisonError::into_inner);
     warm(text_system.clone(), font_families);
     text_system

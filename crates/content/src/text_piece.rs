@@ -35,11 +35,11 @@ impl TextPieceInWork {
     fn blocks_in(&mut self, blocks: &[Block]) -> Vec<Block> {
         blocks
             .iter()
-            .filter_map(|block| self.part_of_block(block))
+            .filter_map(|block| self.block_part(block))
             .collect()
     }
 
-    fn part_of_block(&mut self, block: &Block) -> Option<Block> {
+    fn block_part(&mut self, block: &Block) -> Option<Block> {
         let start = self.characters;
         if start >= self.wanted.end {
             return None;
@@ -64,7 +64,7 @@ impl TextPieceInWork {
                     .flat_map(|cell| self.blocks_in(&cell.blocks))
                     .collect(),
             ),
-            Inside::Lines(inlines) => Inside::Lines(self.part_of_inlines(inlines)),
+            Inside::Lines(inlines) => Inside::Lines(self.inlines_part(inlines)),
             Inside::ListItem(item) => Inside::ListItem(ListItem {
                 outside_marker: item.outside_marker.clone().filter(|_| !is_start_cut_off),
                 blocks: self.blocks_in(&item.blocks),
@@ -89,7 +89,7 @@ impl TextPieceInWork {
         })
     }
 
-    fn part_of_inlines(&mut self, inlines: &[Inline]) -> Vec<Inline> {
+    fn inlines_part(&mut self, inlines: &[Inline]) -> Vec<Inline> {
         let is_start_cut_off = self.characters < self.wanted.start;
         let mut part = Vec::new();
         for inline in inlines {
@@ -99,7 +99,7 @@ impl TextPieceInWork {
             let is_wanted = match inline {
                 Inline::RunStart(_) | Inline::RunEnd(_) => true,
                 Inline::Text(span) => {
-                    part.extend(self.part_of_span(span, start).map(Inline::Text));
+                    part.extend(self.span_part(span, start).map(Inline::Text));
                     continue;
                 }
                 _ if start >= self.wanted.end => false,
@@ -113,7 +113,7 @@ impl TextPieceInWork {
         part
     }
 
-    fn part_of_span(&mut self, span: &Span, start: CharacterCount) -> Option<Span> {
+    fn span_part(&mut self, span: &Span, start: CharacterCount) -> Option<Span> {
         let distance_to = |character: CharacterCount| character.0.saturating_sub(start.0);
         let first = distance_to(self.wanted.start);
         let end = distance_to(self.wanted.end);

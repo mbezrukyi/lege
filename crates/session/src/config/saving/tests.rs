@@ -50,7 +50,7 @@ fn new_text_size_adds_only_its_line_to_file_with_comments_and_unknown_entry() {
 }
 
 #[test]
-fn new_text_size_takes_place_of_old_one_and_keeps_its_comments() {
+fn new_text_size_replaces_old_one_and_keeps_its_comments() {
     assert_eq!(
         text_after_change(
             "# for my eyes\ntext_size  =   24   # large\ncolumn_width = 50\n",
@@ -61,7 +61,7 @@ fn new_text_size_takes_place_of_old_one_and_keeps_its_comments() {
 }
 
 #[test]
-fn new_text_size_is_read_back_from_every_kind_of_file() {
+fn new_text_size_is_read_back_from_every_file_kind() {
     for (text, changed) in [
         ("", "text_size = 20\n"),
         (
@@ -126,7 +126,7 @@ fn default_value_with_no_line_writes_no_file() {
 }
 
 #[test]
-fn wrong_value_of_another_entry_stops_no_save() {
+fn wrong_value_in_another_entry_stops_no_save() {
     for wrong_entry in [
         "column_width = 99999999999999999999\n",
         "big = 0xFFFFFFFFFFFFFFFFFF\n",
@@ -141,7 +141,7 @@ fn wrong_value_of_another_entry_stops_no_save() {
 }
 
 #[test]
-fn text_size_that_spans_lines_of_its_own_leaves_file_as_it_is() {
+fn text_size_that_spans_its_own_lines_leaves_file_as_it_is() {
     for text in [
         "# sizes\n[text_size]\nlarge = 1\n",
         "# sizes\n[text_size.large]\n",
@@ -263,7 +263,7 @@ fn link_to_missing_file_stays_and_its_file_is_created() {
 }
 
 #[test]
-fn permissions_of_config_file_stay() {
+fn config_file_permissions_stay() {
     let folder = test_folder::empty();
     let file = folder.join(CONFIG_FILE);
     fs::write(&file, "").unwrap();

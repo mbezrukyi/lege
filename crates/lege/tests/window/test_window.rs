@@ -45,11 +45,11 @@ fn first_start_folders() -> Folders {
     }
 }
 
-struct FontsOfTests {
+struct TestFonts {
     installed: InstalledFonts,
 }
 
-impl SystemFonts for FontsOfTests {
+impl SystemFonts for TestFonts {
     fn families(&self) -> SystemFontFamilies {
         self.installed.families()
     }
@@ -153,7 +153,7 @@ impl TestWindow {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
         };
-        let system_fonts = FontsOfTests {
+        let system_fonts = TestFonts {
             installed: cx.update(|cx| InstalledFonts::of(cx)),
         };
         let resources = cx.update(|cx| lege::laid_out_book_resources(cx, NO_WORKER));

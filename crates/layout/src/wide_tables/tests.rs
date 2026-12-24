@@ -981,7 +981,7 @@ fn table_beside_one_that_scrolls_keeps_its_borders_and_grounds_in_place() {
 }
 
 #[test]
-fn cut_of_table_moves_with_page_and_shrinks_in_small_drawing() {
+fn table_cut_moves_with_page_and_shrinks_in_small_drawing() {
     let page = scrolled_by(&page_of(vec![table_with_long_words(&[FOUR_WORDS])]), &[]);
     let (line, _) = line_and_word(&page, "a");
     assert_ne!(line.cut(), Cut::NOWHERE);

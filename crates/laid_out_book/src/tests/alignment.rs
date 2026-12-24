@@ -118,7 +118,7 @@ fn picked_alignment_leaves_titles_cells_code_and_other_alignments() {
 }
 
 #[test]
-fn whole_words_break_only_at_soft_hyphen_or_hyphen_of_book() {
+fn whole_words_break_only_at_soft_hyphen_or_book_hyphen() {
     assert_eq!(
         words_with(LongWords::Split),
         [

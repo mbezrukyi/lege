@@ -13,27 +13,27 @@ pub enum LineSpacing {
 }
 
 impl LineSpacing {
-    pub(crate) fn of_rows(self) -> f32 {
+    pub(crate) fn row_factor(self) -> f32 {
         match self {
             LineSpacing::WhereBookSetsNone(factor) => factor,
             LineSpacing::InEveryBook(_) => LINE_SPACING_WHERE_BOOK_SETS_NONE,
         }
     }
 
-    pub(crate) fn line_height_of_block(self, given: LineHeight) -> LineHeight {
+    pub(crate) fn block_line_height(self, given: LineHeight) -> LineHeight {
         match self {
             LineSpacing::WhereBookSetsNone(_) => given,
             LineSpacing::InEveryBook(factor) => LineHeight::Factor(factor),
         }
     }
 
-    pub(crate) fn line_height_of_part(
+    pub(crate) fn part_line_height(
         self,
         given: LineHeight,
         given_for_block: LineHeight,
     ) -> LineHeight {
         match given == LineHeight::Normal || given == given_for_block {
-            true => self.line_height_of_block(given_for_block),
+            true => self.block_line_height(given_for_block),
             false => given,
         }
     }

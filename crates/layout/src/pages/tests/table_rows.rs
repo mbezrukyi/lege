@@ -438,7 +438,7 @@ fn row_as_high_as_remaining_room_stays_whole() {
 }
 
 #[test]
-fn row_with_no_room_for_one_of_its_cells_goes_to_next_page_with_space_above_first_line() {
+fn row_with_no_room_for_one_cell_goes_to_next_page_with_space_above_first_line() {
     let row = || {
         row(vec![
             silent_cell(numbered_lines('a', LINES_ON_PAGE + 1)),

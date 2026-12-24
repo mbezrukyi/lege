@@ -220,7 +220,7 @@ impl ShownText {
         };
         let mut does_block_start = false;
         let mut does_word_start = false;
-        let mut owners_of_floated: BTreeMap<(usize, CharacterCount), usize> = BTreeMap::new();
+        let mut floated_owners: BTreeMap<(usize, CharacterCount), usize> = BTreeMap::new();
         for (page_index, line) in lines_in_text_order(&pages) {
             does_block_start |= line.kind == LineKind::FirstInBlock;
             does_word_start |= line.kind != LineKind::Wrapped;
@@ -233,7 +233,7 @@ impl ShownText {
             first_word.follows_break = does_word_start;
             text.words.extend(words);
             for start in &line.floated_line_starts {
-                owners_of_floated.insert((page_index, *start), line_index);
+                floated_owners.insert((page_index, *start), line_index);
             }
             text.lines.push(ShownLine {
                 page: page_index,
@@ -256,19 +256,19 @@ impl ShownText {
         for (index, word) in text.words.iter().enumerate() {
             text.lines[word.line].words.push(index);
         }
-        if !owners_of_floated.is_empty() {
-            text.join_floated_lines(&owners_of_floated);
+        if !floated_owners.is_empty() {
+            text.join_floated_lines(&floated_owners);
         }
         text
     }
 
-    fn join_floated_lines(&mut self, owners_of_floated: &BTreeMap<(usize, CharacterCount), usize>) {
+    fn join_floated_lines(&mut self, floated_owners: &BTreeMap<(usize, CharacterCount), usize>) {
         let owners: Vec<usize> = self
             .lines
             .iter()
             .enumerate()
             .map(|(index, line)| {
-                let owner = owners_of_floated.get(&(line.page, line.characters.start));
+                let owner = floated_owners.get(&(line.page, line.characters.start));
                 owner.copied().unwrap_or(index)
             })
             .collect();

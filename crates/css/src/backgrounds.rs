@@ -444,10 +444,10 @@ fn edge(word: &Value) -> Option<Placement> {
     Some(Placement { axis, offset })
 }
 
-fn edge_or_distance(word: &Value, axis_of_distance: Axis) -> Option<Placement> {
+fn edge_or_distance(word: &Value, distance_axis: Axis) -> Option<Placement> {
     match distance(word) {
         Some(distance) => Some(Placement {
-            axis: axis_of_distance,
+            axis: distance_axis,
             offset: Offset::from_start(distance),
         }),
         None => edge(word),

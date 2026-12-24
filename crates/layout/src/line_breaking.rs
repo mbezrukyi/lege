@@ -162,7 +162,7 @@ pub(crate) struct LineWords<'a> {
 pub(crate) struct WaitingWords {
     all: Rc<Vec<UnbrokenWord>>,
     taken: usize,
-    rest_of_first: Option<UnbrokenWord>,
+    first_word_rest: Option<UnbrokenWord>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -207,15 +207,15 @@ impl From<Vec<UnbrokenWord>> for WaitingWords {
         WaitingWords {
             all: Rc::new(words),
             taken: 0,
-            rest_of_first: None,
+            first_word_rest: None,
         }
     }
 }
 
 impl WaitingWords {
     pub(crate) fn iter(&self) -> impl Iterator<Item = &UnbrokenWord> {
-        let whole_words = self.taken + usize::from(self.rest_of_first.is_some());
-        self.rest_of_first
+        let whole_words = self.taken + usize::from(self.first_word_rest.is_some());
+        self.first_word_rest
             .iter()
             .chain(self.all.iter().skip(whole_words))
     }
@@ -235,10 +235,10 @@ impl WaitingWords {
     pub(crate) fn pass_line(&mut self, end: LineEnd) {
         if end.whole_words > 0 {
             self.taken += end.whole_words;
-            self.rest_of_first = None;
+            self.first_word_rest = None;
         }
         if let Some((_, tail)) = end.split {
-            self.rest_of_first = Some(tail);
+            self.first_word_rest = Some(tail);
         }
     }
 }
@@ -490,7 +490,7 @@ impl LineBreaker<'_> {
                     Some(description) => {
                         let look = LettersLook {
                             style: self.description_style(picture, block_style),
-                            line_height: self.line_height_of_picture(&picture.style, picture_room),
+                            line_height: self.picture_line_height(&picture.style, picture_room),
                         };
                         let (white_space, counting) = (WhiteSpace::Collapsed, Counting::Counted);
                         self.add_text(&mut words, description, levels, look, white_space, counting);
@@ -597,13 +597,13 @@ impl LineBreaker<'_> {
             style: self.with_font(span.font, block_style),
             line_height: self
                 .line_spacing
-                .line_height_of_part(span.line_height, block_line_height),
+                .part_line_height(span.line_height, block_line_height),
         }
     }
 
-    fn line_height_of_picture(&self, style: &PictureStyle, room: PictureRoom) -> LineHeight {
+    fn picture_line_height(&self, style: &PictureStyle, room: PictureRoom) -> LineHeight {
         self.line_spacing
-            .line_height_of_part(style.line_height, room.block_line_height)
+            .part_line_height(style.line_height, room.block_line_height)
     }
 
     pub(crate) fn with_font(&self, font: Font, style: TextStyle) -> TextStyle {
@@ -720,7 +720,7 @@ impl LineBreaker<'_> {
             percent_base: room.percent_base,
         };
         let sides = picture_size::given_sides(&picture.style, lengths);
-        let line_height = self.line_height_of_picture(&picture.style, room);
+        let line_height = self.picture_line_height(&picture.style, room);
         let look = LettersLook { style, line_height };
         let words = self.words_in(description, look, start, Counting::Counted);
         let space_width = self.measurer.width_of(" ", style);
@@ -846,7 +846,7 @@ impl LineBreaker<'_> {
         let spaces = block.spaces.as_ref().map(|spaces| {
             let look = self.look_of(spaces, block_style, room.block_line_height);
             let width = self.measurer.width_of(&spaces.text, look.style);
-            let line_height = self.line_height_of_picture(style, room);
+            let line_height = self.picture_line_height(style, room);
             (width, self.strut_of(look.style, line_height))
         });
         let own = spaces.map_or(Extent::EMPTY, |(width, strut)| Extent {

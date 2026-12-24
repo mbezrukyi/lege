@@ -21,9 +21,9 @@ const ONCE: Repeats = Repeats {
 const START: Offset = at(0.0);
 const END: Offset = at(1.0);
 
-const fn at(share_of_free_room: f32) -> Offset {
+const fn at(free_room_share: f32) -> Offset {
     Offset {
-        share_of_free_room,
+        free_room_share,
         distance: Length::ZERO,
     }
 }
@@ -224,7 +224,7 @@ fn outer_block_paints_under_inner_one_after_page_end() {
 }
 
 #[test]
-fn pictures_of_table_layers_are_placed_on_whole_layers_and_shown_in_cells() {
+fn table_layer_pictures_are_placed_on_whole_layers_and_shown_in_cells() {
     let names = ["table", "columns", "column", "rows", "row", "cell"];
     let pictures = names.map(|name| painted(name, END, END)).to_vec();
     let mut first_row = row(painting(4), &["a", "b"]);

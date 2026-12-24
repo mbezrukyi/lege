@@ -48,7 +48,7 @@ fn block_names_pictures_that_book_paints_on_it() {
     };
     let picture = &pictures[0];
     assert_eq!(picture.file.href.0, "lighthouse.png");
-    assert_eq!(picture.position.horizontal.share_of_free_room, 1.0);
+    assert_eq!(picture.position.horizontal.free_room_share, 1.0);
     assert_eq!(
         picture.position.vertical.distance,
         Length::Pixels(Pixels(6.0))
@@ -134,7 +134,7 @@ fn empty_block_keeps_its_size_and_counts_its_spaces() {
 }
 
 #[test]
-fn inline_block_that_shows_nothing_of_its_own_stays_text() {
+fn inline_block_that_shows_nothing_itself_stays_text() {
     assert_eq!(
         outline_of("<div>Ann<span style='display: inline-block'>&#160;</span>Bo</div>"),
         "lines: Ann⟦isolated →: \u{a0}⟧Bo\n"

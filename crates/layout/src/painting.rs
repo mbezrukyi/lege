@@ -170,7 +170,7 @@ impl CopiesInRow {
             percent_base: Some(room),
         };
         let distance = lengths.width(offset.distance).unwrap_or(Pixels::ZERO);
-        let start = origin.start + (room - length) * offset.share_of_free_room + distance;
+        let start = origin.start + (room - length) * offset.free_room_share + distance;
         let copy_count = (room / length + ROUNDING_ERROR).floor();
         match repeat {
             Repeat::Space if copy_count >= LEAST_SPACED_COPIES => CopiesInRow {
@@ -431,7 +431,7 @@ fn copy_extent(
         width: own.width * share,
         height: own.height * share,
     };
-    let (share_of_width, share_of_height) = (room.width / own.width, room.height / own.height);
+    let (width_share, height_share) = (room.width / own.width, room.height / own.height);
     let given_along = |length: content::Length, room: Pixels| {
         let percent_base = Some(room);
         Lengths {
@@ -441,8 +441,8 @@ fn copy_extent(
         .width(length)
     };
     let (extent, has_auto_width, has_auto_height) = match size {
-        PaintedSize::Contain => (own_by(share_of_width.min(share_of_height)), false, false),
-        PaintedSize::Cover => (own_by(share_of_width.max(share_of_height)), false, false),
+        PaintedSize::Contain => (own_by(width_share.min(height_share)), false, false),
+        PaintedSize::Cover => (own_by(width_share.max(height_share)), false, false),
         PaintedSize::Given { width, height } => {
             let width = given_along(width, room.width);
             let height = given_along(height, room.height);

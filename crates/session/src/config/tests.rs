@@ -529,7 +529,7 @@ fn book_error_shows_before_config_file_mistake() {
 }
 
 #[test]
-fn system_font_is_taken_and_missing_font_falls_back_to_that_of_book() {
+fn system_font_is_taken_and_missing_font_falls_back_to_book_font() {
     let data_folder = test_folder::empty();
     write_config_file(
         &data_folder,
@@ -679,7 +679,7 @@ fn page_turns_do_not_try_failed_save_again() {
 }
 
 #[test]
-fn reload_of_broken_file_leaves_every_setting_as_it_is() {
+fn reloading_broken_file_leaves_every_setting_as_it_is() {
     let mut session = started_with("column_width = 50\ntheme = \"light\"\ntext_size = 24\n");
     let settings = session.view().settings;
     write_config_file(&session.data_folder, BROKEN_CONFIG_FILE);
@@ -693,7 +693,7 @@ fn reload_of_broken_file_leaves_every_setting_as_it_is() {
 }
 
 #[test]
-fn reload_of_broken_file_tells_that_change_is_not_saved_and_repair_saves_it() {
+fn reloading_broken_file_tells_that_change_is_not_saved_and_repair_saves_it() {
     let mut session = started_with(BROKEN_CONFIG_FILE);
     session.press("+");
     session.wait(WAIT_BEFORE_WRITE);
@@ -710,7 +710,7 @@ fn reload_of_broken_file_tells_that_change_is_not_saved_and_repair_saves_it() {
 }
 
 #[test]
-fn reload_of_file_that_cannot_be_written_keeps_unsaved_change() {
+fn reloading_file_that_cannot_be_written_keeps_unsaved_change() {
     let mut session = started_with("column_width = 50\n");
     let file = config_folder_of(&session.data_folder).join("config.toml");
     let set_mode = |mode| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();

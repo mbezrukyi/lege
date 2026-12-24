@@ -103,7 +103,7 @@ impl LineBreaker<'_> {
         }
         let run = self.decorated_runs.get(index.0)?;
         let outer = self.measured_run(run.outer, percent_base, open);
-        let metrics = self.measurer.font_metrics(self.style_of_run(run));
+        let metrics = self.measurer.font_metrics(self.run_style(run));
         let lengths = Lengths {
             text_size: self.text_size,
             percent_base,
@@ -122,7 +122,7 @@ impl LineBreaker<'_> {
         std::iter::successors(index, |index| self.decorated_runs.get(index.0)?.outer).collect()
     }
 
-    fn style_of_run(&self, run: &DecoratedRun) -> TextStyle {
+    fn run_style(&self, run: &DecoratedRun) -> TextStyle {
         TextStyle {
             text_direction: run.text_direction,
             ..self.text_style_of(run.font)

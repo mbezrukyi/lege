@@ -1449,18 +1449,18 @@ fn words_take_little_memory() {
 }
 
 #[test]
-fn picked_line_spacing_leaves_place_of_rows_and_changes_how_many_lines_fit() {
+fn picked_line_spacing_leaves_rows_in_place_and_changes_how_many_lines_fit() {
     let with = |line_spacing: LineSpacing| Dimensions {
         window_height: Pixels(400.0),
         line_spacing,
         ..DIMENSIONS
     };
-    let of_book = with(LineSpacing::WhereBookSetsNone(1.45));
+    let from_book = with(LineSpacing::WhereBookSetsNone(1.45));
     let picked = with(LineSpacing::InEveryBook(2.9));
     let size = COLUMN.text_size;
-    assert_eq!(rows_on_page(size, &of_book), 25);
+    assert_eq!(rows_on_page(size, &from_book), 25);
     assert_eq!(rows_on_page(size, &picked), 25);
-    assert_eq!(lines_on_page(size, &of_book), 25);
+    assert_eq!(lines_on_page(size, &from_book), 25);
     assert_eq!(lines_on_page(size, &picked), 12);
-    assert_eq!(text_area(COLUMN, &of_book), text_area(COLUMN, &picked));
+    assert_eq!(text_area(COLUMN, &from_book), text_area(COLUMN, &picked));
 }

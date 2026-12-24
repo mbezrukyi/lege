@@ -53,13 +53,13 @@ pub(in crate::pages) fn pages_of(
 }
 
 impl FlowOnPages<'_> {
-    fn turn_to_page_of_position(&mut self) {
+    fn turn_to_page_at_position(&mut self) {
         self.areas.turn_to(self.position.page);
         self.page_ends.turn_to(self.position.page);
     }
 
-    fn start_page_of_position(&mut self) {
-        self.turn_to_page_of_position();
+    fn start_page_at_position(&mut self) {
+        self.turn_to_page_at_position();
         self.position.is_on_page |= self.areas.holds_any();
         while let Some(block) = self.waiting.pop_front() {
             match self.areas.place(&block, self.pages.room.top) {
@@ -198,7 +198,7 @@ impl Placer for FlowOnPages<'_> {
 
     fn break_page(&mut self) {
         self.position.go_to_next_page(self.pages.room);
-        self.start_page_of_position();
+        self.start_page_at_position();
     }
 
     fn place_next_line(
@@ -283,7 +283,7 @@ impl Placer for FlowOnPages<'_> {
             }
             item => self.position = self.pages.place(vec![item], self.position, kept_below),
         }
-        self.turn_to_page_of_position();
+        self.turn_to_page_at_position();
         match self.position.is_on_page {
             true => self.page_ends.pass_solid(page_end_above),
             false => self.page_ends.pass_solid_with_nothing_on_page(),
@@ -305,7 +305,7 @@ impl Placer for FlowOnPages<'_> {
         let page_before = self.position.page;
         self.pages.end_block(None, &mut self.position);
         if self.position.page > page_before {
-            self.start_page_of_position();
+            self.start_page_at_position();
         }
     }
 

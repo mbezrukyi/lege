@@ -56,7 +56,7 @@ struct AlignedLetters {
 }
 
 impl Specimen {
-    pub(crate) fn of_book(
+    pub(crate) fn from_book(
         shared: Arc<Shared>,
         shown: &BookPage,
         calling_thread_measurer: Arc<Mutex<Option<ThreadMeasurer>>>,

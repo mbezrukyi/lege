@@ -20,7 +20,7 @@ const NOTHING_PICKED: Picked = Picked {
     code: None,
 };
 const BOOK_WITH_CODE: &str = "fonts-to-replace";
-const FONT_OF_CODE_IN_BOOK: &str = "harbour-mono.ttf";
+const BOOK_CODE_FONT: &str = "harbour-mono.ttf";
 const CAPITALS_ALONE: &str = "Capitals Alone";
 const FONT_WITH_CAPITALS_ALONE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -210,7 +210,7 @@ fn face_is_picked_by_weight_as_css_says() {
 }
 
 #[test]
-fn picked_reading_font_replaces_each_font_of_book_but_not_code_font() {
+fn picked_reading_font_replaces_each_book_font_but_not_code_font() {
     let (page_fonts, spans) = page_fonts_with(Picked {
         reading: Some(PICKED),
         ..NOTHING_PICKED
@@ -228,7 +228,7 @@ fn picked_reading_font_replaces_each_font_of_book_but_not_code_font() {
 }
 
 #[test]
-fn picked_code_font_replaces_font_of_code_alone() {
+fn picked_code_font_replaces_font_in_code_alone() {
     let picked = Picked {
         code: Some(PICKED),
         ..NOTHING_PICKED
@@ -237,35 +237,35 @@ fn picked_code_font_replaces_font_of_code_alone() {
     for typeface in [Typeface::CODE, typeface_after(&spans, "So does")] {
         assert_eq!(runs_in(&page_fonts, "a", typeface), [run(PICKED, "a")]);
     }
-    for (start, font_of_book) in [
+    for (start, book_font) in [
         ("The book names no", READING),
-        ("The book brings", FONT_OF_CODE_IN_BOOK),
+        ("The book brings", BOOK_CODE_FONT),
         ("The book names a font", CODE),
     ] {
         assert_eq!(
             runs_in(&page_fonts, "a", typeface_after(&spans, start)),
-            [run(font_of_book, "a")],
+            [run(book_font, "a")],
             "{start}"
         );
     }
 }
 
 #[test]
-fn letter_that_picked_font_lacks_comes_from_font_of_book() {
+fn letter_that_picked_font_lacks_comes_from_book_font() {
     let picked = Picked {
         reading: Some(CAPITALS_ALONE),
         code: Some(CAPITALS_ALONE),
     };
-    for (book, start, font_of_book) in [
+    for (book, start, book_font) in [
         ("brought-fonts", "A sans", "harbour-sans.ttf"),
         ("brought-fonts", "The book names no", READING),
         ("brought-fonts", "Nor is", CODE),
-        (BOOK_WITH_CODE, "So does", FONT_OF_CODE_IN_BOOK),
+        (BOOK_WITH_CODE, "So does", BOOK_CODE_FONT),
     ] {
         let (page_fonts, spans) = page_fonts_for(book, picked);
         assert_eq!(
             runs_in(&page_fonts, "Tern", typeface_after(&spans, start)),
-            [run(CAPITALS_ALONE, "T"), run(font_of_book, "ern")]
+            [run(CAPITALS_ALONE, "T"), run(book_font, "ern")]
         );
     }
 }
@@ -285,7 +285,7 @@ fn picked_font_that_cannot_be_shown_is_passed_over() {
 }
 
 #[test]
-fn name_of_font_is_that_which_book_gives_it() {
+fn font_name_is_that_which_book_gives_it() {
     let name_in = |book, picked, start, text, setting| {
         let (page_fonts, spans) = page_fonts_for(book, picked);
         page_fonts.font_name_of(text, style_in(typeface_after(&spans, start)), setting)

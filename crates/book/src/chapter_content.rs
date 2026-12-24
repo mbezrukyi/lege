@@ -75,7 +75,7 @@ pub(crate) trait BookFiles: Imports {
     fn chapter_href(&self) -> &str;
     fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile>;
     fn font(&self, referrer_href: &str, href: &str) -> Option<FontHref>;
-    fn index_of_font_list(&self, font_list: FontList) -> Option<FontListIndex>;
+    fn font_list_index(&self, font_list: FontList) -> Option<FontListIndex>;
     fn link_target(&self, href: &str) -> LinkTarget;
 }
 
@@ -793,7 +793,7 @@ impl ContentBuilder<'_> {
                     last,
                 };
                 self.files
-                    .index_of_font_list(font_list)
+                    .font_list_index(font_list)
                     .map_or(Typeface::FromSettings(last), Typeface::Listed)
             }
         };
@@ -1903,7 +1903,7 @@ fn spans_in(block: &Block) -> Vec<&Span> {
 
 fn painted_picture_from(picture: &css::PaintedPicture, file: PictureFile) -> PaintedPicture {
     let offset_from = |offset: css::Offset<cascade::Length>| Offset {
-        share_of_free_room: offset.percent / PERCENT,
+        free_room_share: offset.percent / PERCENT,
         distance: length_from(offset.distance),
     };
     PaintedPicture {

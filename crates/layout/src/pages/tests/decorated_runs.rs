@@ -173,7 +173,7 @@ fn ground_with_no_words_shows_nothing() {
 }
 
 #[test]
-fn ground_of_hebrew_words_keeps_its_left_and_right() {
+fn hebrew_word_ground_keeps_its_left_and_right() {
     let ground = DecoratedRun {
         padding: Sides {
             left: px(3.0),
