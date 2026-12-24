@@ -26,12 +26,14 @@ const PRESSES_WITH_SAME_PICTURE_AT_LIST_START: usize = 2;
 const CODE_FONT_LINE: FontLine = FontLine {
     key_toward_it: KeyToPress::Character('j'),
     presses_to_it: 2,
+    keys_before_first_new_font: "l",
     keys_to_new_and_shown_fonts: ['h', 'l'],
     fonts_on_way: 3,
 };
 const INTERFACE_FONT_LINE: FontLine = FontLine {
     key_toward_it: KeyToPress::Tab,
     presses_to_it: 3,
+    keys_before_first_new_font: "",
     keys_to_new_and_shown_fonts: ['l', 'h'],
     fonts_on_way: FONT_STEPS_EACH_WAY,
 };
@@ -138,6 +140,7 @@ impl Scenario {
 struct FontLine {
     key_toward_it: KeyToPress,
     presses_to_it: usize,
+    keys_before_first_new_font: &'static str,
     keys_to_new_and_shown_fonts: [char; 2],
     fonts_on_way: usize,
 }
@@ -577,6 +580,8 @@ impl<'a> Run<'a> {
             time_to_line = lege.time_from_key_to_picture(line.key_toward_it)?;
             lege.wait_for_still_picture();
         }
+        lege.type_text(line.keys_before_first_new_font)?;
+        lege.wait_for_still_picture();
         let [to_new, to_shown] = line.keys_to_new_and_shown_fonts;
         let fonts_shown_first = step(&mut lege, to_new, line.fonts_on_way)?;
         let fonts_shown_again = step(&mut lege, to_shown, line.fonts_on_way)?;
