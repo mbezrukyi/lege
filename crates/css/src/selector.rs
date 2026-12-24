@@ -260,10 +260,7 @@ fn parse_attribute(scanner: &mut Scanner<'_>) -> Option<Part> {
         comparison = *found;
         scanner.skip_space();
         value = match scanner.peek()? {
-            quote @ ('"' | '\'') => {
-                scanner.advance();
-                scanner.string(quote).ok()?
-            }
+            '"' | '\'' => scanner.string()?,
             _ => scanner.name()?,
         };
         scanner.skip_space();

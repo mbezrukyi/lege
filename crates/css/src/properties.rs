@@ -32,7 +32,6 @@ const THICK_BORDER: f32 = 5.0;
 const LINE_HEIGHT_SIGN: char = '/';
 const URL_START: &str = "url(";
 const URL_END: char = ')';
-const QUOTES: [char; 2] = ['"', '\''];
 pub(crate) const NONE: &str = "none";
 const NORMAL: &str = "normal";
 const CSS_WIDE_KEYWORDS: [&str; 5] = ["inherit", "initial", "unset", "revert", "default"];
@@ -511,7 +510,7 @@ pub(crate) fn values_in(block: &str) -> Vec<WrittenValue> {
         let has_colon = scanner.eat(":");
         let value = scanner.checked_until(&[';']);
         scanner.eat(";");
-        let (Some(name), true, Ok(value)) = (name, has_colon, value) else {
+        let (Some(name), true, Some(value)) = (name, has_colon, value) else {
             continue;
         };
         let written = without_comments(value);
@@ -1159,14 +1158,13 @@ fn content(value: &Value) -> Option<Specified> {
         let Some(next) = scanner.peek() else {
             return Some(Specified::Content(Some(items)));
         };
-        if QUOTES.contains(&next) {
-            scanner.advance();
-            items.push(ContentItem::Text(scanner.string(next).ok()?));
+        if let '"' | '\'' = next {
+            items.push(ContentItem::Text(scanner.string()?));
             continue;
         }
         let name = scanner.name()?.to_ascii_lowercase();
         if scanner.eat("(") {
-            let arguments = scanner.checked_until(&[FUNCTION_END]).ok()?;
+            let arguments = scanner.checked_until(&[FUNCTION_END])?;
             scanner.eat(")");
             items.extend(function_item(&name, &arguments_of(arguments))?);
         } else {
@@ -1227,8 +1225,7 @@ pub(crate) fn arguments_of(text: &str) -> Vec<&str> {
 
 pub(crate) fn string_in(text: &str) -> Option<String> {
     let mut scanner = Scanner::new(text);
-    let quote = scanner.advance().filter(|first| QUOTES.contains(first))?;
-    let string = scanner.string(quote).ok()?;
+    let string = scanner.string()?;
     scanner.is_at_end().then_some(string)
 }
 
@@ -1276,30 +1273,16 @@ fn quotes(value: &Value) -> Option<Specified> {
         return Some(Specified::Quotes(Arc::from([])));
     }
     let mut scanner = Scanner::new(value.written);
-    let mut strings = Vec::new();
-    loop {
+    let mut pairs = Vec::new();
+    scanner.skip_space();
+    while !scanner.is_at_end() {
+        let open = scanner.string()?;
         scanner.skip_space();
-        let Some(quote) = scanner.advance() else {
-            break;
-        };
-        if !QUOTES.contains(&quote) {
-            return None;
-        }
-        strings.push(scanner.string(quote).ok()?);
+        let close = scanner.string()?;
+        scanner.skip_space();
+        pairs.push(QuotePair { open, close });
     }
-    if strings.is_empty() || strings.len() % 2 != 0 {
-        return None;
-    }
-    let pairs = strings
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|[open, close]| QuotePair {
-            open: open.clone(),
-            close: close.clone(),
-        })
-        .collect();
-    Some(Specified::Quotes(pairs))
+    (!pairs.is_empty()).then(|| Specified::Quotes(pairs.into()))
 }
 
 pub(crate) fn words_of<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
@@ -1348,9 +1331,7 @@ pub(crate) fn url_of(value: &Value) -> Option<Url> {
     }
     let inside = value.written[URL_START.len()..value.written.len() - 1].trim();
     let href = match inside.chars().next() {
-        Some(quote) if QUOTES.contains(&quote) => {
-            inside.strip_prefix(quote)?.strip_suffix(quote)?
-        }
+        Some(quote @ ('"' | '\'')) => inside.strip_prefix(quote)?.strip_suffix(quote)?,
         _ => inside,
     };
     Some(Url {
