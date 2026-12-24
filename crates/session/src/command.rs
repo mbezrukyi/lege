@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use content::ChapterIndex;
 use laid_out_book::{ChapterCount, Direction, PageCount};
 use layout::wide_tables::Scroll;
@@ -5,7 +7,7 @@ use layout::wide_tables::Scroll;
 use crate::command_box::Sign;
 use crate::jump_list::{JumpList, StepCount};
 use crate::keys_box::{BindingKeys, Group, ListedAs, ListedBinding, name_of};
-use crate::mark::{MarkLetter, MarkLetters};
+use crate::mark::MarkLetter;
 use crate::percent::{Percent, WORDS_FOR_WRONG_PERCENT};
 use crate::setting::Setting;
 use crate::{Key, Session, Theme, pending_keys, search};
@@ -18,7 +20,7 @@ pub(crate) const KEY_BEFORE_MARK_TO_JUMP_TO: Key = Key::Character('\'');
 pub(crate) enum Command {
     Back,
     Clear,
-    DeleteMarks(MarkLetters),
+    DeleteMarks(BTreeSet<MarkLetter>),
     End,
     Forward,
     JumpToMark(MarkLetter),
@@ -232,17 +234,15 @@ fn jump_to_mark(argument: &str) -> Result<Command, &'static str> {
 }
 
 fn delete_marks(argument: &str) -> Result<Command, &'static str> {
-    let mut letters = MarkLetters::default();
-    for character in argument
+    let letters: Option<BTreeSet<MarkLetter>> = argument
         .chars()
         .filter(|character| !character.is_whitespace())
-    {
-        letters.insert(MarkLetter::of(character).ok_or(WORDS_FOR_WRONG_MARK)?);
-    }
-    if letters.is_empty() {
-        return Err(WORDS_FOR_WRONG_MARK);
-    }
-    Ok(Command::DeleteMarks(letters))
+        .map(MarkLetter::of)
+        .collect();
+    letters
+        .filter(|letters| !letters.is_empty())
+        .map(Command::DeleteMarks)
+        .ok_or(WORDS_FOR_WRONG_MARK)
 }
 
 #[derive(Clone, Copy)]
@@ -620,7 +620,7 @@ impl Session {
                 if let Some(open_book) = &mut self.open_book {
                     open_book
                         .marks
-                        .retain(|letter, _| !letters.contains(*letter));
+                        .retain(|letter, _| !letters.contains(letter));
                 }
             }
             Command::OpenContents => self.open_contents_box(),
