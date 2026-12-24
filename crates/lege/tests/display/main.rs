@@ -20,6 +20,7 @@ const LEAST_LIGHT_PIXELS_ON_PAGE: usize = 500;
 const LEAST_LIGHT_PIXELS_IN_EMPTY_WINDOW: usize = 100;
 const CHANNELS_PER_PIXEL: usize = 3;
 const DATA_HOME_VARIABLE: &str = "XDG_DATA_HOME";
+const CONFIG_HOME_VARIABLE: &str = "XDG_CONFIG_HOME";
 const PROGRAM_FOLDERS_VARIABLE: &str = "PATH";
 const OPENED_ADDRESS_VARIABLE: &str = "LEGE_TEST_OPENED_ADDRESS";
 const WEB_ADDRESS_OPENER: &str = "xdg-open";
@@ -61,6 +62,13 @@ pub fn wait_for<T>(what: &str, mut attempt: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+fn lege_on(display: &dyn Display) -> Command {
+    let mut lege = display.command(env!("CARGO_BIN_EXE_lege"));
+    lege.env(DATA_HOME_VARIABLE, test_folder::empty())
+        .env(CONFIG_HOME_VARIABLE, test_folder::empty());
+    lege
+}
+
 pub fn output_of(command: &mut Command) -> Option<Vec<u8>> {
     let output = command.stderr(Stdio::null()).output().ok()?;
     output.status.success().then_some(output.stdout)
@@ -86,8 +94,7 @@ fn shows_empty_window(pixels: &[u8]) -> bool {
 pub fn missing_book_opens_empty_window_and_lege_quits(display: &dyn Display) {
     let data_home = test_folder::empty();
     let mut lege = KilledOnDrop(
-        display
-            .command(env!("CARGO_BIN_EXE_lege"))
+        lege_on(display)
             .arg(data_home.join("missing.epub"))
             .env(DATA_HOME_VARIABLE, &data_home)
             .stderr(Stdio::piped())
@@ -117,14 +124,7 @@ pub fn missing_book_opens_empty_window_and_lege_quits(display: &dyn Display) {
 
 pub fn book_opens_page_turns_and_quit_command_quits(display: &dyn Display) {
     let book = test_book::zipped("three-chapters");
-    let mut lege = KilledOnDrop(
-        display
-            .command(env!("CARGO_BIN_EXE_lege"))
-            .arg(&book)
-            .env(DATA_HOME_VARIABLE, test_folder::empty())
-            .spawn()
-            .unwrap(),
-    );
+    let mut lege = KilledOnDrop(lege_on(display).arg(&book).spawn().unwrap());
     let first_page = wait_for("the first page", || {
         display.pixels().filter(|pixels| shows_page(pixels))
     });
@@ -145,10 +145,8 @@ pub fn book_opens_page_turns_and_quit_command_quits(display: &dyn Display) {
 
 pub fn window_title_is_book_name(display: &dyn Display) {
     let _lege = KilledOnDrop(
-        display
-            .command(env!("CARGO_BIN_EXE_lege"))
+        lege_on(display)
             .arg(test_book::zipped("three-chapters"))
-            .env(DATA_HOME_VARIABLE, test_folder::empty())
             .spawn()
             .unwrap(),
     );
@@ -168,10 +166,8 @@ pub fn fullscreen_containers_in(window_tree: &[u8]) -> usize {
 
 pub fn capital_f_toggles_fullscreen(display: &dyn Display) {
     let _lege = KilledOnDrop(
-        display
-            .command(env!("CARGO_BIN_EXE_lege"))
+        lege_on(display)
             .arg(test_book::zipped("three-chapters"))
-            .env(DATA_HOME_VARIABLE, test_folder::empty())
             .spawn()
             .unwrap(),
     );
@@ -202,10 +198,8 @@ pub fn web_link_opens_in_system_program(display: &dyn Display) {
         &std::env::var_os(PROGRAM_FOLDERS_VARIABLE).unwrap(),
     ));
     let _lege = KilledOnDrop(
-        display
-            .command(env!("CARGO_BIN_EXE_lege"))
+        lege_on(display)
             .arg(test_book::zipped("links"))
-            .env(DATA_HOME_VARIABLE, test_folder::empty())
             .env(
                 PROGRAM_FOLDERS_VARIABLE,
                 std::env::join_paths(program_folders).unwrap(),
