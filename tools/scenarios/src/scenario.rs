@@ -35,6 +35,8 @@ const INTERFACE_FONT_LINE: FontLine = FontLine {
     keys_to_new_and_shown_fonts: ['l', 'h'],
     fonts_on_way: FONT_STEPS_EACH_WAY,
 };
+const KEY_FROM_INTERFACE_FONT_TO_SCALE: &str = "j";
+const KEYS_THROUGH_EVERY_SCALE: [(char, usize); 3] = [('l', 5), ('h', 7), ('l', 2)];
 const FAR_PLACES: [Percent; 20] = [
     Percent(5.0),
     Percent(95.0),
@@ -82,6 +84,7 @@ pub enum Scenario {
     EveryFont,
     CodeFont,
     InterfaceFont,
+    InterfaceScale,
     Jump,
     Search,
     WholeBook,
@@ -89,7 +92,7 @@ pub enum Scenario {
 }
 
 impl Scenario {
-    pub const EVERY: [Scenario; 13] = [
+    pub const EVERY: [Scenario; 14] = [
         Scenario::Start,
         Scenario::Turn,
         Scenario::Box,
@@ -99,6 +102,7 @@ impl Scenario {
         Scenario::EveryFont,
         Scenario::CodeFont,
         Scenario::InterfaceFont,
+        Scenario::InterfaceScale,
         Scenario::Jump,
         Scenario::Search,
         Scenario::WholeBook,
@@ -116,6 +120,7 @@ impl Scenario {
             Scenario::EveryFont => "every-font",
             Scenario::CodeFont => "code-font",
             Scenario::InterfaceFont => "interface",
+            Scenario::InterfaceScale => "scale",
             Scenario::Jump => "jump",
             Scenario::Search => "search",
             Scenario::WholeBook => "whole-book",
@@ -403,6 +408,7 @@ impl<'a> Run<'a> {
             Scenario::EveryFont => self.show_every_font_twice(&run_folder),
             Scenario::CodeFont => self.change_font_on(&CODE_FONT_LINE, &run_folder),
             Scenario::InterfaceFont => self.change_font_on(&INTERFACE_FONT_LINE, &run_folder),
+            Scenario::InterfaceScale => self.change_interface_scale(&run_folder),
             Scenario::Jump => self.jump(&run_folder),
             Scenario::Search => self.search(&run_folder),
             Scenario::WholeBook => self.pass_over_whole_book(&run_folder),
@@ -597,6 +603,33 @@ impl<'a> Run<'a> {
                 ),
                 measured_memory("memory after the fonts", memory_after.whole),
             ],
+            window_size,
+        })
+    }
+
+    fn change_interface_scale(&self, run_folder: &RunFolder) -> Result<Outcome, Box<dyn Error>> {
+        let mut lege = self.open_on_text_page(run_folder)?;
+        lege.time_from_key_to_picture(KeyToPress::Character(SETTINGS_BOX_KEY))?;
+        lege.wait_for_still_picture();
+        for _ in 0..INTERFACE_FONT_LINE.presses_to_it {
+            lege.time_from_key_to_picture(INTERFACE_FONT_LINE.key_toward_it)?;
+            lege.wait_for_still_picture();
+        }
+        lege.type_text(KEY_FROM_INTERFACE_FONT_TO_SCALE)?;
+        lege.wait_for_still_picture();
+        let mut times = Vec::new();
+        for (key, step_count) in KEYS_THROUGH_EVERY_SCALE {
+            times.extend(step(&mut lege, key, step_count)?);
+        }
+        let window_size = lege.window_size();
+        lege.time_from_key_to_picture(KeyToPress::Escape)?;
+        lege.quit()?;
+        Ok(Outcome {
+            measured: vec![median_with_target(
+                "key to picture, a new interface scale",
+                times,
+                Targets::NEW_TEXT_SIZE,
+            )],
             window_size,
         })
     }

@@ -19,7 +19,7 @@ const USAGE: &str = "usage:
   scenarios measure <lege>
   scenarios compare <lege of the commit> <lege of the current code>
   scenarios profile <time|memory> <scenario> [typical|large] <lege>
-scenarios: start, turn, box, resize, settings, fonts, every-font, code-font, interface, jump, search, whole-book, rest";
+scenarios: start, turn, box, resize, settings, fonts, every-font, code-font, interface, scale, jump, search, whole-book, rest";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
