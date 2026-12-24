@@ -40,10 +40,6 @@ impl ChapterPage {
             .get(self.index)
             .map_or(CharacterCount(0), Page::start)
     }
-
-    fn last_index(&self) -> usize {
-        self.pages.len().saturating_sub(1)
-    }
 }
 
 pub(crate) struct ChapterToLayOut {
@@ -290,15 +286,15 @@ impl Chapters {
             if chapter_pages.is_empty() {
                 continue;
             }
-            let mut page = ChapterPage {
+            let index = match direction {
+                Direction::Forward => 0,
+                Direction::Back => chapter_pages.len() - 1,
+            };
+            return Ok(Some(ChapterPage {
                 chapter,
                 pages: chapter_pages,
-                index: 0,
-            };
-            if direction == Direction::Back {
-                page.index = page.last_index();
-            }
-            return Ok(Some(page));
+                index,
+            }));
         }
         Ok(None)
     }
@@ -331,37 +327,35 @@ impl Chapters {
         let Some(mut page) = self.page_holding(place)? else {
             return Ok(place);
         };
-        let mut pages_left = pages;
-        loop {
-            let pages_left_in_chapter = match direction {
-                Direction::Forward => page.last_index() - page.index,
-                Direction::Back => page.index,
-            };
-            if pages_left <= pages_left_in_chapter {
-                match direction {
-                    Direction::Forward => page.index += pages_left,
-                    Direction::Back => page.index -= pages_left,
-                }
+        for _ in 0..pages {
+            let Some(next_page) = self.page_next_to(&page, direction)? else {
                 break;
-            }
-            match self.page_in_next_non_empty_chapter(page.chapter, direction)? {
-                Some(page_in_next_chapter) => {
-                    pages_left -= pages_left_in_chapter + 1;
-                    page = page_in_next_chapter;
-                }
-                None => {
-                    page.index = match direction {
-                        Direction::Forward => page.last_index(),
-                        Direction::Back => 0,
-                    };
-                    break;
-                }
-            }
+            };
+            page = next_page;
         }
         Ok(Place {
             chapter: page.chapter,
             distance_from_chapter_start: page.start(),
         })
+    }
+
+    fn page_next_to(
+        &self,
+        page: &ChapterPage,
+        direction: Direction,
+    ) -> Result<Option<ChapterPage>, NotLaidOutYet> {
+        let index_in_chapter = match direction {
+            Direction::Forward => Some(page.index + 1).filter(|index| *index < page.pages.len()),
+            Direction::Back => page.index.checked_sub(1),
+        };
+        match index_in_chapter {
+            Some(index) => Ok(Some(ChapterPage {
+                index,
+                pages: page.pages.clone(),
+                ..*page
+            })),
+            None => self.page_in_next_non_empty_chapter(page.chapter, direction),
+        }
     }
 
     pub(crate) fn place_chapters_away(
