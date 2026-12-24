@@ -217,7 +217,7 @@ impl PagesInWork<'_> {
             geometry,
             room: Room {
                 top: Pixels::ZERO,
-                bottom: geometry.page_height(),
+                bottom: geometry.column.height,
             },
             pages: Vec::new(),
             runs: Vec::new(),

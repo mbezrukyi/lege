@@ -225,11 +225,8 @@ struct Stack {
 }
 
 struct Geometry {
-    column_left: Pixels,
-    column_width: Pixels,
+    column: Frame,
     text_size: Pixels,
-    row_height: Pixels,
-    rows_on_page: usize,
     first_row_top: Pixels,
 }
 
@@ -287,7 +284,7 @@ pub fn lay_out(
     let geometry = Geometry::new(column, dimensions);
     let mut flow = Flow::new(chapter, dimensions, &geometry, measurer);
     for block in &chapter.blocks {
-        flow.add_block(block, geometry.column());
+        flow.add_block(block, geometry.column);
     }
     let mut pages = pages_of(flow.items, &geometry, flow.line_breaker);
     lay_out_painted_pictures(&mut pages, &chapter.painted_pictures, geometry.text_size);
@@ -314,11 +311,10 @@ pub fn window_column(
 
 pub fn text_area(column: Column, dimensions: &Dimensions) -> Area {
     let geometry = Geometry::new(column, dimensions);
-    let Lane { left, right } = geometry.column_lane();
     let top = geometry.first_row_top;
     Area {
-        sides: left..right,
-        heights: top..top + geometry.page_height(),
+        sides: geometry.column.left..geometry.column.right(),
+        heights: top..top + geometry.column.height,
     }
 }
 
@@ -354,7 +350,7 @@ pub fn lay_out_notice(
     let notice_height = page.lines.last().map_or(Pixels::ZERO, |last| {
         last.top + last.height - geometry.first_row_top
     });
-    let shift = ((geometry.page_height() - notice_height) / 2.0).max(Pixels::ZERO);
+    let shift = ((geometry.column.height - notice_height) / 2.0).max(Pixels::ZERO);
     for line in &mut page.lines {
         line.move_down(shift);
         for word in &mut line.words {
@@ -722,35 +718,17 @@ fn distance_to(position: Pixels, start: Pixels, length: Pixels) -> f32 {
 impl Geometry {
     fn new(column: Column, dimensions: &Dimensions) -> Geometry {
         let row_height = column.text_size * dimensions.line_spacing.of_rows();
-        let rows_on_page = rows_on_page(column.text_size, dimensions);
+        let page_height = row_height * rows_on_page(column.text_size, dimensions) as f32;
         Geometry {
-            column_left: (dimensions.window_width - column.width) / 2.0,
-            column_width: column.width,
+            column: Frame {
+                left: (dimensions.window_width - column.width) / 2.0,
+                width: column.width,
+                height: page_height,
+                percent_base: Some(column.width),
+            },
             text_size: column.text_size,
-            row_height,
-            rows_on_page,
-            first_row_top: (dimensions.window_height - row_height * rows_on_page as f32) / 2.0,
+            first_row_top: (dimensions.window_height - page_height) / 2.0,
         }
-    }
-
-    fn column(&self) -> Frame {
-        Frame {
-            left: self.column_left,
-            width: self.column_width,
-            height: self.page_height(),
-            percent_base: Some(self.column_width),
-        }
-    }
-
-    fn column_lane(&self) -> Lane {
-        Lane {
-            left: self.column_left,
-            right: self.column_left + self.column_width,
-        }
-    }
-
-    fn page_height(&self) -> Pixels {
-        self.row_height * self.rows_on_page as f32
     }
 
     fn pixels_of(&self, size: Size) -> Pixels {
@@ -1045,7 +1023,10 @@ impl<'a> Flow<'a> {
             },
             picked_alignment: dimensions.picked_alignment,
             items: Vec::new(),
-            lane: geometry.column_lane(),
+            lane: Lane {
+                left: geometry.column.left,
+                right: geometry.column.right(),
+            },
             wide_table_cell: None,
             page_ends_inside: PageEndsInside::Allowed,
             links: ChapterLinks::of(&chapter.links),

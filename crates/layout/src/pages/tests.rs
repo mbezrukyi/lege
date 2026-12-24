@@ -1140,7 +1140,7 @@ fn full_page_holds_as_many_lines_as_it_has_room_for_at_every_text_size() {
 
 #[test]
 fn margin_at_page_top_is_dropped_when_text_filled_page_before() {
-    let rows_on_page = Geometry::new(COLUMN, &DIMENSIONS).rows_on_page;
+    let rows_on_page = rows_on_page(COLUMN.text_size, &DIMENSIONS);
     let mut blocks: Vec<Block> = (0..rows_on_page).map(|_| plain("A full row.")).collect();
     blocks.push(paragraph("The top of the next page."));
     blocks.push(paragraph("Under a margin."));
@@ -1224,7 +1224,7 @@ fn chapter_length_is_count_that_pages_are_laid_out_by() {
     let geometry = Geometry::new(COLUMN, &DIMENSIONS);
     let mut flow = Flow::new(&chapter, &DIMENSIONS, &geometry, &FixedWidthMeasurer);
     for block in &chapter.blocks {
-        flow.add_block(block, geometry.column());
+        flow.add_block(block, geometry.column);
     }
     assert_eq!(chapter.length(), flow.characters);
     assert!(chapter.length() > CharacterCount(SENTENCE.len() * 2));
