@@ -235,6 +235,7 @@ fn pictures_in_specimen(specimen: &SpecimenView) -> Vec<PictureInUse> {
             pictures_in_use(page)
         }
         SpecimenView::Picture(file) => vec![PictureInUse::once(&file.href)],
+        SpecimenView::Interface { .. } => Vec::new(),
     }
 }
 

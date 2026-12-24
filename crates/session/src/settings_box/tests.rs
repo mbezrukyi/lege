@@ -1,10 +1,12 @@
 use std::time::Duration;
 
 use laid_out_book::SharedPage;
-use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels};
+use layout::{CharacterWidths, LineHeights, LineSpacing, Pixels, Typeface};
 
-use super::{LineToMark, Mark, SpecimenView, Tab, View};
+use super::{KEYS_OF_BOX, LineToMark, Mark, SpecimenView, Tab, View};
+use crate::box_mode::bindings_of;
 use crate::config::{FontFamily, PictureBrightness};
+use crate::pending_keys::Binding;
 use crate::test_session::{
     FONT_OF_BOOK, TestSession, WINDOW, config_file_text, test_book, test_folder, write_config_file,
 };
@@ -69,7 +71,9 @@ fn small_window(session: &TestSession) -> (SharedPage, Mark, String) {
             assert_eq!(window_size, WINDOW);
             (page, mark, label)
         }
-        SpecimenView::Text { .. } | SpecimenView::Picture(_) => panic!("there is no small window"),
+        SpecimenView::Text { .. } | SpecimenView::Picture(_) | SpecimenView::Interface { .. } => {
+            panic!("there is no small window")
+        }
     }
 }
 
@@ -344,7 +348,7 @@ fn tab_opens_next_tab_and_goes_round_with_count() {
     session.press("s");
     let open_tab = |session: &TestSession| settings_box(session).unwrap().open_tab;
     assert_eq!(open_tab(&session), Tab::Letters);
-    assert_eq!(row_names(&session), ["Font", "Size"]);
+    assert_eq!(row_names(&session), ["Font", "Size", "Code font"]);
     session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Lines);
     assert_eq!(row_names(&session), ["Spacing", "Alignment", "Long words"]);
@@ -357,11 +361,14 @@ fn tab_opens_next_tab_and_goes_round_with_count() {
     assert_eq!(shown_row(&session), "Width: 64 65 [66] 67 68");
     session.press("j");
     session.press_key(Key::Tab);
+    assert_eq!(open_tab(&session), Tab::Interface);
+    assert_eq!(row_names(&session), ["Font"]);
+    session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Letters);
     assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
-    press_tab(&mut session, 5);
+    press_tab(&mut session, 6);
     assert_eq!(open_tab(&session), Tab::Page);
-    press_tab(&mut session, 3);
+    press_tab(&mut session, 4);
     assert_eq!(open_tab(&session), Tab::Page);
 }
 
@@ -430,7 +437,7 @@ fn dd_puts_selected_setting_back_and_takes_its_line_out_of_config_file() {
     );
     session.press("jddjdd");
     assert_eq!(shown_row(&session), "Theme: [dark] light");
-    session.press_key(Key::Tab);
+    press_tab(&mut session, 2);
     session.press("jdd");
     assert_eq!(shown_row(&session), "Size: 14 16 [18] 20 22");
     session.wait_for_saving();
@@ -535,7 +542,9 @@ fn small_window_follows_new_window_size() {
 fn shown_picture(session: &TestSession) -> Option<String> {
     match settings_box(session).unwrap().specimen {
         SpecimenView::Picture(file) => file.href.0.rsplit('/').next().map(str::to_string),
-        SpecimenView::Text { .. } | SpecimenView::SmallWindow { .. } => None,
+        SpecimenView::Text { .. }
+        | SpecimenView::SmallWindow { .. }
+        | SpecimenView::Interface { .. } => None,
     }
 }
 
@@ -612,7 +621,9 @@ fn usual_lines_to_mark(session: &TestSession) -> Vec<LineToMark> {
             .into_iter()
             .filter(|line| line.has_usual_spacing)
             .collect(),
-        SpecimenView::SmallWindow { .. } | SpecimenView::Picture(_) => Vec::new(),
+        SpecimenView::SmallWindow { .. }
+        | SpecimenView::Picture(_)
+        | SpecimenView::Interface { .. } => Vec::new(),
     }
 }
 
@@ -745,6 +756,7 @@ fn alignment_and_long_words_change_page_and_specimen_and_are_saved() {
 fn label(session: &TestSession) -> Option<String> {
     match settings_box(session).unwrap().specimen {
         SpecimenView::Text { label, .. } => label,
+        SpecimenView::Interface { label, .. } => Some(label),
         SpecimenView::SmallWindow { .. } | SpecimenView::Picture(_) => None,
     }
 }
@@ -834,7 +846,7 @@ fn narrowing_ends_on_another_line_and_on_another_tab() {
     session.press("s");
     for leave_and_come_back in [
         &[Key::Character('j'), Key::Character('k')][..],
-        &[Key::Tab; 3],
+        &[Key::Tab; 4],
     ] {
         session.press("/free");
         session.press_key(Key::Enter);
@@ -890,4 +902,137 @@ fn fonts_follow_letters_that_smaller_text_brings_into_sight() {
     session.press("j99hk");
     assert!(specimen_words(&session).contains('ℂ'));
     assert_eq!(shown_row(&session), "Font: [the book’s]");
+}
+
+fn go_to_code_font(session: &mut TestSession) {
+    session.press("sG");
+}
+
+fn go_to_interface_font(session: &mut TestSession) {
+    session.press("s");
+    press_tab(session, 3);
+}
+
+#[test]
+fn code_font_goes_only_through_fonts_for_code_and_is_saved() {
+    let mut session = TestSession::open();
+    go_to_code_font(&mut session);
+    let saved_text = |session: &TestSession| config_file_text(&session.data_folder).unwrap();
+    let default_choices = "Code font: free mono [JetBrains Mono] Liberation Mono";
+    assert_eq!(shown_row(&session), default_choices);
+    session.press("9l");
+    assert_eq!(
+        shown_row(&session),
+        "Code font: free mono JetBrains Mono [Liberation Mono]"
+    );
+    assert_eq!(label(&session).as_deref(), Some("Liberation Mono"));
+    let families = session.view().settings.font_families();
+    assert_eq!(families.code, "Liberation Mono");
+    assert_eq!(families.picked_reading, None);
+    session.wait_for_saving();
+    assert_eq!(saved_text(&session), "code_font = \"Liberation Mono\"\n");
+    let settings = session.start_again().view().settings;
+    assert_eq!(settings.code_font.0, "Liberation Mono");
+    session.press("9h");
+    assert_eq!(
+        shown_row(&session),
+        "Code font: [free mono] JetBrains Mono Liberation Mono"
+    );
+    session.press("dd");
+    assert_eq!(shown_row(&session), default_choices);
+    session.wait_for_saving();
+    assert_eq!(saved_text(&session), "");
+}
+
+#[test]
+fn specimen_shows_code_only_while_code_font_is_selected() {
+    let mut session = TestSession::open();
+    session.press("s");
+    let words = specimen_words(&session);
+    session.press("G");
+    let code = specimen_page(&session);
+    assert!(specimen_words(&session).contains("light(lamp:"));
+    let mut code_words = code.lines.iter().flat_map(|line| &line.words);
+    assert!(code_words.all(|word| word.style.typeface == Typeface::CODE));
+    session.press("gg");
+    assert_eq!(specimen_words(&session), words);
+}
+
+#[test]
+fn reading_fonts_stay_around_that_of_book_while_code_font_is_selected() {
+    let mut session = TestSession::open_book_in("free mono");
+    let reading_fonts = |session: &TestSession| {
+        let row = settings_box(session).unwrap().rows.remove(0);
+        row.choices.into_iter().map(|choice| choice.name)
+    };
+    session.press("s");
+    let around_font_of_book = ["A Font Of The System", "free mono", "FreeSerif"];
+    assert!(reading_fonts(&session).eq(around_font_of_book));
+    session.press("Gl");
+    assert!(reading_fonts(&session).eq(around_font_of_book));
+}
+
+#[test]
+fn interface_font_leaves_page_as_it_is_and_is_saved() {
+    let mut session = TestSession::open();
+    go_to_interface_font(&mut session);
+    let page = session.view().page;
+    assert_eq!(shown_row(&session), "Font: FreeSerif [Inter] Literata");
+    assert_eq!(label(&session).as_deref(), Some("Inter"));
+    session.press("l");
+    assert_eq!(shown_row(&session), "Font: FreeSerif [Literata] Noto Serif");
+    assert_eq!(label(&session).as_deref(), Some("Literata"));
+    assert_eq!(session.view().settings.interface_font.0, "Literata");
+    assert!(session.view().page == page);
+    session.wait_for_saving();
+    let saved_text = config_file_text(&session.data_folder).unwrap();
+    assert_eq!(saved_text, "interface_font = \"Literata\"\n");
+    let settings = session.start_again().view().settings;
+    assert_eq!(settings.interface_font.0, "Literata");
+}
+
+#[test]
+fn each_line_of_fonts_narrows_its_own_list() {
+    let mut session = TestSession::open();
+    go_to_code_font(&mut session);
+    session.press("/lib");
+    session.press_key(Key::Enter);
+    assert_eq!(shown_row(&session), "Code font: Liberation Mono");
+    session.press("k");
+    assert_eq!(typed_narrowing(&session), None);
+    session.press("k");
+    assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
+    press_tab(&mut session, 3);
+    session.press("/free");
+    session.press_key(Key::Enter);
+    assert_eq!(shown_row(&session), "Font: free mono FreeSerif");
+    session.press("h");
+    assert_eq!(shown_row(&session), "Font: [free mono] FreeSerif");
+    press_tab(&mut session, 4);
+    assert_eq!(typed_narrowing(&session), None);
+}
+
+#[test]
+fn step_among_no_fonts_keeps_code_font() {
+    let mut session = TestSession::open();
+    go_to_code_font(&mut session);
+    session.press("/xyz");
+    session.press_key(Key::Enter);
+    for key in ["h", "l"] {
+        session.press(key);
+        assert_eq!(session.view().settings.code_font.0, "JetBrains Mono");
+    }
+}
+
+#[test]
+fn interface_tab_lists_keys_that_work_in_box() {
+    let mut session = TestSession::open();
+    go_to_interface_font(&mut session);
+    let specimen = settings_box(&session).unwrap().specimen;
+    assert!(matches!(specimen, SpecimenView::Interface { rows, .. } if rows.len() == 7));
+    for keys in KEYS_OF_BOX.into_iter().flat_map(|(bindings, _)| bindings) {
+        let is_bound = bindings_of(boxes::Kind::Settings)
+            .any(|binding| binding.key_count() == keys.len() && binding.starts_with(keys));
+        assert!(is_bound || *keys == [Key::Escape], "{keys:?}");
+    }
 }

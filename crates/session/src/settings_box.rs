@@ -9,11 +9,12 @@ use layout::pages::{Page, Word};
 
 use crate::book_look::{self, BookLook};
 use crate::config::Settings;
+use crate::keys_box::{self, BindingKeys, name_of};
 use crate::list_box::{ListBox, Motion, RowCounts};
 use crate::narrowed_rows::Narrowing;
 use crate::offered_fonts::OfferedFonts;
 use crate::setting::{Offer, Setting};
-use crate::system_fonts::SystemFonts;
+use crate::system_fonts::{CHARACTERS_OF_CODE_AND_INTERFACE, LetterWidths, SystemFonts};
 use crate::{Key, Session, WindowSize};
 
 pub use crate::setting::Choice;
@@ -21,7 +22,34 @@ pub use crate::setting::Choice;
 const WIDTH: Pixels = Pixels(560.0);
 const LEAST_WINDOW_GAP: Pixels = Pixels(24.0);
 const ROOM_BESIDE_SPECIMEN_TEXT: Pixels = Pixels(150.0);
-const TALLEST_SPECIMEN_WITH_FONT: Pixels = Pixels(254.0);
+const TALLEST_SPECIMEN_WITH_FONT: Pixels = Pixels(218.0);
+const KEYS_OF_BOX: [(&[&[Key]], &str); 7] = [
+    (&[&[Key::Tab]], "next tab"),
+    (
+        &[&[Key::Character('j')], &[Key::Character('k')]],
+        "next, previous line",
+    ),
+    (
+        &[
+            &[Key::Character('g'), Key::Character('g')],
+            &[Key::Character('G')],
+        ],
+        "first, last line",
+    ),
+    (
+        &[&[Key::Character('l')], &[Key::Character('h')]],
+        "next, previous choice",
+    ),
+    (
+        &[&[Key::Character('/')]],
+        "only fonts with a part of a name",
+    ),
+    (
+        &[&[Key::Character('d'), Key::Character('d')]],
+        "back to the default",
+    ),
+    (&[&[Key::Escape]], "close the box"),
+];
 const NARROWEST_SPECIMEN_TEXT: Pixels = Pixels(1.0);
 const FIRST_ROW: usize = 0;
 
@@ -30,6 +58,7 @@ pub enum Tab {
     Letters,
     Lines,
     Page,
+    Interface,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +83,10 @@ pub enum SpecimenView {
         label: String,
     },
     Picture(PictureFile),
+    Interface {
+        rows: Vec<keys_box::Row>,
+        label: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,8 +114,10 @@ pub struct Row {
 
 enum LaidOutSpecimen {
     Text(SharedPage),
+    Code(SharedPage),
     SmallWindow { page: SharedPage, mark: Mark },
     Picture(PictureFile),
+    Interface,
 }
 
 pub(crate) struct SettingsBox {
@@ -97,19 +132,20 @@ pub(crate) struct SettingsBox {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Letters, Tab::Lines, Tab::Page];
+    pub const ALL: [Tab; 4] = [Tab::Letters, Tab::Lines, Tab::Page, Tab::Interface];
 
     pub fn name(self) -> &'static str {
         match self {
             Tab::Letters => "Letters",
             Tab::Lines => "Lines",
             Tab::Page => "Page",
+            Tab::Interface => "Interface",
         }
     }
 
     fn settings(self) -> &'static [Setting] {
         match self {
-            Tab::Letters => &[Setting::ReadingFont, Setting::TextSize],
+            Tab::Letters => &[Setting::ReadingFont, Setting::TextSize, Setting::CodeFont],
             Tab::Lines => &[Setting::LineSpacing, Setting::Alignment, Setting::LongWords],
             Tab::Page => &[
                 Setting::ColumnWidth,
@@ -117,6 +153,7 @@ impl Tab {
                 Setting::Theme,
                 Setting::Pictures,
             ],
+            Tab::Interface => &[Setting::InterfaceFont],
         }
     }
 
@@ -139,7 +176,7 @@ impl SpecimenView {
     pub fn page(&self) -> Option<&SharedPage> {
         match self {
             SpecimenView::Text { page, .. } | SpecimenView::SmallWindow { page, .. } => Some(page),
-            SpecimenView::Picture(_) => None,
+            SpecimenView::Picture(_) | SpecimenView::Interface { .. } => None,
         }
     }
 }
@@ -158,11 +195,13 @@ fn mark_of(setting: Setting, specimen: &Specimen, page_setup: &PageSetup) -> Opt
         )),
         Setting::ReadingFont
         | Setting::TextSize
+        | Setting::CodeFont
         | Setting::LineSpacing
         | Setting::Alignment
         | Setting::LongWords
         | Setting::Theme
-        | Setting::Pictures => None,
+        | Setting::Pictures
+        | Setting::InterfaceFont => None,
     }
 }
 
@@ -195,6 +234,9 @@ fn laid_out(
             mark,
         };
     }
+    if selected_setting == Setting::InterfaceFont {
+        return LaidOutSpecimen::Interface;
+    }
     if selected_setting == Setting::Pictures
         && let Some(picture) = specimen.picture()
     {
@@ -202,7 +244,26 @@ fn laid_out(
     }
     let box_width = width_in_window(page_setup.dimensions.window_width);
     let widest_text = (box_width - ROOM_BESIDE_SPECIMEN_TEXT).max(NARROWEST_SPECIMEN_TEXT);
-    LaidOutSpecimen::Text(specimen.laid_out_for(page_setup, widest_text))
+    match selected_setting {
+        Setting::CodeFont => LaidOutSpecimen::Code(specimen.code_laid_out_for(page_setup)),
+        _ => LaidOutSpecimen::Text(specimen.laid_out_for(page_setup, widest_text)),
+    }
+}
+
+fn rows_with_keys_of_box() -> Vec<keys_box::Row> {
+    KEYS_OF_BOX
+        .into_iter()
+        .map(|(bindings, effect)| keys_box::Row::Keys {
+            keys: bindings
+                .iter()
+                .map(|keys| BindingKeys {
+                    square_text: keys.iter().copied().map(name_of).collect(),
+                    is_followed_by_mark_letter: false,
+                })
+                .collect(),
+            effect,
+        })
+        .collect()
 }
 
 fn words_in_sight_on(page: &Page) -> impl Iterator<Item = &Word> {
@@ -222,17 +283,21 @@ impl LaidOutSpecimen {
     fn text(&self) -> Option<&SharedPage> {
         match self {
             LaidOutSpecimen::Text(page) => Some(page),
-            LaidOutSpecimen::SmallWindow { .. } | LaidOutSpecimen::Picture(_) => None,
+            LaidOutSpecimen::Code(_)
+            | LaidOutSpecimen::SmallWindow { .. }
+            | LaidOutSpecimen::Picture(_)
+            | LaidOutSpecimen::Interface => None,
         }
     }
 
-    fn fonts_with_its_letters(&self, system_fonts: &dyn SystemFonts) -> OfferedFonts {
-        let letters = self.text().map(|page| letters_in_sight_on(page));
-        OfferedFonts::of(system_fonts.families_with(&letters.unwrap_or_default()))
+    fn letters_in_sight(&self) -> BTreeSet<char> {
+        self.text()
+            .map(|page| letters_in_sight_on(page))
+            .unwrap_or_default()
     }
 
-    fn book_look(&self, specimen: &Specimen, page_setup: &PageSetup) -> BookLook {
-        self.text().map_or_else(BookLook::default, |page| BookLook {
+    fn book_look(&self, specimen: &Specimen, page_setup: &PageSetup) -> Option<BookLook> {
+        self.text().map(|page| BookLook {
             reading_font: specimen.usual_reading_font_of(words_in_sight_on(page), page_setup),
             line_spacing: book_look::usual_spacing_on(page),
             alignment: specimen.alignment_in_book(page),
@@ -255,10 +320,11 @@ impl SettingsBox {
             shown_page.as_ref(),
             open_tab.settings()[list_box.selected()],
         );
-        SettingsBox {
+        let book_look = laid_out_specimen.book_look(&specimen, &page_setup);
+        let mut settings_box = SettingsBox {
             offer: Offer {
-                book_look: laid_out_specimen.book_look(&specimen, &page_setup),
-                reading_fonts: laid_out_specimen.fonts_with_its_letters(&*system_fonts),
+                book_look: book_look.unwrap_or_default(),
+                ..Offer::default()
             },
             laid_out_specimen,
             system_fonts,
@@ -267,7 +333,11 @@ impl SettingsBox {
             shown_page,
             open_tab,
             list_box,
+        };
+        for setting in open_tab.settings() {
+            settings_box.list_fonts_of(*setting);
         }
+        settings_box
     }
 
     pub(crate) fn lay_out_for(&mut self, page_setup: PageSetup, shown_page: Option<SharedPage>) {
@@ -283,9 +353,12 @@ impl SettingsBox {
             self.shown_page.as_ref(),
             self.selected_setting(),
         );
-        self.offer.book_look = self
+        let book_look = self
             .laid_out_specimen
             .book_look(&self.specimen, &self.page_setup);
+        if let Some(book_look) = book_look {
+            self.offer.book_look = book_look;
+        }
     }
 
     pub(crate) fn move_by(&mut self, motion: Motion, count: Option<usize>) {
@@ -293,11 +366,13 @@ impl SettingsBox {
         self.list_box
             .move_by(motion, count, self.open_tab.row_counts());
         if self.selected_setting() != setting_before {
+            self.end_narrowing_of(setting_before);
             self.show_selected_setting();
         }
     }
 
     pub(crate) fn open_next_tab(&mut self, count: Option<usize>) {
+        self.end_narrowing_of(self.selected_setting());
         self.open_tab = self.open_tab.after(count.unwrap_or(1));
         self.list_box = ListBox::open_on(FIRST_ROW, self.open_tab.row_counts());
         self.show_selected_setting();
@@ -305,12 +380,28 @@ impl SettingsBox {
 
     fn show_selected_setting(&mut self) {
         self.lay_out_specimen();
-        self.offer.reading_fonts = match self.selected_setting().holds_fonts() {
-            true => self
-                .laid_out_specimen
-                .fonts_with_its_letters(&*self.system_fonts),
-            false => std::mem::take(&mut self.offer.reading_fonts).with_no_narrowing(),
+        self.list_fonts_of(self.selected_setting());
+    }
+
+    fn list_fonts_of(&mut self, setting: Setting) {
+        let Some(fonts) = self.offer.fonts_to_change_of(setting) else {
+            return;
         };
+        let characters = match setting {
+            Setting::ReadingFont => self.laid_out_specimen.letters_in_sight(),
+            _ => CHARACTERS_OF_CODE_AND_INTERFACE.collect(),
+        };
+        let letter_widths = match setting {
+            Setting::CodeFont => LetterWidths::Same,
+            _ => LetterWidths::Any,
+        };
+        *fonts = OfferedFonts::of(self.system_fonts.families_with(&characters, letter_widths));
+    }
+
+    fn end_narrowing_of(&mut self, setting: Setting) {
+        if let Some(fonts) = self.offer.fonts_to_change_of(setting) {
+            fonts.end_narrowing();
+        }
     }
 
     pub(crate) fn selected_setting(&self) -> Setting {
@@ -322,13 +413,15 @@ impl SettingsBox {
     }
 
     pub(crate) fn start_narrowing(&mut self) {
-        if self.selected_setting().holds_fonts() {
-            self.offer.reading_fonts.start_narrowing();
+        if let Some(fonts) = self.offer.fonts_to_change_of(self.selected_setting()) {
+            fonts.start_narrowing();
         }
     }
 
     pub(crate) fn takes_key_into_narrowing(&mut self, key: Key) -> bool {
-        self.offer.reading_fonts.takes_key_into_narrowing(key)
+        self.offer
+            .fonts_to_change_of(self.selected_setting())
+            .is_some_and(|fonts| fonts.takes_key_into_narrowing(key))
     }
 
     pub(crate) fn view(&self, settings: &Settings) -> View {
@@ -348,6 +441,11 @@ impl SettingsBox {
                         _ => None,
                     },
                 },
+                LaidOutSpecimen::Code(page) => SpecimenView::Text {
+                    page: page.clone(),
+                    lines_to_mark: Vec::new(),
+                    label: Some(self.selected_setting().chosen_name(settings)),
+                },
                 LaidOutSpecimen::SmallWindow { page, mark } => SpecimenView::SmallWindow {
                     page: page.clone(),
                     window_size: WindowSize {
@@ -358,21 +456,25 @@ impl SettingsBox {
                     label: self.selected_setting().chosen_name(settings),
                 },
                 LaidOutSpecimen::Picture(picture) => SpecimenView::Picture(picture.clone()),
+                LaidOutSpecimen::Interface => SpecimenView::Interface {
+                    rows: rows_with_keys_of_box(),
+                    label: self.selected_setting().chosen_name(settings),
+                },
             },
             rows: self
                 .open_tab
                 .settings()
                 .iter()
-                .map(|setting| Row {
-                    name: setting.name(),
-                    book_choice: setting.book_choice(settings),
-                    choices: setting.choices_in_sight(settings, &self.offer),
-                    holds_fonts: setting.holds_fonts(),
-                    narrowing: match setting {
-                        Setting::ReadingFont => self.offer.reading_fonts.narrowing().cloned(),
-                        _ => None,
-                    },
-                    is_selected: *setting == self.selected_setting(),
+                .map(|setting| {
+                    let fonts = self.offer.fonts_of(*setting);
+                    Row {
+                        name: setting.name(),
+                        book_choice: setting.book_choice(settings),
+                        choices: setting.choices_in_sight(settings, &self.offer),
+                        holds_fonts: fonts.is_some(),
+                        narrowing: fonts.and_then(|fonts| fonts.narrowing().cloned()),
+                        is_selected: *setting == self.selected_setting(),
+                    }
                 })
                 .collect(),
         }

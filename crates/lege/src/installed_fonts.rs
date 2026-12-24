@@ -1,21 +1,23 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, LazyLock};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use fontdb::{Database, FaceInfo, Source, Style, Weight};
 use gpui::App;
 use session::config::{FontFamily, SystemFontFamilies};
-use session::system_fonts::SystemFonts;
-use ttf_parser::Face;
+use session::system_fonts::{CHARACTERS_OF_CODE_AND_INTERFACE, LetterWidths, SystemFonts};
+use ttf_parser::{Face, GlyphId};
 
 use crate::fonts::FONT_FILES;
 
 const LETTER_THAT_GPUI_NEEDS: char = 'm';
-const USUAL_LETTERS: [std::ops::RangeInclusive<char>; 2] = ['A'..='Z', 'a'..='z'];
+
+type FoundFamilies = HashMap<(BTreeSet<char>, LetterWidths), Vec<FontFamily>>;
 
 #[derive(Clone)]
 pub struct InstalledFonts {
     families: SystemFontFamilies,
     database: Arc<LazyLock<Database>>,
+    found: Arc<Mutex<FoundFamilies>>,
 }
 
 fn system_and_shipped_fonts() -> Database {
@@ -34,16 +36,31 @@ fn distance_from_regular(face: &FaceInfo) -> (bool, u16) {
     )
 }
 
+fn glyph_with_shape(character: char, face: &Face<'_>) -> Option<GlyphId> {
+    let glyph = face.glyph_index(character)?;
+    face.glyph_bounding_box(glyph).map(|_| glyph)
+}
+
+fn have_same_width(glyphs: &[GlyphId], face: &Face<'_>) -> bool {
+    let mut widths = glyphs.iter().map(|glyph| face.glyph_hor_advance(*glyph));
+    let first = widths.next();
+    widths.all(|width| Some(width) == first)
+}
+
 impl InstalledFonts {
     pub fn of(cx: &App) -> InstalledFonts {
         InstalledFonts {
             families: SystemFontFamilies(cx.text_system().all_font_names()),
             database: Arc::new(LazyLock::new(system_and_shipped_fonts)),
+            found: Arc::default(),
         }
     }
 
     pub(crate) fn warm(&self) {
-        self.families_with(&USUAL_LETTERS.into_iter().flatten().collect());
+        let characters = CHARACTERS_OF_CODE_AND_INTERFACE.collect();
+        for letter_widths in [LetterWidths::Same, LetterWidths::Any] {
+            self.families_with(&characters, letter_widths);
+        }
     }
 
     fn regular_faces(&self) -> BTreeMap<&str, &FaceInfo> {
@@ -60,14 +77,24 @@ impl InstalledFonts {
         regular_faces
     }
 
-    fn has_letters(&self, face: &FaceInfo, letters: &BTreeSet<char>) -> bool {
+    fn has_characters(
+        &self,
+        face: &FaceInfo,
+        characters: &BTreeSet<char>,
+        letter_widths: LetterWidths,
+    ) -> bool {
         self.database
             .with_face_data(face.id, |file, index| {
                 Face::parse(file, index).is_ok_and(|face| {
-                    letters
+                    let glyphs: Option<Vec<GlyphId>> = characters
                         .iter()
                         .chain([&LETTER_THAT_GPUI_NEEDS])
-                        .all(|letter| face.glyph_index(*letter).is_some())
+                        .map(|character| glyph_with_shape(*character, &face))
+                        .collect();
+                    glyphs.is_some_and(|glyphs| match letter_widths {
+                        LetterWidths::Any => true,
+                        LetterWidths::Same => have_same_width(&glyphs, &face),
+                    })
                 })
             })
             .unwrap_or_default()
@@ -79,12 +106,25 @@ impl SystemFonts for InstalledFonts {
         self.families.clone()
     }
 
-    fn families_with(&self, letters: &BTreeSet<char>) -> Vec<FontFamily> {
-        self.regular_faces()
+    fn families_with(
+        &self,
+        characters: &BTreeSet<char>,
+        letter_widths: LetterWidths,
+    ) -> Vec<FontFamily> {
+        let asked = (characters.clone(), letter_widths);
+        let found = || self.found.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = found().get(&asked).cloned();
+        if let Some(families) = known {
+            return families;
+        }
+        let families: Vec<FontFamily> = self
+            .regular_faces()
             .into_iter()
-            .filter(|(_, face)| self.has_letters(face, letters))
+            .filter(|(_, face)| self.has_characters(face, characters, letter_widths))
             .map(|(name, _)| FontFamily(name.to_string()))
-            .collect()
+            .collect();
+        found().insert(asked, families.clone());
+        families
     }
 }
 

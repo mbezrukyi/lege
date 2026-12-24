@@ -16,7 +16,7 @@ use layout::{FixedWidthMeasurer, FontMetrics, Measurer, Pixels, TextDirection, T
 
 use crate::config::{Config, FontFamily, SystemFontFamilies};
 use crate::saved_state::{SavedBook, SavedState};
-use crate::system_fonts::SystemFonts;
+use crate::system_fonts::{LetterWidths, SystemFonts};
 use crate::{
     Event, Folders, HeldKey, Key, NotchCount, PressCount, Response, Session, Start, Time, View,
     WheelDirection, WindowPoint, WindowSize, command_box,
@@ -29,6 +29,7 @@ const FONTS_WITH_LATIN_LETTERS: [&str; 5] = [
     "FreeSerif",
     "free mono",
 ];
+const FONTS_FOR_CODE: [&str; 3] = ["JetBrains Mono", "Liberation Mono", "free mono"];
 const FONT_WITH_NO_LATIN_LETTERS: &str = "Noto Sans Runic";
 pub(crate) const FONT_OF_BOOK: &str = "Minion Pro";
 const NO_WORKER: ThreadCount = ThreadCount(0);
@@ -74,15 +75,23 @@ struct FontsOfTests;
 impl SystemFonts for FontsOfTests {
     fn families(&self) -> SystemFontFamilies {
         let families = FONTS_WITH_LATIN_LETTERS.into_iter();
+        let families = families.chain(FONTS_FOR_CODE);
         let families = families.chain([FONT_WITH_NO_LATIN_LETTERS]);
         SystemFontFamilies(families.map(str::to_string).collect())
     }
 
-    fn families_with(&self, letters: &BTreeSet<char>) -> Vec<FontFamily> {
-        assert!(letters.iter().all(|letter| letter.is_alphabetic()));
-        FONTS_WITH_LATIN_LETTERS
+    fn families_with(
+        &self,
+        characters: &BTreeSet<char>,
+        letter_widths: LetterWidths,
+    ) -> Vec<FontFamily> {
+        let fonts = match letter_widths {
+            LetterWidths::Any => &FONTS_WITH_LATIN_LETTERS[..],
+            LetterWidths::Same => &FONTS_FOR_CODE[..],
+        };
+        fonts
             .iter()
-            .filter(|_| letters.iter().all(char::is_ascii))
+            .filter(|_| characters.iter().all(char::is_ascii))
             .map(|name| FontFamily(name.to_string()))
             .collect()
     }
@@ -107,11 +116,15 @@ impl Measurer for MeasurerInOneFont {
 }
 
 pub(crate) fn one_thread_resources() -> laid_out_book::Resources {
+    resources_for_book_in(FONT_OF_BOOK)
+}
+
+fn resources_for_book_in(font_of_book: &'static str) -> laid_out_book::Resources {
     laid_out_book::Resources {
-        measurer_maker: Arc::new(|_, font_families| {
+        measurer_maker: Arc::new(move |_, font_families| {
             let picked = font_families.picked_reading.clone();
             Box::new(MeasurerInOneFont {
-                reading_font: picked.unwrap_or(FONT_OF_BOOK.to_string()),
+                reading_font: picked.unwrap_or(font_of_book.to_string()),
             })
         }),
         threads: NO_WORKER,
@@ -189,6 +202,26 @@ impl TestSession {
     }
 
     pub(crate) fn start_at(start: Start, data_folder: &Path, now: Time) -> TestSession {
+        TestSession::start_with(one_thread_resources(), start, data_folder, now)
+    }
+
+    pub(crate) fn open_book_in(font_of_book: &'static str) -> TestSession {
+        let mut session = TestSession::start_with(
+            resources_for_book_in(font_of_book),
+            Start::Path(test_book::zipped("three-chapters")),
+            &test_folder::empty(),
+            test_time(),
+        );
+        session.send(Event::Resized(WINDOW));
+        session
+    }
+
+    fn start_with(
+        resources: laid_out_book::Resources,
+        start: Start,
+        data_folder: &Path,
+        now: Time,
+    ) -> TestSession {
         let folders = Folders {
             data: data_folder.to_path_buf(),
             config: config_folder_of(data_folder),
@@ -198,7 +231,7 @@ impl TestSession {
                 start.clone(),
                 &folders,
                 Box::new(FontsOfTests),
-                one_thread_resources(),
+                resources,
                 now,
             ),
             start,

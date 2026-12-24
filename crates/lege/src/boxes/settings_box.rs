@@ -8,14 +8,17 @@ use gpui::{
 use laid_out_book::SharedPage;
 use layout::pages::Page;
 use session::WindowSize;
+use session::keys_box;
 use session::narrowed_rows::Narrowing;
 use session::settings_box::{Choice, LineToMark, Mark, Row, SpecimenView, Tab, View};
 
-use super::{icon_colours, narrowing_text, plain_box};
+use super::{
+    VERTICAL_PADDING, icon_colours, keys_box as drawn_keys_box, narrowing_text, plain_box,
+};
 use crate::icons::{self, Icon};
 use crate::page::{self, Highlights};
 use crate::theme::Colours;
-use crate::window::PageLook;
+use crate::window::{self, PageLook};
 
 const HEIGHT: Pixels = px(408.0);
 const PADDING: Pixels = px(12.0);
@@ -36,6 +39,11 @@ const TAB_PAGE_LINE_GAP: Pixels = px(3.0);
 const TAB_LINE_WIDTHS: [Pixels; 3] = [px(19.0), px(19.0), px(12.0)];
 const TAB_LINE_HEIGHT: Pixels = px(1.0);
 const TAB_LINE_GAP: Pixels = px(5.0);
+const LEAST_TAB_WIDTH_WITH_PICTURE: Pixels = px(110.0);
+const TAB_WINDOW_SIZE: Size<Pixels> = size(px(21.0), px(16.0));
+const TAB_WINDOW_CORNER_RADIUS: Pixels = px(3.0);
+const TAB_BOX_SIZE: Size<Pixels> = size(px(11.0), px(7.0));
+const TAB_BOX_CORNER_RADIUS: Pixels = px(1.0);
 const OPEN_TAB_OPACITY: f32 = 0.5;
 const GAP_ABOVE_SPECIMEN: Pixels = px(10.0);
 const LEAST_SPECIMEN_HEIGHT: Pixels = px(24.0);
@@ -102,7 +110,11 @@ pub(super) fn drawn(settings_box: &View, page_look: &PageLook, highest: Pixels) 
         .h(heights.settings_box)
         .overflow_hidden()
         .p(PADDING)
-        .child(drawn_tabs(settings_box.open_tab, colours))
+        .child(drawn_tabs(
+            settings_box.open_tab,
+            width - PADDING * 2.0,
+            colours,
+        ))
         .children(specimen)
         .child(
             div()
@@ -115,8 +127,13 @@ pub(super) fn drawn(settings_box: &View, page_look: &PageLook, highest: Pixels) 
         )
 }
 
-fn drawn_tabs(open_tab: Tab, colours: &Colours) -> Div {
-    let tabs = Tab::ALL.map(|tab| drawn_tab(tab, tab == open_tab, colours));
+fn drawn_tabs(open_tab: Tab, width: Pixels, colours: &Colours) -> Div {
+    let tab_width = (width + TAB_GAP) / Tab::ALL.len() as f32 - TAB_GAP;
+    let tabs = Tab::ALL.map(|tab| {
+        let picture =
+            (tab_width >= LEAST_TAB_WIDTH_WITH_PICTURE).then(|| tab_picture(tab, colours));
+        drawn_tab(tab, picture, tab == open_tab, colours)
+    });
     div()
         .flex()
         .flex_none()
@@ -125,7 +142,7 @@ fn drawn_tabs(open_tab: Tab, colours: &Colours) -> Div {
         .children(tabs)
 }
 
-fn drawn_tab(tab: Tab, is_open: bool, colours: &Colours) -> Div {
+fn drawn_tab(tab: Tab, picture: Option<Div>, is_open: bool, colours: &Colours) -> Div {
     let drawn = div()
         .flex_1()
         .min_w_0()
@@ -137,7 +154,7 @@ fn drawn_tab(tab: Tab, is_open: bool, colours: &Colours) -> Div {
         .font_family(TAB_FONT)
         .text_size(TAB_NAME_SIZE)
         .text_color(colours.grey_text)
-        .child(tab_picture(tab, colours));
+        .children(picture);
     let name = div().child(tab.name());
     match is_open {
         true => drawn
@@ -177,6 +194,24 @@ fn tab_picture(tab: Tab, colours: &Colours) -> Div {
                 .rounded(TAB_PAGE_CORNER_RADIUS)
                 .children(lines)
         }
+        Tab::Interface => {
+            let opened_box = div()
+                .w(TAB_BOX_SIZE.width)
+                .h(TAB_BOX_SIZE.height)
+                .rounded(TAB_BOX_CORNER_RADIUS)
+                .bg(colours.grey_text);
+            div()
+                .flex_none()
+                .w(TAB_WINDOW_SIZE.width)
+                .h(TAB_WINDOW_SIZE.height)
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(colours.grey_text)
+                .rounded(TAB_WINDOW_CORNER_RADIUS)
+                .child(opened_box)
+        }
     }
 }
 
@@ -210,12 +245,11 @@ fn drawn_specimen(
                     specimen_size.height,
                     &page_look.colours,
                 ))
-                .children(label.as_ref().map(|label| {
-                    drawn_label(label, &page_look.colours)
-                        .absolute()
-                        .right(LABEL_RIGHT)
-                        .bottom(LABEL_BOTTOM)
-                }))
+                .children(
+                    label
+                        .as_ref()
+                        .map(|label| drawn_corner_label(label, &page_look.colours)),
+                )
         }
         SpecimenView::SmallWindow {
             page,
@@ -224,6 +258,9 @@ fn drawn_specimen(
             label,
         } => drawn_small_window(page, *window_size, mark, label, specimen_size, page_look),
         SpecimenView::Picture(file) => drawn_picture(file, specimen_size, page_look),
+        SpecimenView::Interface { rows, label } => {
+            drawn_interface(rows, label, specimen_size, &page_look.colours)
+        }
     };
     div()
         .flex_none()
@@ -234,6 +271,29 @@ fn drawn_specimen(
         .rounded(CORNER_RADIUS)
         .bg(page_look.colours.ground)
         .child(inside)
+}
+
+fn drawn_interface(
+    rows: &[keys_box::Row],
+    label: &str,
+    specimen_size: Size<Pixels>,
+    colours: &Colours,
+) -> Div {
+    let rows_that_fit = (specimen_size.height - VERTICAL_PADDING * 2.0) / window::ROW_HEIGHT;
+    let shown_rows = &rows[..rows.len().min(rows_that_fit as usize)];
+    let rows_end = VERTICAL_PADDING + window::ROW_HEIGHT * shown_rows.len();
+    let label_top = specimen_size.height - LABEL_BOTTOM - LABEL_HEIGHT;
+    let label = (rows_end <= label_top).then(|| drawn_corner_label(label, colours));
+    div()
+        .size_full()
+        .relative()
+        .py(VERTICAL_PADDING)
+        .children(
+            shown_rows
+                .iter()
+                .map(|row| drawn_keys_box::drawn_row(row, colours)),
+        )
+        .children(label)
 }
 
 fn drawn_line_mark(
@@ -442,6 +502,13 @@ fn drawn_label(label: &str, colours: &Colours) -> Div {
         .text_color(colours.ground)
         .text_size(LABEL_TEXT_SIZE)
         .child(SharedString::new(label))
+}
+
+fn drawn_corner_label(label: &str, colours: &Colours) -> Div {
+    drawn_label(label, colours)
+        .absolute()
+        .right(LABEL_RIGHT)
+        .bottom(LABEL_BOTTOM)
 }
 
 fn drawn_row(row: &Row, colours: &Colours) -> Div {

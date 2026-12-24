@@ -3,8 +3,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use content::{
-    Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, LanguageTag, Length,
-    LineHeight, PictureFile, Span, TextSizes,
+    Block, BlockStyle, Chapter, CharacterCount, Font, FontSetting, Inline, Inside, LanguageTag,
+    Length, LineHeight, PictureFile, Span, TextSizes, Typeface, WhiteSpace,
 };
 use layout::pages::{self, Column, Page, Word};
 use layout::painting::Area;
@@ -28,6 +28,16 @@ const BUILT_IN_PARAGRAPHS: [&str; 3] = [
      bell rang, stopped, and rang again. The keeper trimmed the wick, wiped the salt from the glass \
      with a sleeve, and began to write down the weather, slowly and in a careful hand, as if the \
      whole coast were waiting to read it.",
+];
+
+const BUILT_IN_CODE: [&str; 7] = [
+    "fn light(lamp: &Lamp) -> bool {",
+    "    let oil = lamp.oil[0] - 10;",
+    "    if oil >= 0 && !lamp.lit {",
+    "        lamp.burn(\"O0 Il1\");",
+    "    }",
+    "    lamp.lit",
+    "}",
 ];
 
 pub struct Specimen {
@@ -76,7 +86,23 @@ impl Specimen {
 
     pub fn laid_out_for(&self, setup: &PageSetup, widest: Pixels) -> SharedPage {
         self.page_from(setup, |measurer| {
-            lay_out_from_top(&self.content, setup, widest, measurer)
+            let page_column = window_column(setup, measurer);
+            let column = Column {
+                width: page_column.width.min(widest),
+                ..page_column
+            };
+            lay_out_from_top(&self.content, setup, column, measurer)
+        })
+    }
+
+    pub fn code_laid_out_for(&self, setup: &PageSetup) -> SharedPage {
+        self.page_from(setup, |measurer| {
+            let longest_line = BUILT_IN_CODE.map(|line| line.chars().count()).into_iter();
+            let column = Column {
+                width: setup.text_size * longest_line.max().unwrap_or_default() as f32,
+                ..window_column(setup, measurer)
+            };
+            lay_out_from_top(&built_in_code(), setup, column, measurer)
         })
     }
 
@@ -212,14 +238,9 @@ fn first_page(
 fn lay_out_from_top(
     content: &Chapter,
     setup: &PageSetup,
-    widest: Pixels,
+    column: Column,
     measurer: &dyn Measurer,
 ) -> Page {
-    let page_column = window_column(setup, measurer);
-    let column = Column {
-        width: page_column.width.min(widest),
-        ..page_column
-    };
     let dimensions = pages::Dimensions {
         window_width: column.width,
         vertical_margin: NO_VERTICAL_MARGIN,
@@ -235,6 +256,40 @@ fn lay_out_from_top(
     page.moved_by(Pixels::ZERO, -text_top)
 }
 
+fn text_in(font: Font, words: &str) -> Inline {
+    Inline::Text(Span {
+        text: words.to_string(),
+        font,
+        line_height: LineHeight::default(),
+        link: None,
+        decorated_run: None,
+    })
+}
+
+fn built_in_code() -> Chapter {
+    let font = Font {
+        typeface: Typeface::FromSettings(FontSetting::Code),
+        ..Font::default()
+    };
+    let mut inlines = Vec::new();
+    for line in BUILT_IN_CODE {
+        inlines.push(text_in(font, line));
+        inlines.push(Inline::LineBreak);
+    }
+    Chapter {
+        blocks: vec![Block {
+            style: BlockStyle {
+                font,
+                is_paragraph: false,
+                white_space: WhiteSpace::Kept,
+                ..BlockStyle::default()
+            },
+            inside: Inside::Lines(inlines),
+        }],
+        ..Chapter::default()
+    }
+}
+
 fn built_in_content() -> Chapter {
     let paragraph = |(index, words): (usize, &str)| Block {
         style: BlockStyle {
@@ -244,13 +299,7 @@ fn built_in_content() -> Chapter {
             },
             ..BlockStyle::default()
         },
-        inside: Inside::Lines(vec![Inline::Text(Span {
-            text: words.to_string(),
-            font: Font::default(),
-            line_height: LineHeight::default(),
-            link: None,
-            decorated_run: None,
-        })]),
+        inside: Inside::Lines(vec![text_in(Font::default(), words)]),
     };
     Chapter {
         language: Some(LanguageTag(BUILT_IN_LANGUAGE.to_string())),

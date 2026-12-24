@@ -3,13 +3,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use content::{ChapterIndex, CharacterCount, Place};
 use layout::pages::Page;
-use layout::{FixedWidthMeasurer, Pixels};
+use layout::{CharacterWidths, FixedWidthMeasurer, Pixels, Typeface};
 
 use super::{
     BookOnOneThread, LARGER_TEXT_SIZE, NO_WORKER, TEXT_SIZE, resources_with, setup_with, start_of,
     text_in, text_right,
 };
-use crate::{BookPage, Resources, SharedPage, Specimen};
+use crate::{BookPage, PageSetup, Resources, SharedPage, Specimen};
 
 const BOOK: &str = "three-chapters";
 const WIDEST: Pixels = Pixels(200.0);
@@ -42,6 +42,26 @@ fn specimen_of_book_starts_at_its_place_and_stays_within_its_width() {
                 .iter()
                 .any(|line| line.words[0].style.size == text_size)
         );
+    }
+}
+
+#[test]
+fn lines_of_code_stay_whole_at_every_text_size() {
+    let book = BookOnOneThread::laid_out_whole(BOOK);
+    let specimen = book
+        .laid_out_book
+        .specimen_from(&page_starting_at(start_of(0)));
+    for text_size in [TEXT_SIZE, LARGER_TEXT_SIZE, Pixels(40.0)] {
+        let page = specimen.code_laid_out_for(&PageSetup {
+            column_width: CharacterWidths(20),
+            ..setup_with(text_size)
+        });
+        assert_starts_at_top_left(&page);
+        for (line, end) in page.lines.iter().zip(["{", "10;", "{"]) {
+            assert!(text_in(line).ends_with(end), "{}", text_in(line));
+        }
+        let mut words = page.lines.iter().flat_map(|line| &line.words);
+        assert!(words.all(|word| word.style.typeface == Typeface::CODE));
     }
 }
 

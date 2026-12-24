@@ -104,6 +104,12 @@ impl OfferedFonts {
             .cloned()
     }
 
+    pub(crate) fn after_step_within(&self, picked: &FontFamily, step: Step) -> FontFamily {
+        self.after_step(Some(picked), step, None)
+            .or_else(|| self.left_with(Some(picked)).first().copied().cloned())
+            .unwrap_or_else(|| picked.clone())
+    }
+
     pub(crate) fn narrowing(&self) -> Option<&Narrowing> {
         self.narrowing.as_ref()
     }
@@ -112,11 +118,8 @@ impl OfferedFonts {
         self.narrowing = Some(Narrowing::started());
     }
 
-    pub(crate) fn with_no_narrowing(self) -> OfferedFonts {
-        OfferedFonts {
-            narrowing: None,
-            ..self
-        }
+    pub(crate) fn end_narrowing(&mut self) {
+        self.narrowing = None;
     }
 
     pub(crate) fn takes_key_into_narrowing(&mut self, key: Key) -> bool {

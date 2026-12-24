@@ -21,7 +21,7 @@ use session::narrowed_rows::Narrowing;
 use session::position_box::Inside;
 use session::recent_books::StateMark;
 use session::settings_box::Tab;
-use session::system_fonts::SystemFonts;
+use session::system_fonts::{LetterWidths, SystemFonts};
 use session::{
     BookEdge, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box, mark_list,
 };
@@ -54,9 +54,13 @@ impl SystemFonts for FontsOfTests {
         self.installed.families()
     }
 
-    fn families_with(&self, letters: &BTreeSet<char>) -> Vec<FontFamily> {
+    fn families_with(
+        &self,
+        characters: &BTreeSet<char>,
+        letter_widths: LetterWidths,
+    ) -> Vec<FontFamily> {
         self.installed
-            .families_with(letters)
+            .families_with(characters, letter_widths)
             .into_iter()
             .filter(|family| SHIPPED_FONT_FAMILIES.contains(&family.0.as_str()))
             .collect()

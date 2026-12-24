@@ -5,7 +5,7 @@ use image::{Rgba, RgbaImage};
 use session::Start;
 
 use crate::reference_picture::assert_matches_reference;
-use crate::test_window::TestWindow;
+use crate::{test_book, test_window::TestWindow};
 
 const BOOK: &str = "three-chapters";
 const WRITE_WAIT: Duration = Duration::from_secs(1);
@@ -50,7 +50,7 @@ fn specimen_and_dimmed_page_change_at_each_key() {
     window.type_keys("sj");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\n[Letters] Lines Page \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 14 16 [18] 20 22\n"
+        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 14 16 [18] 20 22\n  Code font [JetBrains Mono]\n"
     );
     for key in ["l", "l", "h", "h", "h"] {
         let specimen_before = specimen_picture(&mut window);
@@ -119,7 +119,7 @@ fn new_start_keeps_text_size_that_box_changed() {
     started_again.type_keys("sj");
     assert_eq!(
         started_again.words(),
-        "a page\nsettings box\n[Letters] Lines Page \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 18 20 [22] 24 26\n"
+        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n> Size 18 20 [22] 24 26\n  Code font [JetBrains Mono]\n"
     );
 }
 
@@ -130,7 +130,7 @@ fn page_tab_is_drawn_as_its_reference_picture_with_each_row_selected() {
     open_page_tab(&mut window);
     assert_eq!(
         window.words(),
-        "a page\nsettings box\nLetters Lines [Page] \n> Width 64 65 [66] 67 68\n  Margin 0 1 [2] 3 4\n  Theme [dark] light\n  Pictures [dimmed] full\n"
+        "a page\nsettings box\nLetters Lines [Page] Interface \n> Width 64 65 [66] 67 68\n  Margin 0 1 [2] 3 4\n  Theme [dark] light\n  Pictures [dimmed] full\n"
     );
     assert_matches_reference("settings-box-page-tab", &window.picture());
     window.press("j");
@@ -247,7 +247,7 @@ fn lines_tab_is_drawn_as_its_reference_picture() {
     window.press("tab");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\nLetters [Lines] Page \n> Spacing [the book’s] 1.1 1.15 1.2 1.25 1.3\n  Alignment [the book’s] justified uneven\n  Long words whole [split]\n"
+        "a page\nsettings box\nLetters [Lines] Page Interface \n> Spacing [the book’s] 1.1 1.15 1.2 1.25 1.3\n  Alignment [the book’s] justified uneven\n  Long words whole [split]\n"
     );
     assert_matches_reference("settings-box-lines-tab", &window.picture());
     window.type_keys("6l");
@@ -292,7 +292,7 @@ fn letters_tab_is_drawn_as_its_reference_picture() {
     window.press("l");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\n[Letters] Lines Page \n> Font the book’s Inter JetBrains Mono [Literata]\n  Size 14 16 [18] 20 22\n"
+        "a page\nsettings box\n[Letters] Lines Page Interface \n> Font the book’s Inter JetBrains Mono [Literata]\n  Size 14 16 [18] 20 22\n  Code font [JetBrains Mono]\n"
     );
     assert_matches_reference("settings-box-picked-font", &window.picture());
     window.type_keys("/inter");
@@ -301,7 +301,7 @@ fn letters_tab_is_drawn_as_its_reference_picture() {
     window.press("l");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\n[Letters] Lines Page \n> Font /inter the book’s [Inter]\n  Size 14 16 [18] 20 22\n"
+        "a page\nsettings box\n[Letters] Lines Page Interface \n> Font /inter the book’s [Inter]\n  Size 14 16 [18] 20 22\n  Code font [JetBrains Mono]\n"
     );
 }
 
@@ -318,4 +318,69 @@ fn picked_font_replaces_fonts_of_page_but_not_code_font_or_letter_it_lacks() {
     assert_eq!(window.config_file_text(), "reading_font = \"Inter\"\n");
     let page = window.page_lines();
     assert_eq!(window.start_again().page_lines(), page);
+}
+
+#[test]
+fn code_font_changes_code_on_page_and_in_specimen_and_nothing_else() {
+    let mut window = TestWindow::start_with_config_file(
+        Start::Path(test_book::zipped(BOOK_WITH_FONTS)),
+        "code_font = \"Inter\"\n",
+    );
+    assert_matches_reference("fonts-of-book-with-other-code-font", &window.picture());
+    window.press("s");
+    window.press("G");
+    assert_eq!(
+        window.words(),
+        "a page\nsettings box\n[Letters] Lines Page Interface \n  Font [the book’s] Inter JetBrains Mono Literata\n  Size 14 16 [18] 20 22\n> Code font [Inter] JetBrains Mono\n"
+    );
+    let in_inter = specimen_picture(&mut window);
+    window.press("l");
+    assert!(specimen_picture(&mut window) != in_inter);
+    assert_matches_reference("settings-box-code-font", &window.picture());
+    window.type_keys("k5lj");
+    assert_matches_reference("settings-box-code-font-in-large-text", &window.picture());
+    window.type_keys("kddj");
+    window.press("escape");
+    assert_matches_reference("fonts-of-book", &window.picture());
+    window.wait(WRITE_WAIT);
+    assert_eq!(window.config_file_text(), "");
+    assert_matches_reference("fonts-of-book", &window.start_again().picture());
+}
+
+#[test]
+fn interface_font_changes_box_and_command_box_and_not_page() {
+    let mut window = TestWindow::open(BOOK);
+    let page = window.picture();
+    window.press("s");
+    window.type_keys("3");
+    window.press("tab");
+    assert_eq!(
+        window.words(),
+        "a page\nsettings box\nLetters Lines Page [Interface] \n> Font [Inter] JetBrains Mono Literata\n"
+    );
+    assert_matches_reference("settings-box-interface-tab", &window.picture());
+    window.press("l");
+    assert_matches_reference("settings-box-other-interface-font", &window.picture());
+    window.press("escape");
+    assert!(window.picture() == page);
+    window.wait(WRITE_WAIT);
+    let saved_text = "interface_font = \"JetBrains Mono\"\n";
+    assert_eq!(window.config_file_text(), saved_text);
+    let mut started_again = window.start_again();
+    started_again.type_keys(":set");
+    assert_matches_reference("command-box-in-other-font", &started_again.picture());
+}
+
+#[test]
+fn interface_tab_fits_in_small_windows() {
+    for (width, height, name) in [
+        (420.0, 240.0, "settings-box-interface-tab-in-small-window"),
+        (900.0, 180.0, "settings-box-interface-tab-in-lowest-window"),
+    ] {
+        let mut window = TestWindow::open_in_window_of(size(px(width), px(height)), BOOK);
+        window.type_keys("s3");
+        window.press("tab");
+        window.press("l");
+        assert_matches_reference(name, &window.picture());
+    }
 }

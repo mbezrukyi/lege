@@ -30,7 +30,7 @@ pub(super) fn parts(keys_box: &View, colours: &Colours) -> Vec<Div> {
     parts
 }
 
-fn drawn_row(shown_row: &Row, colours: &Colours) -> Div {
+pub(super) fn drawn_row(shown_row: &Row, colours: &Colours) -> Div {
     match shown_row {
         Row::GroupName(name) => row()
             .text_color(colours.grey_text)

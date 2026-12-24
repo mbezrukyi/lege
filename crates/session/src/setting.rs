@@ -3,9 +3,10 @@ use layout::{CharacterWidths, LineHeights, LineSpacing, ParagraphAlignment, Pixe
 
 use crate::book_look::BookLook;
 use crate::config::{
-    ALIGNMENT_KEY, COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, DEFAULT_LINE_SPACING, LINE_SPACING_KEY,
-    LINE_SPACING_LIMITS, LONG_WORDS_KEY, Limits, PICTURES_KEY, READING_FONT_KEY, Settings,
-    TEXT_SIZE_KEY, TEXT_SIZE_LIMITS, THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
+    ALIGNMENT_KEY, CODE_FONT_KEY, COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, DEFAULT_LINE_SPACING,
+    INTERFACE_FONT_KEY, LINE_SPACING_KEY, LINE_SPACING_LIMITS, LONG_WORDS_KEY, Limits,
+    PICTURES_KEY, READING_FONT_KEY, Settings, TEXT_SIZE_KEY, TEXT_SIZE_LIMITS, THEME_KEY,
+    VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
 };
 use crate::jump_list::StepCount;
 use crate::named_value::NamedValue;
@@ -36,6 +37,7 @@ const VERTICAL_MARGINS: Numbers = Numbers {
 pub(crate) enum Setting {
     ReadingFont,
     TextSize,
+    CodeFont,
     LineSpacing,
     Alignment,
     LongWords,
@@ -43,6 +45,7 @@ pub(crate) enum Setting {
     VerticalMargin,
     Theme,
     Pictures,
+    InterfaceFont,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +58,8 @@ pub struct Choice {
 pub(crate) struct Offer {
     pub(crate) book_look: BookLook,
     pub(crate) reading_fonts: OfferedFonts,
+    pub(crate) code_fonts: OfferedFonts,
+    pub(crate) interface_fonts: OfferedFonts,
 }
 
 struct Numbers {
@@ -65,8 +70,9 @@ struct Numbers {
 impl Setting {
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Setting::ReadingFont => "Font",
+            Setting::ReadingFont | Setting::InterfaceFont => "Font",
             Setting::TextSize => "Size",
+            Setting::CodeFont => "Code font",
             Setting::LineSpacing => "Spacing",
             Setting::Alignment => "Alignment",
             Setting::LongWords => "Long words",
@@ -81,6 +87,7 @@ impl Setting {
         match self {
             Setting::ReadingFont => READING_FONT_KEY,
             Setting::TextSize => TEXT_SIZE_KEY,
+            Setting::CodeFont => CODE_FONT_KEY,
             Setting::LineSpacing => LINE_SPACING_KEY,
             Setting::Alignment => ALIGNMENT_KEY,
             Setting::LongWords => LONG_WORDS_KEY,
@@ -88,11 +95,8 @@ impl Setting {
             Setting::VerticalMargin => VERTICAL_MARGIN_KEY,
             Setting::Theme => THEME_KEY,
             Setting::Pictures => PICTURES_KEY,
+            Setting::InterfaceFont => INTERFACE_FONT_KEY,
         }
-    }
-
-    pub(crate) fn holds_fonts(self) -> bool {
-        self == Setting::ReadingFont
     }
 
     pub(crate) fn book_choice(self, settings: &Settings) -> Option<Choice> {
@@ -103,11 +107,13 @@ impl Setting {
             }
             Setting::Alignment => settings.picked_alignment.is_none(),
             Setting::TextSize
+            | Setting::CodeFont
             | Setting::LongWords
             | Setting::ColumnWidth
             | Setting::VerticalMargin
             | Setting::Theme
-            | Setting::Pictures => return None,
+            | Setting::Pictures
+            | Setting::InterfaceFont => return None,
         };
         Some(Choice {
             name: BOOK_CHOICE_NAME.to_string(),
@@ -122,6 +128,7 @@ impl Setting {
                 offer.book_look.reading_font.as_deref(),
             ),
             Setting::TextSize => TEXT_SIZES.choices_around(settings.text_size.0),
+            Setting::CodeFont => offer.code_fonts.in_sight(Some(&settings.code_font), None),
             Setting::LineSpacing => match settings.line_spacing {
                 LineSpacing::WhereBookSetsNone(_) => {
                     let nearest = LINE_SPACINGS.nearest_to(offer.book_look.line_spacing);
@@ -136,6 +143,9 @@ impl Setting {
             Setting::VerticalMargin => VERTICAL_MARGINS.choices_around(settings.vertical_margin.0),
             Setting::Theme => every_choice(Some(settings.theme)),
             Setting::Pictures => every_choice(Some(settings.pictures)),
+            Setting::InterfaceFont => offer
+                .interface_fonts
+                .in_sight(Some(&settings.interface_font), None),
         }
     }
 
@@ -159,6 +169,11 @@ impl Setting {
             Setting::TextSize => {
                 settings.text_size = Pixels(TEXT_SIZES.after_step(settings.text_size.0, step));
             }
+            Setting::CodeFont => {
+                settings.code_font = offer
+                    .code_fonts
+                    .after_step_within(&settings.code_font, step);
+            }
             Setting::LineSpacing => {
                 settings.line_spacing =
                     line_spacing_after_step(settings.line_spacing, step, &offer.book_look);
@@ -178,6 +193,11 @@ impl Setting {
             }
             Setting::Theme => settings.theme = after_step(settings.theme, step),
             Setting::Pictures => settings.pictures = after_step(settings.pictures, step),
+            Setting::InterfaceFont => {
+                settings.interface_font = offer
+                    .interface_fonts
+                    .after_step_within(&settings.interface_font, step);
+            }
         }
     }
 
@@ -186,6 +206,7 @@ impl Setting {
         match self {
             Setting::ReadingFont => settings.picked_reading_font = default.picked_reading_font,
             Setting::TextSize => settings.text_size = default.text_size,
+            Setting::CodeFont => settings.code_font = default.code_font,
             Setting::LineSpacing => settings.line_spacing = default.line_spacing,
             Setting::Alignment => settings.picked_alignment = default.picked_alignment,
             Setting::LongWords => settings.long_words = default.long_words,
@@ -193,6 +214,27 @@ impl Setting {
             Setting::VerticalMargin => settings.vertical_margin = default.vertical_margin,
             Setting::Theme => settings.theme = default.theme,
             Setting::Pictures => settings.pictures = default.pictures,
+            Setting::InterfaceFont => settings.interface_font = default.interface_font,
+        }
+    }
+}
+
+impl Offer {
+    pub(crate) fn fonts_of(&self, setting: Setting) -> Option<&OfferedFonts> {
+        match setting {
+            Setting::ReadingFont => Some(&self.reading_fonts),
+            Setting::CodeFont => Some(&self.code_fonts),
+            Setting::InterfaceFont => Some(&self.interface_fonts),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn fonts_to_change_of(&mut self, setting: Setting) -> Option<&mut OfferedFonts> {
+        match setting {
+            Setting::ReadingFont => Some(&mut self.reading_fonts),
+            Setting::CodeFont => Some(&mut self.code_fonts),
+            Setting::InterfaceFont => Some(&mut self.interface_fonts),
+            _ => None,
         }
     }
 }
