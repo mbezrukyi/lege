@@ -90,7 +90,7 @@ struct Layer {
     position: Option<PaintedPosition<Dimension>>,
     size: Option<PaintedSize<Dimension>>,
     repeat: Option<Repeats>,
-    has_attachment: bool,
+    attachment: Option<()>,
     areas: Vec<BoxArea>,
 }
 
@@ -213,33 +213,32 @@ impl Layer {
     fn read(value: &Value) -> Option<Layer> {
         let mut layer = Layer::default();
         let words = words_around_size_sign(value);
-        let mut index = 0;
-        while let Some(word) = words.get(index) {
+        let mut rest = words.as_slice();
+        while let [word, after_word @ ..] = rest {
+            let from_word = rest;
+            rest = after_word;
             let lowercase = word.lowercase;
-            index += 1;
             if let Some(image) = image(word) {
                 set_once(&mut layer.image, image)?;
             } else if let Some(area) = box_area(lowercase) {
                 layer.areas.push(area);
             } else if ATTACHMENTS.contains(&lowercase) {
-                let had_attachment = std::mem::replace(&mut layer.has_attachment, true);
-                (!had_attachment).then_some(())?;
+                set_once(&mut layer.attachment, ())?;
             } else if let Some(colour) = Colour::written_as(lowercase) {
                 set_once(&mut layer.colour, colour)?;
-            } else if let Some((repeat, word_count)) = longest(&words[index - 1..], 2, repeats) {
+            } else if let Some((repeat, after_repeat)) = longest(from_word, 2, repeats) {
                 set_once(&mut layer.repeat, repeat)?;
-                index += word_count - 1;
+                rest = after_repeat;
             } else {
-                let (position, word_count) = longest(&words[index - 1..], 4, painted_position)?;
+                let (position, after_position) = longest(from_word, 4, painted_position)?;
                 set_once(&mut layer.position, position)?;
-                index += word_count - 1;
-                let has_size = words
-                    .get(index)
-                    .is_some_and(|next| next.lowercase.starts_with(SIZE_SIGN));
-                if has_size {
-                    let (size, word_count) = longest(&words[index + 1..], 2, painted_size)?;
+                rest = after_position;
+                if let [sign, after_sign @ ..] = rest
+                    && sign.lowercase.starts_with(SIZE_SIGN)
+                {
+                    let (size, after_size) = longest(after_sign, 2, painted_size)?;
                     layer.size = Some(size);
-                    index += 1 + word_count;
+                    rest = after_size;
                 }
             }
         }
@@ -352,10 +351,15 @@ fn words_around_size_sign<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
     words
 }
 
-fn longest<T>(words: &[Value], most: usize, read: fn(&[Value]) -> Option<T>) -> Option<(T, usize)> {
-    (1..=most.min(words.len()))
-        .rev()
-        .find_map(|word_count| Some((read(&words[..word_count])?, word_count)))
+fn longest<'a, 'v, T>(
+    words: &'a [Value<'v>],
+    most: usize,
+    read: fn(&[Value]) -> Option<T>,
+) -> Option<(T, &'a [Value<'v>])> {
+    (1..=most.min(words.len())).rev().find_map(|word_count| {
+        let (first_words, rest) = words.split_at(word_count);
+        Some((read(first_words)?, rest))
+    })
 }
 
 fn image(word: &Value) -> Option<Option<Url>> {
@@ -485,15 +489,12 @@ fn painted_position(words: &[Value]) -> Option<PaintedPosition<Dimension>> {
 fn edge_with_distance<'a, 'v>(words: &'a [Value<'v>]) -> Option<(Placement, &'a [Value<'v>])> {
     let (word, rest) = words.split_first()?;
     let edge = edge(word)?;
-    let next = rest.split_first().filter(|_| edge.axis != Axis::Either);
-    let Some((distance, after_distance)) =
-        next.and_then(|(next, after_next)| Some((distance(next)?, after_next)))
-    else {
-        return Some((edge, rest));
-    };
-    let moved = Placement {
-        offset: edge.offset.moved_inwards_by(distance),
-        ..edge
-    };
-    Some((moved, after_distance))
+    if edge.axis != Axis::Either
+        && let Some((next, after_next)) = rest.split_first()
+        && let Some(distance) = distance(next)
+    {
+        let offset = edge.offset.moved_inwards_by(distance);
+        return Some((Placement { offset, ..edge }, after_next));
+    }
+    Some((edge, rest))
 }
