@@ -6,12 +6,9 @@ use laid_out_book::{BookPage, Direction, PageCount};
 use layout::pages::{self, Page, WordPoint};
 
 use crate::command::{self, Command};
-use crate::command_box::Sign;
-use crate::jump_list::StepCount;
 use crate::keys_box::{BindingKeys, Group, ListedAs, ListedBinding, name_of};
 use crate::pending_keys::{self, Pressed};
 use crate::percent::Percent;
-use crate::search;
 use crate::shown_text::{CursorToLandOn, Motion, Moved, PageCursor, ShownText};
 use crate::{Key, Session, WindowPoint};
 
@@ -45,11 +42,7 @@ enum Action {
     Select(SelectionKind),
     GoToOtherEnd,
     CopyAndLeave,
-    OpenSearchBox,
-    NextMatch,
-    PreviousMatch,
     Leave,
-    OpenKeysBox,
 }
 
 const fn listed(group: Group, effect: &'static str) -> Option<ListedAs> {
@@ -183,9 +176,21 @@ static BINDINGS: [Binding; 32] = [
         Action::GoToPercentFromCount,
         TO_BOOK_PERCENT,
     ),
-    binding(&[Key::Character('/')], Action::OpenSearchBox, SEARCH),
-    binding(&[Key::Character('n')], Action::NextMatch, SEARCH),
-    binding(&[Key::Character('N')], Action::PreviousMatch, SEARCH),
+    binding(
+        &[Key::Character('/')],
+        Action::Run(Command::OpenSearchBox),
+        SEARCH,
+    ),
+    binding(
+        &[Key::Character('n')],
+        Action::Run(Command::NextMatch),
+        SEARCH,
+    ),
+    binding(
+        &[Key::Character('N')],
+        Action::Run(Command::PreviousMatch),
+        SEARCH,
+    ),
     binding(
         &[Key::Character('v')],
         Action::Select(SelectionKind::ByCharacter),
@@ -224,7 +229,11 @@ static BINDINGS: [Binding; 32] = [
         Action::Run(Command::ToggleFullscreen),
         Some(command::FULLSCREEN),
     ),
-    binding(&[Key::Character('?')], Action::OpenKeysBox, NOT_LISTED),
+    binding(
+        &[Key::Character('?')],
+        Action::Run(Command::OpenKeysBox),
+        NOT_LISTED,
+    ),
 ];
 
 impl pending_keys::Binding for Binding {
@@ -460,7 +469,7 @@ impl Session {
             Action::Run(command) => self.run_or_show_mistake(command, count, typed),
             Action::GoToPercentFromCount => {
                 if let Some(percent) = count.and_then(Percent::of) {
-                    self.run_or_show_mistake(Command::Percent(percent), count, typed);
+                    self.jump_to_percent(percent);
                 }
             }
             Action::Select(kind) => {
@@ -470,17 +479,7 @@ impl Session {
             }
             Action::GoToOtherEnd => self.go_to_other_end(),
             Action::CopyAndLeave => self.copy_selection_and_leave(),
-            Action::OpenSearchBox => self.command_box.open(Sign::Search),
-            Action::NextMatch => self.step_through_matches(search::Step {
-                direction: Direction::Forward,
-                count: StepCount(repeats),
-            }),
-            Action::PreviousMatch => self.step_through_matches(search::Step {
-                direction: Direction::Back,
-                count: StepCount(repeats),
-            }),
             Action::Leave => self.visual_mode = None,
-            Action::OpenKeysBox => self.open_keys_box(),
         }
     }
 
