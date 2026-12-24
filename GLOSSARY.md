@@ -290,7 +290,7 @@ One of the groups of settings in the settings box, such as Letters or Page. One 
 _Avoid_: Section, category, panel
 
 **Specimen**:
-The piece of the open book inside the settings box, which shows each change of a setting at once.
+The part of the settings box that shows each change of a setting at once. Most often it holds a piece of the open book, and for the fonts of code and of the interface it holds code and a piece of the interface.
 
 _Avoid_: Sample, preview
 
