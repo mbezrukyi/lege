@@ -237,22 +237,22 @@ fn page_with_no_text_shows_built_in_text() {
 }
 
 #[test]
-fn box_and_specimen_get_narrower_with_window() {
+fn box_and_specimen_get_narrower_with_window_down_to_narrowest_width() {
     let mut session = TestSession::open();
     session.press("s");
     assert_eq!(settings_box(&session).unwrap().width, Pixels(560.0));
     assert!(specimen_right(&session) <= 410.5);
     session.send(Event::Resized(WindowSize {
-        width: Pixels(400.0),
+        width: Pixels(440.0),
         ..WINDOW
     }));
-    assert_eq!(settings_box(&session).unwrap().width, Pixels(352.0));
-    assert!(specimen_right(&session) <= 202.5);
+    assert_eq!(settings_box(&session).unwrap().width, Pixels(392.0));
+    assert!(specimen_right(&session) <= 242.5);
     session.send(Event::Resized(WindowSize {
         width: Pixels(20.0),
         ..WINDOW
     }));
-    assert_eq!(settings_box(&session).unwrap().width, Pixels(0.0));
+    assert_eq!(settings_box(&session).unwrap().width, Pixels(372.0));
 }
 
 #[test]

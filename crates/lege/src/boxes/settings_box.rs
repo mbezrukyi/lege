@@ -14,6 +14,7 @@ use session::settings_box::{Choice, LineToMark, Mark, Row, SpecimenView, Tab, Vi
 
 use super::{
     VERTICAL_PADDING, icon_colours, keys_box as drawn_keys_box, narrowing_text, plain_box,
+    room_in_window,
 };
 use crate::icons::{self, Icon};
 use crate::page::{self, Highlights};
@@ -79,13 +80,17 @@ struct Heights {
 }
 
 impl Heights {
-    fn within(highest: Pixels, rows: &[Row], window: &gpui::Window) -> Heights {
-        let settings_box = snapped(HEIGHT, window).min(highest);
-        let below_tabs =
-            settings_box - snapped(PADDING, window) * 2.0 - snapped(TAB_HEIGHT, window);
+    fn around(rows: &[Row], window: &gpui::Window) -> Heights {
+        let paddings_and_tabs = snapped(PADDING, window) * 2.0 + snapped(TAB_HEIGHT, window);
         let gap_above_rows = snapped(GAP_ABOVE_ROWS, window);
+        let row_height = snapped(ROW_HEIGHT, window);
         let row_gap = snapped(ROW_GAP, window);
-        let row_and_gap = snapped(ROW_HEIGHT, window) + row_gap;
+        let row_and_gap = row_height + row_gap;
+        let height_with_one_row = paddings_and_tabs + gap_above_rows + row_height;
+        let settings_box = snapped(HEIGHT, window)
+            .min(room_in_window(window.viewport_size().height))
+            .max(height_with_one_row);
+        let below_tabs = settings_box - paddings_and_tabs;
         let rows_that_fit = (below_tabs - gap_above_rows + row_gap) / row_and_gap;
         let shown_row_count = (rows_that_fit as usize).max(1).min(rows.len());
         let selected = rows.iter().position(|row| row.is_selected).unwrap_or(0);
@@ -103,23 +108,25 @@ impl Heights {
 
 pub(super) fn drawn(
     settings_box: &View,
+    box_width: Pixels,
+    cut_off_side: Pixels,
     page_look: &PageLook,
-    highest: Pixels,
     window: &gpui::Window,
 ) -> Div {
     let colours = &page_look.colours;
-    let width = px(settings_box.width.0);
-    let heights = Heights::within(highest, &settings_box.rows, window);
-    let inner_width = (width - snapped(PADDING, window) * 2.0).max(Pixels::ZERO);
+    let heights = Heights::around(&settings_box.rows, window);
+    let inner_width = box_width - snapped(PADDING, window) * 2.0;
     let specimen = heights.specimen.map(|height| {
         let specimen_size = size(inner_width, height);
         drawn_specimen(&settings_box.specimen, specimen_size, page_look, window)
             .mt(GAP_ABOVE_SPECIMEN)
     });
+    let narrowing_inset =
+        (cut_off_side - snapped(PADDING, window)).max(snapped(NAME_PADDING, window));
     let rows = settings_box.rows[heights.shown_rows]
         .iter()
-        .map(|row| drawn_row(row, colours));
-    plain_box(width, colours, window)
+        .map(|row| drawn_row(row, narrowing_inset, colours));
+    plain_box(box_width, colours, window)
         .h(heights.settings_box)
         .overflow_hidden()
         .p(PADDING)
@@ -160,7 +167,6 @@ fn drawn_tabs(open_tab: Tab, width: Pixels, colours: &Colours, window: &gpui::Wi
 fn drawn_tab(tab: Tab, picture: Option<Div>, is_open: bool, colours: &Colours) -> Div {
     let drawn = div()
         .flex_1()
-        .min_w_0()
         .flex()
         .items_center()
         .justify_center()
@@ -237,8 +243,7 @@ fn drawn_specimen(
     window: &gpui::Window,
 ) -> Div {
     let padding = whole(snapped(SPECIMEN_PADDING, window));
-    let room_beside =
-        |gap: Rems, length: Pixels| (length - snapped(gap, window) * 2.0).max(px(1.0));
+    let room_beside = |gap: Rems, length: Pixels| length - snapped(gap, window) * 2.0;
     let room = size(
         room_beside(GAP_AROUND_DRAWING.width, specimen_size.width),
         room_beside(GAP_AROUND_DRAWING.height, specimen_size.height),
@@ -532,7 +537,7 @@ fn drawn_corner_label(label: &str, colours: &Colours) -> Div {
         .bottom(LABEL_BOTTOM)
 }
 
-fn drawn_row(row: &Row, colours: &Colours) -> Div {
+fn drawn_row(row: &Row, narrowing_inset: Pixels, colours: &Colours) -> Div {
     let choices_together = |choices: Vec<Div>| {
         div()
             .h_full()
@@ -558,8 +563,9 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
             .mr(BOOK_CHOICE_GAP)
     });
     let name = match &row.narrowing {
-        Some(narrowing) => drawn_narrowing(narrowing, colours),
+        Some(narrowing) => drawn_narrowing(narrowing, colours).pl(narrowing_inset),
         None => div()
+            .pl(NAME_PADDING)
             .text_color(match row.is_selected {
                 true => colours.accent,
                 false => colours.text,
@@ -571,7 +577,7 @@ fn drawn_row(row: &Row, colours: &Colours) -> Div {
         .flex_none()
         .items_center()
         .h(ROW_HEIGHT)
-        .child(name.w(NAME_WIDTH).pl(NAME_PADDING))
+        .child(name.w(NAME_WIDTH))
         .children(book_choice)
         .child(choices)
 }

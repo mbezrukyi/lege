@@ -104,6 +104,14 @@ fn settings_box_fits_in_small_window() {
 }
 
 #[test]
+fn settings_box_wider_than_window_loses_both_sides_alike() {
+    let mut window = TestWindow::open_in_window_of(size(px(250.0), px(500.0)), BOOK);
+    window.press("s");
+    window.press("tab");
+    assert_matches_reference("settings-box-in-narrow-window", &window.picture());
+}
+
+#[test]
 fn numbers_in_narrowest_box_stand_apart_in_every_interface_font() {
     for (interface_font, name) in [
         ("Inter", "settings-box-numbers-in-narrowest-box"),

@@ -1,6 +1,6 @@
 use std::iter;
 
-use gpui::{Div, ParentElement, Rems, SharedString, Styled, div, rems};
+use gpui::{Div, ParentElement, Pixels, Rems, SharedString, Styled, div, rems};
 use session::keys_box::{BindingKeys, Row, View};
 
 use super::{narrowing_line, row, row_name};
@@ -14,11 +14,11 @@ const SQUARE_CORNER_RADIUS: Rems = rems(4.0);
 const SQUARE_TEXT_SIZE: Rems = rems(12.0);
 const MARK_LETTER_WORD: &str = "letter";
 
-pub(super) fn parts(keys_box: &View, colours: &Colours) -> Vec<Div> {
+pub(super) fn parts(keys_box: &View, cut_off_side: Pixels, colours: &Colours) -> Vec<Div> {
     let mut parts: Vec<Div> = keys_box
         .narrowing
         .as_ref()
-        .map(|narrowing| narrowing_line(narrowing, colours))
+        .map(|narrowing| narrowing_line(narrowing, cut_off_side, colours))
         .into_iter()
         .collect();
     parts.extend(

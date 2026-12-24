@@ -13,15 +13,15 @@ use gpui::{
 };
 use session::boxes::View;
 use session::narrowed_rows::Narrowing;
+use session::{InterfaceScale, boxes};
 
 use crate::command_box::text_cursor;
 use crate::icons::{self, Icon};
 use crate::shadow;
 use crate::theme::Colours;
-use crate::window::{PageLook, ROW_HEIGHT, snapped};
+use crate::window::{PageLook, ROW_HEIGHT};
 
 const WIDTH: Rems = rems(520.0);
-const LEAST_WINDOW_GAP: Pixels = px(24.0);
 const CORNER_RADIUS: Rems = rems(8.0);
 const SIDE_PADDING: Rems = rems(16.0);
 const VERTICAL_PADDING: Rems = rems(8.0);
@@ -31,29 +31,47 @@ const SELECTABLE_ROW_CORNER_RADIUS: Rems = rems(6.0);
 
 pub(crate) fn drawn(
     shown_box: &View,
+    interface_scale: InterfaceScale,
     page_look: &PageLook,
     window: &gpui::Window,
 ) -> impl IntoElement + use<> {
     let colours = &page_look.colours;
-    let most_within = |length: Pixels| (length - LEAST_WINDOW_GAP * 2.0).max(Pixels::ZERO);
-    let widest = most_within(window.viewport_size().width);
-    let highest = most_within(window.viewport_size().height);
+    let window_size = window.viewport_size();
+    let width_up_to = |widest: Rems| {
+        let window_width = layout::Pixels(window_size.width.into());
+        let widest = layout::Pixels(widest.0);
+        let width = boxes::width_in_window(widest, window_width, interface_scale);
+        window.pixel_snap(px(width.0))
+    };
+    let box_width = match shown_box {
+        View::TableOfContents(_) => width_up_to(contents::WIDTH),
+        View::Position(position_box) => width_up_to(position_box::widest(position_box)),
+        View::Settings(settings_box) => px(settings_box.width.0),
+        View::RecentBooks(_) | View::FilePicker(_) | View::Keys(_) => width_up_to(WIDTH),
+    };
+    let cut_off_side = ((box_width - window_size.width) / 2.0).max(Pixels::ZERO);
     let list_box = |parts: Vec<Div>| {
-        plain_box(snapped(WIDTH, window).min(widest), colours, window)
+        plain_box(box_width, colours, window)
             .py(VERTICAL_PADDING)
             .children(parts)
     };
     let opened_box = match shown_box {
         View::TableOfContents(table_of_contents) => {
-            contents::drawn(table_of_contents, colours, widest, window)
+            contents::drawn(table_of_contents, box_width, colours, window)
         }
-        View::Position(position_box) => position_box::drawn(position_box, colours, widest, window),
-        View::RecentBooks(recent_books) => list_box(recent_books::parts(recent_books, colours)),
-        View::FilePicker(file_picker) => list_box(file_picker::parts(file_picker, colours)),
+        View::Position(position_box) => {
+            position_box::drawn(position_box, box_width, colours, window)
+        }
+        View::RecentBooks(recent_books) => {
+            list_box(recent_books::parts(recent_books, cut_off_side, colours))
+        }
+        View::FilePicker(file_picker) => {
+            list_box(file_picker::parts(file_picker, cut_off_side, colours))
+        }
         View::Settings(settings_box) => {
-            settings_box::drawn(settings_box, page_look, highest, window)
+            settings_box::drawn(settings_box, box_width, cut_off_side, page_look, window)
         }
-        View::Keys(keys_box) => list_box(keys_box::parts(keys_box, colours)),
+        View::Keys(keys_box) => list_box(keys_box::parts(keys_box, cut_off_side, colours)),
     };
     let page_cover = div()
         .absolute()
@@ -61,8 +79,15 @@ pub(crate) fn drawn(
         .flex()
         .items_center()
         .justify_center()
-        .child(opening::rising(opened_box, window.scale_factor()));
+        .child(opening::rising(
+            opened_box.flex_none(),
+            window.scale_factor(),
+        ));
     opening::dimming(page_cover, colours.page_dimming())
+}
+
+pub(crate) fn room_in_window(window_length: Pixels) -> Pixels {
+    px(boxes::room_in_window(layout::Pixels(window_length.into())).0)
 }
 
 fn plain_box(width: Pixels, colours: &Colours, window: &gpui::Window) -> Div {
@@ -100,14 +125,15 @@ fn row_name(name: &str) -> Div {
         .child(SharedString::new(name))
 }
 
-fn narrowing_line(narrowing: &Narrowing, colours: &Colours) -> Div {
-    row()
+fn narrowing_line(narrowing: &Narrowing, cut_off_side: Pixels, colours: &Colours) -> Div {
+    let line = row()
         .gap(ICON_GAP)
         .child(icons::drawn(
             Icon::Search,
             icon_colours(colours.grey_text, colours),
         ))
-        .child(narrowing_text(narrowing, colours))
+        .child(narrowing_text(narrowing, colours));
+    div().px(cut_off_side).child(line)
 }
 
 fn narrowing_text(narrowing: &Narrowing, colours: &Colours) -> Div {

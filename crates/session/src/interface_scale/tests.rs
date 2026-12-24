@@ -3,14 +3,6 @@ use layout::Pixels;
 use crate::test_session::{TestSession, WINDOW, write_config_file};
 use crate::{Event, InterfaceScale, WindowSize, boxes};
 
-fn shown_scale(chosen: f32, width: f32, height: f32) -> f32 {
-    let window_size = WindowSize {
-        width: Pixels(width),
-        height: Pixels(height),
-    };
-    InterfaceScale(chosen).that_fits_in(window_size).0
-}
-
 fn keys_box_row_count(session: &mut TestSession, scale: &str) -> usize {
     write_config_file(
         &session.data_folder,
@@ -39,28 +31,36 @@ fn fewer_rows_fit_in_box_at_larger_scale() {
 }
 
 #[test]
-fn scale_shrinks_to_what_fits_in_small_window_and_never_below_whole() {
-    assert_eq!(shown_scale(200.0, 900.0, 700.0), 200.0);
-    assert_eq!(shown_scale(200.0, 630.0, 700.0), 150.0);
-    assert_eq!(shown_scale(200.0, 900.0, 300.0), 125.0);
-    assert_eq!(shown_scale(110.0, 630.0, 360.0), 110.0);
-    assert_eq!(shown_scale(200.0, 300.0, 100.0), 100.0);
-    assert_eq!(shown_scale(80.0, 300.0, 100.0), 80.0);
-}
-
-#[test]
-fn shown_scale_follows_window_and_chosen_one_stays() {
+fn scale_is_chosen_one_in_every_window() {
     let mut session = TestSession::open();
     write_config_file(&session.data_folder, "interface_scale = 200\n");
     session.run("reload");
-    assert_eq!(session.view().interface_scale, InterfaceScale(200.0));
-    session.send(Event::Resized(WindowSize {
-        width: Pixels(420.0),
-        ..WINDOW
-    }));
-    let view = session.view();
-    assert_eq!(view.interface_scale, InterfaceScale::WHOLE);
-    assert_eq!(view.settings.interface_scale, InterfaceScale(200.0));
-    session.send(Event::Resized(WINDOW));
-    assert_eq!(session.view().interface_scale, InterfaceScale(200.0));
+    session.press("s");
+    for (window_width, window_height, box_width) in [
+        (1300.0, 900.0, 1120.0),
+        (900.0, 700.0, 852.0),
+        (640.0, 400.0, 744.0),
+        (250.0, 700.0, 744.0),
+        (1300.0, 180.0, 1120.0),
+    ] {
+        session.send(Event::Resized(WindowSize {
+            width: Pixels(window_width),
+            height: Pixels(window_height),
+        }));
+        let view = session.view();
+        assert_eq!(view.settings.interface_scale, InterfaceScale(200.0));
+        let Some(boxes::View::Settings(settings_box)) = view.shown_box else {
+            panic!("the settings box does not show");
+        };
+        assert_eq!(settings_box.width, Pixels(box_width));
+    }
+}
+
+#[test]
+fn rows_in_low_window_have_chosen_scale() {
+    let mut session = TestSession::open();
+    let height = Pixels(280.0);
+    session.send(Event::Resized(WindowSize { height, ..WINDOW }));
+    assert_eq!(keys_box_row_count(&mut session, "100"), 6);
+    assert_eq!(keys_box_row_count(&mut session, "200"), 3);
 }

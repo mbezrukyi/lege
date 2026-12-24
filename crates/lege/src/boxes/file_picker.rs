@@ -1,11 +1,11 @@
-use gpui::{Div, ParentElement, Styled};
+use gpui::{Div, ParentElement, Pixels, Styled};
 use session::file_picker::{FileKind, Row, View};
 
 use super::{ICON_GAP, icon_colours, narrowing_line, row, row_name, selectable_row};
 use crate::icons::{self, Icon};
 use crate::theme::Colours;
 
-pub(super) fn parts(file_picker: &View, colours: &Colours) -> Vec<Div> {
+pub(super) fn parts(file_picker: &View, cut_off_side: Pixels, colours: &Colours) -> Vec<Div> {
     let folder = row()
         .text_color(colours.grey_text)
         .child(row_name(&file_picker.folder));
@@ -14,7 +14,7 @@ pub(super) fn parts(file_picker: &View, colours: &Colours) -> Vec<Div> {
         file_picker
             .narrowing
             .as_ref()
-            .map(|narrowing| narrowing_line(narrowing, colours)),
+            .map(|narrowing| narrowing_line(narrowing, cut_off_side, colours)),
     );
     parts.extend(
         file_picker

@@ -20,6 +20,8 @@ use crate::setting::Setting;
 use crate::settings_box::{self, SettingsBox};
 use crate::{InterfaceScale, Key};
 
+const NARROWEST_WIDTH: Pixels = Pixels(372.0);
+const LEAST_WINDOW_GAP: Pixels = Pixels(24.0);
 const WINDOW_SHARE_FOR_ROWS: f32 = 0.6;
 const ROW_HEIGHT: Pixels = Pixels(28.0);
 const FEWEST_ROWS: usize = 1;
@@ -71,6 +73,20 @@ pub(crate) struct Boxes {
     stack: Vec<OpenBox>,
     is_position_box_shown: bool,
     rows_that_fit: Option<usize>,
+}
+
+pub fn room_in_window(window_length: Pixels) -> Pixels {
+    (window_length - LEAST_WINDOW_GAP * 2.0).max(Pixels::ZERO)
+}
+
+pub fn width_in_window(
+    widest: Pixels,
+    window_width: Pixels,
+    interface_scale: InterfaceScale,
+) -> Pixels {
+    room_in_window(window_width)
+        .max(NARROWEST_WIDTH * interface_scale)
+        .min(widest * interface_scale)
 }
 
 impl OpenBox {
