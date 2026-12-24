@@ -23,7 +23,8 @@ use css::cascade::{
 use css::counter_style::CounterStyle;
 use css::directionality::attribute_text_direction;
 use css::fonts::{FontFamilies, GenericFamily};
-use css::{Element, Stylesheet, stylesheet};
+use css::stylesheet::Imports;
+use css::{Element, Stylesheet};
 
 use crate::first_letter::first_letter_in;
 use crate::tree::{NodeId, NodeKind, Tree};
@@ -70,23 +71,12 @@ const COUNTER_VALUE_WITHOUT_RESET: i64 = 0;
 const STYLESHEET_RELATION: &str = "stylesheet";
 const ALTERNATE_RELATION: &str = "alternate";
 
-pub(crate) trait BookFiles {
+pub(crate) trait BookFiles: Imports {
     fn chapter_href(&self) -> &str;
-    fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet>;
     fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile>;
     fn font(&self, referrer_href: &str, href: &str) -> Option<FontHref>;
     fn index_of_font_list(&self, font_list: FontList) -> Option<FontListIndex>;
     fn link_target(&self, href: &str) -> LinkTarget;
-}
-
-struct ImportsFrom<'a> {
-    files: &'a dyn BookFiles,
-}
-
-impl stylesheet::Imports for ImportsFrom<'_> {
-    fn stylesheet(&self, importer_href: &str, url: &str) -> Option<Stylesheet> {
-        self.files.stylesheet(importer_href, url)
-    }
 }
 
 struct ListNumbering {
@@ -229,7 +219,6 @@ fn chapter_language(tree: &Tree) -> Option<LanguageTag> {
 
 fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn BookFiles) {
     let media = tree.attribute(id, "media").unwrap_or("").to_string();
-    let imports = ImportsFrom { files };
     match tree.name(id) {
         Some("link") => {
             let has_relation = |wanted: &str| {
@@ -251,7 +240,7 @@ fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn Boo
                         media,
                         ..stylesheet
                     },
-                    &imports,
+                    files,
                 );
             }
         }
@@ -261,7 +250,7 @@ fn add_stylesheets(tree: &Tree, id: NodeId, styles: &mut Styles, files: &dyn Boo
                 css_text: tree.text_inside(id),
                 media,
             },
-            &imports,
+            files,
         ),
         _ => {}
     }

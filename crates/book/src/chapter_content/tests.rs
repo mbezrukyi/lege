@@ -11,6 +11,7 @@ use content::{
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
+use css::stylesheet::Imports;
 
 use super::{BookFiles, read_chapter};
 use crate::tree::Tree;
@@ -27,13 +28,9 @@ struct TestFiles {
     font_lists: RefCell<Vec<FontList>>,
 }
 
-impl BookFiles for TestFiles {
-    fn chapter_href(&self) -> &str {
-        CHAPTER_HREF
-    }
-
-    fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet> {
-        let css_text = match (referrer_href, url) {
+impl Imports for TestFiles {
+    fn stylesheet(&self, importer_href: &str, url: &str) -> Option<Stylesheet> {
+        let css_text = match (importer_href, url) {
             (CHAPTER_HREF, "style.css") => STYLESHEET,
             (CHAPTER_HREF, "print.css") => STYLESHEET_FOR_PRINT,
             (CHAPTER_HREF, "lists.css") => STYLESHEET_WITH_LIST_PICTURE,
@@ -45,6 +42,12 @@ impl BookFiles for TestFiles {
             css_text: css_text.to_string(),
             media: String::new(),
         })
+    }
+}
+
+impl BookFiles for TestFiles {
+    fn chapter_href(&self) -> &str {
+        CHAPTER_HREF
     }
 
     fn link_target(&self, href: &str) -> LinkTarget {

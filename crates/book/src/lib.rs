@@ -23,6 +23,7 @@ use content::{
 };
 use css::Stylesheet;
 use css::cascade::DefaultStyle;
+use css::stylesheet::Imports;
 use imagesize::ImageType;
 use percent_encoding::percent_decode_str;
 use rbook::Epub;
@@ -372,18 +373,20 @@ impl TableOfContents {
     }
 }
 
-impl BookFiles for FilesBesideChapter<'_> {
-    fn chapter_href(&self) -> &str {
-        &self.chapter_href
-    }
-
-    fn stylesheet(&self, referrer_href: &str, url: &str) -> Option<Stylesheet> {
-        let file = file_lookup::find(self.epub(), referrer_href, url)?;
+impl Imports for FilesBesideChapter<'_> {
+    fn stylesheet(&self, importer_href: &str, url: &str) -> Option<Stylesheet> {
+        let file = file_lookup::find(self.epub(), importer_href, url)?;
         Some(Stylesheet {
             href: file.href().as_str().to_string(),
             css_text: file.read_str().ok()?,
             media: String::new(),
         })
+    }
+}
+
+impl BookFiles for FilesBesideChapter<'_> {
+    fn chapter_href(&self) -> &str {
+        &self.chapter_href
     }
 
     fn picture(&self, referrer_href: &str, href: &str) -> Option<PictureFile> {
