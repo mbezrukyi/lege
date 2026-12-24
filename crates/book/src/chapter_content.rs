@@ -376,11 +376,13 @@ impl OpenBlock {
         self.runs_started_in_lines = self.runs_started_in_lines.min(remaining);
     }
 
-    fn into_inside(self) -> Inside {
-        if self.blocks.is_empty() && !self.inlines.is_empty() {
-            Inside::Lines(self.inlines)
-        } else {
-            Inside::Blocks(self.into_blocks())
+    fn into_block(self) -> Block {
+        Block {
+            style: self.style,
+            inside: match self.blocks.is_empty() && !self.inlines.is_empty() {
+                true => Inside::Lines(self.inlines),
+                false => Inside::Blocks(self.into_blocks()),
+            },
         }
     }
 
@@ -484,11 +486,7 @@ impl ContentBuilder<'_> {
         self.open_blocks.push(open);
         self.visit_in_box(id, style);
         let characters_with_spaces = self.characters;
-        let visited = self.closed_open_block();
-        let block = Block {
-            style: visited.style,
-            inside: visited.into_inside(),
-        };
+        let block = self.closed_open_block().into_block();
         let has_space_after_text =
             self.characters < characters_with_spaces && does_end_with_text(&block);
         self.open_block().push_floated(block, style, side);
@@ -891,11 +889,7 @@ impl ContentBuilder<'_> {
         let open = self.new_block(style, PSEUDO_ELEMENT_NAME);
         self.open_blocks.push(open);
         self.add_added_text(text, style);
-        let visited = self.closed_open_block();
-        Block {
-            style: visited.style,
-            inside: visited.into_inside(),
-        }
+        self.closed_open_block().into_block()
     }
 
     fn added_text_of(&mut self, id: NodeId, style: &Style) -> String {
@@ -1155,13 +1149,9 @@ impl ContentBuilder<'_> {
             for block in visited.into_blocks() {
                 self.add_block(block);
             }
-            return;
+        } else {
+            self.add_block(visited.into_block());
         }
-        let block = Block {
-            style: visited.style,
-            inside: visited.into_inside(),
-        };
-        self.add_block(block);
     }
 
     fn visit_line_break(&mut self) {
