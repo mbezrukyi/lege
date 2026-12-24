@@ -9,6 +9,7 @@ use crate::test_window::TestWindow;
 const BOOK: &str = "three-chapters";
 const BOOK_WITH_NESTED_CONTENTS: &str = "nested-contents";
 const BOOK_WITH_LINKS: &str = "links";
+const BOOK_WITH_LINKS_SIDE_BY_SIDE: &str = "links-side-by-side";
 const USUAL_WINDOW: Size<Pixels> = size(px(900.0), px(700.0));
 const SMALL_WINDOW: Size<Pixels> = size(px(640.0), px(400.0));
 const SMALLEST_WINDOW: Size<Pixels> = size(px(420.0), px(240.0));
@@ -148,6 +149,13 @@ fn link_labels_follow_scale_and_page_stays() {
         window.press("f");
         assert_matches_reference(name, &window.picture());
     }
+}
+
+#[test]
+fn link_labels_side_by_side_stay_apart_at_200_percent() {
+    let mut window = at_largest_scale(USUAL_WINDOW, BOOK_WITH_LINKS_SIDE_BY_SIDE);
+    window.press("f");
+    assert_matches_reference("link-labels-side-by-side-at-200-percent", &window.picture());
 }
 
 #[test]
