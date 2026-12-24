@@ -10,7 +10,7 @@ use crate::justification::{LineFrame, LinePicture, PositionedLine, position_word
 use crate::line_box::{LineBox, PlacedPicture, Strut};
 use crate::line_breaking::{LineBreaker, LineEnd, PointAmongWords, UnbrokenWord, WaitingWords};
 use crate::painting::Area;
-use crate::{Pixels, TextDirection, TextStyle, Tone, wide_tables};
+use crate::{Pixels, TextDirection, TextStyle, wide_tables};
 
 #[derive(Clone)]
 pub(super) struct UnbrokenText {
@@ -87,15 +87,6 @@ impl UnbrokenText {
         if let Some(first_line) = &mut self.first_line {
             first_line.markers.push(marker);
         }
-    }
-
-    pub(super) fn show_as_notice(&mut self) {
-        self.words.change_each(|word| {
-            for piece in &mut word.pieces {
-                piece.characters_in_chapter = None;
-                piece.style.tone = Tone::Grey;
-            }
-        });
     }
 
     pub(super) fn kept_below(&self, line: &PlannedLine) -> Pixels {

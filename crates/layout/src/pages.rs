@@ -335,20 +335,39 @@ pub fn lay_out_notice(
     dimensions: &Dimensions,
     measurer: &dyn Measurer,
 ) -> Vec<Page> {
-    let geometry = Geometry::new(column, dimensions);
-    let mut flow = Flow::new(dimensions, &geometry, measurer, None, &[], &[]);
-    flow.add_grey_centred_text(notice, geometry.column());
-    let mut page = pages_of(flow.items, &geometry, flow.line_breaker)
+    let paragraph = Block {
+        style: BlockStyle {
+            alignment: Alignment::Centred,
+            ..BlockStyle::default()
+        },
+        inside: Inside::Lines(vec![Inline::Text(Span {
+            text: notice.to_string(),
+            font: Font::default(),
+            line_height: LineHeight::Normal,
+            link: None,
+            decorated_run: None,
+        })]),
+    };
+    let chapter = Chapter {
+        blocks: vec![paragraph],
+        ..Chapter::default()
+    };
+    let mut page = lay_out(&chapter, column, dimensions, measurer)
         .into_iter()
         .next()
         .unwrap_or_default();
     page.characters = vec![CharacterCount(0)..CharacterCount(usize::MAX)];
+    let geometry = Geometry::new(column, dimensions);
     let notice_height = page.lines.last().map_or(Pixels::ZERO, |last| {
         last.top + last.height - geometry.first_row_top
     });
     let shift = ((geometry.page_height() - notice_height) / 2.0).max(Pixels::ZERO);
     for line in &mut page.lines {
         line.move_down(shift);
+        for word in &mut line.words {
+            word.characters_in_chapter = None;
+            word.style.tone = Tone::Grey;
+        }
     }
     vec![page]
 }
@@ -2120,47 +2139,6 @@ impl<'a> Flow<'a> {
         });
         self.items.push(FlowItem::HeightEnd(described.height));
     }
-
-    fn grey_style(&self) -> TextStyle {
-        TextStyle {
-            tone: Tone::Grey,
-            ..TextStyle::reading(self.geometry.text_size)
-        }
-    }
-
-    fn add_grey_centred_text(&mut self, text: &str, frame: Frame) {
-        let style = BlockStyle {
-            alignment: Alignment::Centred,
-            ..BlockStyle::default()
-        };
-        let lines_style = LinesStyle {
-            text_style: self.grey_style(),
-            ..self.lines_style_of(&style, frame.width)
-        };
-        let inlines = [grey_text(text, lines_style.text_style)];
-        let item_count_before = self.items.len();
-        self.add_segments(&inlines, &lines_style, frame);
-        for item in &mut self.items[item_count_before..] {
-            if let FlowItem::Text(text) = item {
-                text.show_as_notice();
-            }
-        }
-    }
-}
-
-fn grey_text(text: &str, style: TextStyle) -> Inline {
-    Inline::Text(Span {
-        text: text.to_string(),
-        font: Font {
-            size: Size::Pixels(style.size),
-            weight: style.weight,
-            is_italic: style.is_italic,
-            typeface: style.typeface,
-        },
-        line_height: LineHeight::Normal,
-        link: None,
-        decorated_run: None,
-    })
 }
 
 #[cfg(test)]
