@@ -76,12 +76,7 @@ impl Session {
     }
 
     pub(crate) fn turn(&mut self, direction: Direction, pages: PageCount) {
-        let shown_page_start = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref())
-            .map(BookPage::start);
-        if let Some(from) = shown_page_start {
+        if let Some(from) = self.shown_page().map(BookPage::start) {
             self.turn_from(from, pages, direction);
         }
     }
@@ -188,6 +183,10 @@ impl Session {
             open_book.place = place;
         }
         self.show_page_holding(place);
+    }
+
+    pub(crate) fn shown_page(&self) -> Option<&BookPage> {
+        self.open_book.as_ref()?.shown.as_ref()
     }
 
     pub(crate) fn shown_page_start(&self) -> Option<Place> {

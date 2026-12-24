@@ -491,11 +491,7 @@ impl Session {
         direction: Direction,
         pages: PageCount,
     ) {
-        let has_shown_page = self
-            .open_book
-            .as_ref()
-            .is_some_and(|open_book| open_book.shown.is_some());
-        if !has_shown_page {
+        if self.shown_page().is_none() {
             return;
         }
         if let Some(visual_mode) = &mut self.visual_mode {
@@ -572,10 +568,7 @@ impl Session {
         let Some(visual_mode) = &self.visual_mode else {
             return;
         };
-        let shown = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref());
+        let shown = self.shown_page();
         let selected = shown.and_then(|shown| visual_mode.selected_in(shown.chapter));
         let clicked_characters = shown
             .and_then(|shown| shown.page.word_at(point.left, point.top))

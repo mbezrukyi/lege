@@ -95,11 +95,7 @@ impl Session {
     }
 
     pub(crate) fn show_link_labels(&mut self) {
-        let links = self
-            .open_book
-            .as_ref()
-            .and_then(|open_book| open_book.shown.as_ref())
-            .map_or(&[][..], |shown| &shown.page.links);
+        let links = self.shown_page().map_or(&[][..], |shown| &shown.page.links);
         self.link_labels = LinkLabels::of(links);
     }
 
