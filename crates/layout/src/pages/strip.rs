@@ -146,7 +146,7 @@ impl Placer for Strip<'_> {
         self.close_uncut_part_when_passed();
         let plan = text.plan_line(self.stack.height, &self.areas, &self.line_breaker);
         self.areas = plan.areas;
-        let mut spots = plan.spots.into_iter().flatten().peekable();
+        let mut spots = plan.spots.into_iter().flatten();
         while let Some(block) = text.take_floated_before_line()
             && let Some(spot) = spots.next()
         {
