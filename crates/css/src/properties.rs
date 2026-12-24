@@ -625,6 +625,7 @@ pub(crate) fn declarations_of(block: &str, referrer: &Referrer) -> Vec<Declarati
             };
             specified_by(&written.name, &value)
                 .into_iter()
+                .flatten()
                 .map(|(property, specified)| Declaration {
                     property,
                     specified,
@@ -654,13 +655,11 @@ pub(crate) struct Value<'a> {
     pub(crate) referrer: &'a Referrer,
 }
 
-fn specified_by(name: &str, value: &Value) -> Vec<(Property, Specified)> {
+fn specified_by(name: &str, value: &Value) -> Option<Vec<(Property, Specified)>> {
     let lowercase = value.lowercase;
     let one = |property: Property, specified: Option<Specified>| {
-        global_keyword(property, lowercase)
-            .or(specified)
-            .map(|specified| vec![(property, specified)])
-            .unwrap_or_default()
+        let specified = global_keyword(property, lowercase).or(specified)?;
+        Some(vec![(property, specified)])
     };
     match name {
         "font-style" => one(Property::FontStyle, font_style(lowercase)),
@@ -761,12 +760,10 @@ fn specified_by(name: &str, value: &Value) -> Vec<(Property, Specified)> {
         "background-origin" => one(Property::BackgroundOrigin, backgrounds::box_areas(value)),
         "background-clip" => one(Property::BackgroundClip, backgrounds::box_areas(value)),
         "background" => every_side_takes_keyword(&SET_BY_BACKGROUND, lowercase)
-            .unwrap_or_else(|| backgrounds::shorthand(value)),
+            .or_else(|| backgrounds::shorthand(value)),
         "all" => PROPERTIES_ALL_SETS
             .into_iter()
-            .filter_map(|property| {
-                global_keyword(property, lowercase).map(|specified| (property, specified))
-            })
+            .map(|property| Some((property, global_keyword(property, lowercase)?)))
             .collect(),
         "font" => font_shorthand(value),
         "list-style-type" => one(Property::ListStyleType, list_style_type(lowercase)),
@@ -777,7 +774,7 @@ fn specified_by(name: &str, value: &Value) -> Vec<(Property, Specified)> {
         "counter-reset" => one(Property::CounterReset, counter_changes(value, 0)),
         "counter-increment" => one(Property::CounterIncrement, counter_changes(value, 1)),
         "quotes" => one(Property::Quotes, quotes(value)),
-        _ => Vec::new(),
+        _ => None,
     }
 }
 
@@ -807,15 +804,15 @@ fn two_sides(
     [start, end]: [Property; 2],
     value: &str,
     read: fn(&str) -> Option<Specified>,
-) -> Vec<(Property, Specified)> {
+) -> Option<Vec<(Property, Specified)>> {
     if let Some(keywords) = every_side_takes_keyword(&[start, end], value) {
-        return keywords;
+        return Some(keywords);
     }
     let values: Option<Vec<Specified>> = value.split_whitespace().map(read).collect();
-    match values.as_deref() {
-        Some([both]) => vec![(start, both.clone()), (end, both.clone())],
-        Some([first, second]) => vec![(start, first.clone()), (end, second.clone())],
-        _ => Vec::new(),
+    match values?.as_slice() {
+        [both] => Some(vec![(start, both.clone()), (end, both.clone())]),
+        [first, second] => Some(vec![(start, first.clone()), (end, second.clone())]),
+        _ => None,
     }
 }
 
@@ -823,24 +820,25 @@ fn four_sides(
     sides: Sides,
     value: &str,
     read: fn(&str) -> Option<Specified>,
-) -> Vec<(Property, Specified)> {
+) -> Option<Vec<(Property, Specified)>> {
     if let Some(keywords) = every_side_takes_keyword(&sides.each(), value) {
-        return keywords;
+        return Some(keywords);
     }
     let values: Option<Vec<Specified>> = value.split_whitespace().map(read).collect();
-    let [top, right, bottom, left] = match values.as_deref() {
-        Some([all]) => [all, all, all, all],
-        Some([vertical, horizontal]) => [vertical, horizontal, vertical, horizontal],
-        Some([top, horizontal, bottom]) => [top, horizontal, bottom, horizontal],
-        Some([top, right, bottom, left]) => [top, right, bottom, left],
-        _ => return Vec::new(),
+    let values = values?;
+    let [top, right, bottom, left] = match values.as_slice() {
+        [all] => [all, all, all, all],
+        [vertical, horizontal] => [vertical, horizontal, vertical, horizontal],
+        [top, horizontal, bottom] => [top, horizontal, bottom, horizontal],
+        [top, right, bottom, left] => [top, right, bottom, left],
+        _ => return None,
     };
-    vec![
+    Some(vec![
         (sides.top, top.clone()),
         (sides.right, right.clone()),
         (sides.bottom, bottom.clone()),
         (sides.left, left.clone()),
-    ]
+    ])
 }
 
 fn size(value: &str) -> Option<Specified> {
@@ -934,16 +932,13 @@ fn border_style(value: &str) -> Option<Specified> {
         .map(|(_, style)| Specified::BorderStyle(*style))
 }
 
-fn border_of(widths: &[Property], styles: &[Property], value: &str) -> Vec<(Property, Specified)> {
-    if let Some(keyword) = widths
-        .first()
-        .and_then(|first| global_keyword(*first, value))
-    {
-        return widths
-            .iter()
-            .chain(styles)
-            .map(|property| (*property, keyword.clone()))
-            .collect();
+fn border_of(
+    widths: &[Property],
+    styles: &[Property],
+    value: &str,
+) -> Option<Vec<(Property, Specified)>> {
+    if let Some(keywords) = every_side_takes_keyword(&[widths, styles].concat(), value) {
+        return Some(keywords);
     }
     let mut width = Specified::Dimension(Dimension::Pixels(MEDIUM_BORDER));
     let mut style = Specified::BorderStyle(BorderStyle::None);
@@ -954,11 +949,9 @@ fn border_of(widths: &[Property], styles: &[Property], value: &str) -> Vec<(Prop
             style = read;
         }
     }
-    widths
-        .iter()
-        .map(|property| (*property, width.clone()))
-        .chain(styles.iter().map(|property| (*property, style.clone())))
-        .collect()
+    let widths = widths.iter().map(|property| (*property, width.clone()));
+    let styles = styles.iter().map(|property| (*property, style.clone()));
+    Some(widths.chain(styles).collect())
 }
 
 fn border_spacing(value: &str) -> Option<Specified> {
@@ -1200,37 +1193,28 @@ fn list_style_image(value: &Value) -> Option<Specified> {
     }
 }
 
-fn list_style_shorthand(value: &Value) -> Vec<(Property, Specified)> {
+fn list_style_shorthand(value: &Value) -> Option<Vec<(Property, Specified)>> {
     const SET_BY_LIST_STYLE: [Property; 3] = [
         Property::ListStyleType,
         Property::ListStylePosition,
         Property::ListStyleImage,
     ];
     if let Some(keywords) = every_side_takes_keyword(&SET_BY_LIST_STYLE, value.lowercase) {
-        return keywords;
+        return Some(keywords);
     }
     let mut counter_style = None;
     let mut position = None;
     let mut image = None;
     let mut none_count = 0;
     for word in words_of(value) {
-        let read = if word.lowercase == NONE {
+        if word.lowercase == NONE {
             none_count += 1;
-            continue;
         } else if let Some(read) = list_style_position(word.lowercase) {
-            position.replace(read)
+            set_once(&mut position, read)?;
         } else if word.lowercase.starts_with(URL_START) {
-            let Some(read) = list_style_image(&word) else {
-                return Vec::new();
-            };
-            image.replace(read)
-        } else if let Some(read) = list_style_type(word.lowercase) {
-            counter_style.replace(read)
+            set_once(&mut image, list_style_image(&word)?)?;
         } else {
-            return Vec::new();
-        };
-        if read.is_some() {
-            return Vec::new();
+            set_once(&mut counter_style, list_style_type(word.lowercase)?)?;
         }
     }
     let none_type = Specified::ListStyleType(None);
@@ -1240,9 +1224,9 @@ fn list_style_shorthand(value: &Value) -> Vec<(Property, Specified)> {
         (1, None, image) => (Some(none_type), image),
         (1, Some(counter_style), None) => (Some(counter_style), Some(none_image)),
         (2, None, None) => (Some(none_type), Some(none_image)),
-        _ => return Vec::new(),
+        _ => return None,
     };
-    vec![
+    Some(vec![
         (
             Property::ListStyleType,
             counter_style.unwrap_or(Specified::Initial),
@@ -1255,7 +1239,11 @@ fn list_style_shorthand(value: &Value) -> Vec<(Property, Specified)> {
             Property::ListStyleImage,
             image.unwrap_or(Specified::Initial),
         ),
-    ]
+    ])
+}
+
+pub(crate) fn set_once<T>(place: &mut Option<T>, value: T) -> Option<()> {
+    place.replace(value).is_none().then_some(())
 }
 
 fn content(value: &Value) -> Option<Specified> {
@@ -1526,7 +1514,7 @@ fn line_count(value: &str) -> Option<Specified> {
     Some(Specified::LineCount(count))
 }
 
-fn font_shorthand(written_value: &Value) -> Vec<(Property, Specified)> {
+fn font_shorthand(written_value: &Value) -> Option<Vec<(Property, Specified)>> {
     let value = written_value.lowercase;
     const SET_BY_FONT: [Property; 5] = [
         Property::FontStyle,
@@ -1535,26 +1523,24 @@ fn font_shorthand(written_value: &Value) -> Vec<(Property, Specified)> {
         Property::LineHeight,
         Property::FontFamily,
     ];
-    if let Some(keyword) = global_keyword(Property::FontStyle, value) {
-        return SET_BY_FONT
-            .into_iter()
-            .map(|property| (property, keyword.clone()))
-            .collect();
+    if let Some(keywords) = every_side_takes_keyword(&SET_BY_FONT, value) {
+        return Some(keywords);
     }
     let mut style = Specified::Italic(false);
     let mut weight = Specified::Weight(NORMAL_WEIGHT);
     if SYSTEM_FONTS.contains(&value) {
-        return vec![
+        return Some(vec![
             (Property::FontStyle, style),
             (Property::FontWeight, weight),
             (Property::FontSize, Specified::Initial),
             (Property::LineHeight, Specified::Initial),
             (Property::FontFamily, Specified::Initial),
-        ];
+        ]);
     }
     let mut rest = value;
-    while let Some(word) = rest.split_whitespace().next() {
-        let after_word = rest.trim_start()[word.len()..].trim_start();
+    loop {
+        let word = rest.split_whitespace().next()?;
+        let after_word = rest[word.len()..].trim_start();
         let (size, height) = match word.split_once(LINE_HEIGHT_SIGN) {
             Some((size, height)) => (size, Some(height)),
             None => (word, None),
@@ -1566,9 +1552,6 @@ fn font_shorthand(written_value: &Value) -> Vec<(Property, Specified)> {
             || (size.starts_with(|first: char| first.is_ascii_digit() || first == '.')
                 && !size.chars().all(|character| character.is_ascii_digit()));
         if is_size {
-            let Some(Specified::FontSize(size)) = font_size(size) else {
-                return Vec::new();
-            };
             let (height, family) = match (height, after_word.strip_prefix(LINE_HEIGHT_SIGN)) {
                 (Some(""), _) | (None, Some(_)) => {
                     let after_sign = after_word.trim_start_matches(LINE_HEIGHT_SIGN).trim_start();
@@ -1579,26 +1562,19 @@ fn font_shorthand(written_value: &Value) -> Vec<(Property, Specified)> {
                 (None, None) => ("normal", after_word),
             };
             let family = &written_value.written[value.len() - family.len()..];
-            let (Some(height), Some(family)) = (line_height(height), font_family(family)) else {
-                return Vec::new();
-            };
-            return vec![
+            return Some(vec![
                 (Property::FontStyle, style),
                 (Property::FontWeight, weight),
-                (Property::FontSize, Specified::FontSize(size)),
-                (Property::LineHeight, height),
-                (Property::FontFamily, family),
-            ];
+                (Property::FontSize, font_size(size)?),
+                (Property::LineHeight, line_height(height)?),
+                (Property::FontFamily, font_family(family)?),
+            ]);
         }
         match word {
             "italic" | "oblique" => style = Specified::Italic(true),
             "normal" | "small-caps" => {}
-            word => match font_weight(word) {
-                Some(read) => weight = read,
-                None => return Vec::new(),
-            },
+            word => weight = font_weight(word)?,
         }
         rest = after_word;
     }
-    Vec::new()
 }

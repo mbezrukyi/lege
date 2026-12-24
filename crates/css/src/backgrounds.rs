@@ -1,8 +1,8 @@
 use crate::cascade::{Length, Url};
 use crate::colour::Colour;
 use crate::properties::{
-    AutoValue, Dimension, NONE, Property, Signs, Specified, Value, arguments_of, dimension, url_of,
-    words_of,
+    AutoValue, Dimension, NONE, Property, Signs, Specified, Value, arguments_of, dimension,
+    set_once, url_of, words_of,
 };
 use crate::scanner::Scanner;
 
@@ -270,16 +270,11 @@ impl Layer {
     }
 }
 
-pub(crate) fn shorthand(value: &Value) -> Vec<(Property, Specified)> {
-    let layers: Option<Vec<Layer>> = layers_in(value).iter().map(Layer::read).collect();
-    let Some(layers) = layers else {
-        return Vec::new();
-    };
-    let Some((last, layers_above)) = layers.split_last() else {
-        return Vec::new();
-    };
+pub(crate) fn shorthand(value: &Value) -> Option<Vec<(Property, Specified)>> {
+    let layers = every_layer(value, Layer::read)?;
+    let (last, layers_above) = layers.split_last()?;
     if layers_above.iter().any(|layer| layer.colour.is_some()) {
-        return Vec::new();
+        return None;
     }
     let colour = last.colour.unwrap_or(Colour::Transparent);
     let origins = layers
@@ -298,7 +293,7 @@ pub(crate) fn shorthand(value: &Value) -> Vec<(Property, Specified)> {
         .iter()
         .map(|layer| layer.repeat.unwrap_or(Repeats::BOTH));
     let images = layers.iter().map(|layer| layer.image.clone().flatten());
-    vec![
+    Some(vec![
         (
             Property::BackgroundColour,
             Specified::BackgroundColour(colour),
@@ -327,7 +322,7 @@ pub(crate) fn shorthand(value: &Value) -> Vec<(Property, Specified)> {
             Property::BackgroundClip,
             Specified::BoxAreas(clips.collect()),
         ),
-    ]
+    ])
 }
 
 pub(crate) fn images(value: &Value) -> Option<Specified> {
@@ -360,10 +355,6 @@ fn value_at<T: Copy>(layer: usize, values: &[T], initial: T) -> T {
         0 => initial,
         count => values[layer % count],
     }
-}
-
-fn set_once<T>(place: &mut Option<T>, value: T) -> Option<()> {
-    place.replace(value).is_none().then_some(())
 }
 
 fn every_layer<T>(value: &Value, read: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
