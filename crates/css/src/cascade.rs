@@ -538,15 +538,9 @@ impl RuleList {
     fn add(&mut self, stylesheet: &Stylesheet, imports: &dyn Imports) {
         let first_new = self.rules.len();
         read_stylesheet(stylesheet, imports, &mut self.rules, &mut self.font_faces);
-        let with_pseudo_elements: Vec<usize> = self
-            .rules
-            .iter()
-            .enumerate()
-            .skip(first_new)
-            .filter(|(_, rule)| has_pseudo_element(rule))
-            .map(|(position, _)| position)
-            .collect();
-        self.with_pseudo_elements.extend(with_pseudo_elements);
+        let new_rules = first_new..self.rules.len();
+        self.with_pseudo_elements
+            .extend(new_rules.filter(|position| has_pseudo_element(&self.rules[*position])));
     }
 
     fn rules_with_pseudo_elements(&self) -> impl Iterator<Item = &Rule> {
