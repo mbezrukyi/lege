@@ -63,7 +63,6 @@ const VALUE_ATTRIBUTE: &str = "value";
 const COUNTING_UP: i64 = 1;
 const COUNTING_DOWN: i64 = -1;
 const FIRST_NUMBER: i64 = 1;
-const DECIMAL_RADIX: u32 = 10;
 const PERCENT: f32 = 100.0;
 const PSEUDO_ELEMENT_NAME: &str = "";
 const COUNTER_VALUE_WITHOUT_RESET: i64 = 0;
@@ -2173,7 +2172,7 @@ fn alignment_from(text_align: TextAlign) -> Alignment {
 }
 
 fn integer_in(text: &str) -> Option<i64> {
-    let text = text.trim_start_matches(|character: char| character.is_ascii_whitespace());
+    let text = text.trim_ascii_start();
     let (sign, digits) = match text.strip_prefix('-') {
         Some(rest) => (-1, rest),
         None => (1, text.strip_prefix('+').unwrap_or(text)),
@@ -2181,17 +2180,8 @@ fn integer_in(text: &str) -> Option<i64> {
     let digit_count = digits
         .find(|character: char| !character.is_ascii_digit())
         .unwrap_or(digits.len());
-    if digit_count == 0 {
-        return None;
-    }
-    digits[..digit_count]
-        .chars()
-        .try_fold(0_i64, |number, digit| {
-            number
-                .checked_mul(i64::from(DECIMAL_RADIX))?
-                .checked_add(i64::from(digit.to_digit(DECIMAL_RADIX)?))
-        })
-        .map(|number| number * sign)
+    let number: i64 = digits[..digit_count].parse().ok()?;
+    Some(number * sign)
 }
 
 #[cfg(test)]
