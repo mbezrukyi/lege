@@ -210,9 +210,7 @@ impl Session {
         let done = match request {
             Request::OpenBook { path, moved_book } => self.open_from_box(&path, moved_book),
             Request::ForgetBook(book) => {
-                if let Err(error) = self.saved_state.remove_book(&book) {
-                    eprintln!("lege: a book was not removed from the saved state: {error}");
-                }
+                self.saved_state.remove_book(&book);
                 Ok(())
             }
             Request::JumpToContentsTarget(target) => {
