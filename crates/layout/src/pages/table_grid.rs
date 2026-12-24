@@ -6,7 +6,7 @@ use content::{
 
 use super::{Geometry, Insets};
 use crate::cell_areas::{CellArea, CellAreas};
-use crate::decoration::{Edge, NO_SIDES};
+use crate::decoration::{Edge, Look, NO_SIDES, sum_of};
 use crate::{Pixels, TextDirection};
 
 #[derive(Clone)]
@@ -187,10 +187,7 @@ impl CollapsedBorders {
         for (decoration, area) in cells {
             for (row, column) in slots_of(area) {
                 for layer in layers_at(*decoration, rows, columns, row, column) {
-                    let edges = layer
-                        .decoration
-                        .border
-                        .map(|border| Edge::of(border, geometry.text_size));
+                    let edges = Look::of(layer.decoration, geometry.text_size).edges;
                     if layer.reaches.top && row == area.rows.start {
                         between_rows[row][column].contend(edges.top);
                     }
@@ -279,11 +276,7 @@ impl TableGrid {
             .map(|cell| cell.decoration)
             .zip(areas)
             .collect();
-        let edges_of = |decoration: Decoration| {
-            decoration
-                .border
-                .map(|border| Edge::of(border, geometry.text_size))
-        };
+        let edges_of = |decoration| Look::of(decoration, geometry.text_size).edges;
         let (borders, gap_between_columns, gap_between_rows) = match table.border_model {
             BorderModel::Separated {
                 space_between_columns,
@@ -381,12 +374,7 @@ impl TableGrid {
                         .collect();
                 grounds.dedup();
                 Cell {
-                    insets: Sides {
-                        top: border.top + padding.top,
-                        right: border.right + padding.right,
-                        bottom: border.bottom + padding.bottom,
-                        left: border.left + padding.left,
-                    },
+                    insets: sum_of(border, padding),
                     edges,
                     grounds,
                     area,
