@@ -1,5 +1,3 @@
-use std::cmp::Reverse;
-
 use book::{ContentsEntry, ContentsLevel, ContentsTarget};
 use content::{CharacterCount, Name, Place};
 
@@ -113,24 +111,13 @@ impl OpenBook {
     }
 
     pub(crate) fn entry_holding_page(&self, place: Place, page_end: Place) -> Option<usize> {
-        let mut targets_latest_chapter_first: Vec<(usize, &ContentsTarget)> = self
-            .table_of_contents
-            .entries()
+        self.entry_places()
             .iter()
             .enumerate()
-            .filter_map(|(index, entry)| Some((index, entry.target.as_ref()?)))
-            .filter(|(_, target)| target.chapter <= page_end.chapter)
-            .collect();
-        targets_latest_chapter_first.sort_by_key(|(_, target)| Reverse(target.chapter));
-        targets_latest_chapter_first
-            .chunk_by(|(_, target), (_, next_target)| target.chapter == next_target.chapter)
-            .find_map(|chapter_targets| {
-                chapter_targets
-                    .iter()
-                    .map(|(index, target)| (*index, self.contents_target_place(target)))
-                    .filter(|(_, start)| *start <= place || *start < page_end)
-                    .max_by_key(|(_, start)| *start)
-                    .map(|(index, _)| index)
-            })
+            .filter_map(|(index, entry)| Some((index, entry.place?)))
+            .filter(|(_, start)| start.chapter <= page_end.chapter)
+            .filter(|(_, start)| *start <= place || *start < page_end)
+            .max_by_key(|(_, start)| *start)
+            .map(|(index, _)| index)
     }
 }

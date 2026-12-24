@@ -35,6 +35,7 @@ pub(crate) struct OpenBook {
     pub(crate) laid_out_book: LaidOutBook,
     pub(crate) title: Name,
     pub(crate) table_of_contents: TableOfContents,
+    entry_places: OnceCell<Vec<EntryPlace>>,
     pieces: OnceCell<Pieces>,
     pub(crate) shown: Option<BookPage>,
     wide_table_positions: Positions,
@@ -92,6 +93,7 @@ impl OpenBook {
         Ok(Opened::Book(Box::new(OpenBook {
             title,
             table_of_contents,
+            entry_places: OnceCell::new(),
             pieces: OnceCell::new(),
             laid_out_book: LaidOutBook::of(book.clone(), laid_out_book_resources),
             book,
@@ -125,10 +127,9 @@ impl OpenBook {
         ChapterLengths(self.laid_out_book.chapter_lengths())
     }
 
-    pub(crate) fn pieces(&self) -> &Pieces {
-        self.pieces.get_or_init(|| {
-            let entry_places: Vec<EntryPlace> = self
-                .table_of_contents
+    pub(crate) fn entry_places(&self) -> &[EntryPlace] {
+        self.entry_places.get_or_init(|| {
+            self.table_of_contents
                 .entries()
                 .iter()
                 .map(|entry| EntryPlace {
@@ -138,9 +139,13 @@ impl OpenBook {
                         .as_ref()
                         .map(|target| self.contents_target_place(target)),
                 })
-                .collect();
-            Pieces::of(&entry_places, &self.chapter_lengths())
+                .collect()
         })
+    }
+
+    pub(crate) fn pieces(&self) -> &Pieces {
+        self.pieces
+            .get_or_init(|| Pieces::of(self.entry_places(), &self.chapter_lengths()))
     }
 
     pub(crate) fn shown_chapter_pages(&self) -> Option<Arc<[Page]>> {
