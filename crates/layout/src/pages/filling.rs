@@ -1,6 +1,7 @@
 mod flow;
 mod tables;
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -546,18 +547,15 @@ impl PagesInWork<'_> {
         {
             self.start_run(CharacterCount(0), page);
         }
-        self.runs.sort_by_key(|run| run.start);
-        self.runs.dedup_by(|next, kept| {
-            let starts_at_same_character = next.start == kept.start;
-            if starts_at_same_character {
-                std::mem::swap(kept, next);
-            }
-            starts_at_same_character
-        });
+        let mut last_run_at = BTreeMap::new();
+        for run in self.runs {
+            last_run_at.insert(run.start, run);
+        }
+        let runs: Vec<CharacterRun> = last_run_at.into_values().collect();
         let mut pages: Vec<Page> = self.pages.into_iter().map(Rc::unwrap_or_clone).collect();
         let mut carried_over = Vec::new();
-        for (index, run) in self.runs.iter().enumerate() {
-            let next_run = self.runs.get(index + 1);
+        for (index, run) in runs.iter().enumerate() {
+            let next_run = runs.get(index + 1);
             let start = match index {
                 0 => CharacterCount(0),
                 _ => run.start,
