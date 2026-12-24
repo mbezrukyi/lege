@@ -1017,28 +1017,25 @@ impl ContentBuilder<'_> {
     }
 
     fn new_block(&mut self, style: &Style, name: &str) -> OpenBlock {
-        let block_style = self.block_style_of(style, name);
+        let mut block_style = self.block_style_of(style, name);
         let is_narrowed_frame = block_style.decoration.is_visible()
             && (block_style.width != Length::Auto || block_style.max_width.is_some());
-        let block_style = match is_narrowed_frame {
-            true => self.style_beside_free_room(style, name),
-            false => block_style,
-        };
+        if is_narrowed_frame {
+            self.put_beside_free_room(&mut block_style);
+        }
         OpenBlock {
             open_runs: block_line_runs(style),
             ..OpenBlock::with(block_style, self.lines_style_of(style))
         }
     }
 
-    fn style_beside_free_room(&mut self, style: &Style, name: &str) -> BlockStyle {
+    fn put_beside_free_room(&mut self, block_style: &mut BlockStyle) {
         let containing_direction = self.open_block().style.text_direction;
-        let mut block_style = self.block_style_of(style, name);
         let margin = &mut block_style.margin;
         let has_auto_side = margin.left == Length::Auto || margin.right == Length::Auto;
         if containing_direction == TextDirection::RightToLeft && !has_auto_side {
             margin.left = Length::Auto;
         }
-        block_style
     }
 
     fn block_style_of(&mut self, style: &Style, element_name: &str) -> BlockStyle {
@@ -1323,7 +1320,8 @@ impl ContentBuilder<'_> {
         self.move_anchors_with(parts.texts(), table_start);
         let table = parts.into_table(border_model_of(style));
         if table.cells().next().is_some() {
-            let style = self.style_beside_free_room(style, name);
+            let mut style = self.block_style_of(style, name);
+            self.put_beside_free_room(&mut style);
             self.add_block(Block {
                 style,
                 inside: Inside::Table(table),
@@ -1549,13 +1547,14 @@ impl ContentBuilder<'_> {
         self.add_waiting_anchors_at(self.characters);
         self.characters += picture.length();
         if is_block {
-            let style = BlockStyle {
+            let mut style = BlockStyle {
                 width: Length::Auto,
                 min_width: Length::ZERO,
                 max_width: None,
                 height: Length::Auto,
-                ..self.style_beside_free_room(style, name)
+                ..self.block_style_of(style, name)
             };
+            self.put_beside_free_room(&mut style);
             self.open_block().blocks.push(Block {
                 style,
                 inside: Inside::Picture(picture),
