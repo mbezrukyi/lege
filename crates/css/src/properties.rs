@@ -20,7 +20,6 @@ const HEAVIEST_WEIGHT: f32 = 1000.0;
 const IMPORTANT_SIGN: char = '!';
 const IMPORTANT_WORD: &str = "important";
 const PERCENT_UNIT: &str = "%";
-const DECIMAL_POINT: char = '.';
 const HTML_WHITE_SPACE: [char; 5] = [' ', '\t', '\n', '\u{c}', '\r'];
 const PIXELS_PER_INCH: f32 = 96.0;
 const POINTS_PER_INCH: f32 = 72.0;
@@ -806,14 +805,11 @@ pub(crate) fn attribute_dimension(value: &str) -> Option<Dimension> {
     if integer_length == 0 {
         return None;
     }
-    let mut number = value[..integer_length].to_string();
-    let mut rest = &value[integer_length..];
-    if let Some(after_point) = rest.strip_prefix(DECIMAL_POINT) {
-        let fraction_length = digit_count(after_point);
-        number.push(DECIMAL_POINT);
-        number.push_str(&after_point[..fraction_length]);
-        rest = &after_point[fraction_length..];
-    }
+    let number_length = match value[integer_length..].strip_prefix('.') {
+        Some(after_point) => integer_length + 1 + digit_count(after_point),
+        None => integer_length,
+    };
+    let (number, rest) = value.split_at(number_length);
     let number: f32 = number.parse().ok()?;
     Some(match rest.starts_with(PERCENT_UNIT) {
         true => Dimension::Percent(number),
@@ -902,15 +898,10 @@ pub(crate) fn dimension(value: &str, signs: Signs, auto: AutoValue) -> Option<Di
     if value == "auto" {
         return (auto == AutoValue::Allowed).then_some(Dimension::Auto);
     }
-    let number_length = value
-        .char_indices()
-        .find(|(index, character)| {
-            !(character.is_ascii_digit()
-                || *character == '.'
-                || (*index == 0 && (*character == '-' || *character == '+')))
-        })
-        .map_or(value.len(), |(index, _)| index);
-    let (number, unit) = value.split_at(number_length);
+    let unit_start = value
+        .find(|character: char| character.is_ascii_alphabetic() || character == '%')
+        .unwrap_or(value.len());
+    let (number, unit) = value.split_at(unit_start);
     let number: f32 = number.parse().ok()?;
     if !number.is_finite() || (signs == Signs::NotNegative && number < 0.0) {
         return None;
