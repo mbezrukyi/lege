@@ -23,6 +23,18 @@ const TIMES_BOX_IS_OPENED_AGAIN: usize = 10;
 const KEY_TO_LINE_WITH_TEXT_SIZE: &str = "j";
 const KEYS_TO_LAST_FONT: [&str; 2] = ["l", "999l"];
 const PRESSES_WITH_SAME_PICTURE_AT_LIST_START: usize = 2;
+const CODE_FONT_LINE: FontLine = FontLine {
+    key_toward_it: KeyToPress::Character('j'),
+    presses_to_it: 2,
+    keys_to_new_and_shown_fonts: ['h', 'l'],
+    fonts_on_way: 3,
+};
+const INTERFACE_FONT_LINE: FontLine = FontLine {
+    key_toward_it: KeyToPress::Tab,
+    presses_to_it: 3,
+    keys_to_new_and_shown_fonts: ['l', 'h'],
+    fonts_on_way: FONT_STEPS_EACH_WAY,
+};
 const FAR_PLACES: [Percent; 20] = [
     Percent(5.0),
     Percent(95.0),
@@ -68,6 +80,8 @@ pub enum Scenario {
     Settings,
     Fonts,
     EveryFont,
+    CodeFont,
+    InterfaceFont,
     Jump,
     Search,
     WholeBook,
@@ -75,7 +89,7 @@ pub enum Scenario {
 }
 
 impl Scenario {
-    pub const EVERY: [Scenario; 11] = [
+    pub const EVERY: [Scenario; 13] = [
         Scenario::Start,
         Scenario::Turn,
         Scenario::Box,
@@ -83,6 +97,8 @@ impl Scenario {
         Scenario::Settings,
         Scenario::Fonts,
         Scenario::EveryFont,
+        Scenario::CodeFont,
+        Scenario::InterfaceFont,
         Scenario::Jump,
         Scenario::Search,
         Scenario::WholeBook,
@@ -98,6 +114,8 @@ impl Scenario {
             Scenario::Settings => "settings",
             Scenario::Fonts => "fonts",
             Scenario::EveryFont => "every-font",
+            Scenario::CodeFont => "code-font",
+            Scenario::InterfaceFont => "interface",
             Scenario::Jump => "jump",
             Scenario::Search => "search",
             Scenario::WholeBook => "whole-book",
@@ -110,6 +128,13 @@ impl Scenario {
             .into_iter()
             .find(|scenario| scenario.name() == name)
     }
+}
+
+struct FontLine {
+    key_toward_it: KeyToPress,
+    presses_to_it: usize,
+    keys_to_new_and_shown_fonts: [char; 2],
+    fonts_on_way: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -376,6 +401,8 @@ impl<'a> Run<'a> {
             Scenario::Settings => self.change_text_size_in_settings_box(&run_folder),
             Scenario::Fonts => self.change_font_in_settings_box(&run_folder),
             Scenario::EveryFont => self.show_every_font_twice(&run_folder),
+            Scenario::CodeFont => self.change_font_on(&CODE_FONT_LINE, &run_folder),
+            Scenario::InterfaceFont => self.change_font_on(&INTERFACE_FONT_LINE, &run_folder),
             Scenario::Jump => self.jump(&run_folder),
             Scenario::Search => self.search(&run_folder),
             Scenario::WholeBook => self.pass_over_whole_book(&run_folder),
@@ -525,6 +552,49 @@ impl<'a> Run<'a> {
                     Targets::NEW_TEXT_SIZE,
                 ),
                 measured_memory("memory before the settings box", memory_before.whole),
+                measured_memory("memory after the fonts", memory_after.whole),
+            ],
+            window_size,
+        })
+    }
+
+    fn change_font_on(
+        &self,
+        line: &FontLine,
+        run_folder: &RunFolder,
+    ) -> Result<Outcome, Box<dyn Error>> {
+        let mut lege = self.open_on_text_page(run_folder)?;
+        lege.time_from_key_to_picture(KeyToPress::Character(SETTINGS_BOX_KEY))?;
+        lege.wait_for_still_picture();
+        let mut time_to_line = Duration::ZERO;
+        for _ in 0..line.presses_to_it {
+            time_to_line = lege.time_from_key_to_picture(line.key_toward_it)?;
+            lege.wait_for_still_picture();
+        }
+        let [to_new, to_shown] = line.keys_to_new_and_shown_fonts;
+        let fonts_shown_first = step(&mut lege, to_new, line.fonts_on_way)?;
+        let fonts_shown_again = step(&mut lege, to_shown, line.fonts_on_way)?;
+        let memory_after = memory_in_use_of(lege.process_id())?;
+        let window_size = lege.window_size();
+        lege.time_from_key_to_picture(KeyToPress::Escape)?;
+        lege.quit()?;
+        Ok(Outcome {
+            measured: vec![
+                one_time(
+                    "key to picture, coming to the line",
+                    time_to_line,
+                    Targets::NEW_TEXT_SIZE,
+                ),
+                median_with_target(
+                    "key to picture, a font shown first",
+                    fonts_shown_first,
+                    Targets::NEW_TEXT_SIZE,
+                ),
+                median_with_target(
+                    "key to picture, a font shown again",
+                    fonts_shown_again,
+                    Targets::NEW_TEXT_SIZE,
+                ),
                 measured_memory("memory after the fonts", memory_after.whole),
             ],
             window_size,

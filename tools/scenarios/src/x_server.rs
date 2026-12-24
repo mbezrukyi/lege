@@ -22,6 +22,7 @@ const COLOUR_CHANNELS_PER_PIXEL: usize = 3;
 const EVERY_PLANE: u32 = !0;
 const ENTER_KEYSYM: u32 = 0xff0d;
 const ESCAPE_KEYSYM: u32 = 0xff1b;
+const TAB_KEYSYM: u32 = 0xff09;
 const SHIFT_KEYSYM: u32 = 0xffe1;
 const ADD_STATE: u32 = 1;
 const APPLICATION_SOURCE: u32 = 1;
@@ -49,6 +50,7 @@ pub enum KeyToPress {
     Character(char),
     Enter,
     Escape,
+    Tab,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -394,6 +396,7 @@ impl XServer {
             KeyToPress::Character(character) => u32::from(character),
             KeyToPress::Enter => ENTER_KEYSYM,
             KeyToPress::Escape => ESCAPE_KEYSYM,
+            KeyToPress::Tab => TAB_KEYSYM,
         };
         let keyboard_key = self.keyboard_key(keysym).ok_or_else(|| {
             format!("the active keyboard layout has no key for {key:?}; switch to a Latin layout")
