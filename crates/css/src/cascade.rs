@@ -708,14 +708,15 @@ impl Computing<'_> {
         inherited: Sides<T>,
         value_of: impl Fn(Property, T) -> T,
     ) -> Sides<T> {
+        let [inherited_start, inherited_end] =
+            turned(self.parent_direction, [inherited.left, inherited.right]);
         let [logical_left, logical_right] = turned(
             self.direction,
-            [properties.inline_start, properties.inline_end],
+            [
+                (properties.inline_start, inherited_start),
+                (properties.inline_end, inherited_end),
+            ],
         );
-        let inherited_start_and_end =
-            turned(self.parent_direction, [inherited.left, inherited.right]);
-        let [inherited_logical_left, inherited_logical_right] =
-            turned(self.direction, inherited_start_and_end);
         let stronger = |physical: (Property, T), logical: (Property, T)| {
             let is_logical_stronger =
                 self.winners.precedence_of(logical.0) > self.winners.precedence_of(physical.0);
@@ -727,15 +728,9 @@ impl Computing<'_> {
         };
         Sides {
             top: value_of(properties.top, inherited.top),
-            right: stronger(
-                (properties.right, inherited.right),
-                (logical_right, inherited_logical_right),
-            ),
+            right: stronger((properties.right, inherited.right), logical_right),
             bottom: value_of(properties.bottom, inherited.bottom),
-            left: stronger(
-                (properties.left, inherited.left),
-                (logical_left, inherited_logical_left),
-            ),
+            left: stronger((properties.left, inherited.left), logical_left),
         }
     }
 
