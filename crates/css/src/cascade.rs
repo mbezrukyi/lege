@@ -121,29 +121,16 @@ static NAVIGATION_DOCUMENT_RULES: LazyLock<RuleList> = LazyLock::new(|| {
 });
 
 fn nested_list_rules() -> String {
-    let lists_in_list = |depth: usize| {
-        let mut selectors = vec![String::new()];
-        for _ in 0..depth {
-            selectors = selectors
-                .iter()
-                .flat_map(|outer| LISTS.iter().map(move |list| format!("{outer}{list} ")))
-                .collect();
+    let mut css_text = String::new();
+    for outer in LISTS {
+        for list in BULLETED_LISTS {
+            css_text += &format!("{outer} {list} {{ list-style-type: circle }} ");
+            for outermost in LISTS {
+                css_text += &format!("{outermost} {outer} {list} {{ list-style-type: square }} ");
+            }
         }
-        selectors
-            .iter()
-            .flat_map(|outer| {
-                BULLETED_LISTS
-                    .iter()
-                    .map(move |list| format!("{outer}{list}"))
-            })
-            .collect::<Vec<String>>()
-            .join(", ")
-    };
-    format!(
-        "{} {{ list-style-type: circle }} {} {{ list-style-type: square }}",
-        lists_in_list(1),
-        lists_in_list(2)
-    )
+    }
+    css_text
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
