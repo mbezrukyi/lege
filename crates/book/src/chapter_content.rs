@@ -904,7 +904,7 @@ impl ContentBuilder<'_> {
                     name,
                     style: counter_style,
                 } => {
-                    let value = self.counter_value(id, name);
+                    let value = self.innermost_counter(id, name).value;
                     text.push_str(&representation_in(*counter_style, value, style.direction));
                 }
                 ContentItem::Counters {
@@ -912,7 +912,7 @@ impl ContentBuilder<'_> {
                     separator,
                     style: counter_style,
                 } => {
-                    self.counter_value(id, name);
+                    self.innermost_counter(id, name);
                     let values: Vec<String> = self
                         .counters
                         .iter()
@@ -997,19 +997,8 @@ impl ContentBuilder<'_> {
             self.reset_counter(owner, &reset.name, reset.value);
         }
         for increment in &style.counter_increment {
-            let innermost = self
-                .counters
-                .iter_mut()
-                .rev()
-                .find(|counter| counter.name == increment.name);
-            match innermost {
-                Some(counter) => counter.value = counter.value.saturating_add(increment.value),
-                None => self.reset_counter(
-                    owner,
-                    &increment.name,
-                    COUNTER_VALUE_WITHOUT_RESET.saturating_add(increment.value),
-                ),
-            }
+            let counter = self.innermost_counter(owner, &increment.name);
+            counter.value = counter.value.saturating_add(increment.value);
         }
     }
 
@@ -1030,19 +1019,16 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn counter_value(&mut self, owner: NodeId, name: &str) -> i64 {
+    fn innermost_counter(&mut self, owner_if_new: NodeId, name: &str) -> &mut Counter {
         let innermost = self
             .counters
             .iter()
-            .rev()
-            .find(|counter| counter.name == name);
-        match innermost {
-            Some(counter) => counter.value,
-            None => {
-                self.reset_counter(owner, name, COUNTER_VALUE_WITHOUT_RESET);
-                COUNTER_VALUE_WITHOUT_RESET
-            }
-        }
+            .rposition(|counter| counter.name == name);
+        let index = innermost.unwrap_or_else(|| {
+            self.reset_counter(owner_if_new, name, COUNTER_VALUE_WITHOUT_RESET);
+            self.counters.len() - 1
+        });
+        &mut self.counters[index]
     }
 
     fn open_block(&mut self) -> &mut OpenBlock {
