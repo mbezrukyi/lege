@@ -35,10 +35,14 @@ pub(crate) struct ChapterPage {
 }
 
 impl ChapterPage {
-    pub(crate) fn start(&self) -> CharacterCount {
-        self.pages
-            .get(self.index)
-            .map_or(CharacterCount(0), Page::start)
+    fn start(&self) -> Place {
+        Place {
+            chapter: self.chapter,
+            distance_from_chapter_start: self
+                .pages
+                .get(self.index)
+                .map_or(CharacterCount(0), Page::start),
+        }
     }
 }
 
@@ -328,15 +332,12 @@ impl Chapters {
             return Ok(place);
         };
         for _ in 0..pages {
-            let Some(next_page) = self.page_next_to(&page, direction)? else {
-                break;
-            };
-            page = next_page;
+            match self.page_next_to(&page, direction)? {
+                Some(next_page) => page = next_page,
+                None => break,
+            }
         }
-        Ok(Place {
-            chapter: page.chapter,
-            distance_from_chapter_start: page.start(),
-        })
+        Ok(page.start())
     }
 
     fn page_next_to(
@@ -364,19 +365,13 @@ impl Chapters {
         ChapterCount(chapters): ChapterCount,
         direction: Direction,
     ) -> Result<Place, NotLaidOutYet> {
-        let mut reached_page = None;
-        let mut chapter = place.chapter;
+        let mut reached = place;
         for _ in 0..chapters {
-            let Some(mut page) = self.page_in_next_non_empty_chapter(chapter, direction)? else {
-                break;
-            };
-            page.index = 0;
-            chapter = page.chapter;
-            reached_page = Some(page);
+            match self.page_in_next_non_empty_chapter(reached.chapter, direction)? {
+                Some(page) => reached = ChapterPage { index: 0, ..page }.start(),
+                None => break,
+            }
         }
-        Ok(reached_page.map_or(place, |page| Place {
-            chapter: page.chapter,
-            distance_from_chapter_start: page.start(),
-        }))
+        Ok(reached)
     }
 }
