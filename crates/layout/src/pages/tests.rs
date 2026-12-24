@@ -1222,7 +1222,7 @@ fn chapter_length_is_count_that_pages_are_laid_out_by() {
         paragraph(SENTENCE),
     ]);
     let geometry = Geometry::new(COLUMN, &DIMENSIONS);
-    let mut flow = Flow::new(&DIMENSIONS, &geometry, &FixedWidthMeasurer, None, &[], &[]);
+    let mut flow = Flow::new(&chapter, &DIMENSIONS, &geometry, &FixedWidthMeasurer);
     for block in &chapter.blocks {
         flow.add_block(block, geometry.column());
     }

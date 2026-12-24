@@ -20,10 +20,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use content::{
-    Alignment, Block, BlockStyle, BorderStyle, Break, BreakInside, Chapter, CharacterCount,
-    DecoratedRun, Font, Inline, Inside, LanguageTag, LeastLines, Length, LineHeight, LinkTarget,
-    ListItem, Marker, PictureFile, PictureHref, RowGroup, Shown, Sides, Size, Span, Table,
-    TableCell, TextDirectionSource, TextSide, WhiteSpace, length_of,
+    Alignment, Block, BlockStyle, BorderStyle, Break, BreakInside, Chapter, CharacterCount, Font,
+    Inline, Inside, LeastLines, Length, LineHeight, ListItem, Marker, PictureFile, PictureHref,
+    RowGroup, Shown, Sides, Size, Span, Table, TableCell, TextDirectionSource, TextSide,
+    WhiteSpace, length_of,
 };
 
 use crate::content_width::ContentWidth;
@@ -285,14 +285,7 @@ pub fn lay_out(
     measurer: &dyn Measurer,
 ) -> Vec<Page> {
     let geometry = Geometry::new(column, dimensions);
-    let mut flow = Flow::new(
-        dimensions,
-        &geometry,
-        measurer,
-        chapter.language.as_ref(),
-        &chapter.links,
-        &chapter.decorated_runs,
-    );
+    let mut flow = Flow::new(chapter, dimensions, &geometry, measurer);
     for block in &chapter.blocks {
         flow.add_block(block, geometry.column());
     }
@@ -1032,14 +1025,15 @@ fn insert_beside_table_first_line(rows: &mut table_rows::Rows, beside: Line) {
 
 impl<'a> Flow<'a> {
     fn new(
+        chapter: &'a Chapter,
         dimensions: &Dimensions,
         geometry: &'a Geometry,
         measurer: &'a dyn Measurer,
-        language: Option<&LanguageTag>,
-        link_targets: &'a [LinkTarget],
-        decorated_runs: &'a [DecoratedRun],
     ) -> Flow<'a> {
-        let language_to_split = language.filter(|_| dimensions.long_words == LongWords::Split);
+        let language_to_split = chapter
+            .language
+            .as_ref()
+            .filter(|_| dimensions.long_words == LongWords::Split);
         Flow {
             geometry,
             line_breaker: LineBreaker {
@@ -1047,14 +1041,14 @@ impl<'a> Flow<'a> {
                 hyphenator: Hyphenator::for_language(language_to_split),
                 text_size: geometry.text_size,
                 line_spacing: dimensions.line_spacing,
-                decorated_runs,
+                decorated_runs: &chapter.decorated_runs,
             },
             picked_alignment: dimensions.picked_alignment,
             items: Vec::new(),
             lane: geometry.column_lane(),
             wide_table_cell: None,
             page_ends_inside: PageEndsInside::Allowed,
-            links: ChapterLinks::of(link_targets),
+            links: ChapterLinks::of(&chapter.links),
             characters: CharacterCount(0),
         }
     }
