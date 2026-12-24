@@ -513,3 +513,46 @@ fn text_beside_box_is_shown_when_note_below_box_waits_for_later_page() {
     assert_eq!(pages[1], beside_box);
     assert_eq!(pages[2], ["0,0 Note", "20,0 Row 9", "0,20 Row 10"]);
 }
+
+#[test]
+fn number_goes_to_next_page_with_its_note() {
+    let number = BlockStyle {
+        width: px(40.0),
+        ..floating(Left)
+    };
+    let parts = vec![holding(number, vec![plain("12")]), plain(SENTENCE)];
+    let in_block = vec![holding(BlockStyle::default(), parts.clone())];
+    for note in [in_block, parts] {
+        let pages = shown_on_pages([paragraphs_above(7), note].concat());
+        assert_eq!(pages[0].len(), 7);
+        assert_eq!(
+            pages[1],
+            [
+                "0,0 12",
+                "40,0 The gulls walked along",
+                "0,20 the harbour wall as if they",
+                "0,40 owned it.",
+            ]
+        );
+    }
+}
+
+#[test]
+fn note_at_text_end_stays_on_its_text_page() {
+    let note = BlockStyle {
+        width: px(60.0),
+        ..floating(Right)
+    };
+    let mut blocks = paragraphs_above(6);
+    blocks.push(lines(vec![
+        text("The gulls walked along the"),
+        floated_words(note, "Note"),
+    ]));
+    blocks.push(plain(SENTENCE));
+    let pages = shown_on_pages(blocks);
+    assert_eq!(
+        pages[0][6..],
+        ["0,120 The gulls walked along the", "90,140 Note"]
+    );
+    assert_eq!(pages[1][0], "0,0 The gulls walked along the");
+}

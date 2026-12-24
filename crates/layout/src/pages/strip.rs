@@ -119,6 +119,8 @@ impl Placer for Strip<'_> {
 
     fn choose_page_end(&mut self, _: EarlierPageEnd) {}
 
+    fn end_page_where_chosen(&mut self) {}
+
     fn line_breaker(&self) -> &LineBreaker<'_> {
         &self.line_breaker
     }

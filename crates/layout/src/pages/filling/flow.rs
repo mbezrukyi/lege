@@ -181,6 +181,12 @@ impl Placer for FlowOnPages<'_> {
         self.page_ends.choose(page_end);
     }
 
+    fn end_page_where_chosen(&mut self) {
+        if self.page_ends.is_chosen_here() {
+            self.break_page();
+        }
+    }
+
     fn line_breaker(&self) -> &LineBreaker<'_> {
         &self.line_breaker
     }
@@ -200,9 +206,7 @@ impl Placer for FlowOnPages<'_> {
         text: &mut UnbrokenText,
         page_end_above: PageEnd,
     ) -> Result<(), EarlierPageEnd> {
-        if self.page_ends.is_chosen_here() {
-            self.break_page();
-        }
+        self.end_page_where_chosen();
         loop {
             let floated_height = text
                 .floated_before_line()
@@ -254,9 +258,7 @@ impl Placer for FlowOnPages<'_> {
     }
 
     fn place_piece(&mut self, piece: Piece, page_end_above: PageEnd) -> Result<(), EarlierPageEnd> {
-        if self.page_ends.is_chosen_here() {
-            self.break_page();
-        }
+        self.end_page_where_chosen();
         let (top, room) = loop {
             if let Some(room_here) = self.piece_room(&piece).or_else(|| self.table_room(&piece)) {
                 break room_here;
