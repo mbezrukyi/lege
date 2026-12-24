@@ -88,19 +88,6 @@ const LEAST_LINES_AT_PAGE_END: usize = 2;
 const NAVIGATION_DOCUMENT_STYLES: &str = "nav li { list-style-type: none }";
 const LISTS: [&str; 4] = ["dir", "menu", "ol", "ul"];
 const BULLETED_LISTS: [&str; 3] = ["dir", "menu", "ul"];
-const NUMBERED_LIST_TYPES: [(&str, CounterStyle); 5] = [
-    ("1", CounterStyle::Decimal),
-    ("a", CounterStyle::LowerLatin),
-    ("A", CounterStyle::UpperLatin),
-    ("i", CounterStyle::LowerRoman),
-    ("I", CounterStyle::UpperRoman),
-];
-const BULLETED_LIST_TYPES: [(&str, Option<CounterStyle>); 4] = [
-    ("none", None),
-    ("disc", Some(CounterStyle::Disc)),
-    ("circle", Some(CounterStyle::Circle)),
-    ("square", Some(CounterStyle::Square)),
-];
 const ELEMENTS_WITH_ALIGN_AND_VALIGN_ATTRIBUTES: [&str; 6] =
     ["td", "th", "tr", "thead", "tbody", "tfoot"];
 const ELEMENTS_WITH_SIZE_ATTRIBUTES: [&str; 1] = ["img"];
@@ -1204,25 +1191,21 @@ fn valign_attribute_declaration(element: &impl Element) -> Option<Declaration> {
 }
 
 fn type_attribute_declaration(element: &impl Element) -> Option<Declaration> {
-    let list_type = element.attribute("type")?;
-    let numbered = || {
-        NUMBERED_LIST_TYPES
-            .iter()
-            .find(|(name, _)| *name == list_type)
-            .map(|(_, counter_style)| Some(*counter_style))
+    let counter_style = match (element.name(), element.attribute("type")?) {
+        ("ol" | "li", "1") => Some(CounterStyle::Decimal),
+        ("ol" | "li", "a") => Some(CounterStyle::LowerLatin),
+        ("ol" | "li", "A") => Some(CounterStyle::UpperLatin),
+        ("ol" | "li", "i") => Some(CounterStyle::LowerRoman),
+        ("ol" | "li", "I") => Some(CounterStyle::UpperRoman),
+        ("ul" | "li", bullet) => match bullet.to_ascii_lowercase().as_str() {
+            "none" => None,
+            "disc" => Some(CounterStyle::Disc),
+            "circle" => Some(CounterStyle::Circle),
+            "square" => Some(CounterStyle::Square),
+            _ => return None,
+        },
+        _ => return None,
     };
-    let bulleted = || {
-        BULLETED_LIST_TYPES
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(list_type))
-            .map(|(_, counter_style)| *counter_style)
-    };
-    let counter_style = match element.name() {
-        "ol" => numbered(),
-        "ul" => bulleted(),
-        "li" => numbered().or_else(bulleted),
-        _ => None,
-    }?;
     Some(Declaration {
         property: Property::ListStyleType,
         specified: Specified::ListStyleType(counter_style),
