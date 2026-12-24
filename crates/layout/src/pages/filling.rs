@@ -18,7 +18,7 @@ use super::{Geometry, Item, Line, Page, Word};
 use crate::Pixels;
 use crate::painting::{PartsKey, Whole};
 
-const ROUNDING_ERROR: Pixels = Pixels(0.01);
+pub(super) const ROUNDING_ERROR: Pixels = Pixels(0.01);
 
 #[derive(Clone, Copy)]
 struct Position {

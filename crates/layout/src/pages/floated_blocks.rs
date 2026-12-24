@@ -2,11 +2,10 @@ use std::ops::Range;
 
 use content::{CharacterCount, Clear, Inside, TextSide};
 
-use super::filling::fits;
+use super::filling::{ROUNDING_ERROR, fits};
 use super::{Frame, Item, Lane, Line, LineKind, Stack, first_line};
 use crate::Pixels;
 
-const ROUNDING_ERROR: Pixels = Pixels(0.01);
 const NO_END: Pixels = Pixels(f32::INFINITY);
 
 #[derive(Clone)]
@@ -318,7 +317,7 @@ impl FloatedAreas {
         let (top, room) = self.beside(highest_top, NO_END, block.containing, |room| {
             fits(block.width, room.frame.width)
         });
-        let is_at_page_top = top <= self.room.top + ROUNDING_ERROR;
+        let is_at_page_top = fits(top, self.room.top);
         if !is_at_page_top && !fits(block.least_height_on_page(), self.room.bottom - top) {
             self.is_page_full = true;
             return None;
