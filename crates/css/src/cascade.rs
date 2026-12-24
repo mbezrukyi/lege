@@ -640,22 +640,13 @@ impl Computing<'_> {
 
     fn length(&self, dimension: Dimension) -> Length {
         match dimension {
-            Dimension::Pixels(pixels) => Length::Pixels(pixels),
-            Dimension::Ems(ems) => (self.font_size * ems).into(),
-            Dimension::Rems(rems) => (self.root_font_size * rems).into(),
             Dimension::Percent(percent) => Length::Percent(percent),
-            Dimension::Auto => Length::Auto,
+            _ => self.size(dimension).map_or(Length::Auto, Length::from),
         }
     }
 
     fn size(&self, dimension: Dimension) -> Option<Size> {
-        match dimension {
-            Dimension::Pixels(pixels) => Some(Size::Pixels(pixels)),
-            Dimension::Ems(ems) => Some(self.font_size * ems),
-            Dimension::Rems(rems) => Some(self.root_font_size * rems),
-            Dimension::Percent(percent) => Some(self.font_size * (percent / PERCENT)),
-            Dimension::Auto => None,
-        }
+        size_from(dimension, self.font_size, self.root_font_size)
     }
 
     fn not_inherited_length(
@@ -978,6 +969,16 @@ fn offer_matching_rules<'a, E: Element>(
     }
 }
 
+fn size_from(dimension: Dimension, font_size: Size, root_font_size: Size) -> Option<Size> {
+    match dimension {
+        Dimension::Pixels(pixels) => Some(Size::Pixels(pixels)),
+        Dimension::Ems(ems) => Some(font_size * ems),
+        Dimension::Rems(rems) => Some(root_font_size * rems),
+        Dimension::Percent(percent) => Some(font_size * (percent / PERCENT)),
+        Dimension::Auto => None,
+    }
+}
+
 fn turned<T>(direction: Direction, [first, second]: [T; 2]) -> [T; 2] {
     match direction {
         Direction::LeftToRight => [first, second],
@@ -992,19 +993,11 @@ fn has_pseudo_element(rule: &Rule) -> bool {
 }
 
 fn computed_style(winners: &Winners, parent: &Style, is_root: bool) -> Style {
-    let parent_root_font_size = if is_root {
-        ROOT_FONT_SIZE
-    } else {
-        parent.root_font_size
-    };
     let font_size = match winners.of(Property::FontSize) {
-        Some(Specified::FontSize(FontSizeValue::Dimension(dimension))) => match dimension {
-            Dimension::Pixels(pixels) => Size::Pixels(pixels),
-            Dimension::Ems(ems) => parent.font_size * ems,
-            Dimension::Rems(rems) => parent_root_font_size * rems,
-            Dimension::Percent(percent) => parent.font_size * (percent / PERCENT),
-            Dimension::Auto => parent.font_size,
-        },
+        Some(Specified::FontSize(FontSizeValue::Dimension(dimension))) => {
+            size_from(dimension, parent.font_size, parent.root_font_size)
+                .unwrap_or(parent.font_size)
+        }
         Some(Specified::FontSize(FontSizeValue::TextSizes(text_sizes))) => {
             Size::TextSizes(text_sizes)
         }
