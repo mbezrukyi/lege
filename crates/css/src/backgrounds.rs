@@ -3,8 +3,8 @@ use content::{BoxArea, Repeat, Repeats};
 use crate::cascade::{Length, Url};
 use crate::colour::Colour;
 use crate::properties::{
-    AutoValue, Dimension, NONE, Property, Signs, Specified, Value, arguments_of, dimension,
-    set_once, url_of, words_of,
+    AutoValue, Dimension, NONE, Property, Signs, Specified, Value, dimension, set_once, url_of,
+    words_of,
 };
 use crate::scanner::Scanner;
 
@@ -336,45 +336,18 @@ fn value_at<T: Copy>(layer: usize, values: &[T], initial: T) -> T {
 }
 
 fn every_layer<T>(value: &Value, read: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
-    layers_in(value).iter().map(read).collect()
-}
-
-fn layers_in<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
-    arguments_of(value.lowercase)
-        .into_iter()
-        .zip(arguments_of(value.written))
-        .map(|(lowercase, written)| Value {
-            lowercase,
-            written,
-            referrer: value.referrer,
-        })
-        .collect()
+    value.between_commas().iter().map(read).collect()
 }
 
 fn words_around_size_sign<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
     let mut words = Vec::new();
     for word in words_of(value) {
-        let mut scanner = Scanner::new(word.written);
-        let sign_start = scanner.until(&[SIZE_SIGN]).len();
-        let sign_end = match sign_start < word.written.len() {
-            true => sign_start + SIZE_SIGN.len_utf8(),
-            false => sign_start,
-        };
-        let parts = [
-            0..sign_start,
-            sign_start..sign_end,
-            sign_end..word.written.len(),
-        ];
-        words.extend(
-            parts
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .map(|part| Value {
-                    lowercase: &word.lowercase[part.clone()],
-                    written: &word.written[part],
-                    referrer: word.referrer,
-                }),
-        );
+        let word_end = word.written.len();
+        let sign_start = Scanner::new(word.written).until(&[SIZE_SIGN]).len();
+        let sign_end = word_end.min(sign_start + SIZE_SIGN.len_utf8());
+        let parts = [0..sign_start, sign_start..sign_end, sign_end..word_end];
+        let parts = parts.into_iter().filter(|part| !part.is_empty());
+        words.extend(parts.map(|part| word.part(part)));
     }
     words
 }

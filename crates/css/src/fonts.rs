@@ -159,17 +159,10 @@ impl FontFace {
 }
 
 fn files_in(value: &Value) -> Vec<Url> {
-    arguments_of(value.lowercase)
-        .into_iter()
-        .zip(arguments_of(value.written))
-        .filter_map(|(lowercase, written)| {
-            let source = Value {
-                lowercase,
-                written,
-                referrer: value.referrer,
-            };
-            url_of(words_of(&source).first()?)
-        })
+    let sources = value.between_commas();
+    sources
+        .iter()
+        .filter_map(|source| url_of(words_of(source).first()?))
         .collect()
 }
 

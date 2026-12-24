@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::sync::Arc;
 
 use content::{BorderStyle, BoxArea, Clear, Repeats};
@@ -549,6 +550,28 @@ pub(crate) struct Value<'a> {
     pub(crate) lowercase: &'a str,
     pub(crate) written: &'a str,
     pub(crate) referrer: &'a Referrer,
+}
+
+impl<'a> Value<'a> {
+    pub(crate) fn part(&self, range: Range<usize>) -> Value<'a> {
+        Value {
+            lowercase: &self.lowercase[range.clone()],
+            written: &self.written[range],
+            referrer: self.referrer,
+        }
+    }
+
+    pub(crate) fn between_commas(&self) -> Vec<Value<'a>> {
+        arguments_of(self.lowercase)
+            .into_iter()
+            .zip(arguments_of(self.written))
+            .map(|(lowercase, written)| Value {
+                lowercase,
+                written,
+                referrer: self.referrer,
+            })
+            .collect()
+    }
 }
 
 fn specified_by(name: &str, value: &Value) -> Option<Vec<(Property, Specified)>> {
@@ -1297,14 +1320,7 @@ pub(crate) fn words_of<'a>(value: &Value<'a>) -> Vec<Value<'a>> {
     if let Some(word_start) = start {
         words.push(word_start..value.written.len());
     }
-    words
-        .into_iter()
-        .map(|range| Value {
-            lowercase: &value.lowercase[range.clone()],
-            written: &value.written[range],
-            referrer: value.referrer,
-        })
-        .collect()
+    words.into_iter().map(|range| value.part(range)).collect()
 }
 
 pub(crate) fn url_of(value: &Value) -> Option<Url> {
