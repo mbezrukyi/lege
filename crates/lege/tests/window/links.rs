@@ -1,3 +1,5 @@
+use gpui::{px, size};
+
 use crate::reference_picture::assert_matches_reference;
 use crate::test_window::TestWindow;
 
@@ -9,6 +11,7 @@ const GAZETTEER_LINK_COUNT: usize = 27;
 const BOOK_WITH_NO_LINK: &str = "three-chapters";
 const LEAST_PIXELS_IN_SEVEN_LINK_UNDERLINES: usize = 1000;
 const BOOK_WITH_LINKED_PICTURES: &str = "pictures-that-are-links";
+const BOOK_WITH_LINKS_SIDE_BY_SIDE: &str = "links-side-by-side";
 const HARBOUR_BOARD_PICTURE: usize = 0;
 const HARBOUR_BOARD_TITLE: &str = "The Harbour Board\n";
 
@@ -104,10 +107,45 @@ fn link_labels_grow_with_text_size() {
 }
 
 #[test]
+fn link_labels_keep_their_size_at_every_line_spacing() {
+    let accent_pixels_at = |line_spacing: &str| {
+        let mut window = TestWindow::open_in_window_with_config_file(
+            size(px(900.0), px(700.0)),
+            BOOK,
+            &format!("line_spacing = {line_spacing}\n"),
+        );
+        window.press("f");
+        window.accent_pixel_count()
+    };
+    let at_smallest = accent_pixels_at("1");
+    let at_largest = accent_pixels_at("3");
+    assert!(at_smallest.abs_diff(at_largest) < at_smallest / 20);
+}
+
+#[test]
 fn link_labels_are_drawn_as_their_reference_picture() {
     let mut window = TestWindow::open(BOOK);
     window.press("f");
     assert_matches_reference("link-labels", &window.picture());
+}
+
+#[test]
+fn link_labels_side_by_side_stand_apart() {
+    let mut window = TestWindow::open(BOOK_WITH_LINKS_SIDE_BY_SIDE);
+    window.press("f");
+    assert_matches_reference("link-labels-side-by-side", &window.picture());
+}
+
+#[test]
+fn link_label_on_picture_at_page_top_stays_inside_window() {
+    let mut window = TestWindow::open_in_window_with_config_file(
+        size(px(900.0), px(480.0)),
+        BOOK_WITH_LINKED_PICTURES,
+        "vertical_margin = 0\n",
+    );
+    window.press("j");
+    window.press("f");
+    assert_matches_reference("link-label-on-picture-at-page-top", &window.picture());
 }
 
 #[test]

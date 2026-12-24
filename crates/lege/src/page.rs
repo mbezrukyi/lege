@@ -44,8 +44,8 @@ pub(crate) struct Highlights {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Baseline {
-    pub(crate) top: Pixels,
+struct Baseline {
+    top: Pixels,
     letter_size: Pixels,
 }
 
@@ -403,7 +403,7 @@ fn frame_bounds_of(picture: &Picture) -> Bounds<gpui::Pixels> {
     )
 }
 
-pub(crate) fn text_baseline(
+fn text_baseline(
     page: &Page,
     highlight: &Highlight,
     characters: &Range<CharacterCount>,
