@@ -506,12 +506,7 @@ impl pending_keys::Binding for Binding {
     fn action(&self, keys: &[Key], count: Option<usize>) -> Option<Command> {
         match &self.runs {
             Runs::Command(command) => Some(command.clone()),
-            Runs::CommandWithLetter(command_with) => keys
-                .iter()
-                .zip(self.keys)
-                .find(|(_, pattern)| matches!(pattern, KeyPattern::AnyMarkLetter))
-                .and_then(|(key, _)| mark_letter(*key))
-                .map(command_with),
+            Runs::CommandWithLetter(command_with) => mark_letter(*keys.last()?).map(command_with),
             Runs::PercentFromCount => count.and_then(Percent::of).map(Command::Percent),
         }
     }
