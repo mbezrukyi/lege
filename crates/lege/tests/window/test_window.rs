@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -7,16 +8,20 @@ use std::time::{Duration, Instant, SystemTime};
 use content::CharacterCount;
 use gpui::{
     AppContext, HeadlessAppContext, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, Size,
     WindowHandle, point, px, size,
 };
-use image::RgbaImage;
+use image::{Rgba, RgbaImage};
 use laid_out_book::ThreadCount;
 use lege::Window;
+use lege::installed_fonts::InstalledFonts;
+use session::config::{FontFamily, SystemFontFamilies};
 use session::file_picker::FileKind;
 use session::narrowed_rows::Narrowing;
 use session::position_box::Inside;
 use session::recent_books::StateMark;
+use session::settings_box::Tab;
+use session::system_fonts::{LetterWidths, SystemFonts};
 use session::{
     BookEdge, Folders, Session, Start, Theme, Time, boxes, command_box, keys_box, mark_list,
 };
@@ -25,8 +30,10 @@ use crate::{test_book, test_folder};
 
 const WINDOW_WIDTH: Pixels = px(900.0);
 const WINDOW_HEIGHT: Pixels = px(700.0);
+const PIXELS_IN_PICTURE_PER_PIXEL: f32 = 2.0;
 const LINES_PER_WHEEL_NOTCH: f32 = 3.0;
 const FALLBACK_FONT_FAMILY: &str = "Literata";
+const SHIPPED_FONT_FAMILIES: [&str; 3] = ["Inter", "JetBrains Mono", "Literata"];
 const CONFIG_FILE_NAME: &str = "config.toml";
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const LONGER_THAN_BOX_OPENS: Duration = Duration::from_millis(150);
@@ -35,6 +42,28 @@ fn first_start_folders() -> Folders {
     Folders {
         data: test_folder::empty(),
         config: test_folder::empty(),
+    }
+}
+
+struct FontsOfTests {
+    installed: InstalledFonts,
+}
+
+impl SystemFonts for FontsOfTests {
+    fn families(&self) -> SystemFontFamilies {
+        self.installed.families()
+    }
+
+    fn families_with(
+        &self,
+        characters: &BTreeSet<char>,
+        letter_widths: LetterWidths,
+    ) -> Vec<FontFamily> {
+        self.installed
+            .families_with(characters, letter_widths)
+            .into_iter()
+            .filter(|family| SHIPPED_FONT_FAMILIES.contains(&family.0.as_str()))
+            .collect()
     }
 }
 
@@ -49,6 +78,25 @@ pub struct TestWindow {
 impl TestWindow {
     pub fn open(test_book_name: &str) -> TestWindow {
         TestWindow::start(Start::Path(test_book::zipped(test_book_name)))
+    }
+
+    pub fn open_in_window_of(window_size: Size<Pixels>, test_book_name: &str) -> TestWindow {
+        TestWindow::start_in_window_of(
+            window_size,
+            Start::Path(test_book::zipped(test_book_name)),
+            first_start_folders(),
+        )
+    }
+
+    pub fn open_in_window_with_config_file(
+        window_size: Size<Pixels>,
+        test_book_name: &str,
+        text: &str,
+    ) -> TestWindow {
+        let folders = first_start_folders();
+        fs::write(folders.config.join(CONFIG_FILE_NAME), text).unwrap();
+        let start = Start::Path(test_book::zipped(test_book_name));
+        TestWindow::start_in_window_of(window_size, start, folders)
     }
 
     pub fn animated(mut self) -> TestWindow {
@@ -79,6 +127,10 @@ impl TestWindow {
         fs::write(self.config_folder.join(CONFIG_FILE_NAME), text).unwrap();
     }
 
+    pub fn config_file_text(&self) -> String {
+        fs::read_to_string(self.config_folder.join(CONFIG_FILE_NAME)).unwrap()
+    }
+
     fn folders(&self) -> Folders {
         Folders {
             data: self.data_folder.clone(),
@@ -87,6 +139,10 @@ impl TestWindow {
     }
 
     fn start_at(start: Start, folders: Folders) -> TestWindow {
+        TestWindow::start_in_window_of(size(WINDOW_WIDTH, WINDOW_HEIGHT), start, folders)
+    }
+
+    fn start_in_window_of(window_size: Size<Pixels>, start: Start, folders: Folders) -> TestWindow {
         let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new(FALLBACK_FONT_FAMILY));
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
             gpui_platform::current_headless_renderer()
@@ -97,11 +153,19 @@ impl TestWindow {
             monotonic: Instant::now(),
             wall_clock: SystemTime::now(),
         };
-        let font_families = cx.update(|cx| lege::fonts::system_font_families(cx));
-        let resources = lege::laid_out_book_resources(NO_WORKER);
-        let session = Session::start(start.clone(), &folders, font_families, resources, now);
+        let system_fonts = FontsOfTests {
+            installed: cx.update(|cx| InstalledFonts::of(cx)),
+        };
+        let resources = cx.update(|cx| lege::laid_out_book_resources(cx, NO_WORKER));
+        let session = Session::start(
+            start.clone(),
+            &folders,
+            Box::new(system_fonts),
+            resources,
+            now,
+        );
         let handle = cx
-            .open_window(size(WINDOW_WIDTH, WINDOW_HEIGHT), |window, cx| {
+            .open_window(window_size, |window, cx| {
                 cx.new(|cx| Window::new(session, window, cx))
             })
             .unwrap();
@@ -190,9 +254,8 @@ impl TestWindow {
         ]);
     }
 
-    pub fn click_on_picture(&mut self, number_on_page: usize) {
-        let position = self
-            .cx
+    fn picture_middle(&mut self, number_on_page: usize) -> Point<Pixels> {
+        self.cx
             .read_window(&self.handle, |this, cx| {
                 let page = this.read(cx).view().page.unwrap();
                 let picture = page.pictures().nth(number_on_page).unwrap();
@@ -201,7 +264,17 @@ impl TestWindow {
                     px((picture.top + picture.height / 2.0).0),
                 )
             })
-            .unwrap();
+            .unwrap()
+    }
+
+    pub fn colour_in_picture_middle(&mut self, number_on_page: usize) -> Rgba<u8> {
+        let middle = self.picture_middle(number_on_page) * PIXELS_IN_PICTURE_PER_PIXEL;
+        let window_picture = self.picture();
+        *window_picture.get_pixel(f32::from(middle.x) as u32, f32::from(middle.y) as u32)
+    }
+
+    pub fn click_on_picture(&mut self, number_on_page: usize) {
+        let position = self.picture_middle(number_on_page);
         self.send_mouse_events(vec![
             mouse_down(position, FIRST_PRESS),
             mouse_up(position, FIRST_PRESS),
@@ -320,7 +393,7 @@ impl TestWindow {
 
     pub fn theme(&mut self) -> Theme {
         self.cx
-            .read_window(&self.handle, |this, cx| this.read(cx).view().theme)
+            .read_window(&self.handle, |this, cx| this.read(cx).view().settings.theme)
             .unwrap()
     }
 
@@ -491,6 +564,29 @@ impl TestWindow {
                             ));
                         }
                     }
+                    Some(boxes::View::Settings(settings_box)) => {
+                        words.push_str("settings box\n");
+                        for tab in Tab::ALL {
+                            words.push_str(&match tab == settings_box.open_tab {
+                                true => format!("[{}] ", tab.name()),
+                                false => format!("{} ", tab.name()),
+                            });
+                        }
+                        words.push('\n');
+                        for row in &settings_box.rows {
+                            words.push_str(&format!("{} {}", row_sign(row.is_selected), row.name));
+                            if let Some(narrowing) = &row.narrowing {
+                                words.push_str(&format!(" /{}", narrowing.typed));
+                            }
+                            for choice in row.book_choice.iter().chain(&row.choices) {
+                                words.push_str(&match choice.is_chosen {
+                                    true => format!(" [{}]", choice.name),
+                                    false => format!(" {}", choice.name),
+                                });
+                            }
+                            words.push('\n');
+                        }
+                    }
                     Some(boxes::View::Keys(keys_box)) => {
                         words.push_str("keys box\n");
                         words.push_str(&narrowing_words(keys_box.narrowing));
@@ -574,6 +670,27 @@ impl TestWindow {
                     ));
                 }
                 text
+            })
+            .unwrap()
+    }
+
+    pub fn specimen_words(&mut self) -> String {
+        self.cx
+            .read_window(&self.handle, |this, cx| {
+                let Some(boxes::View::Settings(settings_box)) = this.read(cx).view().shown_box
+                else {
+                    return String::new();
+                };
+                let Some(page) = settings_box.specimen.page() else {
+                    return String::new();
+                };
+                let words: Vec<&str> = page
+                    .lines
+                    .iter()
+                    .flat_map(|line| &line.words)
+                    .map(|word| word.text.as_str())
+                    .collect();
+                words.join(" ")
             })
             .unwrap()
     }

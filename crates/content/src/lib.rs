@@ -1,7 +1,9 @@
 mod fonts;
 mod name;
 mod painted_pictures;
+mod pictures;
 mod pixels;
+mod text_piece;
 mod text_sizes;
 
 use std::iter::Sum;
@@ -20,6 +22,7 @@ pub use painted_pictures::{
     BoxArea, Offset, PaintedPicture, PaintedPicturesIndex, PaintedPosition, PaintedSize, Repeat,
     Repeats,
 };
+pub use pictures::PictureInChapter;
 pub use pixels::Pixels;
 pub use text_sizes::TextSizes;
 
@@ -34,6 +37,7 @@ pub struct Chapter {
     pub links: Vec<LinkTarget>,
     pub decorated_runs: Vec<DecoratedRun>,
     pub painted_pictures: Vec<Vec<PaintedPicture>>,
+    pub usual_code_typeface: Option<Typeface>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +117,7 @@ pub struct BlockStyle {
     pub text_direction_source: TextDirectionSource,
     pub text_indent: Length,
     pub alignment: Alignment,
+    pub is_paragraph: bool,
     pub font: Font,
     pub line_height: LineHeight,
     pub width: Length,
@@ -451,6 +456,7 @@ pub enum Alignment {
 pub struct Span {
     pub text: String,
     pub font: Font,
+    pub line_height: LineHeight,
     pub link: Option<LinkIndex>,
     pub decorated_run: Option<DecoratedRunIndex>,
 }
@@ -594,6 +600,7 @@ impl Default for BlockStyle {
             text_direction_source: TextDirectionSource::Block,
             text_indent: Length::ZERO,
             alignment: Alignment::Start,
+            is_paragraph: true,
             font: Font::default(),
             line_height: LineHeight::Normal,
             width: Length::Auto,

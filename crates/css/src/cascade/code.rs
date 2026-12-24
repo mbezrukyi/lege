@@ -69,6 +69,14 @@ impl Style {
         self.padding = self.padding.or(code.padding(self.font_size));
         self
     }
+
+    pub(super) fn with_code_font(mut self) -> Style {
+        let families = &mut self.font_families;
+        if self.code_around.is_some() && !families.names.is_empty() {
+            families.generic.get_or_insert(GenericFamily::Monospace);
+        }
+        self
+    }
 }
 
 impl Sides<Length> {

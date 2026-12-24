@@ -1,4 +1,5 @@
 pub mod book_edge;
+mod book_look;
 mod box_mode;
 pub mod boxes;
 mod chapter_lengths;
@@ -7,6 +8,7 @@ pub mod command_box;
 pub mod config;
 pub mod contents_box;
 pub mod file_picker;
+mod interface_scale;
 mod jump_list;
 pub mod keys_box;
 mod laying_out;
@@ -16,38 +18,48 @@ mod mark;
 pub mod mark_list;
 pub mod mouse;
 mod moving;
+mod named_value;
 pub mod narrowed_rows;
+mod offered_fonts;
 mod open_book;
 mod pending_keys;
 mod percent;
 pub mod position_box;
 pub mod recent_books;
+mod replaced_file;
 mod saved_state;
 mod search;
+mod setting;
+pub mod settings_box;
 mod shown_text;
+pub mod system_fonts;
 pub mod view;
 mod visual_mode;
+mod write_timer;
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
 use content::WebAddress;
 use layout::Pixels;
-use serde::{Deserialize, Serialize};
 
 pub use book_edge::BookEdge;
 use boxes::Boxes;
 use command_box::CommandBox;
-use config::{Config, SystemFontFamilies};
+use config::Config;
+pub use interface_scale::InterfaceScale;
 use link_labels::LinkLabels;
 use mark_list::MarkList;
 use mouse::{Mouse, PressCount};
 use open_book::OpenBook;
 use pending_keys::{PendingKeys, Pressed};
 pub use percent::Percent;
-use saved_state::{Cause, SavedState};
+use saved_state::SavedState;
+use system_fonts::SystemFonts;
 pub use view::View;
 use visual_mode::VisualMode;
+use write_timer::{Cause, NextWrite, Unsaved, WriteTimer};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Start {
@@ -83,10 +95,8 @@ pub struct Time {
     pub wall_clock: SystemTime,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
-    #[default]
     Dark,
     Light,
 }
@@ -170,23 +180,22 @@ pub struct Session {
     mark_list: MarkList,
     window_size: Option<WindowSize>,
     laid_out_book_resources: laid_out_book::Resources,
-    text_size: Pixels,
-    theme: Theme,
+    system_fonts: Rc<dyn SystemFonts>,
     config: Config,
     saved_state: SavedState,
+    write_timer: WriteTimer,
 }
 
 impl Session {
     pub fn start(
         start: Start,
         folders: &Folders,
-        font_families: SystemFontFamilies,
+        system_fonts: Box<dyn SystemFonts>,
         laid_out_book_resources: laid_out_book::Resources,
         now: Time,
     ) -> Session {
         let saved_state = SavedState::in_folder(&folders.data);
-        let (config, mistake) = Config::read_in(&folders.config, font_families);
-        let for_all_books = saved_state.for_all_books();
+        let (config, mistake) = Config::read_in(&folders.config, system_fonts.families());
         let mut session = Session {
             now,
             open_book: None,
@@ -200,10 +209,10 @@ impl Session {
             mark_list: MarkList::default(),
             window_size: None,
             laid_out_book_resources,
-            text_size: for_all_books.text_size,
-            theme: for_all_books.theme,
+            system_fonts: Rc::from(system_fonts),
             config,
             saved_state,
+            write_timer: WriteTimer::default(),
         };
         if let Some(mistake) = mistake {
             session.show_config_mistake(&mistake);
@@ -266,11 +275,34 @@ impl Session {
         };
         if requests.should_quit {
             self.write_saved_state();
+            self.config.save();
             return requests;
         }
         let cause = if is_key { Cause::Key } else { Cause::Other };
         requests.wake_at = self.save_after_event(cause);
+        self.tell_why_change_was_not_saved();
         requests
+    }
+
+    fn save_after_event(&mut self, cause: Cause) -> Option<Instant> {
+        let unsaved = match self.is_saved_state_unsaved() || self.config.is_waiting_for_save() {
+            true => Unsaved::Something,
+            false => Unsaved::Nothing,
+        };
+        match self
+            .write_timer
+            .after_event(self.now.monotonic, cause, unsaved)
+        {
+            NextWrite::None => None,
+            NextWrite::Now => {
+                self.write_saved_state();
+                if self.config.is_waiting_for_save() {
+                    self.config.save();
+                }
+                None
+            }
+            NextWrite::At(due) => Some(due),
+        }
     }
 
     fn is_page_covered(&self) -> bool {

@@ -1,0 +1,12 @@
+p { margin: 0; line-height: 1.2 }
+p + p { text-indent: 1.5em }
+.title { line-height: 1; font-size: 1.5em }
+.in-pixels { line-height: 24px; text-indent: 0 }
+.unset { line-height: normal; text-indent: 0 }
+.note { line-height: 0 }
+.unset-part { line-height: normal }
+.tall { line-height: 3 }
+.letter { text-indent: 0 }
+.letter::first-letter { float: left; font-size: 3em; line-height: 0.8 }
+.plain-letter { clear: left; text-indent: 0 }
+.plain-letter::first-letter { float: left; font-size: 2em }

@@ -1,8 +1,11 @@
-use session::Start;
+use std::time::Duration;
+
+use session::{Start, Theme};
 
 use crate::test_book;
 use crate::test_window::TestWindow;
 
+const WRITE_WAIT: Duration = Duration::from_secs(1);
 const TOP_LEFT_CORNER: (u32, u32) = (0, 0);
 
 fn open_with_config_file(text: &str) -> TestWindow {
@@ -48,9 +51,9 @@ fn page_is_laid_out_for_settings_from_start() {
 
 #[test]
 fn theme_colour_comes_from_config_file_and_reload_takes_new_one() {
-    let mut window = open_with_config_file("[theme.dark]\nground = \"#102030\"\n");
+    let mut window = open_with_config_file("[colours.dark]\nground = \"#102030\"\n");
     assert_eq!(ground(&mut window), [0x10, 0x20, 0x30, 0xff]);
-    window.write_config_file("[theme.light]\nground = \"#405060\"\n");
+    window.write_config_file("[colours.light]\nground = \"#405060\"\n");
     reload(&mut window);
     assert_eq!(ground(&mut window), [0x16, 0x18, 0x1c, 0xff]);
     window.press("ctrl-r");
@@ -93,10 +96,33 @@ fn mistake_that_reload_finds_shows_in_command_box_until_next_key() {
 }
 
 #[test]
-fn interface_text_size_sets_box_text_size() {
+fn interface_scale_sets_box_text_size() {
     let mut with_defaults = TestWindow::open("three-chapters");
-    let mut with_large_text = open_with_config_file("interface_text_size = 20\n");
+    let mut with_large_interface = open_with_config_file("interface_scale = 200\n");
     with_defaults.press("?");
-    with_large_text.press("?");
-    assert!(with_large_text.light_pixel_share() > with_defaults.light_pixel_share());
+    with_large_interface.press("?");
+    assert!(with_large_interface.light_pixel_share() > with_defaults.light_pixel_share());
+}
+
+#[test]
+fn change_that_broken_file_kept_unsaved_is_saved_by_reload_after_repair() {
+    let mut window = open_with_config_file("column_width = 40\ninterface_font = \"Inter\n");
+    window.press("ctrl-r");
+    window.press("+");
+    let page = window.page_lines();
+    window.wait(WRITE_WAIT);
+    assert_eq!(
+        window.words(),
+        "a page\ncommand box, error: not saved: config.toml line 2: the file is not valid TOML\n"
+    );
+    window.write_config_file("interface_font = \"Inter\"\n");
+    reload(&mut window);
+    assert_eq!(window.words(), "a page\n");
+    assert_eq!(
+        window.config_file_text(),
+        "interface_font = \"Inter\"\ntheme = \"light\"\ntext_size = 20\n"
+    );
+    let mut started_again = window.start_again();
+    assert_eq!(started_again.theme(), Theme::Light);
+    assert_eq!(started_again.page_lines(), page);
 }

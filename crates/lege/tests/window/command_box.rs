@@ -1,7 +1,11 @@
+use gpui::{px, size};
 use session::{Start, Theme};
 
 use crate::reference_picture::assert_matches_reference;
 use crate::test_window::TestWindow;
+
+pub const LONG_COMMAND: &str =
+    ":open /no/such/folder/The-Collected-Works-Of-Somebody-With-A-Long-Name-In-Every-Edition.epub";
 
 fn page_with_command_box(command_box: &str) -> String {
     format!("a page\ncommand box: {command_box}\n")
@@ -30,9 +34,9 @@ fn tab_walks_completions() {
     let mut window = TestWindow::open("three-chapters");
     window.type_keys(":s");
     window.press("tab");
-    assert_eq!(window.words(), page_with_command_box(":s[maller]"));
+    assert_eq!(window.words(), page_with_command_box(":s[ettings]"));
     window.press("tab");
-    assert_eq!(window.words(), page_with_command_box(":s[tart]"));
+    assert_eq!(window.words(), page_with_command_box(":s[maller]"));
 }
 
 #[test]
@@ -206,4 +210,14 @@ fn count_and_pending_key_are_drawn_as_their_reference_picture() {
     let mut window = TestWindow::open("three-chapters");
     window.type_keys("12g");
     assert_matches_reference("count-and-pending-key", &window.picture());
+}
+
+#[test]
+fn long_command_shows_its_end_while_typed_and_its_error_after_it() {
+    let small_window = size(px(420.0), px(240.0));
+    let mut window = TestWindow::open_in_window_of(small_window, "three-chapters");
+    window.type_text(LONG_COMMAND);
+    assert_matches_reference("long-command-in-small-window", &window.picture());
+    window.press("enter");
+    assert_matches_reference("long-command-error-in-small-window", &window.picture());
 }

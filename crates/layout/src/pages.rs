@@ -6,6 +6,7 @@ mod flow_items;
 mod margins;
 mod page_ends;
 mod placing;
+mod small_drawing;
 mod strip;
 mod table_grid;
 mod table_look;
@@ -37,9 +38,13 @@ use crate::line_breaking::{
 };
 use crate::links::{ChapterLinks, Link};
 use crate::painting::{Area, Painting, PictureCopies, lay_out_painted_pictures};
+use crate::paragraph_alignment::line_alignment;
 use crate::picture_size::{self, Extent, Lengths};
 use crate::wide_tables::{self, Cut, WideTable};
-use crate::{CharacterWidths, LineHeights, Measurer, Pixels, TextDirection, TextStyle, Tone};
+use crate::{
+    CharacterWidths, LineHeights, LineSpacing, LongWords, Measurer, ParagraphAlignment, Pixels,
+    TextDirection, TextStyle, Tone,
+};
 use decorated_block::{DecoratedBlock, end_decoration_in};
 use filling::pages_of;
 use floated_blocks::FloatedBlock;
@@ -55,6 +60,7 @@ use unbroken_text::{BlockLines, FirstLine, FloatedInText, MarkerBeside, TextLook
 const LOWERCASE_ALPHABET: &str = "abcdefghijklmnopqrstuvwxyz";
 const LEAST_SIDE_MARGIN: CharacterWidths = CharacterWidths(2);
 const THINNEST_EMPTY_BLOCK: Pixels = Pixels(1.0);
+const ROUNDING_ERROR: f32 = 0.001;
 const NON_BREAKING_SPACE: char = '\u{a0}';
 const SPACE: char = ' ';
 
@@ -68,7 +74,9 @@ pub struct Column {
 pub struct Dimensions {
     pub window_width: Pixels,
     pub window_height: Pixels,
-    pub line_spacing: f32,
+    pub line_spacing: LineSpacing,
+    pub picked_alignment: Option<ParagraphAlignment>,
+    pub long_words: LongWords,
     pub vertical_margin: LineHeights,
 }
 
@@ -88,6 +96,7 @@ pub struct Line {
     pub baseline: Pixels,
     pub text_top: Pixels,
     pub text_height: Pixels,
+    pub text_size: Pixels,
     pub start: CharacterCount,
     pub kind: LineKind,
     pub lane: Lane,
@@ -255,7 +264,8 @@ struct TableInFrame<'a> {
 struct LinesStyle {
     text_style: TextStyle,
     line_height: LineHeight,
-    alignment: LineAlignment,
+    alignment: Alignment,
+    picked_alignment: Option<ParagraphAlignment>,
     white_space: WhiteSpace,
     first_line_indent: Pixels,
     text_direction_source: TextDirectionSource,
@@ -265,6 +275,7 @@ struct LinesStyle {
 struct Flow<'a> {
     geometry: &'a Geometry,
     line_breaker: LineBreaker<'a>,
+    picked_alignment: Option<ParagraphAlignment>,
     items: Vec<FlowItem>,
     lane: Lane,
     wide_table_cell: Option<wide_tables::Cell>,
@@ -314,6 +325,16 @@ pub fn window_column(
     }
 }
 
+pub fn text_area(column: Column, dimensions: &Dimensions) -> Area {
+    let geometry = Geometry::new(column, dimensions);
+    let Lane { left, right } = geometry.column_lane();
+    let top = geometry.first_row_top;
+    Area {
+        sides: left..right,
+        heights: top..top + geometry.page_height(),
+    }
+}
+
 pub fn lay_out_notice(
     notice: &str,
     column: Column,
@@ -339,9 +360,16 @@ pub fn lay_out_notice(
 }
 
 pub fn rows_on_page(text_size: Pixels, dimensions: &Dimensions) -> usize {
-    let row_height = text_size * dimensions.line_spacing;
+    let row_height = text_size * dimensions.line_spacing.of_rows();
     let margin = row_height * dimensions.vertical_margin;
     (((dimensions.window_height - margin * 2.0) / row_height).floor() as usize).max(1)
+}
+
+pub fn lines_on_page(text_size: Pixels, dimensions: &Dimensions) -> usize {
+    let page_height =
+        text_size * dimensions.line_spacing.of_rows() * rows_on_page(text_size, dimensions) as f32;
+    let line_height = text_size * dimensions.line_spacing;
+    ((page_height / line_height + ROUNDING_ERROR).floor() as usize).max(1)
 }
 
 pub fn page_holding(pages: &[Page], distance_from_chapter_start: CharacterCount) -> usize {
@@ -413,6 +441,34 @@ impl Page {
     pub(crate) fn has_painted_picture(&self) -> bool {
         self.drawn_grounds()
             .any(|(ground, _)| ground.fill != Fill::Grey)
+    }
+
+    pub fn moved_by(&self, right: Pixels, down: Pixels) -> Page {
+        let mut page = self.clone();
+        for line in page.drawn_lines_mut() {
+            line.move_down(down);
+            line.move_right(right, Lane::EVERYWHERE);
+            if let Some(cell) = &mut line.wide_table_cell {
+                cell.part.move_cut_right(right);
+            }
+        }
+        for ground in &mut page.grounds {
+            ground.left += right;
+            ground.top += down;
+            if let Some(part) = &mut ground.wide_table_part {
+                part.move_right(right);
+                part.move_cut_right(right);
+            }
+        }
+        for border in &mut page.borders {
+            border.left += right;
+            border.top += down;
+            if let Some(part) = &mut border.wide_table_part {
+                part.move_right(right);
+                part.move_cut_right(right);
+            }
+        }
+        page
     }
 
     pub fn drawn_grounds(&self) -> impl Iterator<Item = (&Ground, Cut)> {
@@ -567,6 +623,10 @@ impl Lane {
         left: Pixels(f32::INFINITY),
         right: Pixels(f32::NEG_INFINITY),
     };
+    const EVERYWHERE: Lane = Lane {
+        left: Pixels(f32::NEG_INFINITY),
+        right: Pixels(f32::INFINITY),
+    };
 
     pub fn holds(&self, left: Pixels) -> bool {
         self.left <= left && left <= self.right
@@ -655,7 +715,7 @@ fn distance_to(position: Pixels, start: Pixels, length: Pixels) -> f32 {
 
 impl Geometry {
     fn new(column: Column, dimensions: &Dimensions) -> Geometry {
-        let row_height = column.text_size * dimensions.line_spacing;
+        let row_height = column.text_size * dimensions.line_spacing.of_rows();
         let rows_on_page = rows_on_page(column.text_size, dimensions);
         Geometry {
             column_left: (dimensions.window_width - column.width) / 2.0,
@@ -843,17 +903,6 @@ fn holds_nothing(inside: &Inside) -> bool {
     }
 }
 
-fn line_alignment(alignment: Alignment) -> LineAlignment {
-    match alignment {
-        Alignment::Start => LineAlignment::Start,
-        Alignment::End => LineAlignment::End,
-        Alignment::Left => LineAlignment::Left,
-        Alignment::Right => LineAlignment::Right,
-        Alignment::Centred => LineAlignment::Centred,
-        Alignment::Justified => LineAlignment::Justified,
-    }
-}
-
 fn is_missing_picture_alone(inlines: &[Inline]) -> bool {
     let mut shown = inlines.iter().filter(|inline| match inline {
         Inline::Text(span) | Inline::AddedText(span) => !span
@@ -911,6 +960,7 @@ fn lines_of(
                 baseline: row_top + description.strut.above_baseline,
                 text_top: row_top,
                 text_height: row_height,
+                text_size: description.text_size,
                 start,
                 kind: LineKind::Wrapped,
                 lane,
@@ -977,15 +1027,17 @@ impl<'a> Flow<'a> {
         link_targets: &'a [LinkTarget],
         decorated_runs: &'a [DecoratedRun],
     ) -> Flow<'a> {
+        let language_to_split = language.filter(|_| dimensions.long_words == LongWords::Split);
         Flow {
             geometry,
             line_breaker: LineBreaker {
                 measurer,
-                hyphenator: Hyphenator::for_language(language),
+                hyphenator: Hyphenator::for_language(language_to_split),
                 text_size: geometry.text_size,
                 line_spacing: dimensions.line_spacing,
                 decorated_runs,
             },
+            picked_alignment: dimensions.picked_alignment,
             items: Vec::new(),
             lane: geometry.column_lane(),
             wide_table_cell: None,
@@ -1349,7 +1401,8 @@ impl<'a> Flow<'a> {
                 ..self.line_breaker.text_style_of(style.font)
             },
             line_height: style.line_height,
-            alignment: line_alignment(style.alignment),
+            alignment: style.alignment,
+            picked_alignment: self.picked_alignment.filter(|_| style.is_paragraph),
             white_space: style.white_space,
             first_line_indent: self.geometry.resolved(style.text_indent, containing_width),
             text_direction_source: style.text_direction_source,
@@ -1360,27 +1413,31 @@ impl<'a> Flow<'a> {
     fn picture_room(
         &self,
         widths: LineWidths,
-        strut: Strut,
+        text_style: TextStyle,
+        block_line_height: LineHeight,
         frame: Frame,
         content_width: ContentWidth,
     ) -> PictureRoom {
         PictureRoom {
             widths,
             height: frame.height,
-            strut,
+            strut: self.block_strut(text_style, block_line_height),
+            block_line_height,
             percent_base: frame.percent_base,
             content_width,
         }
     }
 
-    fn strut_of(&self, style: TextStyle, line_height: LineHeight) -> Strut {
-        self.line_breaker.strut_of(style, line_height)
+    fn block_strut(&self, style: TextStyle, line_height: LineHeight) -> Strut {
+        let line_spacing = self.line_breaker.line_spacing;
+        self.line_breaker
+            .strut_of(style, line_spacing.line_height_of_block(line_height))
     }
 
     fn add_lines(&mut self, inlines: &[Inline], style: &BlockStyle, frame: Frame) {
         let mut lines_style = self.lines_style_of(style, frame.width);
         if is_missing_picture_alone(inlines) {
-            lines_style.alignment = LineAlignment::Centred;
+            lines_style.alignment = Alignment::Centred;
         }
         self.add_segments(inlines, self.characters, &lines_style, frame);
         self.links.add_inlines(inlines, self.characters);
@@ -1443,12 +1500,17 @@ impl<'a> Flow<'a> {
             ..style.text_style
         };
         let space_width = self.line_breaker.measurer.width_of(" ", text_style);
-        let strut = self.strut_of(text_style, style.line_height);
         let line_widths = LineWidths {
             first: frame.width - first_line_indent,
             rest: frame.width,
         };
-        let picture_room = self.picture_room(line_widths, strut, frame, ContentWidth::Natural);
+        let picture_room = self.picture_room(
+            line_widths,
+            text_style,
+            style.line_height,
+            frame,
+            ContentWidth::Natural,
+        );
         let Words { words, floated } =
             self.line_breaker
                 .words_of(segment, text_style, picture_room, style.white_space);
@@ -1457,8 +1519,15 @@ impl<'a> Flow<'a> {
             .into_iter()
             .filter_map(|floated| {
                 let side = floated.block.style.floated_at?;
-                let mut block = self.floated_block(floated.block, side, floated.start, frame);
                 let inside = &floated.block.inside;
+                let line_spacing = self.line_breaker.line_spacing;
+                let is_line_height_own = matches!(inside, Inside::Lines(_))
+                    && floated.block.style.line_height != style.line_height;
+                if is_line_height_own {
+                    self.line_breaker.line_spacing = line_spacing.where_book_sets_none();
+                }
+                let mut block = self.floated_block(floated.block, side, floated.start, frame);
+                self.line_breaker.line_spacing = line_spacing;
                 if floated.point == PointAmongWords::TEXT_START {
                     text_kind = block.take_line_kind(text_kind, inside);
                 } else {
@@ -1490,9 +1559,9 @@ impl<'a> Flow<'a> {
                 markers: Vec::new(),
             }),
             look: TextLook {
-                strut,
-                line_height: style.line_height,
-                alignment: style.alignment,
+                strut: picture_room.strut,
+                text_size: text_style.size,
+                alignment: line_alignment(style.alignment, style.picked_alignment, text_direction),
                 white_space: style.white_space,
                 space_width,
                 text_direction,
@@ -1570,11 +1639,14 @@ impl<'a> Flow<'a> {
         let text_direction = item_style.text_direction;
         let (words, pictures) = match marker {
             Marker::Text(span) => {
-                let style = self.line_breaker.style_of(span, item_style);
+                let look = self
+                    .line_breaker
+                    .look_of(span, item_style, span.line_height);
+                let style = look.style;
                 let start = self.characters;
                 let words =
                     self.line_breaker
-                        .words_in(&span.text, style, start, Counting::Uncounted);
+                        .words_in(&span.text, look, start, Counting::Uncounted);
                 let width = words
                     .iter()
                     .fold(Pixels::ZERO, |width, word| width + word.width());
@@ -1930,7 +2002,6 @@ impl<'a> Flow<'a> {
                 };
                 self.add_decorated(decorated, |flow| {
                     flow.add_description_box(
-                        picture,
                         described,
                         frame_inside,
                         left,
@@ -2009,13 +2080,14 @@ impl<'a> Flow<'a> {
         start: CharacterCount,
     ) -> Line {
         let text_style = self.line_breaker.text_style_of(style.font);
-        let strut = self.strut_of(text_style, style.line_height);
+        let strut = self.block_strut(text_style, style.line_height);
         Line {
             top: Pixels::ZERO,
             height: space.height,
             baseline: space.height,
             text_top: space.height - strut.above_baseline,
             text_height: strut.line_height(),
+            text_size: text_style.size,
             start,
             kind: LineKind::FirstInBlock,
             lane: self.lane,
@@ -2047,7 +2119,8 @@ impl<'a> Flow<'a> {
         let block_style = self.line_breaker.text_style_of(style.font);
         let room = self.picture_room(
             LineWidths::all(frame.width),
-            self.strut_of(block_style, style.line_height),
+            block_style,
+            style.line_height,
             frame,
             content_width,
         );
@@ -2063,7 +2136,6 @@ impl<'a> Flow<'a> {
 
     fn add_description_box(
         &mut self,
-        picture: &content::Picture,
         described: DescriptionBox,
         frame: Frame,
         left: Pixels,
@@ -2082,7 +2154,7 @@ impl<'a> Flow<'a> {
             }),
             look: TextLook {
                 strut: described.lines.strut,
-                line_height: picture.style.line_height,
+                text_size: described.lines.text_size,
                 alignment: LineAlignment::Start,
                 white_space: WhiteSpace::Collapsed,
                 space_width: described.lines.space_width,
@@ -2141,6 +2213,7 @@ fn grey_text(text: &str, style: TextStyle) -> Inline {
             is_italic: style.is_italic,
             typeface: style.typeface,
         },
+        line_height: LineHeight::Normal,
         link: None,
         decorated_run: None,
     })

@@ -1,3 +1,5 @@
+mod code_lines;
+
 use content::{
     Alignment, Anchor, AnchorName, Block, BlockStyle, Border, BorderModel, BorderStyle, BoxArea,
     Break, BreakInside, CellVerticalAlign, Chapter, CharacterCount, CharacterRanges, Clear,
@@ -27,6 +29,7 @@ use crate::first_letter::first_letter_in;
 use crate::tree::{NodeId, NodeKind, Tree};
 use crate::tree_element::{TreeElement, text_direction_from};
 use crate::with_single_spaces;
+use code_lines::{LettersByTypeface, set_code_apart_from_paragraphs};
 
 const ELEMENTS_WITH_NO_CONTENT: &[&str] = &["head", "script", "style", "template", "title"];
 const ELEMENTS_WHOSE_SPACE_COLUMN_TAKES: &[&str] = &["html", "body"];
@@ -159,6 +162,7 @@ struct ContentBuilder<'a> {
     painted_pictures: Vec<Vec<PaintedPicture>>,
     asked_painted_pictures: Vec<AskedPaintedPictures>,
     typefaces: Vec<(FontFamilies, Typeface)>,
+    code_letters: LettersByTypeface,
     characters: CharacterCount,
     anchors: Vec<Anchor>,
     anchors_waiting_for_content: Vec<AnchorName>,
@@ -190,6 +194,7 @@ pub(crate) fn read_chapter(
         painted_pictures: Vec::new(),
         asked_painted_pictures: Vec::new(),
         typefaces: Vec::new(),
+        code_letters: LettersByTypeface::default(),
         characters: CharacterCount(0),
         anchors: Vec::new(),
         anchors_waiting_for_content: Vec::new(),
@@ -200,13 +205,16 @@ pub(crate) fn read_chapter(
     builder.visit(tree.root());
     let chapter_block = builder.closed_open_block();
     builder.add_waiting_anchors_at(builder.characters);
+    let mut blocks = chapter_block.into_blocks();
+    set_code_apart_from_paragraphs(&mut blocks, &builder.code_letters);
     Chapter {
         language: builder.language,
-        blocks: chapter_block.into_blocks(),
+        blocks,
         anchors: builder.anchors,
         links: builder.links,
         decorated_runs: builder.decorated_runs,
         painted_pictures: builder.painted_pictures,
+        usual_code_typeface: builder.code_letters.usual_typeface(),
     }
 }
 
@@ -826,7 +834,10 @@ impl ContentBuilder<'_> {
         }
         match faces.is_empty() {
             true => FontFamily::Named(name.to_string()),
-            false => FontFamily::Brought(faces),
+            false => FontFamily::Brought {
+                name: name.to_string(),
+                faces,
+            },
         }
     }
 
@@ -1285,6 +1296,7 @@ impl ContentBuilder<'_> {
         }
         let counter_style = style.list_style_type?;
         Some(Marker::Text(span_in(
+            style,
             self.font_of(style),
             counter_style.marker_text(number, style.direction),
             None,
@@ -1641,10 +1653,13 @@ impl ContentBuilder<'_> {
     ) {
         let push_in = |builder: &mut Self, style: &Style, text: &str| {
             let font = builder.font_of(style);
+            if style.font_families.generic == Some(GenericFamily::Monospace) {
+                builder.code_letters.add(font.typeface, text);
+            }
             let decorated_run = builder.open_block().decorated_run;
             let span = Span {
                 decorated_run,
-                ..span_in(font, text.to_string(), link)
+                ..span_in(style, font, text.to_string(), link)
             };
             builder.open_block().push(inline_with(span));
         };
@@ -1661,7 +1676,7 @@ impl ContentBuilder<'_> {
         let letter_style = letter_styles.last().unwrap_or(style);
         if letter_styles.iter().any(|style| style.float != Float::None) {
             let font = self.font_of(letter_style);
-            let span = span_in(font, letter_text.to_string(), link);
+            let span = span_in(letter_style, font, letter_text.to_string(), link);
             self.push_first_letter(inline_with(span), &letter_styles);
         } else {
             self.visit_in_decorated_run(letter_style, |builder| {
@@ -1716,7 +1731,10 @@ impl ContentBuilder<'_> {
 }
 
 fn looks_same(span: &Span, other: &Span) -> bool {
-    span.font == other.font && span.link == other.link && span.decorated_run == other.decorated_run
+    span.font == other.font
+        && span.line_height == other.line_height
+        && span.link == other.link
+        && span.decorated_run == other.decorated_run
 }
 
 fn does_end_with_text(block: &Block) -> bool {
@@ -1811,10 +1829,11 @@ fn block_line_runs(style: &Style) -> Vec<DirectedRun> {
     }
 }
 
-fn span_in(font: Font, text: String, link: Option<LinkIndex>) -> Span {
+fn span_in(style: &Style, font: Font, text: String, link: Option<LinkIndex>) -> Span {
     Span {
         text,
         font,
+        line_height: line_height_from(style.line_height),
         link,
         decorated_run: None,
     }
@@ -2016,6 +2035,7 @@ fn lines_style_of(style: &Style, font: Font) -> BlockStyle {
         },
         text_indent: length_from(style.text_indent),
         alignment: alignment_from(style.text_align),
+        is_paragraph: style.is_paragraph(),
         font,
         line_height: line_height_from(style.line_height),
         white_space: match style.white_space {

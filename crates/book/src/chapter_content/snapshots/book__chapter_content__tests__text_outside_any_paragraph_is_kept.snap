@@ -95,6 +95,7 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -148,6 +149,7 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -247,6 +249,7 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -300,6 +303,7 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -399,6 +403,7 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -452,6 +457,7 @@ expression: "content_of(\"loose text<p>a paragraph</p>more loose text\")"
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },

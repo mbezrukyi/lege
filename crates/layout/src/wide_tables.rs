@@ -104,6 +104,20 @@ impl Part {
         self.table = Arc::new(self.table.moved_right(distance));
     }
 
+    pub(crate) fn move_cut_right(&mut self, distance: Pixels) {
+        self.cut = Cut {
+            left: self.cut.left + distance,
+            right: self.cut.right + distance,
+        };
+    }
+
+    pub(crate) fn shrink_cut(&mut self, share: f32) {
+        self.cut = Cut {
+            left: self.cut.left * share,
+            right: self.cut.right * share,
+        };
+    }
+
     fn is_of(&self, table: &Arc<WideTable>) -> bool {
         Arc::ptr_eq(&self.table, table) || self.table == *table
     }

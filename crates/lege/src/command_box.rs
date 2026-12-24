@@ -1,28 +1,40 @@
-use gpui::{Div, ParentElement, Pixels, SharedString, Styled, div, px};
+use gpui::{Div, ParentElement, Rems, SharedString, Styled, div, rems};
 use session::command_box::View;
 
 use crate::shadow;
 use crate::theme::Colours;
 use crate::window::{INTERFACE_TEXT_SIZE, ROW_HEIGHT};
 
-pub(crate) const BOTTOM_GAP: Pixels = px(24.0);
-const SIDE_PADDING: Pixels = px(12.0);
-const LEAST_WIDTH: Pixels = px(280.0);
-const TYPED_TEXT_GAP: Pixels = px(24.0);
-const TEXT_CURSOR_WIDTH: Pixels = px(1.0);
+pub(crate) const BOTTOM_GAP: Rems = rems(24.0);
+const LEAST_WINDOW_GAP: Rems = rems(24.0);
+const SIDE_PADDING: Rems = rems(12.0);
+const VERTICAL_PADDING: Rems = rems(2.0);
+const LEAST_WIDTH: Rems = rems(280.0);
+const TYPED_TEXT_GAP: Rems = rems(24.0);
+const TEXT_CURSOR_WIDTH: Rems = rems(1.0);
 
-pub(crate) fn drawn(command_box: View, colours: &Colours) -> Div {
+pub(crate) fn drawn(command_box: View, colours: &Colours, window: &gpui::Window) -> Div {
     let words = match command_box {
-        View::Command { typed, completion } => div()
-            .flex()
-            .items_center()
-            .child(typed_text(&typed, colours))
-            .child(text_cursor(colours))
-            .child(
-                div()
-                    .text_color(colours.grey_text)
-                    .child(SharedString::new(completion)),
-            ),
+        View::Command { typed, completion } => {
+            let typed_and_completion = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .mr_auto()
+                .child(typed_text(&typed, colours))
+                .child(text_cursor(colours))
+                .child(
+                    div()
+                        .whitespace_nowrap()
+                        .text_color(colours.grey_text)
+                        .child(SharedString::new(completion)),
+                );
+            div()
+                .flex()
+                .justify_end()
+                .overflow_hidden()
+                .child(typed_and_completion)
+        }
         View::Message { words } => div()
             .text_color(colours.text)
             .child(SharedString::new(words)),
@@ -36,9 +48,10 @@ pub(crate) fn drawn(command_box: View, colours: &Colours) -> Div {
             .items_center()
             .justify_between()
             .gap(TYPED_TEXT_GAP)
-            .child(typed_text(&typed, colours))
+            .child(shortened(typed_text(&typed, colours)))
             .child(
                 div()
+                    .flex_none()
                     .whitespace_nowrap()
                     .text_color(colours.grey_text)
                     .child(SharedString::from(format!("{number} of {count}"))),
@@ -49,9 +62,10 @@ pub(crate) fn drawn(command_box: View, colours: &Colours) -> Div {
             .items_center()
             .justify_between()
             .gap(TYPED_TEXT_GAP)
-            .children(typed.map(|typed| typed_text(&typed, colours)))
+            .children(typed.map(|typed| shortened(typed_text(&typed, colours))))
             .child(
                 div()
+                    .min_w_0()
                     .text_color(colours.error)
                     .child(SharedString::new(reason)),
             ),
@@ -63,16 +77,19 @@ pub(crate) fn drawn(command_box: View, colours: &Colours) -> Div {
         .bottom(BOTTOM_GAP)
         .flex()
         .justify_center()
+        .px(LEAST_WINDOW_GAP)
         .child(
             div()
                 .flex()
                 .items_center()
-                .h(ROW_HEIGHT)
+                .min_h(ROW_HEIGHT)
                 .min_w(LEAST_WIDTH)
+                .max_w_full()
                 .px(SIDE_PADDING)
+                .py(VERTICAL_PADDING)
                 .bg(colours.box_fill)
-                .shadow(shadow::narrow(colours))
-                .child(words),
+                .shadow(shadow::narrow(colours, window))
+                .child(words.min_w_0()),
         )
 }
 
@@ -81,6 +98,10 @@ pub(crate) fn text_cursor(colours: &Colours) -> Div {
         .w(TEXT_CURSOR_WIDTH)
         .h(INTERFACE_TEXT_SIZE)
         .bg(colours.text)
+}
+
+fn shortened(typed_text: Div) -> Div {
+    typed_text.flex_1().min_w_0().truncate()
 }
 
 fn typed_text(typed: &str, colours: &Colours) -> Div {

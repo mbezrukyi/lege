@@ -5,9 +5,9 @@ use layout::wide_tables::Scroll;
 use crate::command_box::Sign;
 use crate::jump_list::{JumpList, StepCount};
 use crate::keys_box::{BindingKeys, Group, ListedAs, ListedBinding, name_of};
-use crate::laying_out::TEXT_SIZE_STEP;
 use crate::mark::{MarkLetter, MarkLetters};
 use crate::percent::{Percent, WORDS_FOR_WRONG_PERCENT};
+use crate::setting::Setting;
 use crate::{Key, Session, Theme, WindowRequests, pending_keys, search};
 
 const WORDS_FOR_WRONG_MARK: &str = "a mark is a letter from a to z";
@@ -32,6 +32,7 @@ pub(crate) enum Command {
     OpenFilePicker,
     OpenKeysBox,
     OpenRecentBooks,
+    OpenSettingsBox,
     Percent(Percent),
     PreviousChapter,
     PreviousMatch,
@@ -63,7 +64,7 @@ pub(crate) struct NamedCommand {
     pub(crate) takes: Takes,
 }
 
-pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 31] = [
+pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 32] = [
     NamedCommand {
         name: "back",
         takes: Takes::NoArgument(Command::Back),
@@ -171,6 +172,10 @@ pub(crate) static COMMANDS_IN_ALPHABETICAL_ORDER: [NamedCommand; 31] = [
     NamedCommand {
         name: "search",
         takes: Takes::Argument(search),
+    },
+    NamedCommand {
+        name: "settings",
+        takes: Takes::NoArgument(Command::OpenSettingsBox),
     },
     NamedCommand {
         name: "smaller",
@@ -281,6 +286,7 @@ const BACK_TO_PLACE_BEFORE_JUMP: ListedAs =
 const TABLE_OF_CONTENTS: ListedAs = listed(Group::Boxes, "table of contents");
 const RECENT_BOOKS: ListedAs = listed(Group::Boxes, "recent books");
 const OPEN_BOOK: ListedAs = listed(Group::Boxes, "open a book");
+const SETTINGS: ListedAs = listed(Group::Boxes, "settings");
 pub(crate) const POSITION: ListedAs = listed(Group::Boxes, "position");
 const COMMAND: ListedAs = listed(Group::Boxes, "command");
 const KEYS: ListedAs = listed(Group::Boxes, "keys");
@@ -299,7 +305,7 @@ const fn control(character: char) -> KeyPattern {
     KeyPattern::Exactly(Key::Control(character))
 }
 
-pub(crate) static NORMAL_MODE_BINDINGS: [Binding; 31] = [
+pub(crate) static NORMAL_MODE_BINDINGS: [Binding; 32] = [
     Binding {
         keys: &[character('j')],
         runs: Runs::Command(Command::NextPage),
@@ -407,6 +413,11 @@ pub(crate) static NORMAL_MODE_BINDINGS: [Binding; 31] = [
         keys: &[character('o')],
         runs: Runs::Command(Command::OpenFilePicker),
         listed_as: OPEN_BOOK,
+    },
+    Binding {
+        keys: &[character('s')],
+        runs: Runs::Command(Command::OpenSettingsBox),
+        listed_as: SETTINGS,
     },
     Binding {
         keys: &[control('g')],
@@ -633,6 +644,10 @@ impl Session {
                 self.open_file_picker();
                 WindowRequests::default()
             }
+            Command::OpenSettingsBox => {
+                self.open_settings_box();
+                WindowRequests::default()
+            }
             Command::OpenKeysBox => {
                 self.open_keys_box();
                 WindowRequests::default()
@@ -654,8 +669,20 @@ impl Session {
                 self.boxes.show_position_box();
                 WindowRequests::default()
             }
-            Command::Larger => self.change_text_size(self.text_size + TEXT_SIZE_STEP),
-            Command::Smaller => self.change_text_size(self.text_size - TEXT_SIZE_STEP),
+            Command::Larger => self.step_setting(
+                Setting::TextSize,
+                search::Step {
+                    direction: Direction::Forward,
+                    count: StepCount(1),
+                },
+            ),
+            Command::Smaller => self.step_setting(
+                Setting::TextSize,
+                search::Step {
+                    direction: Direction::Back,
+                    count: StepCount(1),
+                },
+            ),
             Command::SwitchTheme => self.switch_theme(),
             Command::ToggleFullscreen => WindowRequests {
                 should_toggle_fullscreen: true,
@@ -691,10 +718,12 @@ impl Session {
     }
 
     fn switch_theme(&mut self) -> WindowRequests {
-        self.theme = match self.theme {
-            Theme::Dark => Theme::Light,
-            Theme::Light => Theme::Dark,
-        };
+        self.config.change(|settings| {
+            settings.theme = match settings.theme {
+                Theme::Dark => Theme::Light,
+                Theme::Light => Theme::Dark,
+            };
+        });
         WindowRequests::default()
     }
 }

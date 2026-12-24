@@ -15,17 +15,23 @@ mod justification;
 mod line_box;
 mod line_breaking;
 mod line_heights;
+mod line_spacing;
 pub mod links;
+mod long_words;
 pub mod pages;
 pub mod painting;
+mod paragraph_alignment;
 mod picture_size;
 mod table;
 pub mod wide_tables;
 
 pub use character_widths::CharacterWidths;
-pub use content::{FontWeight, Pixels, TextDirection, TextSizes, Typeface};
+pub use content::{FontSetting, FontWeight, Pixels, TextDirection, TextSizes, Typeface};
 pub use fixed_width_measurer::FixedWidthMeasurer;
 pub use line_heights::LineHeights;
+pub use line_spacing::{LINE_SPACING_WHERE_BOOK_SETS_NONE, LineSpacing};
+pub use long_words::LongWords;
+pub use paragraph_alignment::ParagraphAlignment;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {
@@ -69,6 +75,15 @@ pub trait Measurer {
     fn width_of(&self, text: &str, style: TextStyle) -> Pixels;
 
     fn font_metrics(&self, style: TextStyle) -> FontMetrics;
+
+    fn font_name_of(
+        &self,
+        _text: &str,
+        _style: TextStyle,
+        _setting: FontSetting,
+    ) -> Option<String> {
+        None
+    }
 
     fn character_edges(
         &self,

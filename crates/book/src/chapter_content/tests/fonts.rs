@@ -53,7 +53,10 @@ fn family_holds_every_face_that_book_brings_under_its_name() {
     assert_eq!(
         font_lists,
         [FontList {
-            families: vec![FontFamily::Brought(faces)],
+            families: vec![FontFamily::Brought {
+                name: "gull".to_string(),
+                faces,
+            }],
             last: FontSetting::Reading,
         }]
     );
@@ -105,4 +108,23 @@ fn text_takes_font_from_settings_when_book_has_too_many_font_lists() {
     let body = format!("{FACES}<p style='font-family: gull, monospace'>Gulls</p>");
     let font = font_in(&chapter_with_files(&files, "", &body));
     assert_eq!(font.typeface, Typeface::CODE);
+}
+
+#[test]
+fn usual_code_typeface_is_that_of_most_letters_in_code() {
+    let usual =
+        |body: &str| chapter_with_files(&TestFiles::default(), "", body).usual_code_typeface;
+    assert_eq!(usual("<p>Gulls</p>"), None);
+    assert_eq!(usual("<p>Gulls <code> </code></p>"), None);
+    assert_eq!(usual("<p>Gulls <code>cry</code></p>"), Some(Typeface::CODE));
+    let gull = "style='font-family: gull, monospace'";
+    let listed = Some(Typeface::Listed(FontListIndex(0)));
+    for body in [
+        format!("<p><code>a</code></p><table><tr><td><pre {gull}>let</pre></td></tr></table>"),
+        format!("<p {gull}>let <code {gull}>b</code></p><p><code>cry</code></p>"),
+    ] {
+        assert_eq!(usual(&body), listed, "{body}");
+    }
+    let mostly_in_font_from_settings = format!("<pre {gull}>let</pre><pre>let gull</pre>");
+    assert_eq!(usual(&mostly_in_font_from_settings), Some(Typeface::CODE));
 }

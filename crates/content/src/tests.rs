@@ -1,7 +1,7 @@
 use crate::{
     Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Font, Inline, Inside,
-    LanguageTag, Length, Picture, PictureFile, PictureHref, PictureSize, PictureStyle, Pixels,
-    Place, RowGroup, Span, Table, TableCell, TableRow, TextSide,
+    LanguageTag, Length, LineHeight, Picture, PictureFile, PictureHref, PictureSize, PictureStyle,
+    Pixels, Place, RowGroup, Span, Table, TableCell, TableRow, TextSide,
 };
 
 const SIGN_SIZE: PictureSize = PictureSize {
@@ -28,6 +28,7 @@ fn lines(inlines: Vec<Inline>) -> Block {
 
 fn text(text: &str) -> Inline {
     Inline::Text(Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font::default(),
         link: None,
@@ -316,6 +317,7 @@ fn frame_and_rectangle_are_one_character_and_empty_space_is_none() {
 
 fn added(text: &str) -> Inline {
     Inline::AddedText(Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font::default(),
         link: None,

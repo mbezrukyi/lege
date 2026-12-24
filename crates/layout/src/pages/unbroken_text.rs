@@ -56,7 +56,7 @@ pub(super) struct MarkerBeside {
 #[derive(Clone, Copy)]
 pub(super) struct TextLook {
     pub(super) strut: Strut,
-    pub(super) line_height: LineHeight,
+    pub(super) text_size: Pixels,
     pub(super) alignment: LineAlignment,
     pub(super) white_space: WhiteSpace,
     pub(super) space_width: Pixels,
@@ -327,7 +327,7 @@ impl UnbrokenText {
     ) -> LineBox {
         let mut line_box = LineBox::of(self.look.strut);
         let mut pictures = Vec::new();
-        let mut style_measured: Option<TextStyle> = None;
+        let mut look_measured: Option<(TextStyle, LineHeight)> = None;
         let pieces = words
             .flat_map(|word| &word.pieces)
             .filter(|piece| piece.run_edge.is_none());
@@ -337,9 +337,9 @@ impl UnbrokenText {
                     height: picture.height,
                     place: picture.place,
                 });
-            } else if style_measured != Some(piece.style) {
-                style_measured = Some(piece.style);
-                line_box.hold_letters(line_breaker.strut_of(piece.style, self.look.line_height));
+            } else if look_measured != Some((piece.style, piece.line_height)) {
+                look_measured = Some((piece.style, piece.line_height));
+                line_box.hold_letters(line_breaker.strut_of(piece.style, piece.line_height));
             }
         }
         line_box.hold_pictures(&pictures);
@@ -459,6 +459,7 @@ impl UnbrokenText {
             baseline,
             text_top: baseline - strut.above_baseline,
             text_height: strut.line_height(),
+            text_size: self.look.text_size,
             start,
             kind,
             lane,

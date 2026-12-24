@@ -3,8 +3,8 @@ use std::sync::Arc;
 use book::Book;
 use content::{ChapterIndex, CharacterCount, Place};
 use laid_out_book::search::SearchedText;
-use laid_out_book::{BookPage, Direction, FontFamilies, LaidOutBook, PageSetup};
-use layout::{CharacterWidths, LineHeights, Pixels, pages};
+use laid_out_book::{BookPage, ChosenFont, Direction, FontFamilies, LaidOutBook, PageSetup};
+use layout::{CharacterWidths, LineHeights, LineSpacing, LongWords, Pixels, pages};
 
 use super::{HighlightedMatches, Origin, Search, Step, Stepped};
 use crate::jump_list::StepCount;
@@ -23,14 +23,22 @@ fn laid_out_book() -> LaidOutBook {
         dimensions: pages::Dimensions {
             window_width: WINDOW.width,
             window_height: WINDOW.height,
-            line_spacing: 1.5,
+            line_spacing: LineSpacing::WhereBookSetsNone(1.5),
+            picked_alignment: None,
+            long_words: LongWords::Split,
             vertical_margin: LineHeights(2.0),
         },
         text_size: Pixels(18.0),
         column_width: CharacterWidths(66),
         font_families: FontFamilies {
-            reading: "A Reading Font".to_string(),
-            code: "A Code Font".to_string(),
+            reading: ChosenFont {
+                picked: None,
+                where_book_sets_none: "A Reading Font".to_string(),
+            },
+            code: ChosenFont {
+                picked: None,
+                where_book_sets_none: "A Code Font".to_string(),
+            },
         },
     });
     laid_out_book

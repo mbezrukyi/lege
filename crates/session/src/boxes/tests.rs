@@ -24,7 +24,8 @@ fn shown_contents_rows(session: &TestSession) -> Vec<String> {
             boxes::View::Position(_)
             | boxes::View::RecentBooks(_)
             | boxes::View::FilePicker(_)
-            | boxes::View::Keys(_),
+            | boxes::View::Keys(_)
+            | boxes::View::Settings(_),
         )
         | None => Vec::new(),
     }
@@ -64,7 +65,8 @@ fn shown_names(session: &TestSession) -> Vec<Name> {
             .into_iter()
             .map(|row| row.name)
             .collect(),
-        Some(boxes::View::FilePicker(_) | boxes::View::Keys(_)) | None => Vec::new(),
+        Some(boxes::View::FilePicker(_) | boxes::View::Keys(_) | boxes::View::Settings(_))
+        | None => Vec::new(),
     }
 }
 

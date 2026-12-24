@@ -6,6 +6,7 @@ use crate::scanner::Scanner;
 use crate::selector::Selector;
 
 const DEEPEST_IMPORT: usize = 8;
+const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Stylesheet {
@@ -88,7 +89,9 @@ fn read_at_depth(
         rules,
         font_faces,
     };
-    reader.read_rules(&mut Scanner::new(&stylesheet.css_text), Nesting::TopLevel);
+    let css_text = &stylesheet.css_text;
+    let css_text = css_text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(css_text);
+    reader.read_rules(&mut Scanner::new(css_text), Nesting::TopLevel);
 }
 
 impl Reader<'_> {

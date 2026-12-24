@@ -11,7 +11,7 @@ use gpui::{
 use session::mouse::PressCount;
 use session::{Event, Session, Time, View, WindowPoint, WindowSize, view};
 
-use crate::fonts::{FontFamilies, Fonts};
+use crate::fonts::Fonts;
 use crate::page_fonts::PageFonts;
 use crate::pictures::PagePictures;
 use crate::shaped_words::ShapedWords;
@@ -19,8 +19,8 @@ use crate::theme::Colours;
 use crate::wheel::Wheel;
 use crate::{boxes, command_box, empty_window, keys, link_label, page, pending_key};
 
-pub(crate) const INTERFACE_TEXT_SIZE: Rems = rems(1.0);
-pub(crate) const ROW_HEIGHT: Pixels = px(28.0);
+pub(crate) const INTERFACE_TEXT_SIZE: Rems = rems(14.0);
+pub(crate) const ROW_HEIGHT: Rems = rems(28.0);
 
 pub struct Window {
     session: Session,
@@ -41,9 +41,26 @@ pub(crate) struct Look<'a> {
     pub(crate) fonts: &'a Fonts,
 }
 
+#[derive(Clone)]
+pub(crate) struct PageLook {
+    pub(crate) colours: Colours,
+    pub(crate) fonts: Fonts,
+    pub(crate) pictures: PagePictures,
+    pub(crate) shaped_words: Rc<RefCell<ShapedWords>>,
+}
+
 struct Clock {
     started: Instant,
     wall_clock_at_start: SystemTime,
+}
+
+impl PageLook {
+    pub(crate) fn look(&self) -> Look<'_> {
+        Look {
+            colours: &self.colours,
+            fonts: &self.fonts,
+        }
+    }
 }
 
 impl Clock {
@@ -186,7 +203,7 @@ impl Window {
     }
 
     fn page_fonts_for(&mut self, view: &View, cx: &gpui::App) -> Arc<PageFonts> {
-        let families = FontFamilies::in_settings(&view.settings);
+        let families = view.settings.font_families();
         let book = view.book.as_ref().map(|shown| &shown.0);
         let page_fonts = self
             .page_fonts
@@ -213,6 +230,10 @@ impl Window {
     }
 }
 
+pub(crate) fn snapped(length: Rems, window: &gpui::Window) -> Pixels {
+    window.pixel_snap(length.to_pixels(window.rem_size()))
+}
+
 fn window_point(position: Point<Pixels>) -> WindowPoint {
     WindowPoint {
         left: layout::Pixels(f32::from(position.x)),
@@ -225,26 +246,30 @@ impl Render for Window {
         self.follow_window_size(window, cx);
         let view = self.session.view();
         self.pictures.follow_page(&view, window, cx);
-        let colours = Colours::of(view.theme, &view.settings);
+        let colours = Colours::of(&view.settings);
         let fonts = Fonts {
             page: self.page_fonts_for(&view, cx),
             interface: SharedString::new(view.settings.interface_font.0.as_str()),
         };
-        window.set_rem_size(px(view.settings.interface_text_size.0));
+        let page_look = PageLook {
+            colours,
+            fonts: fonts.clone(),
+            pictures: self.pictures.clone(),
+            shaped_words: self.shaped_words.clone(),
+        };
+        window.set_rem_size(px(view.interface_scale.factor()));
         let empty_window = view
             .empty_window_hints
             .map(|hints| empty_window::drawn(hints, &colours));
         let command_box = view
             .command_box
-            .map(|command_box| command_box::drawn(command_box, &colours));
+            .map(|command_box| command_box::drawn(command_box, &colours, window));
         let shown_box = view
             .shown_box
-            .map(|shown_box| boxes::drawn(&shown_box, &colours, window));
-        let pending_key = view
-            .pending_key_and_count
-            .map(|pending_key_and_count| pending_key::drawn(&pending_key_and_count, &colours));
-        let pictures = self.pictures.clone();
-        let shaped_words = self.shaped_words.clone();
+            .map(|shown_box| boxes::drawn(&shown_box, &page_look, window));
+        let pending_key = view.pending_key_and_count.map(|pending_key_and_count| {
+            pending_key::drawn(&pending_key_and_count, &colours, window)
+        });
         div()
             .size_full()
             .relative()
@@ -268,17 +293,14 @@ impl Render for Window {
                                 view.current_match.as_ref(),
                                 view.selection.as_ref(),
                                 view.cursor.as_ref(),
-                                &fonts,
+                                &page_look.fonts,
                             );
-                            let look = Look {
-                                colours: &colours,
-                                fonts: &fonts,
-                            };
-                            let shaped_words = &mut *shaped_words.borrow_mut();
+                            let look = page_look.look();
+                            let shaped_words = &mut *page_look.shaped_words.borrow_mut();
                             page::paint(
                                 page,
                                 &highlights,
-                                &pictures,
+                                &page_look.pictures,
                                 look,
                                 shaped_words,
                                 window,
@@ -289,7 +311,7 @@ impl Render for Window {
                                 link_label::paint_with_links(
                                     page,
                                     link_labels,
-                                    &pictures,
+                                    &page_look.pictures,
                                     look,
                                     shaped_words,
                                     window,

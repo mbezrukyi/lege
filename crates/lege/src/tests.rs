@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use book::Book;
 use content::ChapterIndex;
-use laid_out_book::{FontFamilies, LaidOutBook, PageSetup, ThreadCount};
-use layout::{CharacterWidths, LineHeights, Pixels, pages};
+use laid_out_book::{ChosenFont, FontFamilies, LaidOutBook, PageSetup, ThreadCount};
+use layout::{CharacterWidths, LineHeights, LineSpacing, LongWords, Pixels, pages};
 
-use crate::gpui_measurer::WordWidths;
+use crate::gpui_measurer::{WordWidths, worker_text_system};
 use crate::resources_sharing;
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
@@ -24,14 +24,22 @@ fn setup_with(window_height: Pixels, text_size: Pixels) -> PageSetup {
         dimensions: pages::Dimensions {
             window_width: WINDOW_WIDER_THAN_COLUMN,
             window_height,
-            line_spacing: 1.5,
+            line_spacing: LineSpacing::WhereBookSetsNone(1.5),
+            picked_alignment: None,
+            long_words: LongWords::Split,
             vertical_margin: LineHeights(2.0),
         },
         text_size,
         column_width: CharacterWidths(66),
         font_families: FontFamilies {
-            reading: "Literata".to_string(),
-            code: "JetBrains Mono".to_string(),
+            reading: ChosenFont {
+                picked: None,
+                where_book_sets_none: "Literata".to_string(),
+            },
+            code: ChosenFont {
+                picked: None,
+                where_book_sets_none: "JetBrains Mono".to_string(),
+            },
         },
     }
 }
@@ -40,7 +48,7 @@ fn opened_sharing(widths: &Arc<WordWidths>) -> LaidOutBook {
     let book = Book::open(&test_book::zipped("three-chapters")).unwrap();
     LaidOutBook::of(
         Arc::new(book),
-        &resources_sharing(widths.clone(), NO_WORKER),
+        &resources_sharing(widths.clone(), worker_text_system(), NO_WORKER),
     )
 }
 
@@ -86,7 +94,7 @@ fn each_font_measures_its_words_once() {
     lay_out_whole(&book, setup.clone());
     let first_font_width_count = widths.count();
     let mut setup_with_other_font = setup.clone();
-    setup_with_other_font.font_families.reading = "IBM Plex Sans".to_string();
+    setup_with_other_font.font_families.reading.picked = Some("Inter".to_string());
     lay_out_whole(&book, setup_with_other_font);
     let both_fonts_width_count = widths.count();
     assert!(both_fonts_width_count > first_font_width_count);
@@ -103,7 +111,7 @@ fn workers_share_widths_with_calling_thread() {
     let book_with_workers = Book::open(&test_book::zipped("three-chapters")).unwrap();
     let book_with_workers = LaidOutBook::of(
         Arc::new(book_with_workers),
-        &resources_sharing(widths.clone(), FOUR_WORKERS),
+        &resources_sharing(widths.clone(), worker_text_system(), FOUR_WORKERS),
     );
     lay_out_whole(&book_with_workers, setup_with(WINDOW_HEIGHT, TEXT_SIZE));
     assert_eq!(widths.count(), width_count_before);

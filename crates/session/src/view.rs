@@ -10,7 +10,7 @@ use crate::config::Settings;
 use crate::link_labels::LinkLabel;
 use crate::open_book::OpenBook;
 use crate::search::HighlightedMatches;
-use crate::{KeyHint, Session, Theme, boxes, command_box};
+use crate::{InterfaceScale, KeyHint, Session, boxes, command_box};
 
 const EMPTY_WINDOW_TITLE: &str = "lege";
 const EMPTY_WINDOW_HINTS: [KeyHint; 4] = [
@@ -42,8 +42,8 @@ pub struct View {
     pub link_labels: Option<Vec<LinkLabel>>,
     pub cursor: Option<Range<CharacterCount>>,
     pub selection: Option<Range<CharacterCount>>,
-    pub theme: Theme,
     pub settings: Settings,
+    pub interface_scale: InterfaceScale,
     pub empty_window_hints: Option<&'static [KeyHint]>,
     pub command_box: Option<command_box::View>,
     pub shown_box: Option<boxes::View>,
@@ -104,11 +104,13 @@ impl Session {
                 .as_ref()
                 .zip(shown)
                 .and_then(|(visual_mode, shown)| visual_mode.selected_in(shown.chapter)),
-            theme: self.theme,
             settings: self.config.settings().clone(),
+            interface_scale: self.shown_interface_scale(),
             empty_window_hints: self.open_book.is_none().then_some(&EMPTY_WINDOW_HINTS),
             command_box: self.command_box.view(),
-            shown_box: self.boxes.view(self.open_book.as_ref(), mark_list),
+            shown_box: self
+                .boxes
+                .view(self.open_book.as_ref(), mark_list, self.config.settings()),
             pending_key_and_count: Some(self.pending_keys.text()).filter(|text| !text.is_empty()),
         }
     }

@@ -1,7 +1,7 @@
 use gpui::{Hsla, Rgba, rgba};
 use layout::Tone;
 use session::Theme;
-use session::config::{Colour, Settings};
+use session::config::{Colour, PictureBrightness, Settings};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Colours {
@@ -29,8 +29,8 @@ struct BorderShades {
     lit: Colour,
 }
 
-const DARK_PICTURE_GROUND_SHARE: f32 = 0.3;
-const LIGHT_PICTURE_GROUND_SHARE: f32 = 0.0;
+const DIMMED_PICTURE_GROUND_SHARE: f32 = 0.3;
+const FULL_PICTURE_GROUND_SHARE: f32 = 0.0;
 const DARK_SHADOW_HAZE: u32 = 0x000000bf;
 const DARK_SHADOW_EDGE: u32 = 0x00000099;
 const LIGHT_SHADOW_HAZE: u32 = 0x3a2e1866;
@@ -71,20 +71,16 @@ fn rgba_of(colour: Colour) -> Rgba {
 }
 
 impl Colours {
-    pub(crate) fn of(theme: Theme, settings: &Settings) -> Colours {
-        let colours = settings.colours_of(theme);
+    pub(crate) fn of(settings: &Settings) -> Colours {
+        let colours = settings.colours_of(settings.theme);
         let border_shades = BorderShades::of(colours.grey_text);
-        let (picture_ground_share, shadow_haze, shadow_edge) = match theme {
-            Theme::Dark => (
-                DARK_PICTURE_GROUND_SHARE,
-                DARK_SHADOW_HAZE,
-                DARK_SHADOW_EDGE,
-            ),
-            Theme::Light => (
-                LIGHT_PICTURE_GROUND_SHARE,
-                LIGHT_SHADOW_HAZE,
-                LIGHT_SHADOW_EDGE,
-            ),
+        let picture_ground_share = match (settings.theme, settings.pictures) {
+            (Theme::Dark, PictureBrightness::Dimmed) => DIMMED_PICTURE_GROUND_SHARE,
+            (Theme::Dark, PictureBrightness::Full) | (Theme::Light, _) => FULL_PICTURE_GROUND_SHARE,
+        };
+        let (shadow_haze, shadow_edge) = match settings.theme {
+            Theme::Dark => (DARK_SHADOW_HAZE, DARK_SHADOW_EDGE),
+            Theme::Light => (LIGHT_SHADOW_HAZE, LIGHT_SHADOW_EDGE),
         };
         Colours {
             ground: rgba_of(colours.ground),

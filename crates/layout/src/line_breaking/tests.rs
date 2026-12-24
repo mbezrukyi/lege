@@ -1,8 +1,8 @@
 mod text_direction;
 
 use content::{
-    CharacterCount, Description, Font, Inline, LanguageTag, Picture, PictureFile, PictureHref,
-    PictureSize, PictureStyle, Span, TextDirection, TextDirectionSource, WhiteSpace,
+    CharacterCount, Description, Font, Inline, LanguageTag, LineHeight, Picture, PictureFile,
+    PictureHref, PictureSize, PictureStyle, Span, TextDirection, TextDirectionSource, WhiteSpace,
 };
 
 use super::{LineBreaker, LineWidths, PictureRoom, Segment, segments_of};
@@ -10,11 +10,12 @@ use crate::content_width::ContentWidth;
 use crate::decorated_runs::RunsAround;
 use crate::hyphenation::Hyphenator;
 use crate::line_box::Strut;
-use crate::{FixedWidthMeasurer, Pixels, TextStyle};
+use crate::{FixedWidthMeasurer, LineSpacing, Pixels, TextStyle};
 
 const SIZE: Pixels = Pixels(10.0);
 const SPACE_WIDTH: Pixels = Pixels(5.0);
 const WIDE_ROOM: PictureRoom = PictureRoom {
+    block_line_height: LineHeight::Normal,
     widths: LineWidths {
         first: Pixels(1000.0),
         rest: Pixels(1000.0),
@@ -34,6 +35,7 @@ const NON_BREAKING_SPACE: char = '\u{a0}';
 
 fn span(text: &str, is_italic: bool) -> Inline {
     Inline::Text(Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font {
             is_italic,
@@ -78,7 +80,7 @@ fn line_breaker(hyphenator: Hyphenator) -> LineBreaker<'static> {
         measurer: &FixedWidthMeasurer,
         hyphenator,
         text_size: SIZE,
-        line_spacing: LINE_SPACING,
+        line_spacing: LineSpacing::WhereBookSetsNone(LINE_SPACING),
         decorated_runs: &[],
     }
 }

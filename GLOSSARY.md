@@ -102,7 +102,7 @@ The book the user read most recently. The application opens it when it starts wi
 _Avoid_: Current book, previous book
 
 **Saved state**:
-What the application writes to disk to remember between runs: for each book its place and marks, and for all books the text size and the theme.
+What the application writes to disk to remember about each book between runs, such as its place and marks. The settings are not part of it.
 
 _Avoid_: State, session data, history
 
@@ -279,6 +279,21 @@ The small box at the bottom centre where the user types a command or a search, a
 
 _Avoid_: Bottom line, status line, command line, prompt
 
+**Settings box**:
+The box in which the user sees the settings and changes them.
+
+_Avoid_: Preferences, options, settings screen
+
+**Tab**:
+One of the groups of settings in the settings box, such as Letters or Page. One is open at a time.
+
+_Avoid_: Section, category, panel
+
+**Specimen**:
+The part of the settings box that shows each change of a setting at once. Most often it holds a piece of the open book, and for the fonts of code and of the interface it holds code and a piece of the interface.
+
+_Avoid_: Sample, preview
+
 **Keys box**:
 The box that lists the keys of the current mode and what each one does.
 
@@ -287,14 +302,19 @@ _Avoid_: Help, cheat sheet
 ### Settings
 
 **Config file**:
-The file that the user writes by hand to change settings. The application reads it and never writes it.
+The file that holds the settings and the colours of the themes. The application saves each changed setting in it, and the user can edit it by hand.
 
 _Avoid_: Configuration, rc file, preferences
 
 **Setting**:
-A value in the config file that changes how the application looks or lays out a book, such as the reading font or the column width. No key changes it.
+A value that the user chooses to change how the application looks or lays out every book, such as the reading font, the text size or the theme.
 
 _Avoid_: Option, preference, parameter
+
+**Interface scale**:
+A percent by which everything but the page grows or shrinks together: the text, the rows and the icons of the interface.
+
+_Avoid_: Zoom, interface text size
 
 ### Testing
 

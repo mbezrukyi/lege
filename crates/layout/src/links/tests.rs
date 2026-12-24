@@ -1,13 +1,13 @@
 use content::{
     Block, BlockStyle, Chapter, ChapterIndex, CharacterCount, Description, Font, Inline, Inside,
-    LinkIndex, LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref, PictureSize,
-    PictureStyle, RowGroup, Span, Table, TableCell, TableRow, TextSide,
+    LineHeight, LinkIndex, LinkTarget, Picture, PictureDisplay, PictureFile, PictureHref,
+    PictureSize, PictureStyle, RowGroup, Span, Table, TableCell, TableRow, TextSide,
 };
 
 use super::{LabelSide, LastPart, LinkEnd, end_of, link_at, underlines_of};
 use crate::highlights::Highlight;
 use crate::pages::{self, Column, Page, Word};
-use crate::{FixedWidthMeasurer, LineHeights, Pixels};
+use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -16,7 +16,9 @@ const COLUMN: Column = Column {
 const DIMENSIONS: pages::Dimensions = pages::Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(200.0),
-    line_spacing: 2.0,
+    line_spacing: LineSpacing::WhereBookSetsNone(2.0),
+    picked_alignment: None,
+    long_words: LongWords::Split,
     vertical_margin: LineHeights(1.0),
 };
 const TO_COAST: LinkTarget = LinkTarget::InBook {
@@ -37,6 +39,7 @@ const SIGN_HEIGHT: u32 = 30;
 
 fn span(text: &str, link: Option<LinkIndex>) -> Span {
     Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font::default(),
         link,
@@ -59,6 +62,7 @@ fn pages_of(blocks: Vec<Block>) -> Vec<Page> {
         links: LINK_TARGETS.to_vec(),
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     };
     pages::lay_out(&chapter, COLUMN, &DIMENSIONS, &FixedWidthMeasurer)
 }

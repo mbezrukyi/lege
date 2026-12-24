@@ -3,23 +3,35 @@ pub(crate) mod test_book;
 #[path = "../../../tests/test_folder.rs"]
 pub(crate) mod test_folder;
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use content::{CharacterCount, Place};
-use laid_out_book::ThreadCount;
+use content::{CharacterCount, FontSetting, Place};
+use laid_out_book::{FontFamilies, ThreadCount};
 use layout::pages::{Line, Page, Word};
-use layout::{FixedWidthMeasurer, Pixels, TextDirection};
+use layout::{FixedWidthMeasurer, FontMetrics, Measurer, Pixels, TextDirection, TextStyle};
 
+use crate::config::{Config, FontFamily, SystemFontFamilies};
 use crate::saved_state::{SavedBook, SavedState};
+use crate::system_fonts::{LetterWidths, SystemFonts};
 use crate::{
-    Event, Folders, HeldKey, Key, NotchCount, PressCount, Response, Session, Start,
-    SystemFontFamilies, Time, View, WheelDirection, WindowPoint, WindowSize, command_box,
+    Event, Folders, HeldKey, Key, NotchCount, PressCount, Response, Session, Start, Time, View,
+    WheelDirection, WindowPoint, WindowSize, command_box,
 };
 
-const SYSTEM_FONT_FAMILY: &str = "A Font Of The System";
+const FONTS_WITH_LATIN_LETTERS: [&str; 5] = [
+    "Noto Serif",
+    "A Font Of The System",
+    "Literata",
+    "FreeSerif",
+    "free mono",
+];
+const FONTS_FOR_CODE: [&str; 3] = ["JetBrains Mono", "Liberation Mono", "free mono"];
+const FONT_WITH_NO_LATIN_LETTERS: &str = "Noto Sans Runic";
+pub(crate) const FONT_OF_BOOK: &str = "Minion Pro";
 const NO_WORKER: ThreadCount = ThreadCount(0);
 const FRAME: &str = "frame";
 const WORD_MIDDLE: f32 = 0.5;
@@ -58,15 +70,75 @@ pub(crate) fn test_time() -> Time {
     }
 }
 
+struct FontsOfTests;
+
+impl SystemFonts for FontsOfTests {
+    fn families(&self) -> SystemFontFamilies {
+        let families = FONTS_WITH_LATIN_LETTERS.into_iter();
+        let families = families.chain(FONTS_FOR_CODE);
+        let families = families.chain([FONT_WITH_NO_LATIN_LETTERS]);
+        SystemFontFamilies(families.map(str::to_string).collect())
+    }
+
+    fn families_with(
+        &self,
+        characters: &BTreeSet<char>,
+        letter_widths: LetterWidths,
+    ) -> Vec<FontFamily> {
+        let fonts = match letter_widths {
+            LetterWidths::Any => &FONTS_WITH_LATIN_LETTERS[..],
+            LetterWidths::Same => &FONTS_FOR_CODE[..],
+        };
+        fonts
+            .iter()
+            .filter(|_| characters.iter().all(char::is_ascii))
+            .map(|name| FontFamily(name.to_string()))
+            .collect()
+    }
+}
+
+struct MeasurerInOneFont {
+    font_families: FontFamilies,
+    font_of_book: &'static str,
+}
+
+impl Measurer for MeasurerInOneFont {
+    fn width_of(&self, text: &str, style: TextStyle) -> Pixels {
+        FixedWidthMeasurer.width_of(text, style)
+    }
+
+    fn font_metrics(&self, style: TextStyle) -> FontMetrics {
+        FixedWidthMeasurer.font_metrics(style)
+    }
+
+    fn font_name_of(&self, _: &str, _: TextStyle, setting: FontSetting) -> Option<String> {
+        let picked = self.font_families.chosen_for(setting).picked.clone();
+        Some(picked.unwrap_or(self.font_of_book.to_string()))
+    }
+}
+
 pub(crate) fn one_thread_resources() -> laid_out_book::Resources {
+    resources_for_book_in(FONT_OF_BOOK)
+}
+
+fn resources_for_book_in(font_of_book: &'static str) -> laid_out_book::Resources {
     laid_out_book::Resources {
-        measurer_maker: Arc::new(|_, _| Box::new(FixedWidthMeasurer)),
+        measurer_maker: Arc::new(move |_, font_families| {
+            Box::new(MeasurerInOneFont {
+                font_families: font_families.clone(),
+                font_of_book,
+            })
+        }),
         threads: NO_WORKER,
     }
 }
 
 pub(crate) fn config_folder_of(data_folder: &Path) -> PathBuf {
     data_folder.join("config")
+}
+
+pub(crate) fn config_file_text(data_folder: &Path) -> Option<String> {
+    std::fs::read_to_string(config_folder_of(data_folder).join("config.toml")).ok()
 }
 
 pub(crate) fn write_config_file(data_folder: &Path, text: &str) {
@@ -132,6 +204,26 @@ impl TestSession {
     }
 
     pub(crate) fn start_at(start: Start, data_folder: &Path, now: Time) -> TestSession {
+        TestSession::start_with(one_thread_resources(), start, data_folder, now)
+    }
+
+    pub(crate) fn open_book_in(font_of_book: &'static str) -> TestSession {
+        let mut session = TestSession::start_with(
+            resources_for_book_in(font_of_book),
+            Start::Path(test_book::zipped("three-chapters")),
+            &test_folder::empty(),
+            test_time(),
+        );
+        session.send(Event::Resized(WINDOW));
+        session
+    }
+
+    fn start_with(
+        resources: laid_out_book::Resources,
+        start: Start,
+        data_folder: &Path,
+        now: Time,
+    ) -> TestSession {
         let folders = Folders {
             data: data_folder.to_path_buf(),
             config: config_folder_of(data_folder),
@@ -140,8 +232,8 @@ impl TestSession {
             session: Session::start(
                 start.clone(),
                 &folders,
-                SystemFontFamilies(vec![SYSTEM_FONT_FAMILY.to_string()]),
-                one_thread_resources(),
+                Box::new(FontsOfTests),
+                resources,
                 now,
             ),
             start,
@@ -184,10 +276,14 @@ impl TestSession {
             .then(|| self.send(Event::Wake))
     }
 
-    fn saved_state(&mut self) -> SavedState {
+    pub(crate) fn wait_for_saving(&mut self) {
         if let Some(wake_at) = self.wake_at {
             self.wait(wake_at.saturating_duration_since(self.now.monotonic));
         }
+    }
+
+    fn saved_state(&mut self) -> SavedState {
+        self.wait_for_saving();
         SavedState::in_folder(&self.data_folder)
     }
 
@@ -213,7 +309,12 @@ impl TestSession {
     }
 
     pub(crate) fn text_size(&mut self) -> Pixels {
-        self.saved_state().for_all_books().text_size
+        self.wait_for_saving();
+        let (config, _) = Config::read_in(
+            &config_folder_of(&self.data_folder),
+            SystemFontFamilies::default(),
+        );
+        config.settings().text_size
     }
 
     pub(crate) fn turn_wheel(&mut self, direction: WheelDirection, held_key: HeldKey) {

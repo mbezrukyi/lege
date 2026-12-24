@@ -26,6 +26,7 @@ Boxes
   [t]  table of contents
   [b]  recent books
   [o]  open a book
+  [s]  settings
   [Ctrl-g]  position
   [:]  command
   [?]  keys

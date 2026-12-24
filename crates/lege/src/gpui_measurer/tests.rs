@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
-use gpui::{GlyphId, SharedString, TextSystem};
+use gpui::{GlyphId, TextSystem};
+use laid_out_book::{ChosenFont, FontFamilies};
 use layout::{Measurer, Pixels, TextDirection, TextStyle};
+use session::config::Settings;
 
 use super::directed_text::DirectedText;
 use super::{GpuiMeasurer, page_styles, worker_text_system};
-use crate::fonts::{FontFamilies, add_shipped_fonts};
+use crate::fonts::add_shipped_fonts;
 use crate::page_fonts::PageFonts;
 
 const TEXT_SIZE: Pixels = Pixels(18.0);
@@ -28,10 +30,7 @@ fn window_text_system() -> Arc<TextSystem> {
 }
 
 fn shipped_font_measurer() -> GpuiMeasurer {
-    let font_families = FontFamilies {
-        reading: SharedString::new("Literata"),
-        code: SharedString::new("JetBrains Mono"),
-    };
+    let font_families = Settings::default().font_families();
     measurer_with(window_text_system(), font_families)
 }
 
@@ -64,8 +63,14 @@ fn glyphs_from_left(text: &str, text_direction: TextDirection) -> Vec<GlyphId> {
 
 fn assert_text_systems_give_same_widths(reading: &'static str, code: &'static str) {
     let font_families = FontFamilies {
-        reading: SharedString::new(reading),
-        code: SharedString::new(code),
+        reading: ChosenFont {
+            picked: None,
+            where_book_sets_none: reading.to_string(),
+        },
+        code: ChosenFont {
+            picked: None,
+            where_book_sets_none: code.to_string(),
+        },
     };
     let window_measurer = measurer_with(window_text_system(), font_families.clone());
     let worker_measurer = measurer_with(worker_text_system(), font_families);

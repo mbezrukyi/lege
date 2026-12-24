@@ -182,7 +182,8 @@ impl Flow<'_> {
             .width_of(" ", lines_style.text_style);
         let picture_room = self.picture_room(
             LineWidths::all(frame.width),
-            self.strut_of(lines_style.text_style, lines_style.line_height),
+            lines_style.text_style,
+            lines_style.line_height,
             frame,
             content_width,
         );

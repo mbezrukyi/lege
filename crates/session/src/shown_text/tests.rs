@@ -1,9 +1,9 @@
 use content::{
-    Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, Length, RowGroup, Sides,
-    Span, Table, TableCell, TableRow, TextDirection, TextSide, WhiteSpace,
+    Block, BlockStyle, Chapter, CharacterCount, Font, Inline, Inside, Length, LineHeight, RowGroup,
+    Sides, Span, Table, TableCell, TableRow, TextDirection, TextSide, WhiteSpace,
 };
 use layout::pages::{Column, Dimensions, Lane, Line, LineKind, Page, Word, lay_out};
-use layout::{FixedWidthMeasurer, LineHeights, Pixels, TextStyle};
+use layout::{FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels, TextStyle};
 
 use super::{CursorToLandOn, Motion, Moved, PageCursor, ShownText};
 
@@ -69,6 +69,7 @@ fn pages_of(drawn_pages: &[&[&str]]) -> Vec<Page> {
             }
             does_hyphen_end_previous_line = drawn_line.ends_with(HYPHEN_THAT_LAYOUT_ADDED);
             lines.push(Line {
+                text_size: Pixels(10.0),
                 top: LINE_HEIGHT * row as f32,
                 height: LINE_HEIGHT,
                 baseline: LINE_HEIGHT * row as f32 + BASELINE_IN_LINE,
@@ -339,6 +340,7 @@ const LETTERS_ON_LINE: usize = 2;
 
 fn lines_of(text: String) -> Inside {
     Inside::Lines(vec![Inline::Text(Span {
+        line_height: LineHeight::Normal,
         text,
         font: Font::default(),
         link: None,
@@ -386,7 +388,9 @@ fn pages_with(blocks: Vec<Block>) -> Vec<Page> {
     let dimensions = Dimensions {
         window_width: Pixels(400.0),
         window_height: Pixels(60.0),
-        line_spacing: 2.0,
+        line_spacing: LineSpacing::WhereBookSetsNone(2.0),
+        picked_alignment: None,
+        long_words: LongWords::Split,
         vertical_margin: LineHeights(0.5),
     };
     lay_out(&chapter, column, &dimensions, &FixedWidthMeasurer)

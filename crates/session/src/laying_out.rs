@@ -1,12 +1,10 @@
-use laid_out_book::{FontFamilies, PageSetup};
-use layout::{Pixels, pages};
+use laid_out_book::PageSetup;
+use layout::pages;
 
+use crate::open_book::OpenBook;
+use crate::search::Step;
+use crate::setting::Setting;
 use crate::{Session, WindowRequests, WindowSize};
-
-pub(crate) const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
-pub(crate) const SMALLEST_TEXT_SIZE: Pixels = Pixels(10.0);
-pub(crate) const LARGEST_TEXT_SIZE: Pixels = Pixels(40.0);
-pub(crate) const TEXT_SIZE_STEP: Pixels = Pixels(2.0);
 
 impl Session {
     pub(crate) fn resize(&mut self, window_size: WindowSize) -> WindowRequests {
@@ -14,31 +12,58 @@ impl Session {
             return WindowRequests::default();
         }
         self.window_size = Some(window_size);
-        self.boxes.resize(window_size.height);
+        self.fit_boxes();
         self.lay_out_again()
     }
 
-    pub(crate) fn change_text_size(&mut self, text_size: Pixels) -> WindowRequests {
-        let text_size = Pixels(text_size.0.clamp(SMALLEST_TEXT_SIZE.0, LARGEST_TEXT_SIZE.0));
-        if text_size == self.text_size {
+    pub(crate) fn step_setting(&mut self, setting: Setting, step: Step) -> WindowRequests {
+        let offer = self
+            .boxes
+            .settings_box()
+            .map(|settings_box| settings_box.offer().clone())
+            .unwrap_or_default();
+        self.lay_out_when_changed_by(|session| {
+            session
+                .config
+                .change(|settings| setting.step(settings, step, &offer));
+        })
+    }
+
+    pub(crate) fn reset_setting(&mut self, setting: Setting) -> WindowRequests {
+        self.lay_out_when_changed_by(|session| {
+            session.config.reset(setting);
+        })
+    }
+
+    pub(crate) fn lay_out_when_changed_by(
+        &mut self,
+        change: impl FnOnce(&mut Session),
+    ) -> WindowRequests {
+        let page_setup_before = self.page_setup();
+        change(self);
+        self.fit_boxes();
+        if self.page_setup() == page_setup_before {
             return WindowRequests::default();
         }
-        self.text_size = text_size;
         self.lay_out_again()
     }
 
-    pub(crate) fn lay_out_again(&mut self) -> WindowRequests {
-        if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.stay_in_shown_chapter();
-        }
+    fn lay_out_again(&mut self) -> WindowRequests {
         let Some(page_setup) = self.page_setup() else {
             return WindowRequests::default();
         };
-        let Some(open_book) = &self.open_book else {
-            return WindowRequests::default();
-        };
-        open_book.laid_out_book.lay_out_for(page_setup);
-        self.show_page_at_place()
+        if let Some(visual_mode) = &mut self.visual_mode {
+            visual_mode.stay_in_shown_chapter();
+        }
+        if let Some(open_book) = &self.open_book {
+            open_book.laid_out_book.lay_out_for(page_setup.clone());
+        }
+        let requests = self.show_page_at_place();
+        if let Some(settings_box) = self.boxes.settings_box() {
+            let shown_page = self.open_book.as_ref().and_then(OpenBook::shown_page);
+            settings_box.lay_out_for(page_setup, shown_page);
+        }
+        requests
     }
 
     pub(crate) fn page_setup(&self) -> Option<PageSetup> {
@@ -49,14 +74,13 @@ impl Session {
                 window_width: window_size.width,
                 window_height: window_size.height,
                 line_spacing: settings.line_spacing,
+                picked_alignment: settings.picked_alignment,
+                long_words: settings.long_words,
                 vertical_margin: settings.vertical_margin,
             },
-            text_size: self.text_size,
+            text_size: settings.text_size,
             column_width: settings.column_width,
-            font_families: FontFamilies {
-                reading: settings.reading_font.0.clone(),
-                code: settings.code_font.0.clone(),
-            },
+            font_families: settings.font_families(),
         })
     }
 }

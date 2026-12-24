@@ -1,22 +1,41 @@
+use std::borrow::Cow;
+use std::fs;
 use std::sync::Arc;
 
 use book::Book;
 use content::{ChapterIndex, FontFace, FontHref, Inline, Inside, Span};
-use gpui::SharedString;
-use layout::{FontWeight, Measurer, Pixels, TextStyle, Typeface};
+use layout::{FontSetting, FontWeight, Measurer, Pixels, TextStyle, Typeface};
+use session::config::Settings;
 
 use super::{PageFonts, Wanted, distance_between};
-use crate::fonts::FontFamilies;
+use crate::font_file;
 use crate::gpui_measurer::{GpuiMeasurer, worker_text_system};
 use crate::tests::test_book;
 
 const READING: &str = "Literata";
 const CODE: &str = "JetBrains Mono";
+const PICKED: &str = "Inter";
+const NOTHING_PICKED: Picked = Picked {
+    reading: None,
+    code: None,
+};
+const BOOK_WITH_CODE: &str = "fonts-to-replace";
+const FONT_OF_CODE_IN_BOOK: &str = "harbour-mono.ttf";
+const CAPITALS_ALONE: &str = "Capitals Alone";
+const FONT_WITH_CAPITALS_ALONE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/books/brought-fonts/EPUB/fonts/harbour-capitals.ttf"
+);
 
-fn page_fonts() -> (PageFonts, Vec<Span>) {
-    let book = Arc::new(Book::open(&test_book::zipped("brought-fonts")).unwrap());
+#[derive(Clone, Copy)]
+struct Picked {
+    reading: Option<&'static str>,
+    code: Option<&'static str>,
+}
+
+fn spans_in(book: &Book) -> Vec<Span> {
     let chapter = book.chapter(ChapterIndex(0)).unwrap();
-    let spans = chapter
+    chapter
         .blocks
         .into_iter()
         .filter_map(|block| match block.inside {
@@ -27,13 +46,28 @@ fn page_fonts() -> (PageFonts, Vec<Span>) {
             Inline::Text(span) => Some(span),
             _ => None,
         })
-        .collect();
-    let families = FontFamilies {
-        reading: SharedString::new(READING),
-        code: SharedString::new(CODE),
-    };
-    let page_fonts = PageFonts::new(worker_text_system(), families, Some(book));
-    (page_fonts, spans)
+        .collect()
+}
+
+fn page_fonts_for(test_book_name: &str, picked: Picked) -> (PageFonts, Vec<Span>) {
+    let book = Arc::new(Book::open(&test_book::zipped(test_book_name)).unwrap());
+    let spans = spans_in(&book);
+    let mut families = Settings::default().font_families();
+    families.reading.picked = picked.reading.map(str::to_string);
+    families.code.picked = picked.code.map(str::to_string);
+    let text_system = worker_text_system();
+    let file = fs::read(FONT_WITH_CAPITALS_ALONE).unwrap();
+    let file = font_file::renamed(file, CAPITALS_ALONE).unwrap();
+    text_system.add_fonts(vec![Cow::Owned(file)]).unwrap();
+    (PageFonts::new(text_system, families, Some(book)), spans)
+}
+
+fn page_fonts_with(picked: Picked) -> (PageFonts, Vec<Span>) {
+    page_fonts_for("brought-fonts", picked)
+}
+
+fn page_fonts() -> (PageFonts, Vec<Span>) {
+    page_fonts_with(NOTHING_PICKED)
 }
 
 fn style_in(typeface: Typeface) -> TextStyle {
@@ -173,4 +207,111 @@ fn face_is_picked_by_weight_as_css_says() {
     assert_eq!(nearest_weight(300, &[700, 400]), 400);
     assert_eq!(nearest_weight(700, &[600, 900]), 900);
     assert_eq!(nearest_weight(700, &[400, 500]), 500);
+}
+
+#[test]
+fn picked_reading_font_replaces_each_font_of_book_but_not_code_font() {
+    let (page_fonts, spans) = page_fonts_with(Picked {
+        reading: Some(PICKED),
+        ..NOTHING_PICKED
+    });
+    for start in ["The book names no", "A sans", "Harbour", "Only", "The font"] {
+        assert_eq!(
+            runs_in(&page_fonts, "Tern 1903", typeface_after(&spans, start)),
+            [run(PICKED, "Tern 1903")],
+            "{start}"
+        );
+    }
+    for typeface in [Typeface::CODE, typeface_after(&spans, "Nor is")] {
+        assert_eq!(runs_in(&page_fonts, "a", typeface), [run(CODE, "a")]);
+    }
+}
+
+#[test]
+fn picked_code_font_replaces_font_of_code_alone() {
+    let picked = Picked {
+        code: Some(PICKED),
+        ..NOTHING_PICKED
+    };
+    let (page_fonts, spans) = page_fonts_for(BOOK_WITH_CODE, picked);
+    for typeface in [Typeface::CODE, typeface_after(&spans, "So does")] {
+        assert_eq!(runs_in(&page_fonts, "a", typeface), [run(PICKED, "a")]);
+    }
+    for (start, font_of_book) in [
+        ("The book names no", READING),
+        ("The book brings", FONT_OF_CODE_IN_BOOK),
+        ("The book names a font", CODE),
+    ] {
+        assert_eq!(
+            runs_in(&page_fonts, "a", typeface_after(&spans, start)),
+            [run(font_of_book, "a")],
+            "{start}"
+        );
+    }
+}
+
+#[test]
+fn letter_that_picked_font_lacks_comes_from_font_of_book() {
+    let picked = Picked {
+        reading: Some(CAPITALS_ALONE),
+        code: Some(CAPITALS_ALONE),
+    };
+    for (book, start, font_of_book) in [
+        ("brought-fonts", "A sans", "harbour-sans.ttf"),
+        ("brought-fonts", "The book names no", READING),
+        ("brought-fonts", "Nor is", CODE),
+        (BOOK_WITH_CODE, "So does", FONT_OF_CODE_IN_BOOK),
+    ] {
+        let (page_fonts, spans) = page_fonts_for(book, picked);
+        assert_eq!(
+            runs_in(&page_fonts, "Tern", typeface_after(&spans, start)),
+            [run(CAPITALS_ALONE, "T"), run(font_of_book, "ern")]
+        );
+    }
+}
+
+#[test]
+fn picked_font_that_cannot_be_shown_is_passed_over() {
+    let (page_fonts, _) = page_fonts_with(Picked {
+        reading: Some("No Such Font Family"),
+        code: Some("No Such Font Family"),
+    });
+    for (typeface, family) in [(Typeface::READING, READING), (Typeface::CODE, CODE)] {
+        assert_eq!(
+            runs_in(&page_fonts, "Tern", typeface),
+            [run(family, "Tern")]
+        );
+    }
+}
+
+#[test]
+fn name_of_font_is_that_which_book_gives_it() {
+    let name_in = |book, picked, start, text, setting| {
+        let (page_fonts, spans) = page_fonts_for(book, picked);
+        page_fonts.font_name_of(text, style_in(typeface_after(&spans, start)), setting)
+    };
+    let name = |name: &str| Some(name.to_string());
+    let reading =
+        |picked, start, text| name_in("brought-fonts", picked, start, text, FontSetting::Reading);
+    let both_picked = Picked {
+        reading: Some(PICKED),
+        code: Some(CAPITALS_ALONE),
+    };
+    assert_eq!(
+        reading(NOTHING_PICKED, "A sans", "“Tern"),
+        name("Harbour Sans")
+    );
+    assert_eq!(reading(NOTHING_PICKED, "A sans", "гавань"), name(READING));
+    assert_eq!(
+        reading(NOTHING_PICKED, "The book names no", "Tern"),
+        name(READING)
+    );
+    assert_eq!(reading(both_picked, "A sans", "Tern"), name(PICKED));
+    assert_eq!(reading(NOTHING_PICKED, "A sans", "1903"), None);
+    assert_eq!(reading(NOTHING_PICKED, "A sans", "שלום"), None);
+    assert_eq!(reading(NOTHING_PICKED, "Nor is", "Tern"), None);
+    let code = |picked, start| name_in(BOOK_WITH_CODE, picked, start, "Tern", FontSetting::Code);
+    assert_eq!(code(NOTHING_PICKED, "So does"), name("Harbour Mono"));
+    assert_eq!(code(both_picked, "So does"), name(CAPITALS_ALONE));
+    assert_eq!(code(NOTHING_PICKED, "The book brings"), None);
 }

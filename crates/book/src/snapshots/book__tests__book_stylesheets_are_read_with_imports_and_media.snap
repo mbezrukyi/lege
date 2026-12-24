@@ -95,6 +95,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                 ),
             ),
             alignment: Start,
+            is_paragraph: false,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -148,6 +149,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -247,6 +249,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -300,6 +303,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -399,6 +403,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -452,6 +457,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -551,6 +557,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -604,6 +611,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -703,6 +711,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -756,6 +765,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -777,6 +787,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -798,6 +809,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -897,6 +909,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                 ),
             ),
             alignment: Centred,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -950,6 +963,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -1049,6 +1063,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -1102,6 +1117,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -1201,6 +1217,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -1254,6 +1271,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                 Reading,
                             ),
                         },
+                        line_height: Normal,
                         link: None,
                         decorated_run: None,
                     },
@@ -1353,6 +1371,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                 ),
             ),
             alignment: Start,
+            is_paragraph: true,
             font: Font {
                 size: TextSizes(
                     TextSizes(
@@ -1481,6 +1500,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                             ),
                         ),
                         alignment: Start,
+                        is_paragraph: false,
                         font: Font {
                             size: TextSizes(
                                 TextSizes(
@@ -1534,6 +1554,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                             Reading,
                                         ),
                                     },
+                                    line_height: Normal,
                                     link: None,
                                     decorated_run: None,
                                 },
@@ -1633,6 +1654,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                             ),
                         ),
                         alignment: Start,
+                        is_paragraph: true,
                         font: Font {
                             size: TextSizes(
                                 TextSizes(
@@ -1686,6 +1708,7 @@ expression: book.chapter(ChapterIndex(0)).unwrap().blocks
                                             Reading,
                                         ),
                                     },
+                                    line_height: Normal,
                                     link: None,
                                     decorated_run: None,
                                 },

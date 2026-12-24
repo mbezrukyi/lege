@@ -9,10 +9,11 @@ use content::{
 
 use super::{
     Column, Dimensions, Drawing, Flow, Geometry, Lane, Line, LineKind, Page, Word, lay_out,
-    lay_out_notice, page_holding, rows_on_page, window_column,
+    lay_out_notice, lines_on_page, page_holding, rows_on_page, text_area, window_column,
 };
 use crate::{
-    CharacterWidths, FixedWidthMeasurer, LineHeights, Pixels, TextSizes, TextStyle, Tone, Typeface,
+    CharacterWidths, FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels, TextSizes,
+    TextStyle, Tone, Typeface,
 };
 
 const MOST_BYTES_IN_WORD: usize = 72;
@@ -23,7 +24,9 @@ const COLUMN: Column = Column {
 const DIMENSIONS: Dimensions = Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(200.0),
-    line_spacing: 2.0,
+    line_spacing: LineSpacing::WhereBookSetsNone(2.0),
+    picked_alignment: None,
+    long_words: LongWords::Split,
     vertical_margin: LineHeights(1.0),
 };
 const COLUMN_WIDTH: CharacterWidths = CharacterWidths(30);
@@ -55,6 +58,7 @@ fn above_and_below(length: Length) -> Sides<Length> {
 
 fn span(text: &str) -> Span {
     Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font::default(),
         link: None,
@@ -382,6 +386,7 @@ fn english(blocks: Vec<Block>) -> Chapter {
         links: Vec::new(),
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     }
 }
 
@@ -533,6 +538,7 @@ fn chapter_with_no_language_is_justified_without_hyphens() {
         links: Vec::new(),
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     };
     insta::assert_snapshot!(drawn(&lay_out(
         &chapter,
@@ -710,6 +716,7 @@ fn line_height_comes_from_block_or_from_line_spacing_when_normal() {
                     size: Size::Pixels(Pixels(12.0)),
                     ..Font::default()
                 },
+                line_height,
                 ..span("ab")
             })],
         )]);
@@ -1114,7 +1121,9 @@ fn full_page_holds_as_many_lines_as_it_has_room_for_at_every_text_size() {
     let dimensions = Dimensions {
         window_width: Pixels(900.0),
         window_height: Pixels(650.0),
-        line_spacing: 1.45,
+        line_spacing: LineSpacing::WhereBookSetsNone(1.45),
+        picked_alignment: None,
+        long_words: LongWords::Split,
         vertical_margin: LineHeights(2.0),
     };
     for text_size in (8..=40).map(|size| Pixels(size as f32)) {
@@ -1271,6 +1280,7 @@ fn page_with_two_lines() -> Page {
     Page {
         lines: vec![
             Line {
+                text_size: Pixels(10.0),
                 top: Pixels(20.0),
                 height: Pixels(20.0),
                 baseline: Pixels(33.0),
@@ -1287,6 +1297,7 @@ fn page_with_two_lines() -> Page {
                 grounds: Vec::new(),
             },
             Line {
+                text_size: Pixels(10.0),
                 top: Pixels(40.0),
                 height: Pixels(20.0),
                 baseline: Pixels(53.0),
@@ -1435,4 +1446,21 @@ fn words_take_little_memory() {
     for line in pages.iter().flat_map(|page| &page.lines) {
         assert_eq!(line.words.capacity(), line.words.len());
     }
+}
+
+#[test]
+fn picked_line_spacing_leaves_place_of_rows_and_changes_how_many_lines_fit() {
+    let with = |line_spacing: LineSpacing| Dimensions {
+        window_height: Pixels(400.0),
+        line_spacing,
+        ..DIMENSIONS
+    };
+    let of_book = with(LineSpacing::WhereBookSetsNone(1.45));
+    let picked = with(LineSpacing::InEveryBook(2.9));
+    let size = COLUMN.text_size;
+    assert_eq!(rows_on_page(size, &of_book), 25);
+    assert_eq!(rows_on_page(size, &picked), 25);
+    assert_eq!(lines_on_page(size, &of_book), 25);
+    assert_eq!(lines_on_page(size, &picked), 12);
+    assert_eq!(text_area(COLUMN, &of_book), text_area(COLUMN, &picked));
 }

@@ -1,10 +1,10 @@
-use gpui::{Div, ParentElement, Pixels, Styled, div, px};
+use gpui::{Div, ParentElement, Rems, Styled, div, rems};
 use session::KeyHint;
 
 use crate::theme::Colours;
 use crate::window::ROW_HEIGHT;
 
-const KEY_WIDTH: Pixels = px(28.0);
+const KEY_WIDTH: Rems = rems(28.0);
 
 pub(crate) fn drawn(hints: &[KeyHint], colours: &Colours) -> Div {
     let rows = hints.iter().map(|hint| {

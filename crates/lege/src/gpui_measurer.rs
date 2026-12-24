@@ -4,16 +4,17 @@ mod word_widths;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{LineLayout, TextSystem, WindowTextSystem, px};
 use gpui_wgpu::CosmicTextSystem;
+use laid_out_book::FontFamilies;
 use layout::{
-    FontMetrics, FontWeight, Measurer, Pixels, TextDirection, TextSizes, TextStyle, Typeface,
-    edges_by_preceding_text_width,
+    FontMetrics, FontSetting, FontWeight, Measurer, Pixels, TextDirection, TextSizes, TextStyle,
+    Typeface, edges_by_preceding_text_width,
 };
 
-use crate::fonts::{FontFamilies, add_shipped_fonts};
+use crate::fonts::add_shipped_fonts;
 use crate::page_fonts::{ListedFont, PageFonts};
 
 use directed_text::DirectedText;
@@ -25,6 +26,12 @@ const WORD_THAT_WARMS: &str = "harbour";
 const TEXT_SIZE_THAT_WARMS: Pixels = Pixels(18.0);
 const SPACE: char = ' ';
 const X_HEIGHT_WHEN_FONT_GIVES_NONE: TextSizes = TextSizes(0.5);
+
+static TURN_TO_WARM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static TEXT_SYSTEM_OF_WORKER: Arc<TextSystem> = worker_text_system();
+}
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct WordLook {
@@ -118,6 +125,10 @@ impl Measurer for GpuiMeasurer {
         metrics
     }
 
+    fn font_name_of(&self, text: &str, style: TextStyle, setting: FontSetting) -> Option<String> {
+        self.page_fonts.font_name_of(text, style, setting)
+    }
+
     fn character_edges(
         &self,
         text: &str,
@@ -190,6 +201,13 @@ pub(crate) fn warm(text_system: Arc<TextSystem>, font_families: FontFamilies) {
     for style in page_styles(TEXT_SIZE_THAT_WARMS) {
         measurer.width_of(WORD_THAT_WARMS, style);
     }
+}
+
+pub(crate) fn text_system_warmed_in_turn(font_families: FontFamilies) -> Arc<TextSystem> {
+    let text_system = TEXT_SYSTEM_OF_WORKER.with(Arc::clone);
+    let _turn = TURN_TO_WARM.lock().unwrap_or_else(PoisonError::into_inner);
+    warm(text_system.clone(), font_families);
+    text_system
 }
 
 fn page_styles(size: Pixels) -> impl Iterator<Item = TextStyle> {

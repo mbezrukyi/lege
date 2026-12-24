@@ -1,7 +1,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use content::CharacterCount;
+use content::{CharacterCount, PictureHref};
 use gpui::{
     BorderStyle, Bounds, ContentMask, Corners, DecorationRun, Hsla, TextAlign, fill, outline,
     point, px, size,
@@ -357,24 +357,31 @@ fn paint_drawing(
     window: &mut gpui::Window,
 ) {
     match &picture.drawing {
-        Drawing::File(href) => {
-            let dimming = colours.picture_dimming(ground);
-            match pictures.get(href) {
-                Some(LoadedPicture::Ready(sheet)) => {
-                    paint_dimmed(sheet, bounds, dimming, window);
-                }
-                Some(LoadedPicture::Failed) => {
-                    window.paint_quad(fill(bounds, unread_grey()));
-                    window.paint_quad(fill(bounds, dimming));
-                }
-                Some(LoadedPicture::Loading) | None => {}
-            }
-        }
+        Drawing::File(href) => paint_file(href, bounds, ground, pictures, colours, window),
         Drawing::Frame => window.paint_quad(outline(
             frame_bounds_of(picture),
             colours.grey_text,
             BorderStyle::Solid,
         )),
+    }
+}
+
+pub(crate) fn paint_file(
+    href: &PictureHref,
+    bounds: Bounds<gpui::Pixels>,
+    ground: Hsla,
+    pictures: &PagePictures,
+    colours: &Colours,
+    window: &mut gpui::Window,
+) {
+    let dimming = colours.picture_dimming(ground);
+    match pictures.get(href) {
+        Some(LoadedPicture::Ready(sheet)) => paint_dimmed(sheet, bounds, dimming, window),
+        Some(LoadedPicture::Failed) => {
+            window.paint_quad(fill(bounds, unread_grey()));
+            window.paint_quad(fill(bounds, dimming));
+        }
+        Some(LoadedPicture::Loading) | None => {}
     }
 }
 

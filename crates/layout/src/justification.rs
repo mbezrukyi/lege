@@ -48,6 +48,7 @@ pub(crate) struct LinePicture {
 pub(crate) struct PositionedDescription {
     pub(crate) rows: Vec<Vec<Word>>,
     pub(crate) strut: Strut,
+    pub(crate) text_size: Pixels,
 }
 
 enum LinePart<'a> {
@@ -165,6 +166,7 @@ pub(crate) fn position_words(
                             })
                             .collect(),
                         strut: description.strut,
+                        text_size: description.text_size,
                     }
                 }),
             }),

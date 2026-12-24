@@ -10,19 +10,21 @@ use session::book_edge::ShownMark;
 
 use crate::shadow;
 use crate::theme::Colours;
+use crate::window::{ROW_HEIGHT, snapped};
 
-const INSET: Pixels = px(7.0);
-const THICKNESS: Pixels = px(9.0);
-const SELECTED_THICKNESS: Pixels = px(13.0);
-const CORNER_RADIUS: Pixels = px(18.0);
-const CONTENT_GAP: Pixels = px(8.0);
-const TOP_GAP: Pixels = px(10.0);
-const PIECE_GAPS: [Pixels; 3] = [px(2.0), px(1.0), Pixels::ZERO];
+const INSET: Rems = rems(7.0);
+const THICKNESS: Rems = rems(9.0);
+const SELECTED_THICKNESS: Rems = rems(13.0);
+const CORNER_RADIUS: Rems = rems(18.0);
+const CONTENT_GAP: Rems = rems(8.0);
+const PADDING: Rems = rems(INSET.0 + THICKNESS.0 + CONTENT_GAP.0);
+const TOP_GAP: Rems = rems(10.0);
+const PIECE_GAPS: [Rems; 3] = [rems(2.0), rems(1.0), Rems::ZERO];
 const LEAST_PIECE_LENGTH: Pixels = px(1.0);
 const POINT_STEP: Pixels = px(1.5);
 const PALE_ACCENT_OPACITY: f32 = 0.5;
-const MARK_SIDE: Pixels = px(20.0);
-const MARK_LETTER_SIZE: Rems = rems(12.0 / 14.0);
+const MARK_SIDE: Rems = rems(20.0);
+const MARK_LETTER_SIZE: Rems = rems(12.0);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Outline {
@@ -43,8 +45,8 @@ enum Section {
 }
 
 impl Outline {
-    fn around(box_bounds: Bounds<Pixels>) -> Outline {
-        let centre_inset = INSET + THICKNESS / 2.0;
+    fn around(box_bounds: Bounds<Pixels>, rem_size: Pixels) -> Outline {
+        let centre_inset = (INSET + THICKNESS / 2.0).to_pixels(rem_size);
         let width = (box_bounds.size.width - centre_inset * 2.0).max(Pixels::ZERO);
         let height = (box_bounds.size.height - centre_inset * 2.0).max(Pixels::ZERO);
         Outline {
@@ -55,7 +57,10 @@ impl Outline {
                 ),
                 size: size(width, height),
             },
-            radius: CORNER_RADIUS.min(width / 2.0).min(height / 2.0),
+            radius: CORNER_RADIUS
+                .to_pixels(rem_size)
+                .min(width / 2.0)
+                .min(height / 2.0),
         }
     }
 
@@ -119,6 +124,10 @@ impl Outline {
         self.sections().iter().map(|(_, length)| *length).sum()
     }
 
+    fn edge_length(&self, rem_size: Pixels) -> Pixels {
+        self.length() - TOP_GAP.to_pixels(rem_size)
+    }
+
     fn point_at(&self, distance: Pixels) -> Point<Pixels> {
         let mut rest = distance.max(Pixels::ZERO);
         let sections = self.sections();
@@ -163,16 +172,17 @@ impl Outline {
     }
 }
 
-fn piece_spans(book_edge: &BookEdge, edge_length: Pixels) -> Vec<Range<Pixels>> {
+fn piece_spans(book_edge: &BookEdge, edge_length: Pixels, rem_size: Pixels) -> Vec<Range<Pixels>> {
     let piece_count = book_edge.pieces.len().max(1) as f32;
     let gap = PIECE_GAPS
+        .map(|gap| gap.to_pixels(rem_size))
         .into_iter()
         .find(|gap| (LEAST_PIECE_LENGTH + *gap) * piece_count <= edge_length)
         .unwrap_or(Pixels::ZERO);
     let pieces_length = (edge_length - gap * (piece_count - 1.0)).max(Pixels::ZERO);
     let least_piece_length = LEAST_PIECE_LENGTH.min(pieces_length / piece_count);
     let length_shared_by_text = pieces_length - least_piece_length * piece_count;
-    let mut start = TOP_GAP / 2.0;
+    let mut start = TOP_GAP.to_pixels(rem_size) / 2.0;
     book_edge
         .pieces
         .iter()
@@ -217,8 +227,9 @@ fn stroke(
 }
 
 fn paint(book_edge: &BookEdge, colours: &Colours, box_bounds: Bounds<Pixels>, window: &mut Window) {
-    let outline = Outline::around(box_bounds);
-    let spans = piece_spans(book_edge, outline.length() - TOP_GAP);
+    let rem_size = window.rem_size();
+    let outline = Outline::around(box_bounds, rem_size);
+    let spans = piece_spans(book_edge, outline.edge_length(rem_size), rem_size);
     let accent = Hsla::from(colours.accent);
     let unselected_then_selected = [false, true].into_iter().flat_map(|is_selected| {
         book_edge
@@ -237,6 +248,7 @@ fn paint(book_edge: &BookEdge, colours: &Colours, box_bounds: Bounds<Pixels>, wi
         } else {
             (colours.text.into(), colours.grey_fill.into(), THICKNESS)
         };
+        let thickness = thickness.to_pixels(rem_size);
         if piece.read_share < 1.0 {
             stroke(&outline, span.clone(), thickness, unread_colour, window);
         }
@@ -270,14 +282,16 @@ fn drawn_mark(
     outline: &Outline,
     spans: &[Range<Pixels>],
     colours: &Colours,
+    rem_size: Pixels,
 ) -> Option<Div> {
     let span = spans.get(mark.piece.0)?;
     let centre = outline.point_at(share_of(span, mark.piece_share));
+    let half_side = MARK_SIDE.to_pixels(rem_size) / 2.0;
     Some(
         mark_circle(mark.letter, colours)
             .absolute()
-            .left(centre.x - MARK_SIDE / 2.0)
-            .top(centre.y - MARK_SIDE / 2.0),
+            .left(centre.x - half_side)
+            .top(centre.y - half_side),
     )
 }
 
@@ -286,13 +300,15 @@ pub(super) fn framed(
     book_edge: &BookEdge,
     box_size: Size<Pixels>,
     colours: &Colours,
+    window: &Window,
 ) -> Div {
-    let outline = Outline::around(Bounds::new(Point::default(), box_size));
-    let spans = piece_spans(book_edge, outline.length() - TOP_GAP);
+    let rem_size = window.rem_size();
+    let outline = Outline::around(Bounds::new(Point::default(), box_size), rem_size);
+    let spans = piece_spans(book_edge, outline.edge_length(rem_size), rem_size);
     let marks: Vec<Div> = book_edge
         .marks
         .iter()
-        .filter_map(|mark| drawn_mark(mark, &outline, &spans, colours))
+        .filter_map(|mark| drawn_mark(mark, &outline, &spans, colours, rem_size))
         .collect();
     let painted_edge = book_edge.clone();
     let painted_colours = *colours;
@@ -308,18 +324,18 @@ pub(super) fn framed(
         .flex_col()
         .w(box_size.width)
         .h(box_size.height)
-        .p(INSET + THICKNESS + CONTENT_GAP)
+        .p(PADDING)
         .bg(colours.box_fill)
         .rounded(INSET + THICKNESS / 2.0 + CORNER_RADIUS)
-        .shadow(shadow::wide(colours))
+        .shadow(shadow::wide(colours, window))
         .text_color(colours.text)
         .child(edge)
         .child(content)
         .children(marks)
 }
 
-pub(super) fn padding() -> Pixels {
-    INSET + THICKNESS + CONTENT_GAP
+pub(super) fn height_around(row_count: usize, window: &Window) -> Pixels {
+    snapped(ROW_HEIGHT, window) * row_count + snapped(PADDING, window) * 2.0
 }
 
 #[cfg(test)]

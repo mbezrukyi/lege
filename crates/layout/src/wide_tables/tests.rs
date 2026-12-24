@@ -5,15 +5,16 @@ use std::ops::Range;
 
 use content::{
     Block, BlockStyle, Border, BorderModel, BorderStyle, Chapter, ChapterIndex, CharacterCount,
-    ColumnSpan, Decoration, Font, Inline, Inside, LanguageTag, Length, LinkIndex, LinkTarget,
-    ListItem, Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow, TextSide,
+    ColumnSpan, Decoration, Font, Inline, Inside, LanguageTag, Length, LineHeight, LinkIndex,
+    LinkTarget, ListItem, Marker, RowGroup, Sides, Size, Span, Table, TableCell, TableRow,
+    TextSide,
 };
 
 use super::{Cut, Positions, Scroll};
 use crate::highlights::{Height, highlights_of};
 use crate::links::{LabelSide, end_of, link_at};
 use crate::pages::{Column, Dimensions, Lane, Line, Page, Side, Word, lay_out};
-use crate::{FixedWidthMeasurer, LineHeights, Pixels};
+use crate::{FixedWidthMeasurer, LineHeights, LineSpacing, LongWords, Pixels};
 
 const COLUMN: Column = Column {
     width: Pixels(150.0),
@@ -22,7 +23,9 @@ const COLUMN: Column = Column {
 const DIMENSIONS: Dimensions = Dimensions {
     window_width: Pixels(400.0),
     window_height: Pixels(1000.0),
-    line_spacing: 2.0,
+    line_spacing: LineSpacing::WhereBookSetsNone(2.0),
+    picked_alignment: None,
+    long_words: LongWords::Split,
     vertical_margin: LineHeights(1.0),
 };
 const COLUMN_LANE: Lane = Lane {
@@ -44,6 +47,7 @@ const LINK_TARGET: LinkTarget = LinkTarget::InBook {
 
 fn span(text: &str, link: Option<LinkIndex>) -> Span {
     Span {
+        line_height: LineHeight::Normal,
         text: text.to_string(),
         font: Font::default(),
         link,
@@ -141,6 +145,7 @@ fn chapter_of(language: Option<&str>, blocks: Vec<Block>) -> Chapter {
         links: vec![LINK_TARGET],
         decorated_runs: Vec::new(),
         painted_pictures: Vec::new(),
+        usual_code_typeface: None,
     }
 }
 
@@ -973,4 +978,20 @@ fn table_beside_one_that_scrolls_keeps_its_borders_and_grounds_in_place() {
     let scrolled = scrolled_by(&page, &[right_by(1000.0)]);
     assert_eq!(scrolled.borders, page.borders);
     assert_eq!(scrolled.grounds, page.grounds);
+}
+
+#[test]
+fn cut_of_table_moves_with_page_and_shrinks_in_small_drawing() {
+    let page = scrolled_by(&page_of(vec![table_with_long_words(&[FOUR_WORDS])]), &[]);
+    let (line, _) = line_and_word(&page, "a");
+    assert_ne!(line.cut(), Cut::NOWHERE);
+    let small = page.small_drawing(0.5).moved_by(Pixels(30.0), Pixels(8.0));
+    assert_eq!(
+        line_and_word(&small, "a").0.cut(),
+        Cut {
+            left: line.cut().left * 0.5 + Pixels(30.0),
+            right: line.cut().right * 0.5 + Pixels(30.0),
+        }
+    );
+    assert_eq!(shown_words(&small).len(), shown_words(&page).len());
 }

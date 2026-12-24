@@ -93,7 +93,15 @@ pub fn versions(commit_lege: &Path, current_code_lege: &Path) -> Result<ExitCode
                         program: &program,
                         book,
                     };
-                    for measured in run.of(scenario)?.measured {
+                    let outcome = match (run.of(scenario), version) {
+                        (Ok(outcome), _) => outcome,
+                        (Err(error), Version::Commit) => {
+                            eprintln!("not measured in {}: {error}", version.name());
+                            continue;
+                        }
+                        (Err(error), Version::CurrentCode) => return Err(error),
+                    };
+                    for measured in outcome.measured {
                         numbers
                             .entry((book.size, scenario, measured.what, version))
                             .or_default()

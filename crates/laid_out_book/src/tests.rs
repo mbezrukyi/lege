@@ -2,17 +2,20 @@
 mod test_book;
 
 mod added_text;
+mod alignment;
 mod block_styles;
 mod borders_and_grounds;
 mod floated_pictures;
 mod floated_text;
 mod inline_pictures;
+mod line_spacing;
 mod list_markers;
 mod painted_pictures;
 mod picture_sizes;
 mod pictures_that_cannot_be_shown;
 mod repeated_heads;
 mod spanning_cells;
+mod specimen;
 mod table_cells;
 mod table_rows;
 mod text_direction;
@@ -27,8 +30,8 @@ use book::Book;
 use content::{AnchorName, Chapter, ChapterIndex, CharacterCount, Place};
 use layout::pages::{Column, Line, Page, WordPoint, window_column};
 use layout::{
-    CharacterWidths, FixedWidthMeasurer, FontMetrics, LineHeights, Measurer, Pixels, TextStyle,
-    pages,
+    CharacterWidths, FixedWidthMeasurer, FontMetrics, LineHeights, LineSpacing, LongWords,
+    Measurer, Pixels, TextStyle, pages,
 };
 
 use crate::chapters::{
@@ -36,7 +39,7 @@ use crate::chapters::{
 };
 use crate::search::{Match, Matches, SearchedText};
 use crate::{
-    BookPage, ChapterCount, Direction, EveryChapterIsEmpty, FontFamilies, LaidOutBook,
+    BookPage, ChapterCount, ChosenFont, Direction, EveryChapterIsEmpty, FontFamilies, LaidOutBook,
     NoSuchChapter, PageCount, PageSetup, Resources, ThreadCount, UNREADABLE_CHAPTER_NOTICE,
 };
 
@@ -59,14 +62,22 @@ fn setup_with(text_size: Pixels) -> PageSetup {
         dimensions: pages::Dimensions {
             window_width: Pixels(500.0),
             window_height: Pixels(300.0),
-            line_spacing: 1.5,
+            line_spacing: LineSpacing::WhereBookSetsNone(1.5),
+            picked_alignment: None,
+            long_words: LongWords::Split,
             vertical_margin: LineHeights(2.0),
         },
         text_size,
         column_width: CharacterWidths(66),
         font_families: FontFamilies {
-            reading: "A Reading Font".to_string(),
-            code: "A Code Font".to_string(),
+            reading: ChosenFont {
+                picked: None,
+                where_book_sets_none: "A Reading Font".to_string(),
+            },
+            code: ChosenFont {
+                picked: None,
+                where_book_sets_none: "A Code Font".to_string(),
+            },
         },
     }
 }

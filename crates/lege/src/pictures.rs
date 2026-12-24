@@ -7,8 +7,9 @@ use gpui::{AppContext, Context, Image, ImageFormat, RenderImage, Rgba, SvgRender
 use image::{ColorType, DynamicImage, Frame, ImageDecoder, ImageReader, ImageResult, RgbaImage};
 use layout::pages::Page;
 use layout::painting::PictureCopies;
-use session::View;
+use session::settings_box::SpecimenView;
 use session::view::ShownBook;
+use session::{View, boxes};
 
 use crate::window::Window;
 
@@ -76,15 +77,22 @@ impl PagePictures {
     ) {
         let is_same_book = self.book == view.book;
         self.book = view.book.clone();
-        let on_page: Vec<PictureInUse> = view
+        let in_specimen = match &view.shown_box {
+            Some(boxes::View::Settings(settings_box)) => {
+                pictures_in_specimen(&settings_box.specimen)
+            }
+            _ => Vec::new(),
+        };
+        let shown: Vec<PictureInUse> = view
             .page
             .iter()
             .flat_map(|page| pictures_in_use(page))
+            .chain(in_specimen)
             .collect();
         let to_drop: Vec<PictureInUse> = self
             .loaded
             .keys()
-            .filter(|picture| !is_same_book || !on_page.contains(picture))
+            .filter(|picture| !is_same_book || !shown.contains(picture))
             .cloned()
             .collect();
         for picture in to_drop {
@@ -94,7 +102,7 @@ impl PagePictures {
                 eprintln!("lege: a picture was not dropped: {error}");
             }
         }
-        for picture in on_page {
+        for picture in shown {
             if self.loaded.contains_key(&picture) {
                 continue;
             }
@@ -219,6 +227,16 @@ fn pictures_in_use(page: &Page) -> Vec<PictureInUse> {
         .flat_map(|(ground, _)| ground.picture_copies())
         .map(|copies| PictureInUse::painted(&copies));
     in_lines.chain(painted).collect()
+}
+
+fn pictures_in_specimen(specimen: &SpecimenView) -> Vec<PictureInUse> {
+    match specimen {
+        SpecimenView::Text { page, .. } | SpecimenView::SmallWindow { page, .. } => {
+            pictures_in_use(page)
+        }
+        SpecimenView::Picture(file) => vec![PictureInUse::once(&file.href)],
+        SpecimenView::Interface { .. } => Vec::new(),
+    }
 }
 
 pub(crate) fn unread_grey() -> Rgba {

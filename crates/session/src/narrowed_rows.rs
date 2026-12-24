@@ -20,18 +20,40 @@ pub(crate) struct ShownRow {
 
 pub(crate) struct NarrowedRows {
     names: Vec<String>,
-    typed: Option<String>,
-    is_narrowing_being_typed: bool,
+    narrowing: Option<Narrowing>,
     rows_left: Vec<WholeListIndex>,
     list_box: ListBox,
 }
 
-fn fits(name: &str, typed: &str) -> bool {
-    let is_case_exact = typed.chars().any(char::is_uppercase);
-    if is_case_exact {
-        name.contains(typed)
-    } else {
-        name.to_lowercase().contains(typed)
+impl Narrowing {
+    pub(crate) fn started() -> Narrowing {
+        Narrowing {
+            typed: String::new(),
+            is_being_typed: true,
+        }
+    }
+
+    pub(crate) fn leaves(&self, name: &str) -> bool {
+        let is_case_exact = self.typed.chars().any(char::is_uppercase);
+        if is_case_exact {
+            name.contains(&self.typed)
+        } else {
+            name.to_lowercase().contains(&self.typed)
+        }
+    }
+
+    pub(crate) fn after_key(&self, key: Key) -> Option<Narrowing> {
+        let mut after_key = self.clone();
+        match key {
+            Key::Character(character) => after_key.typed.push(character),
+            Key::Backspace if !self.typed.is_empty() => {
+                after_key.typed.pop();
+            }
+            Key::Enter if !self.typed.is_empty() => after_key.is_being_typed = false,
+            Key::Escape | Key::Backspace | Key::Enter => return None,
+            Key::Control(_) | Key::Tab => {}
+        }
+        Some(after_key)
     }
 }
 
@@ -43,8 +65,7 @@ impl NarrowedRows {
     ) -> NarrowedRows {
         let mut rows = NarrowedRows {
             names,
-            typed: None,
-            is_narrowing_being_typed: false,
+            narrowing: None,
             rows_left: Vec::new(),
             list_box: ListBox::open_on(
                 0,
@@ -66,12 +87,15 @@ impl NarrowedRows {
     }
 
     fn narrow_again(&mut self, row_to_select: Option<WholeListIndex>, rows_that_fit: usize) {
-        let typed = self.typed.as_deref().unwrap_or_default();
         self.rows_left = self
             .names
             .iter()
             .enumerate()
-            .filter(|(_, name)| fits(name, typed))
+            .filter(|(_, name)| {
+                self.narrowing
+                    .as_ref()
+                    .is_none_or(|narrowing| narrowing.leaves(name))
+            })
             .map(|(index, _)| WholeListIndex(index))
             .collect();
         let selected = row_to_select
@@ -85,44 +109,31 @@ impl NarrowedRows {
     }
 
     pub(crate) fn is_narrowing_being_typed(&self) -> bool {
-        self.is_narrowing_being_typed
+        self.narrowing
+            .as_ref()
+            .is_some_and(|narrowing| narrowing.is_being_typed)
     }
 
     pub(crate) fn narrowing(&self) -> Option<Narrowing> {
-        self.typed.clone().map(|typed| Narrowing {
-            typed,
-            is_being_typed: self.is_narrowing_being_typed,
-        })
+        self.narrowing.clone()
     }
 
     pub(crate) fn start_narrowing(&mut self, rows_that_fit: usize) {
-        self.typed = Some(String::new());
-        self.is_narrowing_being_typed = true;
+        self.narrowing = Some(Narrowing::started());
         self.narrow_again(self.selected(), rows_that_fit);
     }
 
     pub(crate) fn press_while_narrowing(&mut self, key: Key, rows_that_fit: usize) {
-        let row_selected_before = self.selected();
-        let is_nothing_typed = self.typed.as_deref().is_none_or(str::is_empty);
-        match key {
-            Key::Character(character) => {
-                self.typed.get_or_insert_default().push(character);
-                self.narrow_again(None, rows_that_fit);
-            }
-            Key::Backspace if !is_nothing_typed => {
-                if let Some(typed) = &mut self.typed {
-                    typed.pop();
-                }
-                self.narrow_again(None, rows_that_fit);
-            }
-            Key::Enter if !is_nothing_typed => self.is_narrowing_being_typed = false,
-            Key::Escape | Key::Backspace | Key::Enter => {
-                self.typed = None;
-                self.is_narrowing_being_typed = false;
-                self.narrow_again(row_selected_before, rows_that_fit);
-            }
-            Key::Control(_) | Key::Tab => {}
-        }
+        let Some(narrowing) = &self.narrowing else {
+            return;
+        };
+        let after_key = narrowing.after_key(key);
+        let row_to_select = match &after_key {
+            Some(after_key) if after_key.typed != narrowing.typed => None,
+            _ => self.selected(),
+        };
+        self.narrowing = after_key;
+        self.narrow_again(row_to_select, rows_that_fit);
     }
 
     pub(crate) fn rows_left(&self) -> &[WholeListIndex] {

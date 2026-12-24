@@ -153,6 +153,11 @@ fn id_is_stronger_than_many_classes() {
 }
 
 #[test]
+fn first_rule_after_byte_order_mark_is_read() {
+    assert!(is_italic("\u{feff}p { font-style: italic }", "<p ask></p>"));
+}
+
+#[test]
 fn important_wins_over_stronger_selector_and_style_attribute() {
     let css_text = "p { font-style: italic !important } #first { font-style: normal }";
     assert!(is_italic(css_text, "<p id=\"first\" ask></p>"));
@@ -1034,10 +1039,48 @@ fn code_is_monospace_and_keeps_its_white_space() {
         .is_monospace()
     );
     assert!(!style_of("pre { font-family: Georgia, serif }", "<pre ask></pre>").is_monospace());
+    let own_font = "pre, code, span { font-family: Consolas }";
+    for code in [
+        "<pre ask></pre>",
+        "<p><code ask></code></p>",
+        "<pre><span ask></span></pre>",
+    ] {
+        assert!(style_of(own_font, code).is_monospace(), "{code}");
+    }
+    assert!(!style_of(own_font, "<p><span ask></span></p>").is_monospace());
     assert_eq!(
         style_of("p { white-space: pre-line }", "<p ask></p>").white_space,
         WhiteSpace::LineBreaksKept
     );
+}
+
+#[test]
+fn text_is_paragraph_outside_titles_cells_and_code() {
+    let is_paragraph = |css_text, markup| style_of(css_text, markup).is_paragraph();
+    for markup in [
+        "<p ask></p>",
+        "<ul><li ask></li></ul>",
+        "<blockquote><p ask></p></blockquote>",
+        "<p><code>x</code><span ask></span></p>",
+    ] {
+        assert!(is_paragraph("", markup), "{markup}");
+    }
+    for markup in [
+        "<h1 ask></h1>",
+        "<h6><span ask></span></h6>",
+        "<hgroup><p ask></p></hgroup>",
+        "<table><caption ask></caption></table>",
+        "<table><tr><th ask></th></tr></table>",
+        "<table><tr><td><p ask></p></td></tr></table>",
+        "<pre ask></pre>",
+        "<pre><div ask></div></pre>",
+    ] {
+        assert!(!is_paragraph("", markup), "{markup}");
+    }
+    assert!(!is_paragraph(
+        "p { font-family: Consolas, monospace }",
+        "<p ask></p>"
+    ));
 }
 
 #[test]
