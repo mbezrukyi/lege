@@ -1,3 +1,5 @@
+use std::iter::successors;
+
 use crate::Element;
 use crate::cascade::{Direction, PseudoElement};
 use crate::directionality::directionality_of;
@@ -388,12 +390,8 @@ fn part_matches<E: Element>(element: &E, part: &Part) -> bool {
         Part::FirstOfType => !has_sibling_with_same_name(element, E::previous_sibling),
         Part::LastOfType => !has_sibling_with_same_name(element, E::next_sibling),
         Part::NthChild { step, offset } => {
-            let mut position = 1;
-            let mut sibling = element.previous_sibling();
-            while let Some(before) = sibling {
-                position += 1;
-                sibling = before.previous_sibling();
-            }
+            let siblings_before = successors(element.previous_sibling(), E::previous_sibling);
+            let position = siblings_before.count() as i32 + 1;
             let distance = position - offset;
             if *step == 0 {
                 distance == 0
@@ -430,14 +428,7 @@ fn attribute_matches(own: &str, comparison: Comparison, wanted: &str) -> bool {
 }
 
 fn has_sibling_with_same_name<E: Element>(element: &E, step: fn(&E) -> Option<E>) -> bool {
-    let mut sibling = step(element);
-    while let Some(other) = sibling {
-        if other.name() == element.name() {
-            return true;
-        }
-        sibling = step(&other);
-    }
-    false
+    successors(step(element), step).any(|sibling| sibling.name() == element.name())
 }
 
 fn context_matches<E: Element>(element: &E, context: &[(Combinator, Compound)]) -> bool {
