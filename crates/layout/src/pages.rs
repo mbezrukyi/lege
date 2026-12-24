@@ -749,12 +749,11 @@ impl Geometry {
     }
 
     fn resolved(&self, length: Length, containing_width: Pixels) -> Pixels {
-        match length {
-            Length::Pixels(pixels) => pixels,
-            Length::TextSizes(text_sizes) => self.text_size * text_sizes,
-            Length::Percent(share) => containing_width * share,
-            Length::Auto => Pixels::ZERO,
-        }
+        let lengths = Lengths {
+            text_size: self.text_size,
+            percent_base: Some(containing_width),
+        };
+        lengths.width(length).unwrap_or(Pixels::ZERO)
     }
 }
 
@@ -1057,14 +1056,18 @@ impl<'a> Flow<'a> {
         }
     }
 
+    fn lengths_in(&self, containing: Frame) -> Lengths {
+        Lengths {
+            text_size: self.geometry.text_size,
+            percent_base: containing.percent_base,
+        }
+    }
+
     fn frame_inside(&self, style: &BlockStyle, insets: &Insets, containing: Frame) -> Frame {
         let frame = containing.inset_by(insets.left(), insets.right());
         let percent_base = match style.width {
             Length::Auto => frame.percent_base,
-            Length::Percent(share) => containing.percent_base.map(|base| base * share),
-            Length::Pixels(_) | Length::TextSizes(_) => {
-                Some(self.geometry.resolved(style.width, containing.width))
-            }
+            width => self.lengths_in(containing).width(width),
         };
         Frame {
             percent_base,
@@ -1083,10 +1086,7 @@ impl<'a> Flow<'a> {
         if !has_width_of_its_own {
             return room;
         }
-        let lengths = Lengths {
-            text_size: self.geometry.text_size,
-            percent_base: containing.percent_base,
-        };
+        let lengths = self.lengths_in(containing);
         let most = style.max_width.and_then(|width| lengths.width(width));
         let least = lengths.width(style.min_width).unwrap_or(Pixels::ZERO);
         let width = lengths
@@ -1174,7 +1174,7 @@ impl<'a> Flow<'a> {
             _ => self.decorated_block(style, &insets, sides.clone()),
         };
         let is_empty = holds_nothing(&block.inside);
-        let height = self.given_height(style, containing.width);
+        let height = self.lengths_in(containing).height(style.height);
         let has_border_across =
             insets.border.top > Pixels::ZERO || insets.border.bottom > Pixels::ZERO;
         match decorated {
@@ -1219,16 +1219,9 @@ impl<'a> Flow<'a> {
         }
     }
 
-    fn given_height(&self, style: &BlockStyle, containing_width: Pixels) -> Option<Pixels> {
-        match style.height {
-            Length::Auto | Length::Percent(_) => None,
-            height => Some(self.geometry.resolved(height, containing_width)),
-        }
-    }
-
     fn add_inside(&mut self, block: &Block, insets: &Insets, frame: Frame, containing: Frame) {
         let style = &block.style;
-        let height = self.given_height(style, containing.width);
+        let height = self.lengths_in(containing).height(style.height);
         if height.is_some() {
             self.items.push(FlowItem::HeightStart);
         }
@@ -1333,7 +1326,7 @@ impl<'a> Flow<'a> {
             },
         );
         let is_table = matches!(block.inside, Inside::Table(_));
-        if let Some(height) = self.given_height(style, containing.width)
+        if let Some(height) = self.lengths_in(containing).height(style.height)
             && !is_table
         {
             stack.add_space_below(height - stack.height);
@@ -1979,11 +1972,7 @@ impl<'a> Flow<'a> {
                 });
             }
             Shown::Space => {
-                let lengths = Lengths {
-                    text_size: self.geometry.text_size,
-                    percent_base: frame.percent_base,
-                };
-                let given = picture_size::given_sides(&picture.style, lengths);
+                let given = picture_size::given_sides(&picture.style, self.lengths_in(frame));
                 let sides = sides_around(given.width.unwrap_or(Pixels::ZERO));
                 let decorated = self.decorated_block(style, insets, sides);
                 self.add_decorated(decorated, around, |flow| {
