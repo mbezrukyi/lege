@@ -256,10 +256,6 @@ impl Chapters {
         Ok(())
     }
 
-    pub(crate) fn has_chapter(&self, chapter: ChapterIndex) -> bool {
-        chapter.0 < self.chapters.len()
-    }
-
     #[cfg(test)]
     pub(crate) fn is_laid_out(&self, chapter: ChapterIndex) -> bool {
         self.chapters
