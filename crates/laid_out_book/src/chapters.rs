@@ -150,17 +150,35 @@ impl Chapters {
         self.is_closed
     }
 
-    fn next_chapter_to_lay_out(&self) -> Option<usize> {
-        self.setup.as_ref()?;
-        let asked_for = self.chapter_asked_for.0;
-        match self.chapters.get(asked_for).map(|chapter| &chapter.pages) {
-            Some(Pages::NotLaidOut) => return Some(asked_for),
-            Some(Pages::InWork) => return None,
-            Some(Pages::LaidOut(_)) | None => {}
+    pub(crate) fn take_next_work(&mut self) -> Option<Work> {
+        if let Some(to_lay_out) = self.take_chapter_to_lay_out(self.chapter_asked_for) {
+            return Some(Work::LayOut(to_lay_out));
+        }
+        if let Some(to_search) = self.take_next_chapter_to_search() {
+            return Some(Work::Search(to_search));
+        }
+        if !self.outdated_pages.is_empty() {
+            return Some(Work::Drop(mem::take(&mut self.outdated_pages)));
+        }
+        if let Some(to_read) = self.take_chapter_to_read() {
+            return Some(Work::Read(to_read));
+        }
+        let chapter = self.nearest_chapter_to_lay_out()?;
+        self.take_chapter_to_lay_out(chapter).map(Work::LayOut)
+    }
+
+    fn nearest_chapter_to_lay_out(&self) -> Option<ChapterIndex> {
+        let ChapterIndex(asked_for) = self.chapter_asked_for;
+        let is_asked_for_in_work = self
+            .chapters
+            .get(asked_for)
+            .is_some_and(|chapter| matches!(chapter.pages, Pages::InWork));
+        if is_asked_for_in_work {
+            return None;
         }
         self.nearest_first(asked_for)
             .find(|(_, chapter)| matches!(chapter.pages, Pages::NotLaidOut))
-            .map(|(index, _)| index)
+            .map(|(index, _)| ChapterIndex(index))
     }
 
     fn nearest_first(&self, middle: usize) -> impl Iterator<Item = (usize, &ChapterState)> {
@@ -177,24 +195,6 @@ impl Chapters {
         self.nearest_first(chapter)
             .filter_map(|(_, state)| state.content.get()?.as_ref())
             .find_map(|content| content.usual_code_typeface)
-    }
-
-    pub(crate) fn take_next_work(&mut self) -> Option<Work> {
-        let does_chapter_asked_for_wait =
-            self.next_chapter_to_lay_out() == Some(self.chapter_asked_for.0);
-        if !does_chapter_asked_for_wait {
-            if let Some(to_search) = self.take_next_chapter_to_search() {
-                return Some(Work::Search(to_search));
-            }
-            if !self.outdated_pages.is_empty() {
-                return Some(Work::Drop(mem::take(&mut self.outdated_pages)));
-            }
-            if let Some(to_read) = self.take_chapter_to_read() {
-                return Some(Work::Read(to_read));
-            }
-        }
-        let chapter = self.next_chapter_to_lay_out()?;
-        self.take_chapter_to_lay_out(chapter).map(Work::LayOut)
     }
 
     fn take_next_chapter_to_search(&mut self) -> Option<ChapterToSearch> {
@@ -216,16 +216,16 @@ impl Chapters {
         Some(ChapterIndex(index))
     }
 
-    fn take_chapter_to_lay_out(&mut self, chapter: usize) -> Option<ChapterToLayOut> {
-        let setup = self.setup.clone()?;
-        let state = self.chapters.get_mut(chapter)?;
+    fn take_chapter_to_lay_out(&mut self, chapter: ChapterIndex) -> Option<ChapterToLayOut> {
+        let state = self.chapters.get_mut(chapter.0)?;
         if !matches!(state.pages, Pages::NotLaidOut) {
             return None;
         }
+        let setup = self.setup.clone()?;
         state.pages = Pages::InWork;
         state.is_reading_given_out = true;
         Some(ChapterToLayOut {
-            chapter: ChapterIndex(chapter),
+            chapter,
             setup,
             setup_number: self.setup_number,
         })
@@ -239,7 +239,7 @@ impl Chapters {
             return AskedChapter::WithNoSetup;
         }
         self.chapter_asked_for = chapter;
-        match self.take_chapter_to_lay_out(chapter.0) {
+        match self.take_chapter_to_lay_out(chapter) {
             Some(to_lay_out) => AskedChapter::ToLayOut(to_lay_out),
             None => AskedChapter::InWork,
         }
