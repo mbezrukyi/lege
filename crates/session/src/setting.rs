@@ -1,12 +1,13 @@
 use laid_out_book::Direction;
 use layout::{CharacterWidths, LineHeights, LineSpacing, ParagraphAlignment, Pixels};
 
+use crate::InterfaceScale;
 use crate::book_look::BookLook;
 use crate::config::{
     ALIGNMENT_KEY, CODE_FONT_KEY, COLUMN_WIDTH_KEY, COLUMN_WIDTH_LIMITS, DEFAULT_LINE_SPACING,
-    INTERFACE_FONT_KEY, LINE_SPACING_KEY, LINE_SPACING_LIMITS, LONG_WORDS_KEY, Limits,
-    PICTURES_KEY, READING_FONT_KEY, Settings, TEXT_SIZE_KEY, TEXT_SIZE_LIMITS, THEME_KEY,
-    VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
+    INTERFACE_FONT_KEY, INTERFACE_SCALE_KEY, INTERFACE_SCALE_LIMITS, LINE_SPACING_KEY,
+    LINE_SPACING_LIMITS, LONG_WORDS_KEY, Limits, PICTURES_KEY, READING_FONT_KEY, Settings,
+    TEXT_SIZE_KEY, TEXT_SIZE_LIMITS, THEME_KEY, VERTICAL_MARGIN_KEY, VERTICAL_MARGIN_LIMITS,
 };
 use crate::jump_list::StepCount;
 use crate::named_value::NamedValue;
@@ -15,23 +16,35 @@ use crate::search::Step;
 
 const NUMBERS_IN_SIGHT: usize = 5;
 const HUNDREDTHS_IN_ONE: f32 = 100.0;
+const INDEX_BETWEEN_TWO: f32 = 0.5;
 const BOOK_CHOICE_NAME: &str = "the book’s";
-const TEXT_SIZES: Numbers = Numbers {
+const TEXT_SIZES: Numbers = Numbers::Evenly {
     limits: TEXT_SIZE_LIMITS,
     distance: 2.0,
 };
-const LINE_SPACINGS: Numbers = Numbers {
+const LINE_SPACINGS: Numbers = Numbers::Evenly {
     limits: LINE_SPACING_LIMITS,
     distance: 0.05,
 };
-const COLUMN_WIDTHS: Numbers = Numbers {
+const COLUMN_WIDTHS: Numbers = Numbers::Evenly {
     limits: COLUMN_WIDTH_LIMITS,
     distance: 1.0,
 };
-const VERTICAL_MARGINS: Numbers = Numbers {
+const VERTICAL_MARGINS: Numbers = Numbers::Evenly {
     limits: VERTICAL_MARGIN_LIMITS,
     distance: 1.0,
 };
+
+const INTERFACE_SCALES: Numbers = Numbers::Listed(&[
+    INTERFACE_SCALE_LIMITS.least,
+    90.0,
+    100.0,
+    110.0,
+    125.0,
+    150.0,
+    175.0,
+    INTERFACE_SCALE_LIMITS.most,
+]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Setting {
@@ -46,6 +59,7 @@ pub(crate) enum Setting {
     Theme,
     Pictures,
     InterfaceFont,
+    InterfaceScale,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,9 +76,9 @@ pub(crate) struct Offer {
     pub(crate) interface_fonts: OfferedFonts,
 }
 
-struct Numbers {
-    limits: Limits,
-    distance: f32,
+enum Numbers {
+    Evenly { limits: Limits, distance: f32 },
+    Listed(&'static [f32]),
 }
 
 impl Setting {
@@ -80,6 +94,7 @@ impl Setting {
             Setting::VerticalMargin => "Margin",
             Setting::Theme => "Theme",
             Setting::Pictures => "Pictures",
+            Setting::InterfaceScale => "Scale",
         }
     }
 
@@ -96,6 +111,7 @@ impl Setting {
             Setting::Theme => THEME_KEY,
             Setting::Pictures => PICTURES_KEY,
             Setting::InterfaceFont => INTERFACE_FONT_KEY,
+            Setting::InterfaceScale => INTERFACE_SCALE_KEY,
         }
     }
 
@@ -113,7 +129,8 @@ impl Setting {
             | Setting::VerticalMargin
             | Setting::Theme
             | Setting::Pictures
-            | Setting::InterfaceFont => return None,
+            | Setting::InterfaceFont
+            | Setting::InterfaceScale => return None,
         };
         Some(Choice {
             name: BOOK_CHOICE_NAME.to_string(),
@@ -146,6 +163,7 @@ impl Setting {
             Setting::InterfaceFont => offer
                 .interface_fonts
                 .in_sight(Some(&settings.interface_font), None),
+            Setting::InterfaceScale => INTERFACE_SCALES.choices_around(settings.interface_scale.0),
         }
     }
 
@@ -198,6 +216,10 @@ impl Setting {
                     .interface_fonts
                     .after_step_within(&settings.interface_font, step);
             }
+            Setting::InterfaceScale => {
+                let scale = INTERFACE_SCALES.after_step(settings.interface_scale.0, step);
+                settings.interface_scale = InterfaceScale(scale);
+            }
         }
     }
 
@@ -215,6 +237,7 @@ impl Setting {
             Setting::Theme => settings.theme = default.theme,
             Setting::Pictures => settings.pictures = default.pictures,
             Setting::InterfaceFont => settings.interface_font = default.interface_font,
+            Setting::InterfaceScale => settings.interface_scale = default.interface_scale,
         }
     }
 }
@@ -330,12 +353,35 @@ fn after_step<Value: NamedValue>(chosen: Value, step: Step) -> Value {
 
 impl Numbers {
     fn at(&self, index: f32) -> f32 {
-        rounded_to_hundredths(self.limits.least + index * self.distance)
-            .clamp(self.limits.least, self.limits.most)
+        match self {
+            Numbers::Evenly { limits, distance } => {
+                rounded_to_hundredths(limits.least + index * distance)
+                    .clamp(limits.least, limits.most)
+            }
+            Numbers::Listed(numbers) => numbers[(index as usize).min(numbers.len() - 1)],
+        }
     }
 
     fn index_of(&self, number: f32) -> f32 {
-        rounded_to_hundredths((number - self.limits.least) / self.distance)
+        match self {
+            Numbers::Evenly { limits, distance } => {
+                rounded_to_hundredths((number - limits.least) / distance)
+            }
+            Numbers::Listed(numbers) => {
+                let place = numbers.partition_point(|listed| *listed < number);
+                match numbers.get(place) == Some(&number) {
+                    true => place as f32,
+                    false => place as f32 - INDEX_BETWEEN_TWO,
+                }
+            }
+        }
+    }
+
+    fn last_index(&self) -> usize {
+        match self {
+            Numbers::Evenly { limits, .. } => self.index_of(limits.most) as usize,
+            Numbers::Listed(numbers) => numbers.len() - 1,
+        }
     }
 
     fn nearest_to(&self, number: f32) -> f32 {
@@ -355,8 +401,7 @@ impl Numbers {
     }
 
     fn choices_around(&self, chosen: f32) -> Vec<Choice> {
-        let last_index = self.index_of(self.limits.most) as usize;
-        let mut numbers: Vec<f32> = (0..=last_index)
+        let mut numbers: Vec<f32> = (0..=self.last_index())
             .map(|index| self.at(index as f32))
             .collect();
         let place = numbers.partition_point(|number| *number < chosen);

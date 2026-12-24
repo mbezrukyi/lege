@@ -88,6 +88,17 @@ impl TestWindow {
         )
     }
 
+    pub fn open_in_window_with_config_file(
+        window_size: Size<Pixels>,
+        test_book_name: &str,
+        text: &str,
+    ) -> TestWindow {
+        let folders = first_start_folders();
+        fs::write(folders.config.join(CONFIG_FILE_NAME), text).unwrap();
+        let start = Start::Path(test_book::zipped(test_book_name));
+        TestWindow::start_in_window_of(window_size, start, folders)
+    }
+
     pub fn animated(mut self) -> TestWindow {
         self.cx.update(|cx| cx.set_reduce_motion(false));
         self.settle();

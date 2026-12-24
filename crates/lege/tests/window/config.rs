@@ -96,12 +96,12 @@ fn mistake_that_reload_finds_shows_in_command_box_until_next_key() {
 }
 
 #[test]
-fn interface_text_size_sets_box_text_size() {
+fn interface_scale_sets_box_text_size() {
     let mut with_defaults = TestWindow::open("three-chapters");
-    let mut with_large_text = open_with_config_file("interface_text_size = 20\n");
+    let mut with_large_interface = open_with_config_file("interface_scale = 200\n");
     with_defaults.press("?");
-    with_large_text.press("?");
-    assert!(with_large_text.light_pixel_share() > with_defaults.light_pixel_share());
+    with_large_interface.press("?");
+    assert!(with_large_interface.light_pixel_share() > with_defaults.light_pixel_share());
 }
 
 #[test]

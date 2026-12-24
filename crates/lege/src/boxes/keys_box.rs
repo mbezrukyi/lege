@@ -1,17 +1,17 @@
 use std::iter;
 
-use gpui::{Div, ParentElement, Pixels, Rems, SharedString, Styled, div, px, rems};
+use gpui::{Div, ParentElement, Rems, SharedString, Styled, div, rems};
 use session::keys_box::{BindingKeys, Row, View};
 
 use super::{narrowing_line, row, row_name};
 use crate::theme::Colours;
 
-const KEYS_WIDTH: Pixels = px(136.0);
-const KEY_GAP: Pixels = px(6.0);
-const SQUARE_HEIGHT: Pixels = px(20.0);
-const SQUARE_PADDING: Pixels = px(5.0);
-const SQUARE_CORNER_RADIUS: Pixels = px(4.0);
-const SQUARE_TEXT_SIZE: Rems = rems(12.0 / 14.0);
+const KEYS_WIDTH: Rems = rems(136.0);
+const KEY_GAP: Rems = rems(6.0);
+const SQUARE_HEIGHT: Rems = rems(20.0);
+const SQUARE_PADDING: Rems = rems(5.0);
+const SQUARE_CORNER_RADIUS: Rems = rems(4.0);
+const SQUARE_TEXT_SIZE: Rems = rems(12.0);
 const MARK_LETTER_WORD: &str = "letter";
 
 pub(super) fn parts(keys_box: &View, colours: &Colours) -> Vec<Div> {

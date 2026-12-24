@@ -8,7 +8,7 @@ use toml::{Spanned, Value};
 
 use super::{
     ALIGNMENT_KEY, BOOK_VALUE, CODE_FONT_KEY, COLUMN_WIDTH_KEY, FILE_NAME, INTERFACE_FONT_KEY,
-    INTERFACE_TEXT_SIZE_KEY, LINE_SPACING_KEY, LONG_WORDS_KEY, LineNumber, Mistake, PICTURES_KEY,
+    INTERFACE_SCALE_KEY, LINE_SPACING_KEY, LONG_WORDS_KEY, LineNumber, Mistake, PICTURES_KEY,
     READING_FONT_KEY, Settings, TEXT_SIZE_KEY, THEME_KEY, VERTICAL_MARGIN_KEY,
     WORDS_FOR_UNREADABLE_FILE,
 };
@@ -61,8 +61,8 @@ const ENTRIES: [(&str, ValueInSettings); 12] = [
     (INTERFACE_FONT_KEY, |settings| {
         Value::from(settings.interface_font.0.as_str())
     }),
-    (INTERFACE_TEXT_SIZE_KEY, |settings| {
-        number(settings.interface_text_size.0)
+    (INTERFACE_SCALE_KEY, |settings| {
+        number(settings.interface_scale.0)
     }),
 ];
 

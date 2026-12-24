@@ -1,5 +1,5 @@
 use content::Name;
-use gpui::{Div, ParentElement, Pixels, Rems, SharedString, Size, Styled, div, px, rems, size};
+use gpui::{Div, ParentElement, Pixels, Rems, SharedString, Size, Styled, div, rems, size};
 use session::Percent;
 use session::mark_list;
 use session::position_box::{Inside, View};
@@ -7,31 +7,39 @@ use session::position_box::{Inside, View};
 use super::directed_name::characters_of;
 use super::{ICON_GAP, book_edge, row, row_name};
 use crate::theme::Colours;
-use crate::window::ROW_HEIGHT;
+use crate::window::snapped;
 
-const SIZE: Size<Pixels> = size(px(420.0), px(170.0));
-const MARK_LIST_WIDTH: Pixels = px(552.0);
-const PERCENT_SIZE: Rems = rems(40.0 / 14.0);
+const SIZE: Size<Rems> = size(rems(420.0), rems(170.0));
+const MARK_LIST_WIDTH: Rems = rems(552.0);
+const PERCENT_SIZE: Rems = rems(40.0);
 const PALE_ROW_OPACITY: f32 = 0.3;
 
-pub(super) fn drawn(position_box: &View, colours: &Colours, widest: Pixels) -> Div {
+pub(super) fn drawn(
+    position_box: &View,
+    colours: &Colours,
+    widest: Pixels,
+    window: &gpui::Window,
+) -> Div {
     let (inside, box_size) = match &position_box.inside {
         Inside::Place {
             percent,
             chapter_name,
         } => (
             drawn_place(*percent, chapter_name, colours),
-            size(SIZE.width.min(widest), SIZE.height),
+            size(
+                snapped(SIZE.width, window).min(widest),
+                snapped(SIZE.height, window),
+            ),
         ),
         Inside::Marks(mark_list) => (
             drawn_mark_list(mark_list, colours),
             size(
-                MARK_LIST_WIDTH.min(widest),
-                ROW_HEIGHT * mark_list.shown_rows.len() + book_edge::padding() * 2.0,
+                snapped(MARK_LIST_WIDTH, window).min(widest),
+                book_edge::height_around(mark_list.shown_rows.len(), window),
             ),
         ),
     };
-    book_edge::framed(inside, &position_box.book_edge, box_size, colours)
+    book_edge::framed(inside, &position_box.book_edge, box_size, colours, window)
 }
 
 fn drawn_place(percent: Percent, chapter_name: &Name, colours: &Colours) -> Div {

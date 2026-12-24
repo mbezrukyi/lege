@@ -10,7 +10,7 @@ use crate::pending_keys::Binding;
 use crate::test_session::{
     FONT_OF_BOOK, TestSession, WINDOW, config_file_text, test_book, test_folder, write_config_file,
 };
-use crate::{Event, Key, Start, Theme, WindowSize, boxes};
+use crate::{Event, InterfaceScale, Key, Start, Theme, WindowSize, boxes};
 
 const SHORTER_THAN_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(900);
 const REMAINING_WAIT_BEFORE_WRITE: Duration = Duration::from_millis(100);
@@ -91,6 +91,14 @@ fn specimen_words(session: &TestSession) -> String {
         .map(|word| word.text.as_str())
         .collect();
     words.join(" ")
+}
+
+fn specimen_right(session: &TestSession) -> f32 {
+    let specimen = specimen_page(session);
+    let words = specimen.lines.iter().flat_map(|line| &line.words);
+    words.fold(0.0, |right: f32, word| {
+        right.max((word.left + word.width).0)
+    })
 }
 
 fn specimen_text_size(session: &TestSession) -> Pixels {
@@ -230,13 +238,6 @@ fn page_with_no_text_shows_built_in_text() {
 fn box_and_specimen_get_narrower_with_window() {
     let mut session = TestSession::open();
     session.press("s");
-    let specimen_right = |session: &TestSession| {
-        let specimen = specimen_page(session);
-        let words = specimen.lines.iter().flat_map(|line| &line.words);
-        words.fold(0.0, |right: f32, word| {
-            right.max((word.left + word.width).0)
-        })
-    };
     assert_eq!(settings_box(&session).unwrap().width, Pixels(560.0));
     assert!(specimen_right(&session) <= 410.5);
     session.send(Event::Resized(WindowSize {
@@ -362,7 +363,7 @@ fn tab_opens_next_tab_and_goes_round_with_count() {
     session.press("j");
     session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Interface);
-    assert_eq!(row_names(&session), ["Font"]);
+    assert_eq!(row_names(&session), ["Font", "Scale"]);
     session.press_key(Key::Tab);
     assert_eq!(open_tab(&session), Tab::Letters);
     assert_eq!(shown_row(&session), FONTS_WITH_THAT_OF_BOOK);
@@ -1035,4 +1036,43 @@ fn interface_tab_lists_keys_that_work_in_box() {
             .any(|binding| binding.key_count() == keys.len() && binding.starts_with(keys));
         assert!(is_bound || *keys == [Key::Escape], "{keys:?}");
     }
+}
+
+#[test]
+fn scale_changes_interface_and_not_page_and_is_saved() {
+    let mut session = TestSession::open();
+    go_to_interface_font(&mut session);
+    session.press("j");
+    let page = session.view().page;
+    assert_eq!(shown_row(&session), "Scale: 80 90 [100] 110 125");
+    session.press("2l");
+    assert_eq!(shown_row(&session), "Scale: 100 110 [125] 150 175");
+    assert_eq!(label(&session).as_deref(), Some("125"));
+    assert_eq!(settings_box(&session).unwrap().width, Pixels(700.0));
+    assert!(session.view().page == page);
+    session.wait_for_saving();
+    let saved_text = |session: &TestSession| config_file_text(&session.data_folder).unwrap();
+    assert_eq!(saved_text(&session), "interface_scale = 125\n");
+    let settings = session.start_again().view().settings;
+    assert_eq!(settings.interface_scale, InterfaceScale(125.0));
+    session.press("9l");
+    let widest = WINDOW.width - Pixels(48.0);
+    assert_eq!(settings_box(&session).unwrap().width, widest);
+    session.press("dd");
+    assert_eq!(settings_box(&session).unwrap().width, Pixels(560.0));
+    session.wait_for_saving();
+    assert_eq!(saved_text(&session), "");
+}
+
+#[test]
+fn text_in_specimen_keeps_its_size_and_gets_narrower_with_box() {
+    let mut session = TestSession::open();
+    session.press("s");
+    let text_size = specimen_text_size(&session);
+    press_tab(&mut session, 3);
+    session.press("jhh");
+    press_tab(&mut session, 1);
+    assert_eq!(specimen_text_size(&session), text_size);
+    assert_eq!(settings_box(&session).unwrap().width, Pixels(448.0));
+    assert!(specimen_right(&session) <= 328.5);
 }

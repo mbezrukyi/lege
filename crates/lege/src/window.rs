@@ -19,8 +19,8 @@ use crate::theme::Colours;
 use crate::wheel::Wheel;
 use crate::{boxes, command_box, empty_window, keys, link_label, page, pending_key};
 
-pub(crate) const INTERFACE_TEXT_SIZE: Rems = rems(1.0);
-pub(crate) const ROW_HEIGHT: Pixels = px(28.0);
+pub(crate) const INTERFACE_TEXT_SIZE: Rems = rems(14.0);
+pub(crate) const ROW_HEIGHT: Rems = rems(28.0);
 
 pub struct Window {
     session: Session,
@@ -230,6 +230,10 @@ impl Window {
     }
 }
 
+pub(crate) fn snapped(length: Rems, window: &gpui::Window) -> Pixels {
+    window.pixel_snap(length.to_pixels(window.rem_size()))
+}
+
 fn window_point(position: Point<Pixels>) -> WindowPoint {
     WindowPoint {
         left: layout::Pixels(f32::from(position.x)),
@@ -253,19 +257,19 @@ impl Render for Window {
             pictures: self.pictures.clone(),
             shaped_words: self.shaped_words.clone(),
         };
-        window.set_rem_size(px(view.settings.interface_text_size.0));
+        window.set_rem_size(px(view.interface_scale.factor()));
         let empty_window = view
             .empty_window_hints
             .map(|hints| empty_window::drawn(hints, &colours));
         let command_box = view
             .command_box
-            .map(|command_box| command_box::drawn(command_box, &colours));
+            .map(|command_box| command_box::drawn(command_box, &colours, window));
         let shown_box = view
             .shown_box
             .map(|shown_box| boxes::drawn(&shown_box, &page_look, window));
-        let pending_key = view
-            .pending_key_and_count
-            .map(|pending_key_and_count| pending_key::drawn(&pending_key_and_count, &colours));
+        let pending_key = view.pending_key_and_count.map(|pending_key_and_count| {
+            pending_key::drawn(&pending_key_and_count, &colours, window)
+        });
         div()
             .size_full()
             .relative()

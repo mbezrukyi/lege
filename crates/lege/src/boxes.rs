@@ -8,7 +8,9 @@ mod position_box;
 mod recent_books;
 mod settings_box;
 
-use gpui::{Div, Hsla, IntoElement, ParentElement, Pixels, SharedString, Styled, div, px};
+use gpui::{
+    Div, Hsla, IntoElement, ParentElement, Pixels, Rems, SharedString, Styled, div, px, rems,
+};
 use session::boxes::View;
 use session::narrowed_rows::Narrowing;
 
@@ -16,16 +18,16 @@ use crate::command_box::text_cursor;
 use crate::icons::{self, Icon};
 use crate::shadow;
 use crate::theme::Colours;
-use crate::window::{PageLook, ROW_HEIGHT};
+use crate::window::{PageLook, ROW_HEIGHT, snapped};
 
-const WIDTH: Pixels = px(520.0);
+const WIDTH: Rems = rems(520.0);
 const LEAST_WINDOW_GAP: Pixels = px(24.0);
-const CORNER_RADIUS: Pixels = px(8.0);
-const SIDE_PADDING: Pixels = px(16.0);
-const VERTICAL_PADDING: Pixels = px(8.0);
-const ICON_GAP: Pixels = px(10.0);
-const SELECTABLE_ROW_INSET: Pixels = px(8.0);
-const SELECTABLE_ROW_CORNER_RADIUS: Pixels = px(6.0);
+const CORNER_RADIUS: Rems = rems(8.0);
+const SIDE_PADDING: Rems = rems(16.0);
+const VERTICAL_PADDING: Rems = rems(8.0);
+const ICON_GAP: Rems = rems(10.0);
+const SELECTABLE_ROW_INSET: Rems = rems(8.0);
+const SELECTABLE_ROW_CORNER_RADIUS: Rems = rems(6.0);
 
 pub(crate) fn drawn(
     shown_box: &View,
@@ -36,19 +38,22 @@ pub(crate) fn drawn(
     let most_within = |length: Pixels| (length - LEAST_WINDOW_GAP * 2.0).max(Pixels::ZERO);
     let widest = most_within(window.viewport_size().width);
     let highest = most_within(window.viewport_size().height);
+    let list_box = |parts: Vec<Div>| {
+        plain_box(snapped(WIDTH, window).min(widest), colours, window)
+            .py(VERTICAL_PADDING)
+            .children(parts)
+    };
     let opened_box = match shown_box {
         View::TableOfContents(table_of_contents) => {
-            contents::drawn(table_of_contents, colours, widest)
+            contents::drawn(table_of_contents, colours, widest, window)
         }
-        View::Position(position_box) => position_box::drawn(position_box, colours, widest),
-        View::RecentBooks(recent_books) => {
-            list_box(recent_books::parts(recent_books, colours), colours, widest)
+        View::Position(position_box) => position_box::drawn(position_box, colours, widest, window),
+        View::RecentBooks(recent_books) => list_box(recent_books::parts(recent_books, colours)),
+        View::FilePicker(file_picker) => list_box(file_picker::parts(file_picker, colours)),
+        View::Settings(settings_box) => {
+            settings_box::drawn(settings_box, page_look, highest, window)
         }
-        View::FilePicker(file_picker) => {
-            list_box(file_picker::parts(file_picker, colours), colours, widest)
-        }
-        View::Settings(settings_box) => settings_box::drawn(settings_box, page_look, highest),
-        View::Keys(keys_box) => list_box(keys_box::parts(keys_box, colours), colours, widest),
+        View::Keys(keys_box) => list_box(keys_box::parts(keys_box, colours)),
     };
     let page_cover = div()
         .absolute()
@@ -60,20 +65,14 @@ pub(crate) fn drawn(
     opening::dimming(page_cover, colours.page_dimming())
 }
 
-fn list_box(parts: Vec<Div>, colours: &Colours, widest: Pixels) -> Div {
-    plain_box(WIDTH.min(widest), colours)
-        .py(VERTICAL_PADDING)
-        .children(parts)
-}
-
-fn plain_box(width: Pixels, colours: &Colours) -> Div {
+fn plain_box(width: Pixels, colours: &Colours, window: &gpui::Window) -> Div {
     div()
         .w(width)
         .flex()
         .flex_col()
         .bg(colours.box_fill)
         .rounded(CORNER_RADIUS)
-        .shadow(shadow::wide(colours))
+        .shadow(shadow::wide(colours, window))
         .text_color(colours.text)
 }
 

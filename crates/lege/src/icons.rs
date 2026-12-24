@@ -1,12 +1,12 @@
 use std::f32::consts::TAU;
 
 use gpui::{
-    Bounds, Canvas, Hsla, LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, StrokeOptions,
-    Styled, Window, canvas, point, px,
+    Bounds, Canvas, Hsla, LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, Rems,
+    StrokeOptions, Styled, Window, canvas, point, px, rems,
 };
 
-const SIDE: Pixels = px(16.0);
-const STATE_MARK_SIDE: Pixels = px(14.0);
+const SIDE: Rems = rems(16.0);
+const STATE_MARK_SIDE: Rems = rems(14.0);
 const GRID_SIDE: Steps = Steps(24.0);
 const GRID_CENTRE: Point<Steps> = grid_point(12.0, 12.0);
 const DRAWING_STROKE: Steps = Steps(1.8);

@@ -12,7 +12,7 @@ use crate::test_session::{
     TestSession, WINDOW, config_file_text, config_folder_of, test_book, test_folder, test_time,
     write_config_file,
 };
-use crate::{Event, Key, Start, Theme};
+use crate::{Event, InterfaceScale, Key, Start, Theme};
 
 const WAIT_BEFORE_WRITE: Duration = Duration::from_secs(1);
 const BROKEN_CONFIG_FILE: &str = "column_width = 50\nreading_font = \"Inter\n";
@@ -29,7 +29,7 @@ column_width = 66
 vertical_margin = 2
 pictures = "dimmed"
 interface_font = "Inter"
-interface_text_size = 14
+interface_scale = 100
 
 [colours.dark]
 ground = "#16181c"
@@ -95,7 +95,7 @@ fn every_line_in_default_config_file_is_read() {
         .replace("reading_font = \"book\"", "reading_font = \"Inter\"")
         .replace("code_font = \"JetBrains Mono\"", "code_font = \"Literata\"")
         .replace("= 18", "= 24")
-        .replace("= 14", "= 16")
+        .replace("= 100", "= 125")
         .replace("line_spacing = \"book\"", "line_spacing = 1.5")
         .replace("alignment = \"book\"", "alignment = \"uneven\"")
         .replace("\"split\"", "\"whole\"")
@@ -123,7 +123,7 @@ fn every_line_in_default_config_file_is_read() {
     );
     assert_eq!(settings.code_font, FontFamily("Literata".to_string()));
     assert_eq!(settings.text_size, Pixels(24.0));
-    assert_eq!(settings.interface_text_size, Pixels(16.0));
+    assert_eq!(settings.interface_scale, InterfaceScale(125.0));
     assert_eq!(settings.line_spacing, LineSpacing::InEveryBook(1.5));
     assert_eq!(settings.picked_alignment, Some(ParagraphAlignment::Uneven));
     assert_eq!(settings.long_words, LongWords::Whole);
@@ -312,8 +312,8 @@ fn number_outside_its_limits_is_mistake() {
         "config.toml line 1: text_size must be from 10 to 40"
     );
     assert_eq!(
-        first_mistake_of("interface_text_size = 40\n"),
-        "config.toml line 1: interface_text_size must be from 10 to 20"
+        first_mistake_of("interface_scale = 210\n"),
+        "config.toml line 1: interface_scale must be from 80 to 200"
     );
     assert_eq!(
         first_mistake_of("vertical_margin = -1\n"),
@@ -337,9 +337,9 @@ fn column_width_is_whole_number_and_other_numbers_take_fraction() {
         first_mistake_of("column_width = 60.5\n"),
         "config.toml line 1: column_width must be a whole number"
     );
-    let settings = settings_of("vertical_margin = 1.5\ninterface_text_size = 13.5\n");
+    let settings = settings_of("vertical_margin = 1.5\ninterface_scale = 112.5\n");
     assert_eq!(settings.vertical_margin, LineHeights(1.5));
-    assert_eq!(settings.interface_text_size, Pixels(13.5));
+    assert_eq!(settings.interface_scale, InterfaceScale(112.5));
 }
 
 #[test]
@@ -415,7 +415,7 @@ fn reload_that_changes_no_layout_setting_keeps_page_as_it_was() {
     let before = session.view();
     write_config_file(
         &session.data_folder,
-        "interface_font = \"Literata\"\ninterface_text_size = 16\n[colours.dark]\naccent = \"#000000\"\n",
+        "interface_font = \"Literata\"\ninterface_scale = 125\n[colours.dark]\naccent = \"#000000\"\n",
     );
     session.run("reload");
     let after = session.view();

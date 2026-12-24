@@ -15,7 +15,7 @@ use toml::de::{DeTable, DeValue};
 
 use crate::named_value::NamedValue;
 use crate::setting::Setting;
-use crate::{Session, Theme, WindowRequests};
+use crate::{InterfaceScale, Session, Theme, WindowRequests};
 use saving::{Entry, NotSaved, entries_of, save_entries};
 
 const FILE_NAME: &str = "config.toml";
@@ -30,7 +30,7 @@ const SHIPPED_FONT_FAMILIES: [&str; 3] = [
     DEFAULT_CODE_FONT,
 ];
 const DEFAULT_TEXT_SIZE: Pixels = Pixels(18.0);
-const DEFAULT_INTERFACE_TEXT_SIZE: Pixels = Pixels(14.0);
+const DEFAULT_INTERFACE_SCALE: InterfaceScale = InterfaceScale::WHOLE;
 pub(crate) const DEFAULT_LINE_SPACING: LineSpacing =
     LineSpacing::WhereBookSetsNone(LINE_SPACING_WHERE_BOOK_SETS_NONE);
 const DEFAULT_LONG_WORDS: LongWords = LongWords::Split;
@@ -40,9 +40,9 @@ pub(crate) const TEXT_SIZE_LIMITS: Limits = Limits {
     least: 10.0,
     most: 40.0,
 };
-const INTERFACE_TEXT_SIZE_LIMITS: Limits = Limits {
-    least: 10.0,
-    most: 20.0,
+pub(crate) const INTERFACE_SCALE_LIMITS: Limits = Limits {
+    least: 80.0,
+    most: 200.0,
 };
 pub(crate) const LINE_SPACING_LIMITS: Limits = Limits {
     least: 1.0,
@@ -87,7 +87,7 @@ pub(crate) const TEXT_SIZE_KEY: &str = "text_size";
 pub(crate) const READING_FONT_KEY: &str = "reading_font";
 pub(crate) const INTERFACE_FONT_KEY: &str = "interface_font";
 pub(crate) const CODE_FONT_KEY: &str = "code_font";
-const INTERFACE_TEXT_SIZE_KEY: &str = "interface_text_size";
+pub(crate) const INTERFACE_SCALE_KEY: &str = "interface_scale";
 pub(crate) const LINE_SPACING_KEY: &str = "line_spacing";
 pub(crate) const ALIGNMENT_KEY: &str = "alignment";
 pub(crate) const LONG_WORDS_KEY: &str = "long_words";
@@ -160,7 +160,7 @@ pub struct Settings {
     pub picked_reading_font: Option<FontFamily>,
     pub interface_font: FontFamily,
     pub code_font: FontFamily,
-    pub interface_text_size: Pixels,
+    pub interface_scale: InterfaceScale,
     pub line_spacing: LineSpacing,
     pub picked_alignment: Option<ParagraphAlignment>,
     pub long_words: LongWords,
@@ -296,7 +296,7 @@ impl Default for Settings {
             picked_reading_font: None,
             interface_font: FontFamily(DEFAULT_INTERFACE_FONT.to_string()),
             code_font: FontFamily(DEFAULT_CODE_FONT.to_string()),
-            interface_text_size: DEFAULT_INTERFACE_TEXT_SIZE,
+            interface_scale: DEFAULT_INTERFACE_SCALE,
             line_spacing: DEFAULT_LINE_SPACING,
             picked_alignment: None,
             long_words: DEFAULT_LONG_WORDS,
@@ -562,8 +562,8 @@ fn read_into(
             CODE_FONT_KEY => {
                 font_family(name, value, font_families).map(|family| settings.code_font = family)
             }
-            INTERFACE_TEXT_SIZE_KEY => number_within(&INTERFACE_TEXT_SIZE_LIMITS, name, value)
-                .map(|size| settings.interface_text_size = Pixels(size)),
+            INTERFACE_SCALE_KEY => number_within(&INTERFACE_SCALE_LIMITS, name, value)
+                .map(|scale| settings.interface_scale = InterfaceScale(scale)),
             LINE_SPACING_KEY => {
                 line_spacing(name, value).map(|line_spacing| settings.line_spacing = line_spacing)
             }

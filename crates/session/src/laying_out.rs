@@ -12,7 +12,7 @@ impl Session {
             return WindowRequests::default();
         }
         self.window_size = Some(window_size);
-        self.boxes.resize(window_size.height);
+        self.fit_boxes();
         self.lay_out_again()
     }
 
@@ -41,6 +41,7 @@ impl Session {
     ) -> WindowRequests {
         let page_setup_before = self.page_setup();
         change(self);
+        self.fit_boxes();
         if self.page_setup() == page_setup_before {
             return WindowRequests::default();
         }

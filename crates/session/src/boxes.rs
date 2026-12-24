@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use book::{ContentsEntry, ContentsTarget};
 use layout::Pixels;
 
-use crate::Key;
 use crate::box_mode::{self, Action};
 use crate::config::Settings;
 use crate::contents_box::{self, ContentsBox};
@@ -19,6 +18,7 @@ use crate::saved_state::SavedBook;
 use crate::search::Step;
 use crate::setting::Setting;
 use crate::settings_box::{self, SettingsBox};
+use crate::{InterfaceScale, Key};
 
 const WINDOW_SHARE_FOR_ROWS: f32 = 0.6;
 const ROW_HEIGHT: Pixels = Pixels(28.0);
@@ -104,9 +104,10 @@ impl OpenBox {
 }
 
 impl Boxes {
-    pub(crate) fn resize(&mut self, window_height: Pixels) {
+    pub(crate) fn fit_into(&mut self, window_height: Pixels, interface_scale: InterfaceScale) {
         let height_for_rows = window_height * WINDOW_SHARE_FOR_ROWS;
-        let rows_that_fit = ((height_for_rows / ROW_HEIGHT) as usize).max(FEWEST_ROWS);
+        let row_height = ROW_HEIGHT * interface_scale;
+        let rows_that_fit = ((height_for_rows / row_height) as usize).max(FEWEST_ROWS);
         let is_first_size = self.rows_that_fit.replace(rows_that_fit).is_none();
         for open_box in &mut self.stack {
             let rows = match open_box {
@@ -116,7 +117,11 @@ impl Boxes {
                 }
                 OpenBox::RecentBooks(recent_books) => &mut recent_books.rows,
                 OpenBox::FilePicker(file_picker) => &mut file_picker.rows,
-                OpenBox::Keys(_) | OpenBox::Settings(_) => continue,
+                OpenBox::Settings(settings_box) => {
+                    settings_box.fit_to(interface_scale);
+                    continue;
+                }
+                OpenBox::Keys(_) => continue,
             };
             if is_first_size {
                 rows.show_rows_around_selection(rows_that_fit);

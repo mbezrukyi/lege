@@ -1,5 +1,5 @@
 use gpui::{
-    Bounds, ContentMask, Hsla, SharedString, TextAlign, TextRun, fill, font, point, px, size,
+    Bounds, ContentMask, Hsla, SharedString, TextAlign, TextRun, fill, font, point, px, rems, size,
 };
 use layout::highlights::{self, Height};
 use layout::links::{self, LabelSide, LastPart, LinkEnd};
@@ -23,7 +23,7 @@ const CORNER_RADIUS: LineHeights = LineHeights(0.08);
 struct Place {
     side: LabelSide,
     top: Pixels,
-    line_height: Pixels,
+    scaled_line_height: Pixels,
 }
 
 pub(crate) fn paint_with_links(
@@ -60,21 +60,28 @@ pub(crate) fn paint_with_links(
         page::paint_picture(line, picture, ground, pictures, colours, window);
     }
     for link_label in link_labels {
-        if let Some(place) = place_of(page, link_label, &measurer) {
+        if let Some(place) = place_of(page, link_label, window.rem_size(), &measurer) {
             paint(&link_label.letters, place, look, window, cx);
         }
     }
 }
 
-fn place_of(page: &Page, link_label: &LinkLabel, measurer: &dyn layout::Measurer) -> Option<Place> {
+fn place_of(
+    page: &Page,
+    link_label: &LinkLabel,
+    rem_size: gpui::Pixels,
+    measurer: &dyn layout::Measurer,
+) -> Option<Place> {
     let LinkEnd {
         last_part,
         label_side: side,
     } = links::end_of(page, &link_label.characters, measurer)?;
+    let scaled = |length: Pixels| Pixels(rems(length.0).to_pixels(rem_size).into());
     let place = match last_part {
         LastPart::Letters(highlight) => {
             let line_height = highlight.height;
-            let height = line_height * HEIGHT;
+            let scaled_line_height = scaled(line_height);
+            let height = scaled_line_height * HEIGHT;
             let baseline = page::text_baseline(page, &highlight, &link_label.characters);
             Place {
                 side,
@@ -82,17 +89,20 @@ fn place_of(page: &Page, link_label: &LinkLabel, measurer: &dyn layout::Measurer
                     Some(Baseline { top, .. }) => top - line_height * BASELINE_GAP - height,
                     None => highlight.top + (line_height - height) / 2.0,
                 },
-                line_height,
+                scaled_line_height,
             }
         }
         LastPart::Picture {
             picture,
             line_height,
-        } => Place {
-            side,
-            top: picture.top - line_height * ABOVE_PICTURE,
-            line_height,
-        },
+        } => {
+            let scaled_line_height = scaled(line_height);
+            Place {
+                side,
+                top: picture.top - scaled_line_height * ABOVE_PICTURE,
+                scaled_line_height,
+            }
+        }
     };
     Some(place)
 }
@@ -116,7 +126,7 @@ fn paint(
     let Place {
         side,
         top,
-        line_height,
+        scaled_line_height: line_height,
     } = place;
     let height = line_height * HEIGHT;
     let padding = line_height * PADDING;
@@ -133,10 +143,11 @@ fn paint(
         LabelSide::Right(edge) => px((edge + gap).0),
     };
     let left = left.min(window.viewport_size().width - width).max(px(0.0));
-    let bounds = Bounds::new(point(left, px(top.0)), size(width, px(height.0)));
+    let top = px(top.0).max(px(0.0));
+    let bounds = Bounds::new(point(left, top), size(width, px(height.0)));
     window
         .paint_quad(fill(bounds, colours.accent).corner_radii(px((line_height * CORNER_RADIUS).0)));
-    let origin = point(left + px(padding.0), px(top.0));
+    let origin = point(left + px(padding.0), top);
     let painted = shaped.paint(origin, px(height.0), TextAlign::Left, None, window, cx);
     if let Err(error) = painted {
         eprintln!("lege: a link label was not painted: {error}");

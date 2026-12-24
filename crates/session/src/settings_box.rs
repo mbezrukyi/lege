@@ -15,7 +15,7 @@ use crate::narrowed_rows::Narrowing;
 use crate::offered_fonts::OfferedFonts;
 use crate::setting::{Offer, Setting};
 use crate::system_fonts::{CHARACTERS_OF_CODE_AND_INTERFACE, LetterWidths, SystemFonts};
-use crate::{Key, Session, WindowSize};
+use crate::{InterfaceScale, Key, Session, WindowSize};
 
 pub use crate::setting::Choice;
 
@@ -123,6 +123,7 @@ enum LaidOutSpecimen {
 pub(crate) struct SettingsBox {
     specimen: Specimen,
     page_setup: PageSetup,
+    interface_scale: InterfaceScale,
     shown_page: Option<SharedPage>,
     open_tab: Tab,
     list_box: ListBox,
@@ -153,7 +154,7 @@ impl Tab {
                 Setting::Theme,
                 Setting::Pictures,
             ],
-            Tab::Interface => &[Setting::InterfaceFont],
+            Tab::Interface => &[Setting::InterfaceFont, Setting::InterfaceScale],
         }
     }
 
@@ -181,8 +182,8 @@ impl SpecimenView {
     }
 }
 
-fn width_in_window(window_width: Pixels) -> Pixels {
-    WIDTH
+fn width_in_window(window_width: Pixels, interface_scale: InterfaceScale) -> Pixels {
+    (WIDTH * interface_scale)
         .min(window_width - LEAST_WINDOW_GAP * 2.0)
         .max(Pixels::ZERO)
 }
@@ -201,7 +202,8 @@ fn mark_of(setting: Setting, specimen: &Specimen, page_setup: &PageSetup) -> Opt
         | Setting::LongWords
         | Setting::Theme
         | Setting::Pictures
-        | Setting::InterfaceFont => None,
+        | Setting::InterfaceFont
+        | Setting::InterfaceScale => None,
     }
 }
 
@@ -223,6 +225,7 @@ fn lines_to_mark_on(page: &Page) -> Vec<LineToMark> {
 fn laid_out(
     specimen: &Specimen,
     page_setup: &PageSetup,
+    interface_scale: InterfaceScale,
     shown_page: Option<&SharedPage>,
     selected_setting: Setting,
 ) -> LaidOutSpecimen {
@@ -234,17 +237,16 @@ fn laid_out(
             mark,
         };
     }
-    if selected_setting == Setting::InterfaceFont {
-        return LaidOutSpecimen::Interface;
-    }
     if selected_setting == Setting::Pictures
         && let Some(picture) = specimen.picture()
     {
         return LaidOutSpecimen::Picture(picture.clone());
     }
-    let box_width = width_in_window(page_setup.dimensions.window_width);
-    let widest_text = (box_width - ROOM_BESIDE_SPECIMEN_TEXT).max(NARROWEST_SPECIMEN_TEXT);
+    let box_width = width_in_window(page_setup.dimensions.window_width, interface_scale);
+    let room_beside_text = ROOM_BESIDE_SPECIMEN_TEXT * interface_scale;
+    let widest_text = (box_width - room_beside_text).max(NARROWEST_SPECIMEN_TEXT);
     match selected_setting {
+        Setting::InterfaceFont | Setting::InterfaceScale => LaidOutSpecimen::Interface,
         Setting::CodeFont => LaidOutSpecimen::Code(specimen.code_laid_out_for(page_setup)),
         _ => LaidOutSpecimen::Text(specimen.laid_out_for(page_setup, widest_text)),
     }
@@ -266,14 +268,15 @@ fn rows_with_keys_of_box() -> Vec<keys_box::Row> {
         .collect()
 }
 
-fn words_in_sight_on(page: &Page) -> impl Iterator<Item = &Word> {
+fn words_in_sight_on(page: &Page, interface_scale: InterfaceScale) -> impl Iterator<Item = &Word> {
+    let tallest_specimen = TALLEST_SPECIMEN_WITH_FONT * interface_scale;
     let lines = page.lines.iter();
-    let lines_in_sight = lines.filter(|line| line.top < TALLEST_SPECIMEN_WITH_FONT);
+    let lines_in_sight = lines.filter(move |line| line.top < tallest_specimen);
     lines_in_sight.flat_map(|line| &line.words)
 }
 
-fn letters_in_sight_on(page: &Page) -> BTreeSet<char> {
-    words_in_sight_on(page)
+fn letters_in_sight_on(page: &Page, interface_scale: InterfaceScale) -> BTreeSet<char> {
+    words_in_sight_on(page, interface_scale)
         .flat_map(|word| word.text.chars())
         .filter(|character| character.is_alphabetic())
         .collect()
@@ -290,15 +293,21 @@ impl LaidOutSpecimen {
         }
     }
 
-    fn letters_in_sight(&self) -> BTreeSet<char> {
+    fn letters_in_sight(&self, interface_scale: InterfaceScale) -> BTreeSet<char> {
         self.text()
-            .map(|page| letters_in_sight_on(page))
+            .map(|page| letters_in_sight_on(page, interface_scale))
             .unwrap_or_default()
     }
 
-    fn book_look(&self, specimen: &Specimen, page_setup: &PageSetup) -> Option<BookLook> {
+    fn book_look(
+        &self,
+        specimen: &Specimen,
+        page_setup: &PageSetup,
+        interface_scale: InterfaceScale,
+    ) -> Option<BookLook> {
         self.text().map(|page| BookLook {
-            reading_font: specimen.usual_reading_font_of(words_in_sight_on(page), page_setup),
+            reading_font: specimen
+                .usual_reading_font_of(words_in_sight_on(page, interface_scale), page_setup),
             line_spacing: book_look::usual_spacing_on(page),
             alignment: specimen.alignment_in_book(page),
         })
@@ -309,6 +318,7 @@ impl SettingsBox {
     pub(crate) fn with(
         specimen: Specimen,
         page_setup: PageSetup,
+        interface_scale: InterfaceScale,
         shown_page: Option<SharedPage>,
         system_fonts: Rc<dyn SystemFonts>,
     ) -> SettingsBox {
@@ -317,10 +327,11 @@ impl SettingsBox {
         let laid_out_specimen = laid_out(
             &specimen,
             &page_setup,
+            interface_scale,
             shown_page.as_ref(),
             open_tab.settings()[list_box.selected()],
         );
-        let book_look = laid_out_specimen.book_look(&specimen, &page_setup);
+        let book_look = laid_out_specimen.book_look(&specimen, &page_setup, interface_scale);
         let mut settings_box = SettingsBox {
             offer: Offer {
                 book_look: book_look.unwrap_or_default(),
@@ -330,6 +341,7 @@ impl SettingsBox {
             system_fonts,
             specimen,
             page_setup,
+            interface_scale,
             shown_page,
             open_tab,
             list_box,
@@ -338,6 +350,10 @@ impl SettingsBox {
             settings_box.list_fonts_of(*setting);
         }
         settings_box
+    }
+
+    pub(crate) fn fit_to(&mut self, interface_scale: InterfaceScale) {
+        self.interface_scale = interface_scale;
     }
 
     pub(crate) fn lay_out_for(&mut self, page_setup: PageSetup, shown_page: Option<SharedPage>) {
@@ -350,12 +366,15 @@ impl SettingsBox {
         self.laid_out_specimen = laid_out(
             &self.specimen,
             &self.page_setup,
+            self.interface_scale,
             self.shown_page.as_ref(),
             self.selected_setting(),
         );
-        let book_look = self
-            .laid_out_specimen
-            .book_look(&self.specimen, &self.page_setup);
+        let book_look = self.laid_out_specimen.book_look(
+            &self.specimen,
+            &self.page_setup,
+            self.interface_scale,
+        );
         if let Some(book_look) = book_look {
             self.offer.book_look = book_look;
         }
@@ -388,7 +407,9 @@ impl SettingsBox {
             return;
         };
         let characters = match setting {
-            Setting::ReadingFont => self.laid_out_specimen.letters_in_sight(),
+            Setting::ReadingFont => self
+                .laid_out_specimen
+                .letters_in_sight(self.interface_scale),
             _ => CHARACTERS_OF_CODE_AND_INTERFACE.collect(),
         };
         let letter_widths = match setting {
@@ -427,7 +448,7 @@ impl SettingsBox {
     pub(crate) fn view(&self, settings: &Settings) -> View {
         let dimensions = &self.page_setup.dimensions;
         View {
-            width: width_in_window(dimensions.window_width),
+            width: width_in_window(dimensions.window_width, self.interface_scale),
             open_tab: self.open_tab,
             specimen: match &self.laid_out_specimen {
                 LaidOutSpecimen::Text(page) => SpecimenView::Text {
@@ -497,6 +518,7 @@ impl Session {
         self.boxes.open_settings_box(SettingsBox::with(
             specimen,
             page_setup,
+            self.shown_interface_scale(),
             shown_page,
             self.system_fonts.clone(),
         ));

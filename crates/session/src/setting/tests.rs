@@ -2,6 +2,7 @@ use laid_out_book::Direction;
 use layout::{LineHeights, LineSpacing, ParagraphAlignment, Pixels};
 
 use super::{Choice, Offer, Setting};
+use crate::InterfaceScale;
 use crate::book_look::BookLook;
 use crate::config::DEFAULT_LINE_SPACING;
 use crate::config::Settings;
@@ -227,4 +228,59 @@ fn step_back_from_justified_goes_to_alignment_of_book() {
         alignment_after(Some(justified), uneven, forward),
         Some(uneven)
     );
+}
+
+fn with_interface_scale(scale: f32) -> Settings {
+    Settings {
+        interface_scale: InterfaceScale(scale),
+        ..Settings::default()
+    }
+}
+
+fn interface_scale_after(scale: f32, direction: Direction, count: usize) -> f32 {
+    let mut settings = with_interface_scale(scale);
+    let step = Step {
+        direction,
+        count: StepCount(count),
+    };
+    Setting::InterfaceScale.step(&mut settings, step, &Offer::default());
+    settings.interface_scale.0
+}
+
+fn interface_scales_in_sight(scale: f32) -> String {
+    let settings = with_interface_scale(scale);
+    in_sight(&Setting::InterfaceScale.choices_in_sight(&settings, &Offer::default()))
+}
+
+#[test]
+fn interface_scale_goes_through_its_eight_choices_and_stops_at_ends() {
+    let choices = [80.0, 90.0, 100.0, 110.0, 125.0, 150.0, 175.0, 200.0];
+    for pair in choices.windows(2) {
+        let [smaller, larger] = [pair[0], pair[1]];
+        assert_eq!(
+            interface_scale_after(smaller, Direction::Forward, 1),
+            larger
+        );
+        assert_eq!(interface_scale_after(larger, Direction::Back, 1), smaller);
+    }
+    assert_eq!(interface_scale_after(100.0, Direction::Forward, 3), 150.0);
+    assert_eq!(
+        interface_scale_after(100.0, Direction::Forward, usize::MAX),
+        200.0
+    );
+    assert_eq!(
+        interface_scale_after(100.0, Direction::Back, usize::MAX),
+        80.0
+    );
+}
+
+#[test]
+fn interface_scale_between_two_choices_stands_between_them_and_steps_to_nearest_one() {
+    assert_eq!(interface_scale_after(130.0, Direction::Forward, 1), 150.0);
+    assert_eq!(interface_scale_after(130.0, Direction::Back, 1), 125.0);
+    assert_eq!(interface_scale_after(130.0, Direction::Back, 2), 110.0);
+    assert_eq!(interface_scale_after(85.0, Direction::Back, 1), 80.0);
+    assert_eq!(interface_scales_in_sight(130.0), "110 125 [130] 150 175");
+    assert_eq!(interface_scales_in_sight(100.0), "80 90 [100] 110 125");
+    assert_eq!(interface_scales_in_sight(200.0), "110 125 150 175 [200]");
 }

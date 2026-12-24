@@ -13,6 +13,7 @@ mod command_box;
 mod config;
 mod file_picker;
 mod fullscreen;
+mod interface_scale;
 mod keys_box;
 mod lined_tables;
 mod links;

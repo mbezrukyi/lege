@@ -1,19 +1,19 @@
-use gpui::{Div, ParentElement, Pixels, SharedString, Styled, div, px};
+use gpui::{Div, ParentElement, Rems, SharedString, Styled, div, rems};
 use session::command_box::View;
 
 use crate::shadow;
 use crate::theme::Colours;
 use crate::window::{INTERFACE_TEXT_SIZE, ROW_HEIGHT};
 
-pub(crate) const BOTTOM_GAP: Pixels = px(24.0);
-const LEAST_WINDOW_GAP: Pixels = px(24.0);
-const SIDE_PADDING: Pixels = px(12.0);
-const VERTICAL_PADDING: Pixels = px(2.0);
-const LEAST_WIDTH: Pixels = px(280.0);
-const TYPED_TEXT_GAP: Pixels = px(24.0);
-const TEXT_CURSOR_WIDTH: Pixels = px(1.0);
+pub(crate) const BOTTOM_GAP: Rems = rems(24.0);
+const LEAST_WINDOW_GAP: Rems = rems(24.0);
+const SIDE_PADDING: Rems = rems(12.0);
+const VERTICAL_PADDING: Rems = rems(2.0);
+const LEAST_WIDTH: Rems = rems(280.0);
+const TYPED_TEXT_GAP: Rems = rems(24.0);
+const TEXT_CURSOR_WIDTH: Rems = rems(1.0);
 
-pub(crate) fn drawn(command_box: View, colours: &Colours) -> Div {
+pub(crate) fn drawn(command_box: View, colours: &Colours, window: &gpui::Window) -> Div {
     let words = match command_box {
         View::Command { typed, completion } => {
             let typed_and_completion = div()
@@ -88,7 +88,7 @@ pub(crate) fn drawn(command_box: View, colours: &Colours) -> Div {
                 .px(SIDE_PADDING)
                 .py(VERTICAL_PADDING)
                 .bg(colours.box_fill)
-                .shadow(shadow::narrow(colours))
+                .shadow(shadow::narrow(colours, window))
                 .child(words.min_w_0()),
         )
 }

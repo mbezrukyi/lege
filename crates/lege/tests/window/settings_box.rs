@@ -356,7 +356,7 @@ fn interface_font_changes_box_and_command_box_and_not_page() {
     window.press("tab");
     assert_eq!(
         window.words(),
-        "a page\nsettings box\nLetters Lines Page [Interface] \n> Font [Inter] JetBrains Mono Literata\n"
+        "a page\nsettings box\nLetters Lines Page [Interface] \n> Font [Inter] JetBrains Mono Literata\n  Scale 80 90 [100] 110 125\n"
     );
     assert_matches_reference("settings-box-interface-tab", &window.picture());
     window.press("l");
