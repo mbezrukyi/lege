@@ -1846,25 +1846,11 @@ fn block_style_of(
     element_name: &str,
     inline_block_width: Length,
 ) -> BlockStyle {
-    let column_takes_space = ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&element_name);
-    let lengths = |sides: Sides<cascade::Length>| match column_takes_space {
-        true => Sides::all(Length::ZERO),
-        false => sides.map(length_from),
-    };
-    BlockStyle {
-        margin: lengths(style.margin),
-        padding: lengths(style.padding),
-        decoration: match column_takes_space {
-            true => Decoration {
-                has_ground: false,
-                ..decoration
-            },
-            false => decoration,
-        },
-        width: match column_takes_space {
-            true => Length::Auto,
-            false => block_width_from(style.width, inline_block_width),
-        },
+    let mut block_style = BlockStyle {
+        margin: style.margin.map(length_from),
+        padding: style.padding.map(length_from),
+        decoration,
+        width: block_width_from(style.width, inline_block_width),
         min_width: width_from(style.min_width, inline_block_width),
         max_width: style
             .max_width
@@ -1875,7 +1861,14 @@ fn block_style_of(
         break_after: break_from(style.break_after),
         break_inside: break_inside_from(style.break_inside),
         ..lines_style_of(style, font)
+    };
+    if ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&element_name) {
+        block_style.margin = Sides::all(Length::ZERO);
+        block_style.padding = Sides::all(Length::ZERO);
+        block_style.width = Length::Auto;
+        block_style.decoration.has_ground = false;
     }
+    block_style
 }
 
 fn is_decorated(style: &Style) -> bool {
