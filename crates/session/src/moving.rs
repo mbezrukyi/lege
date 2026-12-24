@@ -39,11 +39,10 @@ impl Session {
                     WheelDirection::TowardsUser => Direction::Forward,
                     WheelDirection::AwayFromUser => Direction::Back,
                 };
-                if self.visual_mode.is_some() {
-                    self.turn_and_put_cursor_on_new_page(direction, PageCount(notches))
-                } else {
-                    self.turn(direction, PageCount(notches))
+                if let Some(visual_mode) = &mut self.visual_mode {
+                    visual_mode.land_on_first_shown_character();
                 }
+                self.turn(direction, PageCount(notches));
             }
             (HeldKey::Control, wheel_direction) => {
                 let step = Step {

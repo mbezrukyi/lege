@@ -294,6 +294,10 @@ impl VisualMode {
         self.cursor_to_land_on = None;
     }
 
+    pub(crate) fn land_on_first_shown_character(&mut self) {
+        self.cursor_to_land_on = Some(CursorToLandOn::FirstShownCharacter);
+    }
+
     pub(crate) fn stay_in_shown_chapter(&mut self) {
         self.cursor_to_land_on = None;
     }
@@ -484,20 +488,6 @@ impl Session {
                 pages::lines_on_page(page_setup.text_size, &page_setup.dimensions) / 2
             })
             .max(1)
-    }
-
-    pub(crate) fn turn_and_put_cursor_on_new_page(
-        &mut self,
-        direction: Direction,
-        pages: PageCount,
-    ) {
-        if self.shown_page().is_none() {
-            return;
-        }
-        if let Some(visual_mode) = &mut self.visual_mode {
-            visual_mode.cursor_to_land_on = Some(CursorToLandOn::FirstShownCharacter);
-        }
-        self.turn(direction, pages);
     }
 
     fn move_cursor(&mut self, motion: Motion, repeats: usize) {
