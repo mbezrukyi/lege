@@ -869,7 +869,7 @@ impl ContentBuilder<'_> {
             | Display::TableFooterGroup => {
                 self.close_lines();
                 let block = self.added_block(&text, &added_style);
-                self.add_block(block);
+                self.open_block().blocks.push(block);
             }
             Display::InlineBlock if text.is_empty() => {
                 if self.decoration_of(&added_style).is_visible() {
@@ -1083,11 +1083,6 @@ impl ContentBuilder<'_> {
         }
     }
 
-    fn add_block(&mut self, block: Block) {
-        self.close_lines();
-        self.open_block().blocks.push(block);
-    }
-
     fn close_lines(&mut self) {
         let inlines = self.trimmed_open_inlines();
         if inlines.is_empty() {
@@ -1145,12 +1140,11 @@ impl ContentBuilder<'_> {
         let is_only_column = ELEMENTS_WHOSE_SPACE_COLUMN_TAKES.contains(&name)
             && !visited.style.decoration.is_visible()
             && visited.style.height == Length::Auto;
+        let blocks = &mut self.open_block().blocks;
         if is_only_column {
-            for block in visited.into_blocks() {
-                self.add_block(block);
-            }
+            blocks.extend(visited.into_blocks());
         } else {
-            self.add_block(visited.into_block());
+            blocks.push(visited.into_block());
         }
     }
 
@@ -1185,7 +1179,7 @@ impl ContentBuilder<'_> {
                 blocks: visited.into_blocks(),
             }),
         };
-        self.add_block(block);
+        self.open_block().blocks.push(block);
     }
 
     fn ordinal_value_of(&mut self, item: NodeId, name: &str) -> i64 {
@@ -1312,7 +1306,7 @@ impl ContentBuilder<'_> {
         if table.cells().next().is_some() {
             let mut style = self.block_style_of(style, name);
             self.put_beside_free_room(&mut style);
-            self.add_block(Block {
+            self.open_block().blocks.push(Block {
                 style,
                 inside: Inside::Table(table),
             });
