@@ -30,7 +30,7 @@ use crate::content_width::ContentWidth;
 use crate::decorated_runs::RunsAround;
 use crate::decoration::{DecoratedPart, Look, sum_of};
 use crate::hyphenation::Hyphenator;
-use crate::justification::{LineAlignment, LineFrame, PositionedDescription, position_words};
+use crate::justification::{LineFrame, PositionedDescription, position_words};
 use crate::line_box::Strut;
 use crate::line_breaking::{
     BrokenLine, Counting, DescriptionBox, LineBreaker, LineWidths, PictureRoom, PointAmongWords,
@@ -1640,7 +1640,7 @@ impl<'a> Flow<'a> {
                 let positioned = position_words(
                     line.as_words(),
                     line_frame,
-                    LineAlignment::Start,
+                    Alignment::Start,
                     Pixels::ZERO,
                     style.text_direction,
                 );
@@ -2119,7 +2119,7 @@ impl<'a> Flow<'a> {
             look: TextLook {
                 strut: described.lines.strut,
                 text_size: described.lines.text_size,
-                alignment: LineAlignment::Start,
+                alignment: Alignment::Start,
                 white_space: WhiteSpace::Collapsed,
                 space_width: described.lines.space_width,
                 text_direction: described.lines.text_direction,

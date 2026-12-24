@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use content::Alignment;
 use unicode_bidi::Level;
 
 use crate::decorated_runs::{MeasuredRun, OpenPart, RunEdge, RunPart, RunsOnLine, common_run};
@@ -9,16 +10,6 @@ use crate::line_box::{PlacedPicture, Strut, VerticalPlace};
 use crate::line_breaking::{LineWords, MeasuredPiece, UnbrokenWord};
 use crate::pages::{Picture, Word};
 use crate::{Pixels, TextDirection};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LineAlignment {
-    Justified,
-    Start,
-    End,
-    Left,
-    Right,
-    Centred,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LineFrame {
@@ -67,7 +58,7 @@ struct LineParts<'a> {
 pub(crate) fn position_words(
     line: LineWords,
     frame: LineFrame,
-    alignment: LineAlignment,
+    alignment: Alignment,
     space_width: Pixels,
     text_direction: TextDirection,
 ) -> PositionedLine {
@@ -82,10 +73,8 @@ pub(crate) fn position_words(
         .count();
     let spare_width = frame.width - words_width - space_width * gap_count as f32;
     let has_room = spare_width >= Pixels::ZERO;
-    let is_stretched = alignment == LineAlignment::Justified
-        && !line.is_last_in_block
-        && gap_count > 0
-        && has_room;
+    let is_stretched =
+        alignment == Alignment::Justified && !line.is_last_in_block && gap_count > 0 && has_room;
     let gap_width = if is_stretched {
         space_width + spare_width / gap_count as f32
     } else {
@@ -98,11 +87,11 @@ pub(crate) fn position_words(
     let space_at_left = match alignment {
         _ if !has_room => space_before_start,
         _ if is_stretched => Pixels::ZERO,
-        LineAlignment::Justified | LineAlignment::Start => space_before_start,
-        LineAlignment::End => space_before_end,
-        LineAlignment::Left => Pixels::ZERO,
-        LineAlignment::Right => spare_width,
-        LineAlignment::Centred => spare_width / 2.0,
+        Alignment::Justified | Alignment::Start => space_before_start,
+        Alignment::End => space_before_end,
+        Alignment::Left => Pixels::ZERO,
+        Alignment::Right => spare_width,
+        Alignment::Centred => spare_width / 2.0,
     };
     let mut pen = frame.left + space_at_left;
     let order = order_from_left(&levels_on_line(&parts, text_direction));
@@ -158,7 +147,7 @@ pub(crate) fn position_words(
                                 position_words(
                                     line.as_words(),
                                     frame,
-                                    LineAlignment::Start,
+                                    Alignment::Start,
                                     description.space_width,
                                     description.text_direction,
                                 )

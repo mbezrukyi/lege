@@ -1,7 +1,6 @@
 use content::Alignment;
 
 use crate::TextDirection;
-use crate::justification::LineAlignment;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParagraphAlignment {
@@ -28,18 +27,10 @@ pub(crate) fn line_alignment(
     in_book: Alignment,
     picked: Option<ParagraphAlignment>,
     text_direction: TextDirection,
-) -> LineAlignment {
-    match (
-        ParagraphAlignment::in_book(in_book, text_direction).and(picked),
-        in_book,
-    ) {
-        (Some(ParagraphAlignment::Justified), _) => LineAlignment::Justified,
-        (Some(ParagraphAlignment::Uneven), _) => LineAlignment::Start,
-        (None, Alignment::Start) => LineAlignment::Start,
-        (None, Alignment::End) => LineAlignment::End,
-        (None, Alignment::Left) => LineAlignment::Left,
-        (None, Alignment::Right) => LineAlignment::Right,
-        (None, Alignment::Centred) => LineAlignment::Centred,
-        (None, Alignment::Justified) => LineAlignment::Justified,
+) -> Alignment {
+    match ParagraphAlignment::in_book(in_book, text_direction).and(picked) {
+        Some(ParagraphAlignment::Justified) => Alignment::Justified,
+        Some(ParagraphAlignment::Uneven) => Alignment::Start,
+        None => in_book,
     }
 }

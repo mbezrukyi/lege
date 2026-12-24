@@ -1,12 +1,12 @@
 use std::collections::VecDeque;
 
-use content::{CharacterCount, LeastLines, LineHeight, WhiteSpace};
+use content::{Alignment, CharacterCount, LeastLines, LineHeight, WhiteSpace};
 
 use super::filling::fits;
 use super::floated_blocks::{FloatedAreas, FloatedBlock, RoomBeside, Spot};
 use super::{Frame, Lane, Line, LineKind, Picture, Word, lines_of};
 use crate::decoration::DecoratedPart;
-use crate::justification::{LineAlignment, LineFrame, LinePicture, PositionedLine, position_words};
+use crate::justification::{LineFrame, LinePicture, PositionedLine, position_words};
 use crate::line_box::{LineBox, PlacedPicture, Strut};
 use crate::line_breaking::{LineBreaker, LineEnd, PointAmongWords, UnbrokenWord, WaitingWords};
 use crate::painting::Area;
@@ -57,7 +57,7 @@ pub(super) struct MarkerBeside {
 pub(super) struct TextLook {
     pub(super) strut: Strut,
     pub(super) text_size: Pixels,
-    pub(super) alignment: LineAlignment,
+    pub(super) alignment: Alignment,
     pub(super) white_space: WhiteSpace,
     pub(super) space_width: Pixels,
     pub(super) text_direction: TextDirection,
