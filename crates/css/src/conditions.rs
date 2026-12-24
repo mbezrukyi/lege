@@ -8,15 +8,8 @@ const CENTIMETRE: Pixels = Pixels(96.0 / 2.54);
 const MILLIMETRE: Pixels = Pixels(96.0 / 25.4);
 const EQUAL_WIDTH_TOLERANCE: Pixels = Pixels(0.5);
 const MEDIA_THAT_LEGE_IS: [&str; 2] = ["all", "screen"];
-const SCREEN: Screen = Screen {
-    width: Pixels(594.0),
-    text_size: Pixels(18.0),
-};
-
-struct Screen {
-    width: Pixels,
-    text_size: Pixels,
-}
+const SCREEN_WIDTH: Pixels = Pixels(594.0);
+const SCREEN_TEXT_SIZE: Pixels = Pixels(18.0);
 
 pub(crate) fn media_hold(media: &str) -> bool {
     let media = media.trim().to_ascii_lowercase();
@@ -29,14 +22,13 @@ fn media_query_holds(query: &str) -> bool {
         Some(rest) => (true, rest.trim()),
         None => (false, query.strip_prefix("only ").unwrap_or(query).trim()),
     };
-    let mut holds = !query.is_empty();
-    for (position, part) in query.split(" and ").enumerate() {
+    let holds = query.split(" and ").enumerate().all(|(position, part)| {
         let part = part.trim();
-        holds &= match part.strip_prefix('(') {
+        match part.strip_prefix('(') {
             Some(feature) => media_feature_holds(feature.trim_end_matches(')')),
             None => position == 0 && MEDIA_THAT_LEGE_IS.contains(&part),
-        };
-    }
+        }
+    });
     holds != is_negated
 }
 
@@ -48,10 +40,10 @@ fn media_feature_holds(feature: &str) -> bool {
         return false;
     };
     match name.trim() {
-        "min-width" | "min-device-width" => SCREEN.width >= width,
-        "max-width" | "max-device-width" => SCREEN.width <= width,
+        "min-width" | "min-device-width" => SCREEN_WIDTH >= width,
+        "max-width" | "max-device-width" => SCREEN_WIDTH <= width,
         "width" | "device-width" => {
-            SCREEN.width.max(width) - SCREEN.width.min(width) <= EQUAL_WIDTH_TOLERANCE
+            SCREEN_WIDTH.max(width) - SCREEN_WIDTH.min(width) <= EQUAL_WIDTH_TOLERANCE
         }
         _ => false,
     }
@@ -65,7 +57,7 @@ fn length(text: &str) -> Option<Pixels> {
     let number: f32 = text[..unit_start].trim().parse().ok()?;
     match &text[unit_start..] {
         "px" | "" => Some(Pixels(number)),
-        "em" | "rem" => Some(SCREEN.text_size * number),
+        "em" | "rem" => Some(SCREEN_TEXT_SIZE * number),
         "pt" => Some(POINT * number),
         "in" => Some(INCH * number),
         "cm" => Some(CENTIMETRE * number),
