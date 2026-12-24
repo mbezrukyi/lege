@@ -156,7 +156,7 @@ impl FlowOnPages<'_> {
     }
 
     fn table_room(&self, piece: &Piece) -> Option<(Pixels, RoomBeside)> {
-        (!self.has_to_clear_on_later_page(Clear::Both)).then(|| {
+        (piece.is_table() && !self.has_to_clear_on_later_page(Clear::Both)).then(|| {
             self.areas.beside(
                 self.position.next_top(),
                 piece.item.height(),
@@ -263,41 +263,36 @@ impl Placer for FlowOnPages<'_> {
         if self.page_ends.is_chosen_here() {
             self.break_page();
         }
-        loop {
-            let room_here = self
-                .piece_room(&piece)
-                .or_else(|| self.table_room(&piece).filter(|_| piece.is_table()));
-            let Some((top, room)) = room_here else {
-                self.page_ends.refuse_worse_than_earlier(page_end_above)?;
-                self.break_page();
-                continue;
-            };
-            self.lower_to(top);
-            self.height_so_far += piece.item.height();
-            let kept_below = piece.kept_below;
-            match piece.item_in(&room) {
-                Item::Table(rows) => {
-                    let page_before = self.position.page;
-                    let is_kept_together = rows.is_kept_together;
-                    let table = self.pages.place_rows(*rows, self.position, kept_below);
-                    if table.first_page > page_before {
-                        self.page_ends.refuse_worse_than_earlier(page_end_above)?;
-                    } else if is_kept_together && table.end.page > page_before {
-                        self.page_ends.refuse_cut_in_kept_table(page_end_above)?;
-                    }
-                    self.position = table.end;
-                }
-                item => {
-                    self.position = self.pages.place(vec![item], self.position, kept_below);
-                }
+        let (top, room) = loop {
+            if let Some(room_here) = self.piece_room(&piece).or_else(|| self.table_room(&piece)) {
+                break room_here;
             }
-            self.turn_to_page_of_position();
-            match self.position.is_on_page {
-                true => self.page_ends.pass_solid(page_end_above),
-                false => self.page_ends.pass_solid_with_nothing_on_page(),
+            self.page_ends.refuse_worse_than_earlier(page_end_above)?;
+            self.break_page();
+        };
+        self.lower_to(top);
+        self.height_so_far += piece.item.height();
+        let kept_below = piece.kept_below;
+        match piece.item_in(&room) {
+            Item::Table(rows) => {
+                let page_before = self.position.page;
+                let is_kept_together = rows.is_kept_together;
+                let table = self.pages.place_rows(*rows, self.position, kept_below);
+                if table.first_page > page_before {
+                    self.page_ends.refuse_worse_than_earlier(page_end_above)?;
+                } else if is_kept_together && table.end.page > page_before {
+                    self.page_ends.refuse_cut_in_kept_table(page_end_above)?;
+                }
+                self.position = table.end;
             }
-            return Ok(());
+            item => self.position = self.pages.place(vec![item], self.position, kept_below),
         }
+        self.turn_to_page_of_position();
+        match self.position.is_on_page {
+            true => self.page_ends.pass_solid(page_end_above),
+            false => self.page_ends.pass_solid_with_nothing_on_page(),
+        }
+        Ok(())
     }
 
     fn place_floated(&mut self, block: FloatedBlock) {
