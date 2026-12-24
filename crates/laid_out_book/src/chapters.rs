@@ -281,7 +281,7 @@ impl Chapters {
         direction: Direction,
     ) -> Result<Option<ChapterPage>, NotLaidOutYet> {
         let chapters_in_direction: Box<dyn Iterator<Item = usize>> = match direction {
-            Direction::Forward => Box::new(chapter.0 + 1..self.chapters.len()),
+            Direction::Forward => Box::new((chapter.0..self.chapters.len()).skip(1)),
             Direction::Back => Box::new((0..chapter.0.min(self.chapters.len())).rev()),
         };
         for index in chapters_in_direction {
@@ -304,10 +304,6 @@ impl Chapters {
     }
 
     pub(crate) fn page_holding(&self, place: Place) -> Result<Option<ChapterPage>, NotLaidOutYet> {
-        let after_last_chapter = ChapterIndex(self.chapters.len());
-        if place.chapter >= after_last_chapter {
-            return self.page_in_next_non_empty_chapter(after_last_chapter, Direction::Back);
-        }
         let chapter_pages = self.pages_of(place.chapter)?;
         if !chapter_pages.is_empty() {
             return Ok(Some(ChapterPage {
