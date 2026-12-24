@@ -9,6 +9,7 @@ use laid_out_book::{BookPage, EveryChapterIsEmpty, LaidOutBook, SharedPage};
 use layout::pages::Page;
 use layout::wide_tables::{Positions, Scroll};
 
+use crate::Session;
 use crate::book_edge::{EntryPlace, Pieces};
 use crate::chapter_lengths::ChapterLengths;
 use crate::jump_list::JumpList;
@@ -18,7 +19,6 @@ use crate::saved_state::{CurrentBook, SavedBook, SavedState};
 use crate::search::{HighlightedMatches, Search};
 use crate::shown_text::ShownText;
 use crate::visual_mode::VisualMode;
-use crate::{Session, WindowRequests};
 
 const WORDS_FOR_NO_SUCH_FILE: &str = "no such file";
 const WORDS_FOR_NOT_EPUB: &str = "lege opens only EPUB books";
@@ -334,19 +334,15 @@ impl Session {
         &mut self,
         path: &Path,
         moved_book: Option<SavedBook>,
-    ) -> Result<WindowRequests, &'static str> {
+    ) -> Result<(), &'static str> {
         match self.open(path, moved_book) {
-            Opening::Book(new_book) => self.replace_open_book(*new_book)?,
-            Opening::Folder(_) => return Err(WORDS_FOR_NOT_EPUB),
-            Opening::Failure(reason) => return Err(reason),
+            Opening::Book(new_book) => self.replace_open_book(*new_book),
+            Opening::Folder(_) => Err(WORDS_FOR_NOT_EPUB),
+            Opening::Failure(reason) => Err(reason),
         }
-        Ok(WindowRequests::default())
     }
 
-    pub(crate) fn open_typed_path(
-        &mut self,
-        typed_path: &str,
-    ) -> Result<WindowRequests, &'static str> {
+    pub(crate) fn open_typed_path(&mut self, typed_path: &str) -> Result<(), &'static str> {
         let path = match typed_path.strip_prefix(HOME_FOLDER_PREFIX) {
             Some(inside_home_folder) => std::env::var_os(HOME_FOLDER_VARIABLE)
                 .map_or(PathBuf::from(typed_path), |home_folder| {
@@ -359,7 +355,7 @@ impl Session {
             Opening::Folder(folder) => self.boxes.open_file_picker(&folder),
             Opening::Failure(reason) => return Err(reason),
         }
-        Ok(WindowRequests::default())
+        Ok(())
     }
 
     fn open(&mut self, path: &Path, moved_book: Option<SavedBook>) -> Opening {

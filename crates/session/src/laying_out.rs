@@ -4,19 +4,19 @@ use layout::pages;
 use crate::open_book::OpenBook;
 use crate::search::Step;
 use crate::setting::Setting;
-use crate::{Session, WindowRequests, WindowSize};
+use crate::{Session, WindowSize};
 
 impl Session {
-    pub(crate) fn resize(&mut self, window_size: WindowSize) -> WindowRequests {
+    pub(crate) fn resize(&mut self, window_size: WindowSize) {
         if self.window_size == Some(window_size) {
-            return WindowRequests::default();
+            return;
         }
         self.window_size = Some(window_size);
         self.fit_boxes();
-        self.lay_out_again()
+        self.lay_out_again();
     }
 
-    pub(crate) fn step_setting(&mut self, setting: Setting, step: Step) -> WindowRequests {
+    pub(crate) fn step_setting(&mut self, setting: Setting, step: Step) {
         let offer = self
             .boxes
             .settings_box()
@@ -26,31 +26,27 @@ impl Session {
             session
                 .config
                 .change(|settings| setting.step(settings, step, &offer));
-        })
+        });
     }
 
-    pub(crate) fn reset_setting(&mut self, setting: Setting) -> WindowRequests {
+    pub(crate) fn reset_setting(&mut self, setting: Setting) {
         self.lay_out_when_changed_by(|session| {
             session.config.reset(setting);
-        })
+        });
     }
 
-    pub(crate) fn lay_out_when_changed_by(
-        &mut self,
-        change: impl FnOnce(&mut Session),
-    ) -> WindowRequests {
+    pub(crate) fn lay_out_when_changed_by(&mut self, change: impl FnOnce(&mut Session)) {
         let page_setup_before = self.page_setup();
         change(self);
         self.fit_boxes();
-        if self.page_setup() == page_setup_before {
-            return WindowRequests::default();
+        if self.page_setup() != page_setup_before {
+            self.lay_out_again();
         }
-        self.lay_out_again()
     }
 
-    fn lay_out_again(&mut self) -> WindowRequests {
+    fn lay_out_again(&mut self) {
         let Some(page_setup) = self.page_setup() else {
-            return WindowRequests::default();
+            return;
         };
         if let Some(visual_mode) = &mut self.visual_mode {
             visual_mode.stay_in_shown_chapter();
@@ -58,12 +54,11 @@ impl Session {
         if let Some(open_book) = &self.open_book {
             open_book.laid_out_book.lay_out_for(page_setup.clone());
         }
-        let requests = self.show_page_at_place();
+        self.show_page_at_place();
         if let Some(settings_box) = self.boxes.settings_box() {
             let shown_page = self.open_book.as_ref().and_then(OpenBook::shown_page);
             settings_box.lay_out_for(page_setup, shown_page);
         }
-        requests
     }
 
     pub(crate) fn page_setup(&self) -> Option<PageSetup> {

@@ -7,7 +7,7 @@ use crate::boxes::Request;
 use crate::command::listed_normal_mode_bindings;
 use crate::file_picker::folder_to_start_in;
 use crate::list_box::Motion;
-use crate::{Key, Session, WindowRequests, boxes, pending_keys, visual_mode};
+use crate::{Key, Session, boxes, pending_keys, visual_mode};
 
 const NO_RECENT_BOOKS: &str = "there are no recent books";
 const NO_TABLE_OF_CONTENTS: &str = "this book has no table of contents";
@@ -203,9 +203,9 @@ impl Session {
             .map(|open_book| open_book.saved_book.path.clone())
     }
 
-    pub(crate) fn press_in_box_mode(&mut self, key: Key) -> WindowRequests {
+    pub(crate) fn press_in_box_mode(&mut self, key: Key) {
         let Some((request, typed)) = self.boxes.press(key, &mut self.pending_keys) else {
-            return WindowRequests::default();
+            return;
         };
         let done = match request {
             Request::OpenBook { path, moved_book } => self.open_from_box(&path, moved_book),
@@ -213,22 +213,33 @@ impl Session {
                 if let Err(error) = self.saved_state.remove_book(&book) {
                     eprintln!("lege: a book was not removed from the saved state: {error}");
                 }
-                Ok(WindowRequests::default())
+                Ok(())
             }
-            Request::JumpToContentsTarget(target) => Ok(self.jump_to_contents_target(target)),
-            Request::StepSetting(setting, step) => Ok(self.step_setting(setting, step)),
-            Request::ResetSetting(setting) => Ok(self.reset_setting(setting)),
+            Request::JumpToContentsTarget(target) => {
+                self.jump_to_contents_target(target);
+                Ok(())
+            }
+            Request::StepSetting(setting, step) => {
+                self.step_setting(setting, step);
+                Ok(())
+            }
+            Request::ResetSetting(setting) => {
+                self.reset_setting(setting);
+                Ok(())
+            }
             Request::ShowError(reason) => Err(reason),
         };
-        self.requests_or_shown_mistake(done, typed)
+        if let Err(reason) = done {
+            self.show_mistake(reason, typed);
+        }
     }
 
-    fn jump_to_contents_target(&mut self, target: ContentsTarget) -> WindowRequests {
+    fn jump_to_contents_target(&mut self, target: ContentsTarget) {
         let Some(open_book) = &self.open_book else {
-            return WindowRequests::default();
+            return;
         };
         let place = open_book.contents_target_place(&target);
-        self.jump_to_place(place)
+        self.jump_to_place(place);
     }
 }
 

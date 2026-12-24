@@ -15,7 +15,7 @@ use toml::de::{DeTable, DeValue};
 
 use crate::named_value::NamedValue;
 use crate::setting::Setting;
-use crate::{InterfaceScale, Session, Theme, WindowRequests};
+use crate::{InterfaceScale, Session, Theme};
 use saving::{Entry, NotSaved, entries_of, save_entries};
 
 const FILE_NAME: &str = "config.toml";
@@ -760,12 +760,12 @@ impl Session {
         }
     }
 
-    pub(crate) fn reload_config_file(&mut self) -> WindowRequests {
+    pub(crate) fn reload_config_file(&mut self) {
         self.lay_out_when_changed_by(|session| {
             if let Some(mistake) = session.config.reload() {
                 session.show_config_mistake(&mistake);
             }
-        })
+        });
     }
 }
 
