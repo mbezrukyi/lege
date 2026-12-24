@@ -416,11 +416,6 @@ impl VisualMode {
     }
 }
 
-enum AfterMotion {
-    Stay,
-    Turn { from: Place, direction: Direction },
-}
-
 impl Session {
     pub(crate) fn enter_visual_mode(&mut self) {
         let Some(open_book) = &mut self.open_book else {
@@ -529,32 +524,21 @@ impl Session {
         let first_page_start = page_start(pages.first());
         let last_page_start = page_start(pages.last());
         let from = visual_mode.cursor.distance_from_chapter_start;
-        let after_motion = match text.moved(from, motion, repeats) {
+        match text.moved(from, motion, repeats) {
             Moved::To(cursor) => {
                 visual_mode.put_cursor(chapter, &text, cursor);
                 open_book.show_page_starting_at(cursor.page_start);
                 open_book.scroll_wide_table_to_cursor_of(visual_mode);
-                AfterMotion::Stay
             }
             Moved::PastChapterEnd => {
                 visual_mode.cursor_to_land_on = Some(CursorToLandOn::FirstCharacter);
-                AfterMotion::Turn {
-                    from: last_page_start,
-                    direction: Direction::Forward,
-                }
+                self.turn_from(last_page_start, PageCount(1), Direction::Forward);
             }
             Moved::BeforeChapterStart => {
                 visual_mode.cursor_to_land_on =
                     Some(motion.cursor_to_land_on_in_previous_chapter());
-                AfterMotion::Turn {
-                    from: first_page_start,
-                    direction: Direction::Back,
-                }
+                self.turn_from(first_page_start, PageCount(1), Direction::Back);
             }
-        };
-        match after_motion {
-            AfterMotion::Stay => {}
-            AfterMotion::Turn { from, direction } => self.turn_from(from, PageCount(1), direction),
         }
     }
 
