@@ -771,64 +771,43 @@ impl Computing<'_> {
     }
 
     fn backgrounds(&self, inherited: &Backgrounds) -> Backgrounds {
-        let area_lists = |property: Property, inherited: &[BoxArea]| {
-            self.by_layer(property, inherited, |specified| match specified {
-                Specified::BoxAreas(areas) => Some(areas),
-                _ => None,
-            })
-        };
         let length = |dimension: Dimension| self.length(dimension);
         Backgrounds {
-            images: self.by_layer(Property::BackgroundImage, &inherited.images, |specified| {
-                match specified {
-                    Specified::BackgroundImages(images) => Some(images),
-                    _ => None,
+            images: match self.winners.of(Property::BackgroundImage) {
+                Some(Specified::BackgroundImages(images)) => images,
+                Some(Specified::Inherit) => inherited.images.clone(),
+                _ => Vec::new(),
+            },
+            positions: match self.winners.of(Property::BackgroundPosition) {
+                Some(Specified::BackgroundPositions(positions)) => {
+                    let positions = positions.into_iter();
+                    positions.map(|position| position.map(length)).collect()
                 }
-            }),
-            positions: self.by_layer(
-                Property::BackgroundPosition,
-                &inherited.positions,
-                |specified| match specified {
-                    Specified::BackgroundPositions(positions) => Some(
-                        positions
-                            .into_iter()
-                            .map(|position| position.map(length))
-                            .collect(),
-                    ),
-                    _ => None,
-                },
-            ),
-            sizes: self.by_layer(Property::BackgroundSize, &inherited.sizes, |specified| {
-                match specified {
-                    Specified::BackgroundSizes(sizes) => {
-                        Some(sizes.into_iter().map(|size| size.map(length)).collect())
-                    }
-                    _ => None,
+                Some(Specified::Inherit) => inherited.positions.clone(),
+                _ => Vec::new(),
+            },
+            sizes: match self.winners.of(Property::BackgroundSize) {
+                Some(Specified::BackgroundSizes(sizes)) => {
+                    sizes.into_iter().map(|size| size.map(length)).collect()
                 }
-            }),
-            repeats: self.by_layer(
-                Property::BackgroundRepeat,
-                &inherited.repeats,
-                |specified| match specified {
-                    Specified::BackgroundRepeats(repeats) => Some(repeats),
-                    _ => None,
-                },
-            ),
-            origins: area_lists(Property::BackgroundOrigin, &inherited.origins),
-            clips: area_lists(Property::BackgroundClip, &inherited.clips),
+                Some(Specified::Inherit) => inherited.sizes.clone(),
+                _ => Vec::new(),
+            },
+            repeats: match self.winners.of(Property::BackgroundRepeat) {
+                Some(Specified::BackgroundRepeats(repeats)) => repeats,
+                Some(Specified::Inherit) => inherited.repeats.clone(),
+                _ => Vec::new(),
+            },
+            origins: self.box_areas(Property::BackgroundOrigin, &inherited.origins),
+            clips: self.box_areas(Property::BackgroundClip, &inherited.clips),
         }
     }
 
-    fn by_layer<T: Clone>(
-        &self,
-        property: Property,
-        inherited: &[T],
-        read: impl Fn(Specified) -> Option<Vec<T>>,
-    ) -> Vec<T> {
+    fn box_areas(&self, property: Property, inherited: &[BoxArea]) -> Vec<BoxArea> {
         match self.winners.of(property) {
+            Some(Specified::BoxAreas(areas)) => areas,
             Some(Specified::Inherit) => inherited.to_vec(),
-            Some(specified) => read(specified).unwrap_or_default(),
-            None => Vec::new(),
+            _ => Vec::new(),
         }
     }
 
