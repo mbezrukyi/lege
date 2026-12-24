@@ -72,8 +72,8 @@ const KIBIBYTES_PER_MEBIBYTE: f64 = 1024.0;
 const PERCENT_PER_WHOLE: f64 = 100.0;
 const USER_TIME_FIELD: usize = 11;
 const KERNEL_TIME_FIELD: usize = 12;
-const MEMORY_LINE_START: &str = "VmRSS:";
-const FILE_PAGES_LINE_START: &str = "RssFile:";
+const MEMORY_LINE_START: &str = "Pss:";
+const FILE_PAGES_LINE_START: &str = "Pss_File:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Scenario {
@@ -337,9 +337,9 @@ struct MemoryInUse {
 }
 
 fn memory_in_use_of(process: ProcessId) -> Result<MemoryInUse, Box<dyn Error>> {
-    let status = std::fs::read_to_string(format!("/proc/{}/status", process.0))?;
+    let sizes = std::fs::read_to_string(format!("/proc/{}/smaps_rollup", process.0))?;
     let memory_after = |line_start: &str| -> Result<Kibibytes, Box<dyn Error>> {
-        let size = status
+        let size = sizes
             .lines()
             .find_map(|line| line.strip_prefix(line_start))
             .and_then(|rest| rest.split_whitespace().next())
