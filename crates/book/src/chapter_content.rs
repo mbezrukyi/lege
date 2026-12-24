@@ -1613,9 +1613,6 @@ impl ContentBuilder<'_> {
     }
 
     fn push_text(&mut self, id: NodeId, text: &str) {
-        if self.tree.node(id).parent.is_none() {
-            return;
-        }
         let style = self.text_style(id);
         if !style.is_visible {
             return;
