@@ -1177,10 +1177,10 @@ impl ContentBuilder<'_> {
 
     fn ordinal_value_of(&mut self, item: NodeId, name: &str) -> i64 {
         let owner = self.list_owner_of(item);
-        if !self.list_numberings.contains_key(&owner) {
-            let numbering = self.numbering_of(owner);
-            self.list_numberings.insert(owner, numbering);
-        }
+        let mut numbering = match self.list_numberings.remove(&owner) {
+            Some(numbering) => numbering,
+            None => self.numbering_of(owner),
+        };
         let value = match name {
             LIST_ITEM => self
                 .tree
@@ -1188,11 +1188,9 @@ impl ContentBuilder<'_> {
                 .and_then(integer_in),
             _ => None,
         };
-        let Some(numbering) = self.list_numberings.get_mut(&owner) else {
-            return FIRST_NUMBER;
-        };
         let number = value.unwrap_or(numbering.next);
         numbering.next = number.saturating_add(numbering.step);
+        self.list_numberings.insert(owner, numbering);
         number
     }
 
