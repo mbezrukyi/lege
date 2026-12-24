@@ -21,11 +21,13 @@ them through `[patch.crates-io]`.
   `unicode-bidi` holds the pull request.
 - `fontdb` holds `shared-font-files.diff`, a change of our own that is in no
   pull request. Each text system has its own `Database`, and without the change
-  each one maps the same font file again, so a page of the file counts once
-  for each of them in the memory of `lege`. With it, all of them share one
-  mapping. The diff also replaces a deprecated constant, since the compiler
-  warns about the crates in this folder. When `cosmic-text` moves to a new
-  version of `fontdb`, copy that crate over the folder and run
+  each one maps the same font file again. With it, all of them share one
+  mapping. After every font was shown, `just measure` gives 3 to 5 MiB less
+  with it, all of it pages of font files that the system can take back. The
+  page tables, which `just measure` leaves out, are 0.5 MiB smaller. The diff
+  also replaces a deprecated constant, since the compiler warns about the
+  crates in this folder. When `cosmic-text` moves to a new version of `fontdb`,
+  copy that crate over the folder and run
   `patch -p1 < ../shared-font-files.diff` inside it.
 
 To move to a new version of `gpui`, copy the new crate from the cargo
