@@ -489,3 +489,27 @@ fn text_below_decorated_block_with_float_alone_is_shown_where_both_go_to_next_pa
     assert_eq!(pages.len(), 2);
     assert_eq!(words, ["1,0 Note", "61,2 After", "0,22 Last"]);
 }
+
+#[test]
+fn text_beside_box_is_shown_when_note_below_box_waits_for_later_page() {
+    let below_box = BlockStyle {
+        clear: Clear::Left,
+        ..floating(Left)
+    };
+    let mut blocks = paragraphs_above(8);
+    blocks.push(lines(vec![
+        empty_box(px(40.0), px(160.0)),
+        floated_words(below_box, "Note"),
+    ]));
+    let rows: Vec<String> = (1..=10).map(|number| format!("Row {number}")).collect();
+    blocks.extend(rows.iter().map(|row| plain(row)));
+    let pages = shown_on_pages(blocks);
+    assert_eq!(pages.len(), 3);
+    let beside_box: Vec<String> = rows[..8]
+        .iter()
+        .enumerate()
+        .map(|(index, row)| format!("40,{} {row}", index * 20))
+        .collect();
+    assert_eq!(pages[1], beside_box);
+    assert_eq!(pages[2], ["0,0 Note", "20,0 Row 9", "0,20 Row 10"]);
+}

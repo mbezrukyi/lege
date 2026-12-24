@@ -21,13 +21,7 @@ struct FlowOnPages<'a> {
     height_so_far: Pixels,
     areas: FloatedAreas,
     page_ends: PageEnds,
-    waiting: VecDeque<WaitingBlock>,
-}
-
-#[derive(Clone)]
-struct WaitingBlock {
-    block: FloatedBlock,
-    page_after: usize,
+    waiting: VecDeque<FloatedBlock>,
 }
 
 pub(in crate::pages) fn pages_of(
@@ -67,10 +61,13 @@ impl FlowOnPages<'_> {
     fn start_page_of_position(&mut self) {
         self.turn_to_page_of_position();
         self.position.is_on_page |= self.areas.holds_any();
-        while let Some(waiting) = self.waiting.pop_front() {
-            match self.areas.place(&waiting.block, self.pages.room.top) {
-                Some(spot) => self.put_floated(waiting.block, spot, waiting.page_after),
-                None => return self.waiting.push_front(waiting),
+        while let Some(block) = self.waiting.pop_front() {
+            match self.areas.place(&block, self.pages.room.top) {
+                Some(spot) => {
+                    let page_after = self.pages.page_holding(block.characters.end);
+                    self.put_floated(block, spot, page_after);
+                }
+                None => return self.waiting.push_front(block),
             }
         }
     }
@@ -93,10 +90,7 @@ impl FlowOnPages<'_> {
                 self.pages.settle_waiting_blocks(&mut self.position);
                 self.put_floated(block, spot, self.position.page);
             }
-            None => self.waiting.push_back(WaitingBlock {
-                block,
-                page_after: self.position.page,
-            }),
+            None => self.waiting.push_back(block),
         }
     }
 
@@ -151,7 +145,7 @@ impl FlowOnPages<'_> {
     }
 
     fn has_to_clear_on_later_page(&self, clear: Clear) -> bool {
-        let is_cleared = |waiting: &WaitingBlock| clear.clears(waiting.block.side);
+        let is_cleared = |block: &FloatedBlock| clear.clears(block.side);
         self.waiting.iter().any(is_cleared) || self.areas.goes_on_after_page(clear)
     }
 

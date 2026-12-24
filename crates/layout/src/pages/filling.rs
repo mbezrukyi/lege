@@ -529,6 +529,14 @@ impl PagesInWork<'_> {
         }
     }
 
+    fn page_holding(&self, character: CharacterCount) -> usize {
+        self.runs
+            .iter()
+            .filter(|run| run.start <= character)
+            .max_by_key(|run| run.start)
+            .map_or(0, |run| run.page)
+    }
+
     fn point_at(&self, page: usize, top: Pixels) -> PagePoint {
         PagePoint {
             page,
