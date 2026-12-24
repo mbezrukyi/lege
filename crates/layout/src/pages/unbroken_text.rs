@@ -381,14 +381,11 @@ impl UnbrokenText {
         let (mut line, lines_beside) = self.line_of(positioned, line_box, start, kind, &room);
         line.floated_line_starts = areas.take_line_starts_beside(&heights);
         for marker in first_line.into_iter().flat_map(|first| first.markers) {
-            line.hold_marker(match marker.text_direction {
-                TextDirection::LeftToRight => {
-                    marker.moved_right(room.frame.left - self.containing.left)
-                }
-                TextDirection::RightToLeft => {
-                    marker.moved_right(room.frame.right() - self.containing.right())
-                }
-            });
+            let distance = match marker.text_direction {
+                TextDirection::LeftToRight => room.frame.left - self.containing.left,
+                TextDirection::RightToLeft => room.frame.right() - self.containing.right(),
+            };
+            line.hold_marker(marker.moved_right(distance));
         }
         (line, lines_beside)
     }
