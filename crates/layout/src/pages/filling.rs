@@ -26,7 +26,6 @@ struct Position {
     page_top: Pixels,
     used: Pixels,
     space_before: Pixels,
-    last_line_top: Pixels,
     waiting_blocks: Option<WaitingBlocks>,
 }
 
@@ -94,7 +93,6 @@ impl Position {
         page_top: Pixels::ZERO,
         used: Pixels::ZERO,
         space_before: Pixels::ZERO,
-        last_line_top: Pixels::ZERO,
         waiting_blocks: None,
     };
 
@@ -234,6 +232,7 @@ impl PagesInWork<'_> {
         let mut next_solid = 0;
         let mut best_page_end: Option<PageEnd> = None;
         let mut position = start;
+        let mut last_line_top = Pixels::ZERO;
         for (index, item) in items.into_iter().enumerate() {
             let kept_below = kept_below_items[index];
             let before_item = position;
@@ -259,13 +258,13 @@ impl PagesInWork<'_> {
                     self.place_empty_block(&block, height, kept_below, &mut position);
                 }
                 Item::Line(line) | Item::BlockPicture(line) => {
-                    position.last_line_top = self.take_room(line.height, kept_below, &mut position);
+                    last_line_top = self.take_room(line.height, kept_below, &mut position);
                     if position.page > before_item.page && line.holds_tall_picture() {
                         self.points_left_by_pictures.push(before_item.point());
                     }
-                    self.put_line(line, position.page, position.last_line_top);
+                    self.put_line(line, position.page, last_line_top);
                 }
-                Item::Beside(line) => self.put_line(line, position.page, position.last_line_top),
+                Item::Beside(line) => self.put_line(line, position.page, last_line_top),
                 Item::Uncut(stack) if fits(stack.height, self.room.height()) => {
                     let top = self.take_room(stack.height, kept_below, &mut position);
                     if position.page > before_item.page {
