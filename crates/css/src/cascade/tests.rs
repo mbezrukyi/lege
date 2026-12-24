@@ -493,6 +493,10 @@ fn orphans_and_widows_are_positive_counts_two_at_first_and_inherited() {
         counts("div { orphans: 4; widows: 4 } p { orphans: initial }"),
         (2, 4)
     );
+    assert_eq!(
+        counts("div { orphans: 3; widows: 4 } p { orphans: unset; widows: unset }"),
+        (3, 4)
+    );
 }
 
 #[test]
