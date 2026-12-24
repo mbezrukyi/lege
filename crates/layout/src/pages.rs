@@ -1404,21 +1404,15 @@ impl<'a> Flow<'a> {
         if is_missing_picture_alone(inlines) {
             lines_style.alignment = Alignment::Centred;
         }
-        self.add_segments(inlines, self.characters, &lines_style, frame);
+        self.add_segments(inlines, &lines_style, frame);
         self.links.add_inlines(inlines, self.characters);
         self.characters += length_of(inlines);
     }
 
-    fn add_segments(
-        &mut self,
-        inlines: &[Inline],
-        start: CharacterCount,
-        style: &LinesStyle,
-        frame: Frame,
-    ) {
+    fn add_segments(&mut self, inlines: &[Inline], style: &LinesStyle, frame: Frame) {
         let segments = segments_of(
             inlines,
-            start,
+            self.characters,
             style.text_style.text_direction,
             style.text_direction_source,
         );
@@ -2145,7 +2139,7 @@ impl<'a> Flow<'a> {
         };
         let inlines = [grey_text(text, lines_style.text_style)];
         let item_count_before = self.items.len();
-        self.add_segments(&inlines, self.characters, &lines_style, frame);
+        self.add_segments(&inlines, &lines_style, frame);
         for item in &mut self.items[item_count_before..] {
             if let FlowItem::Text(text) = item {
                 text.show_as_notice();
